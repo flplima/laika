@@ -1,0 +1,19 @@
+{
+  "//": "For the root e2e suite only. Separate from every package tsconfig because this code is neither a client nor the server — it is a harness that spawns both and talks to them over HTTP, so it has its own settings and pulls @laika/shared in by path the same way packages/server does. Vitest runs it (tests/vitest.config.ts); this file is for the editor and type-checking.",
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "lib": ["ES2022", "DOM"],
+    "types": ["node", "vitest/globals"],
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "baseUrl": ".",
+    "paths": {
+      "@laika/shared/*": ["../packages/shared/*"]
+    }
+  },
+  "include": ["**/*.ts"]
+}

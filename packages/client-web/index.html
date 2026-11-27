@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="color-scheme" content="dark" />
+    <!-- Same value as `background_color`/`theme_color` in manifest.webmanifest,
+         and as --laika-background in @laika/client/design/tokens.css. Three
+         copies, because neither a <meta> nor a JSON manifest can read a CSS
+         custom property. -->
+    <meta name="theme-color" content="#141617" />
+    <meta
+      name="description"
+      content="Laika — a chat with an event-sourced backend you can watch think."
+    />
+
+    <!-- PWA. `mobile-web-app-capable` is the standard; the `apple-` twin is
+         what iOS below 17.4 reads, since older Safari ignores the manifest's
+         `display` entirely. `black-translucent` puts the page under the status
+         bar, which is why the app shell pads itself by `env(safe-area-inset-*)`
+         (see "Standalone" in index.css) — without that the clock would sit on
+         top of the first pane. -->
+    <!--
+      `crossorigin="use-credentials"` is load-bearing in production and must not
+      be dropped. A manifest link is fetched WITHOUT credentials by default —
+      same-origin included — and in prod this whole origin sits behind OAuth2
+      Proxy, which answers any cookieless request with a 302 to
+      the auth proxy. Chrome then has no parseable manifest and silently
+      stops offering "Install", with the app otherwise working perfectly. The
+      attribute sends the session cookie, so the manifest resolves.
+    -->
+    <link
+      rel="manifest"
+      href="/manifest.webmanifest"
+      crossorigin="use-credentials"
+    />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta
+      name="apple-mobile-web-app-status-bar-style"
+      content="black-translucent"
+    />
+    <meta name="apple-mobile-web-app-title" content="Laika" />
+    <link
+      rel="icon"
+      href="/icons/favicon-32.png"
+      sizes="32x32"
+      type="image/png"
+    />
+    <link
+      rel="icon"
+      href="/icons/icon-192.png"
+      sizes="192x192"
+      type="image/png"
+    />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+
+    <title>Laika</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/web.main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,36 @@
+# The gate AGENTS.md has always claimed exists ("Tests are not gated by the
+# hook; CI gates them") and, until now, did not.
+#
+# Deliberately just `npm test` — the same command run locally, so a green tick
+# here and a green run on a laptop mean the same thing. That is core (vitest),
+# mobile-app (vitest) and web (vitest); `test:e2e` is NOT included, exactly as
+# `npm test` excludes it, because it boots the whole stack on throwaway ports
+# and is not something to run on every push.
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# A second push to the same branch makes the first run's answer irrelevant.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+
+      # `npm ci`, not `npm install`: CI installs exactly what the lockfile says.
+      - run: npm ci
+
+      - run: npm test

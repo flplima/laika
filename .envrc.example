@@ -1,0 +1,203 @@
+# The environment the app reads, provided by `.envrc` (untracked) at the repo
+# root. Copy this to `.envrc` and fill in what you need. It is a shell script,
+# not a dotenv file, so it can also fetch values from wherever you keep them.
+#
+# Only AI_PROVIDER (plus its key) matters to get started. Everything else is
+# optional: a plugin whose key is missing says so when you use it.
+#
+# Machine-specific settings (ports, paths, a local Chrome) belong in
+# `.envrc.local` (untracked), which `.envrc` should source last.
+#
+# `packages/server/env.ts` sources `.envrc` when the shell has not, so the
+# server, the CLIs and the test suites see the same environment with or
+# without direnv.
+
+# Timezone for cron jobs (IANA identifier). Unset: UTC.
+# export TZ=America/New_York
+
+# ── AI ───────────────────────────────────────────────────────────────────────
+# Provider: gemini | openai | anthropic | fake (default: gemini).
+#
+# `fake` is an offline provider: it answers from the prompt, calls no vendor
+# and costs nothing. The e2e suite (tests/) uses it. Good for a first run,
+# useless in production (the app still "works", it just doesn't think).
+export AI_PROVIDER=fake
+
+# Pins AI_PROVIDER=fake to one exact reply instead of echoing the prompt back.
+# export FAKE_AI_RESPONSE=
+
+# Keys: fill in only the one for your provider.
+export GOOGLE_GENERATIVE_AI_API_KEY=   # gemini
+export OPENAI_API_KEY=                 # openai
+export ANTHROPIC_API_KEY=              # anthropic
+# anthropic without a key: a short-lived OAuth token instead.
+#   ant:     the `ant` CLI's signed-in profile (`ant auth login` once); core
+#            asks `ant` for a fresh token as it expires.
+#   command: any shell command that prints a token, bare or as JSON with
+#            access_token and expires_at (e.g. a workload identity exchange).
+# export ANTHROPIC_CREDENTIALS=ant      # key (default) | ant | command
+# export ANTHROPIC_TOKEN_COMMAND=       # ANTHROPIC_CREDENTIALS=command
+
+# Model overrides (defaults shown).
+# export GEMINI_MODEL=gemini-flash-lite-latest
+# export OPENAI_MODEL=gpt-4o-mini
+# export ANTHROPIC_MODEL=claude-haiku-4-5-20251001
+
+# ── Routing ──────────────────────────────────────────────────────────────────
+# The local MiniLM classifier routes a message to a plugin on its own when it is
+# confident. Below this score nothing matches (default 0.55).
+# export CLASSIFIER_THRESHOLD=0.55
+# How many leading words are also scored as a "head window" (default 6).
+# export CLASSIFIER_HEAD_WORDS=6
+#
+# TypeSafe (typesafe.ai) is the optional SECOND tier
+# (packages/server/core/router.service.ts): a decision model that answers
+# typed questions with calibrated probabilities. Messages MiniLM is unsure
+# about escalate to it. Also gates memory extraction. With no key, or with
+# AI_PROVIDER=fake, routing is MiniLM only.
+# export TYPESAFE_API_KEY=
+# export TYPESAFE_ENABLED=false     # off switch, with the key still in place
+# export TYPESAFE_MODEL=jev-1.13.0  # pinned; `jev-latest` moves under you
+# export TYPESAFE_TIMEOUT_MS=5000   # per attempt; then fall back to MiniLM
+# export DECISION_MODEL=jev          # jev | gemini | off
+# export GEMINI_DECISION_MODEL=gemini-decision-1  # DECISION_MODEL=gemini, uses GOOGLE_GENERATIVE_AI_API_KEY
+# export LANGUAGE_MODEL_FAST=gemini:gemini-flash-lite-latest   # agent-thread aliases, vendor:model
+# export LANGUAGE_MODEL_SMART=anthropic:claude-sonnet-5-5
+#
+# Where the two tiers hand over. Above ROUTER_FAST_PATH the local classifier is
+# trusted outright (no network call); below ROUTER_MIN_CONFIDENCE the remote
+# answer counts as "don't know" and MiniLM decides.
+# export ROUTER_FAST_PATH=0.85
+# export ROUTER_MIN_CONFIDENCE=0.5
+
+# Time zone the schedules you create from chat run in (default UTC).
+# export USER_TIMEZONE=America/New_York
+
+# How long the "thinking" status may stay lit with no update before it is
+# cleared with a timeout message (ms, default 120000).
+# export THINKING_TIMEOUT_MS=120000
+
+# ── Server, URLs and ports ───────────────────────────────────────────────────
+# The port core listens on (default 3000). `npm start` lets portless pick one.
+# export PORT=3000
+#
+# The origin this instance is reachable at from the outside. Every OAuth
+# redirect URI handed to a third party is built from it (the MCP callback,
+# <PUBLIC_URL>/public/mcp/callback, and any a plugin builds), so if it is
+# wrong, providers send the user to the WRONG host.
+# Dev: bin/start sets it to the portless hostname, so leave it unset.
+# Prod: set it explicitly.
+# export PUBLIC_URL=https://laika.example.com
+#
+# `npm run dev:web` only: the standalone Vite server's port (default 3400) and
+# the core it proxies /api to (default http://localhost:3000).
+# export WEB_PORT=3400
+# export LAIKA_URL=http://localhost:3000
+#
+# The address core binds to. Unset: every interface, as before. On a private
+# network, bind to that network's address only.
+# export HOST=127.0.0.1
+
+# ── Several servers ──────────────────────────────────────────────────────────
+# Run up to a few Laika servers on a private network. Each keeps the whole
+# event log and replicates the others', so the conversation is the same on
+# all of them; only the server that first wrote an event reacts to it. Unset,
+# a server runs alone exactly as before. See packages/server/README.md.
+#
+# This server's name, stamped as `origin` on every event it writes. Unique
+# per server, and never changed once the server has a log (default: local).
+# export LAIKA_NODE=node-a
+#
+# The other servers to replicate from, comma-separated origins.
+# export LAIKA_PEERS=https://laika-b.example.ts.net:8450
+#
+# Every server, highest priority first, handed to clients by GET /api/servers
+# so a client on one learns the others. Same list on every server.
+# export LAIKA_SERVERS=https://laika-a.example.ts.net:8450,https://laika-b.example.ts.net:8450
+#
+# What this server can do, comma-separated names you choose (say,
+# mac-apps, speaker). The platform (macos or linux) is added on its own. A
+# plugin that `requires` one runs on a server that has it: the others ask
+# it to (see "capabilities" in packages/server/README.md).
+# export LAIKA_CAPABILITIES=
+#
+# Shared secret between the servers, the same on each (a secret: keep it
+# wherever your other keys live). Replication requests send it; when set, a peer stream without
+# it is refused. Only a peer that sent it receives sensitive events (plugin
+# OAuth tokens, push subscriptions); without it they stay where written.
+# export LAIKA_PEER_TOKEN=
+#
+# Whether skill cron jobs and Cron-page schedules fire here (default: true).
+# Leave it on for ONE server, or every schedule fires once per server.
+# export LAIKA_RUNS_SCHEDULES=true
+
+# ── Plugins and skills ───────────────────────────────────────────────────────
+# Paths are relative to packages/server (the server's cwd).
+#
+# The repo's code plugins (default ../../plugins). dist/start.sh sets it.
+# export SKILLS_DIR=../../plugins
+# Your own plugins and skills load from ~/.config/laika ($XDG_CONFIG_HOME/laika
+# when that is set), after SKILLS_DIR; a symlink to a checkout of your own
+# works. The start scripts set NODE_PATH so these plugins share Laika's
+# node_modules. When a plugin or skill there changes, Laika restarts to load it (dist/start.sh
+# runs it again; `npm start` leaves it to `tsx watch`). Off with:
+# export PLUGIN_RELOAD=false
+# More instruction-skill directories (agentskills.io SKILL.md + scripts/),
+# colon-separated, read after the plugin dirs. No code is imported from them:
+# Laika's agent reads their instructions and runs their own scripts/, and each
+# becomes a `/<name>` command. A name the repo already has stays the repo's.
+# export USER_SKILL_DIRS=~/my-skills
+# Instruction skills whose scripts run on ANOTHER machine, over SSH: ones that
+# drive that machine's own apps while Laika runs on a server. SKILL_REMOTE_HOST
+# is an ssh_config alias whose key is pinned there to a forced command that
+# decides what may run. Unset: scripts run here.
+# export SKILL_REMOTE_SKILLS=desktop-browser,phone
+# export SKILL_REMOTE_HOST=my-mac
+
+# ── Storage ──────────────────────────────────────────────────────────────────
+# Relative to packages/server. In production, point them at a persistent
+# volume.
+# export EVENTS_DB_PATH=storage/events.sqlite     # the event log (source of truth)
+# export DB_PATH=storage/messages.dev.db          # messages projection (rebuildable)
+# export SKILLS_DB_PATH=storage/skills.sqlite     # plugins' key-value storage
+# export MEMORY_DB_PATH=storage/memory.sqlite     # long-term memory
+# export ASSETS_DIR=storage/assets                # message attachments
+# export PUSH_SUBSCRIPTIONS_PATH=storage/push-subscriptions.json  # legacy: read once into the event log, then renamed
+# export MCP_STORAGE_DIR=../../storage/mcp          # per-MCP-server OAuth state
+#
+# Where the web client and the robot body are served from.
+# export WEB_ROOT=../client-web          # dev: Vite's source root
+# export WEB_DIST_DIR=../client-web/dist # prod: the built web client
+# export ROBOT_DIR=../robot       # /robot, served verbatim
+
+# ── Browser automation ───────────────────────────────────────────────────────
+# Connection precedence: CHROME_URL (when it answers a /json/version probe),
+# then a local Chromium.
+#
+# Chrome DevTools endpoint. Use the http(s) endpoint: Playwright discovers the
+# ws URL from /json/version, so a bare ws:// root 404s.
+# export CHROME_URL=http://localhost:9222
+# A local Chromium: which executable, and whether to show its window.
+# export PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium   # or PUPPETEER_EXECUTABLE_PATH
+# export BROWSER_HEADLESS=true
+
+# ── Push notifications ───────────────────────────────────────────────────────
+# Web push (browser). Generate with `npx web-push generate-vapid-keys`.
+# export VAPID_PUBLIC_KEY=
+# export VAPID_PRIVATE_KEY=
+# export VAPID_SUBJECT=mailto:noreply@laika.app
+#
+# APNs (the native iOS app), token-based auth. Create a key at
+# developer.apple.com → Certificates, Identifiers & Profiles → Keys → "+" with
+# the APNs capability, and download AuthKey_<KEY_ID>.p8 (one-time download).
+# Provide the key inline ("\n" escapes ok) OR as a file path.
+# export APNS_TEAM_ID=          # 10-char Team ID (Membership page)
+# export APNS_KEY_ID=           # the .p8 key's Key ID
+# export APNS_KEY_P8=           # inline PEM, or use:
+# export APNS_KEY_P8_PATH=      # e.g. storage/AuthKey_ABC123DEFG.p8
+# export APNS_TOPIC=            # the iOS app's bundle id (LAIKA_BUNDLE_ID); required
+# export APNS_ENV=sandbox       # sandbox (Xcode builds) | production (TestFlight/App Store)
+
+# ── Plugins' own settings ────────────────────────────────────────────────────
+# A plugin in ~/.config/laika reads its own variables from this same
+# environment; list them here in your copy.

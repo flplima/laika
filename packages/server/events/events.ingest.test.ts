@@ -1,0 +1,175 @@
+import { Effect, Layer } from "effect";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { EventLog } from "./events.log";
+import { Events } from "./events.service";
+import { EventIngest } from "./events.ingest";
+import { EventSchemaRegistry } from "./events.schema.registry";
+import { SecretInbox } from "../core/secret-inbox.service";
+import { PeerDirectory } from "./peers.directory";
+import { PeerLookup } from "./peers.lookup";
+import { MessageCreatedEvent, IntentionMatchedEvent } from "@laika/shared/events";
+
+import { TestConfigLayer } from "../tests/test-runtime";
+
+const run = <A, E>(
+  effect: Effect.Effect<A, E, EventIngest | EventLog | Events>,
+): Promise<A> => {
+  const tmp = path.join(
+    os.tmpdir(),
+    `laika-ingest-${Date.now()}-${Math.random()}.sqlite`,
+  );
+  const TestLayer = EventIngest.Default.pipe(
+    Layer.provideMerge(PeerLookup.Default),
+    Layer.provideMerge(PeerDirectory.Default),
+    Layer.provideMerge(Events.Default),
+    Layer.provideMerge(EventLog.Default),
+    Layer.provideMerge(EventSchemaRegistry.Default),
+    Layer.provideMerge(SecretInbox.Default),
+    Layer.provide(TestConfigLayer({ EVENTS_DB_PATH: tmp })),
+  );
+  return Effect.runPromise(
+    effect.pipe(
+      Effect.scoped,
+      Effect.provide(TestLayer),
+      Effect.ensuring(
+        Effect.sync(() => {
+          try {
+            fs.unlinkSync(tmp);
+          } catch {
+            /* noop */
+          }
+        }),
+      ),
+    ),
+  );
+};
+
+describe("EventIngest", () => {
+  it("accepts a valid MessageCreatedEvent and persists it", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const ingest = yield* EventIngest;
+        const log = yield* EventLog;
+        const r = yield* ingest.ingest({
+          id: "0192e3f4-aaaa-7234-8000-0000000000a1",
+          type: MessageCreatedEvent.type,
+          data: { content: "hi", role: "user", type: "text" },
+        });
+        const total = yield* log.count();
+        return { r, total };
+      }),
+    );
+    expect(result.r.accepted).toEqual([
+      { id: "0192e3f4-aaaa-7234-8000-0000000000a1", isNew: true },
+    ]);
+    expect(result.r.rejected).toEqual([]);
+    expect(result.total).toBe(1);
+  });
+
+  it("rejects events not in CLIENT_EMITTABLE", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const ingest = yield* EventIngest;
+        return yield* ingest.ingest({
+          id: "0192e3f4-aaaa-7234-8000-0000000000a2",
+          type: IntentionMatchedEvent.type,
+          data: {
+            messageId: "x",
+            skill: "y",
+            handler: "z",
+            confidence: 0.9,
+          },
+        });
+      }),
+    );
+    expect(result.accepted).toEqual([]);
+    expect(result.rejected[0]).toMatchObject({
+      id: "0192e3f4-aaaa-7234-8000-0000000000a2",
+      reason: "event_type_not_allowed",
+    });
+  });
+
+  it("rejects events with invalid data shape", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const ingest = yield* EventIngest;
+        return yield* ingest.ingest({
+          id: "0192e3f4-aaaa-7234-8000-0000000000a3",
+          type: MessageCreatedEvent.type,
+          data: { role: "user" }, // missing content
+        });
+      }),
+    );
+    expect(result.accepted).toEqual([]);
+    expect(result.rejected[0]).toMatchObject({
+      id: "0192e3f4-aaaa-7234-8000-0000000000a3",
+      reason: "schema_invalid",
+    });
+  });
+
+  it("is idempotent on duplicate id (second POST returns isNew=false)", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const ingest = yield* EventIngest;
+        const log = yield* EventLog;
+        const body = {
+          id: "0192e3f4-aaaa-7234-8000-0000000000a4",
+          type: MessageCreatedEvent.type,
+          data: { content: "hi", role: "user", type: "text" },
+        };
+        yield* ingest.ingest(body);
+        const second = yield* ingest.ingest(body);
+        const total = yield* log.count();
+        return { second, total };
+      }),
+    );
+    expect(result.second.accepted).toEqual([
+      { id: "0192e3f4-aaaa-7234-8000-0000000000a4", isNew: false },
+    ]);
+    expect(result.total).toBe(1);
+  });
+
+  it("forces source: 'client' regardless of body claim", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const ingest = yield* EventIngest;
+        const log = yield* EventLog;
+        yield* ingest.ingest({
+          id: "0192e3f4-aaaa-7234-8000-0000000000a5",
+          type: MessageCreatedEvent.type,
+          source: "server", // lie
+          data: { content: "hi", role: "user", type: "text" },
+        });
+        return yield* log.getById("0192e3f4-aaaa-7234-8000-0000000000a5");
+      }),
+    );
+    expect(result?.source).toBe("client");
+  });
+
+  it("accepts a batch and reports per-event results", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const ingest = yield* EventIngest;
+        return yield* ingest.ingest([
+          {
+            id: "0192e3f4-aaaa-7234-8000-0000000000b1",
+            type: MessageCreatedEvent.type,
+            data: { content: "one", role: "user", type: "text" },
+          },
+          {
+            id: "0192e3f4-aaaa-7234-8000-0000000000b2",
+            type: "BogusEvent",
+            data: {},
+          },
+        ]);
+      }),
+    );
+    expect(result.accepted).toHaveLength(1);
+    expect(result.rejected).toHaveLength(1);
+    expect(result.rejected[0]).toMatchObject({
+      reason: "event_type_not_allowed",
+    });
+  });
+});

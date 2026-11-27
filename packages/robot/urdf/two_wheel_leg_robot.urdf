@@ -1,0 +1,447 @@
+<?xml version="1.0"?>
+<!-- Two-wheel-leg DIY robot — the body Laika runs in.
+     Dimensions taken from the 3D model in the Claude Design project
+     "DIY Two-Wheeled Robot" (see ../docs/01-provenance.md).
+
+     ROS convention: x forward, y left, z up; metres, radians.
+     Joint zero = the pose in the 3D model (knees bent rearward).
+
+     Deviations from the imported source are marked FIX: and are all
+     listed with their original values in ../docs/04-review-findings.md.
+     The drive, wheels and power follow the parts actually bought — see
+     ../docs/03-hardware.md — not the imported design's placeholders. -->
+<robot name="two_wheel_leg_robot">
+
+  <material name="aluminium"><color rgba="0.72 0.74 0.76 1"/></material>
+  <material name="dark"><color rgba="0.15 0.16 0.18 1"/></material>
+  <material name="shell"><color rgba="0.29 0.31 0.34 1"/></material>
+  <material name="accent"><color rgba="0.82 0.38 0.23 1"/></material>
+
+  <!-- ground reference; base_link sits at the chassis centre, 0.3815 m up.
+       The leg chain below drops 0.3165 m from here to the axle, and the axle
+       sits one wheel radius (0.065 m) above the floor. -->
+  <link name="base_footprint"/>
+  <joint name="base_to_footprint" type="fixed">
+    <parent link="base_footprint"/>
+    <child link="base_link"/>
+    <origin xyz="0 0 0.3815" rpy="0 0 0"/>
+  </joint>
+
+  <!-- ================= BODY ================= -->
+  <!-- chassis shell: frame, hip and neck servos, boards, converters.
+       85 x 96 x 210 mm (d x w x h) — the smallest box around the power bank
+       standing on end (48 x 72 x 148) with the mini PC stick glued upright to
+       its front face: 9 mm each side of the bank for cables, a 40 mm floor
+       compartment under it for the Arduino stack (flat), the PCA9685 and
+       the converter (on edge), and 13 mm above it for the plugs in its top
+       ports. The hip servos sit OUTSIDE the side plates in their U-brackets,
+       which is what lets the box be only 24 mm wider than the bank. It was
+       112 x 212 x 208 with the servos inside; the mass follows the plate
+       area (0.099 m² of 3 mm aluminium, was 0.182 m²).
+       FIX: mass was 2.30 kg described as "chassis + power bank + Arduino,
+       lumped", but powerbank_link and arduino_link carry their own mass —
+       the 1.13 kg was counted twice. Structure-only mass here. -->
+  <link name="base_link">
+    <visual>
+      <geometry><box size="0.085 0.096 0.210"/></geometry>
+      <material name="aluminium"/>
+    </visual>
+    <collision>
+      <geometry><box size="0.085 0.096 0.210"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="0 0 0"/>
+      <mass value="0.850"/>
+      <inertia ixx="0.003777" iyy="0.003636" izz="0.001165" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+  </link>
+
+  <!-- power bank, 148 tall x 72 wide x 48 deep, standing on end on the shelf
+       above the floor compartment, back against the rear plate, broad face
+       forward. Height and width measured against an iPhone 14 Pro (147.5 x
+       71.5 mm); the 48 mm depth and the mass are still unverified. The
+       flashlight is in the centre of the upper half of that front face
+       (37 mm above the bank's centre), looking out of the front plate's
+       window; the mini PC glued below it stops 11 mm short of the lens. -->
+  <link name="powerbank_link">
+    <visual><geometry><box size="0.048 0.072 0.148"/></geometry><material name="shell"/></visual>
+    <inertial><mass value="1.10"/>
+      <inertia ixx="0.002483" iyy="0.002219" izz="0.000686" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <joint name="powerbank_mount" type="fixed">
+    <parent link="base_link"/><child link="powerbank_link"/>
+    <origin xyz="-0.0155 0 0.015" rpy="0 0 0"/>
+  </joint>
+
+  <!-- Arduino UNO + CNC shield, flat on the floor of the compartment under
+       the power bank's shelf, shield up -->
+  <link name="arduino_link">
+    <visual><geometry><box size="0.0686 0.0534 0.016"/></geometry><material name="dark"/></visual>
+    <inertial><mass value="0.030"/>
+      <inertia ixx="7e-6" iyy="1.2e-5" izz="1.8e-5" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <joint name="arduino_mount" type="fixed">
+    <parent link="base_link"/><child link="arduino_link"/>
+    <origin xyz="-0.003 0.016 -0.092" rpy="0 0 0"/>
+  </joint>
+
+  <!-- ================= HEAD ================= -->
+  <!-- neck tilt servo: pitch. The servo stands on end on the chassis top
+       plate (z 0.105) with its shaft 30 mm up, INSIDE the head: the head is a
+       hood, open at the bottom, that drops over the servo and pivots around
+       it. The neck is then as short as the tilt allows — the hood's bottom
+       edge rides 16 mm above the plate, and at full tilt (30 deg) its rear
+       corner, 28 mm behind the pivot, swings down to 4 mm above it. -->
+  <joint name="neck_tilt" type="revolute">
+    <parent link="base_link"/><child link="head_link"/>
+    <origin xyz="0 0 0.135" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <!-- the same 35 kg.cm servo as the legs (one part number for all five);
+         2.9 N.m is its rating on the 6 V rail. -->
+    <limit lower="-0.52" upper="0.52" effort="2.9" velocity="4.0"/>
+    <dynamics damping="0.05" friction="0.02"/>
+  </joint>
+
+  <!-- head: a printed hood, 56 x 176 x 98 mm (x, y, z), open at the bottom,
+       with the phone clamped across its front. The pivot is inside it, 14 mm
+       above the bottom edge, so the hood sits down over the neck servo and
+       the chassis top: the box centre is 35 mm above the pivot. It used to be
+       a 28 mm holder on a 66 mm stem (and before that a 62 mm case with the
+       mini PC inside — the PC is in the cabin now); the extra depth is room
+       for the servo, the phone's cable and a pair of cheeks stiff enough to
+       carry the pivot. Shell-only mass, a uniform box about its centre; the
+       phone is a separate child. -->
+  <link name="head_link">
+    <visual>
+      <origin xyz="0 0 0.035"/>
+      <geometry><box size="0.056 0.176 0.098"/></geometry>
+      <material name="dark"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.035"/>
+      <geometry><box size="0.056 0.176 0.098"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="0 0 0.035"/>
+      <mass value="0.130"/>
+      <inertia ixx="4.396e-4" iyy="1.380e-4" izz="3.696e-4" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+  </link>
+
+  <!-- mini PC stick — the high-level computer, standing upright and glued to
+       the front face of the power bank (they are the same kind of slab):
+       20 mm deep (x), 50 mm wide (y), 100 mm tall (z), centred, from the
+       bank's bottom edge up. Its top ends 41 mm above the chassis centre,
+       11 mm under the bank's flashlight, so the flashlight and display stay
+       clear and look out of the window in the front plate. It
+       is in the cabin, not the head, so its heat has the vented front plate
+       and not the phone, and its two cables (USB-C from the bank, USB to the
+       Arduino) never cross the neck. The aluminium cabin shades its Wi-Fi:
+       the top plate is plastic for that reason — see ../docs/03-hardware.md.
+       Real part: ASAWAKA / Aitek model 8000, Intel Celeron J4105, 8 GB LPDDR4,
+       128 GB eMMC, passively cooled, 100 x 50 x 20 mm per the vendor listing.
+       Mass is an ESTIMATE — the listing quotes a 1 kg shipping weight, not
+       the device. Weigh it and correct this. -->
+  <link name="mini_pc_link">
+    <visual><geometry><box size="0.020 0.050 0.100"/></geometry><material name="shell"/></visual>
+    <inertial><mass value="0.200"/>
+      <inertia ixx="2.0833e-4" iyy="1.7333e-4" izz="4.8333e-5" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <joint name="mini_pc_mount" type="fixed">
+    <parent link="base_link"/><child link="mini_pc_link"/>
+    <origin xyz="0.0185 0 -0.009" rpy="0 0 0"/>
+  </joint>
+
+  <!-- Redmi Note 9, landscape: screen = eyes, front camera = vision sensor -->
+  <link name="phone_link">
+    <visual><geometry><box size="0.0089 0.1625 0.0771"/></geometry><material name="shell"/></visual>
+    <inertial><mass value="0.199"/>
+      <inertia ixx="5.4e-4" iyy="1.0e-4" izz="4.4e-4" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <joint name="phone_mount" type="fixed">
+    <parent link="head_link"/><child link="phone_link"/>
+    <origin xyz="0.0205 0 0.035" rpy="0 0 0"/>
+  </joint>
+
+  <!-- ================= IMU =================
+       ADDED (not in the imported design): a wheeled inverted pendulum cannot
+       balance without measuring its own attitude. MPU-6050 / GY-521, 6-axis.
+
+       On the CHASSIS, never the head: neck_tilt would otherwise feed head
+       motion straight into the balance estimate. Mounted as low as the cabin
+       allows and clear of the Arduino, because tangential acceleration from
+       body rotation grows with distance from the wheel axle and shows up as
+       accelerometer noise the pitch estimate has to reject.
+
+       Axes are aligned with base_link, so no rpy correction is needed in
+       firmware: pitch is rotation about +y, exactly as the balance loop wants. -->
+  <link name="imu_link">
+    <visual><geometry><box size="0.021 0.016 0.003"/></geometry><material name="accent"/></visual>
+    <inertial><mass value="0.003"/>
+      <inertia ixx="6.625e-8" iyy="1.125e-7" izz="1.7425e-7" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <joint name="imu_mount" type="fixed">
+    <parent link="base_link"/><child link="imu_link"/>
+    <origin xyz="0.0185 0.034 -0.0555" rpy="0 0 0"/>
+  </joint>
+
+  <!-- The phone's front camera (left edge in landscape). Two frames, on purpose:
+       `camera_link` is body convention (x forward, y left, z up) and is what
+       the rest of this file and the sandbox use; `camera_optical_frame` is the
+       ROS optical convention (z forward, x right, y down) that vision tooling
+       expects. Publishing both is standard practice, and it avoids a silent
+       90-degree error the day something reads the camera pose. -->
+  <link name="camera_link"/>
+  <joint name="camera_mount" type="fixed">
+    <parent link="phone_link"/><child link="camera_link"/>
+    <origin xyz="0.005 0.068 0" rpy="0 0 0"/>
+  </joint>
+  <link name="camera_optical_frame"/>
+  <joint name="camera_optical_mount" type="fixed">
+    <parent link="camera_link"/><child link="camera_optical_frame"/>
+    <origin xyz="0 0 0" rpy="-1.5708 0 -1.5708"/>
+  </joint>
+
+  <!-- ================= LEGS =================
+       hip  →  knee : 58 mm rearward, 106 mm down   (thigh 120.8 mm)
+       knee →  axle : 58 mm forward,  116.5 mm down (shin  130.1 mm) -->
+
+  <!-- == left leg == -->
+  <joint name="hip_left" type="revolute">
+    <parent link="base_link"/><child link="thigh_left"/>
+    <origin xyz="0 0.118 -0.094" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-1.05" upper="1.05" effort="2.9" velocity="4.0"/>
+    <dynamics damping="0.08" friction="0.03"/>
+  </joint>
+  <link name="thigh_left">
+    <visual>
+      <!-- FIX: pitch 0.501 -> 0.5007 = atan2(0.058, 0.106) exactly -->
+      <origin xyz="-0.029 0 -0.053" rpy="0 0.5007 0"/>
+      <geometry><box size="0.034 0.036 0.1208"/></geometry>
+      <material name="aluminium"/>
+    </visual>
+    <collision>
+      <origin xyz="-0.029 0 -0.053" rpy="0 0.5007 0"/>
+      <geometry><box size="0.034 0.036 0.1208"/></geometry>
+    </collision>
+    <!-- FIX: the tensor was written for an UPRIGHT rod, but the segment is
+         drawn at 0.5007 rad. Rotating a uniform box into the link frame moves
+         izz up by 2x and introduces an ixz cross term the original omitted
+         entirely — the largest single error in it. -->
+    <inertial><origin xyz="-0.029 0 -0.053"/><mass value="0.170"/>
+      <inertia ixx="1.8121e-4" iyy="2.2311e-4" izz="7.8614e-5" ixy="0" ixz="-8.0167e-5" iyz="0"/></inertial>
+  </link>
+
+  <joint name="knee_left" type="revolute">
+    <parent link="thigh_left"/><child link="shin_left"/>
+    <origin xyz="-0.058 0 -0.106" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-1.75" upper="0.35" effort="2.9" velocity="4.0"/>
+    <dynamics damping="0.08" friction="0.03"/>
+  </joint>
+  <link name="shin_left">
+    <visual>
+      <!-- FIX: pitch -0.4636 -> -0.4619 = -atan2(0.058, 0.1165) exactly.
+           -0.4636 is atan(0.5), a 1:2 approximation of the real 58:116.5. -->
+      <origin xyz="0.029 0 -0.05825" rpy="0 -0.4619 0"/>
+      <geometry><box size="0.034 0.036 0.1301"/></geometry>
+      <material name="aluminium"/>
+    </visual>
+    <collision>
+      <origin xyz="0.029 0 -0.05825" rpy="0 -0.4619 0"/>
+      <geometry><box size="0.034 0.036 0.1301"/></geometry>
+    </collision>
+    <!-- FIX: as for the thigh — rotated into the link frame at -0.4619 rad. -->
+    <inertial><origin xyz="0.029 0 -0.05825"/><mass value="0.190"/>
+      <inertia ixx="2.3893e-4" iyy="2.8630e-4" izz="8.8410e-5" ixy="0" ixz="9.9605e-5" iyz="0"/></inertial>
+  </link>
+
+  <!-- Drive: a NEMA 17 stepper (4.2 kg.cm, 1.4 A) on a 3:1 GT2 belt to the
+       wheel axle, open loop. effort is the usable torque AT THE WHEEL at low
+       speed (0.41 N.m holding x 3, derated for pull-out); above ~8.7 rad/s of
+       wheel speed (250 rpm at the motor) it falls off roughly as 1/speed, which
+       the sandbox models. velocity is the step-rate ceiling: 20 rad/s at the
+       wheel = 570 rpm at the motor, where little torque is left. See
+       ../docs/03-hardware.md. -->
+  <joint name="wheel_left" type="continuous">
+    <parent link="shin_left"/><child link="wheel_left_link"/>
+    <!-- the wheel hangs outboard of the shin plates on a 5 mm dead axle:
+         pulley between the plates, 12 mm hex adapter outside, tyre centre
+         35 mm out from the leg plane (306 mm track). -->
+    <origin xyz="0.058 0.035 -0.1165" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit effort="0.9" velocity="20"/>
+    <dynamics damping="0.02" friction="0.01"/>
+  </joint>
+  <!-- Drive motor: NEMA 17, 42 x 42 x 40 mm, bolted to the inner face of the
+       inner shin plate at the KNEE end, 32 mm down the shin from the knee
+       pivot, with its shaft through the plate; the 20T pulley sits between
+       the shin plates and a 280 mm GT2 belt runs the 98 mm down the shin to
+       the 60T pulley on the axle. Nothing but the axle sits beside the wheel
+       (the Beni look); the body hangs inboard of the leg, tucked under the
+       hip, clear of the hip servo over the whole ±60° hip range and 5 mm
+       outside the chassis side. 0.280 kg each is the catalogue mass. -->
+  <link name="motor_left_link">
+    <visual>
+      <geometry><box size="0.042 0.040 0.042"/></geometry>
+      <material name="dark"/>
+    </visual>
+    <collision>
+      <geometry><box size="0.042 0.040 0.042"/></geometry>
+    </collision>
+    <inertial><mass value="0.280"/>
+      <inertia ixx="7.8493e-5" iyy="8.2320e-5" izz="7.8493e-5" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <joint name="motor_left_mount" type="fixed">
+    <parent link="shin_left"/><child link="motor_left_link"/>
+    <origin xyz="0.0143 -0.044 -0.0286" rpy="0 0 0"/>
+  </joint>
+
+  <link name="wheel_left_link">
+    <!-- 1/10-scale RC monster-truck wheel: 130 mm dia, 60 mm wide, foam-filled
+         rubber tyre on a 12 mm hex. 0.065 m is the rolling radius the whole
+         chain closes on (check-urdf enforces it); mass is the listing's, weigh it.
+         Axis is y (the cylinder is rolled 90 deg about x), so iyy = mr^2/2. -->
+    <visual>
+      <origin rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.065" length="0.060"/></geometry>
+      <material name="dark"/>
+    </visual>
+    <collision>
+      <origin rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.065" length="0.060"/></geometry>
+    </collision>
+    <inertial><mass value="0.200"/>
+      <inertia ixx="2.7125e-4" iyy="4.2250e-4" izz="2.7125e-4" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+
+  <!-- == right leg (mirror in y) == -->
+  <joint name="hip_right" type="revolute">
+    <parent link="base_link"/><child link="thigh_right"/>
+    <origin xyz="0 -0.118 -0.094" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-1.05" upper="1.05" effort="2.9" velocity="4.0"/>
+    <dynamics damping="0.08" friction="0.03"/>
+  </joint>
+  <link name="thigh_right">
+    <visual>
+      <origin xyz="-0.029 0 -0.053" rpy="0 0.5007 0"/>
+      <geometry><box size="0.034 0.036 0.1208"/></geometry>
+      <material name="aluminium"/>
+    </visual>
+    <collision>
+      <origin xyz="-0.029 0 -0.053" rpy="0 0.5007 0"/>
+      <geometry><box size="0.034 0.036 0.1208"/></geometry>
+    </collision>
+    <!-- FIX: the tensor was written for an UPRIGHT rod, but the segment is
+         drawn at 0.5007 rad. Rotating a uniform box into the link frame moves
+         izz up by 2x and introduces an ixz cross term the original omitted
+         entirely — the largest single error in it. -->
+    <inertial><origin xyz="-0.029 0 -0.053"/><mass value="0.170"/>
+      <inertia ixx="1.8121e-4" iyy="2.2311e-4" izz="7.8614e-5" ixy="0" ixz="-8.0167e-5" iyz="0"/></inertial>
+  </link>
+
+  <joint name="knee_right" type="revolute">
+    <parent link="thigh_right"/><child link="shin_right"/>
+    <origin xyz="-0.058 0 -0.106" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-1.75" upper="0.35" effort="2.9" velocity="4.0"/>
+    <dynamics damping="0.08" friction="0.03"/>
+  </joint>
+  <link name="shin_right">
+    <visual>
+      <origin xyz="0.029 0 -0.05825" rpy="0 -0.4619 0"/>
+      <geometry><box size="0.034 0.036 0.1301"/></geometry>
+      <material name="aluminium"/>
+    </visual>
+    <collision>
+      <origin xyz="0.029 0 -0.05825" rpy="0 -0.4619 0"/>
+      <geometry><box size="0.034 0.036 0.1301"/></geometry>
+    </collision>
+    <!-- FIX: as for the thigh — rotated into the link frame at -0.4619 rad. -->
+    <inertial><origin xyz="0.029 0 -0.05825"/><mass value="0.190"/>
+      <inertia ixx="2.3893e-4" iyy="2.8630e-4" izz="8.8410e-5" ixy="0" ixz="9.9605e-5" iyz="0"/></inertial>
+  </link>
+
+  <!-- Drive: a NEMA 17 stepper (4.2 kg.cm, 1.4 A) on a 3:1 GT2 belt to the
+       wheel axle, open loop. effort is the usable torque AT THE WHEEL at low
+       speed (0.41 N.m holding x 3, derated for pull-out); above ~8.7 rad/s of
+       wheel speed (250 rpm at the motor) it falls off roughly as 1/speed, which
+       the sandbox models. velocity is the step-rate ceiling: 20 rad/s at the
+       wheel = 570 rpm at the motor, where little torque is left. See
+       ../docs/03-hardware.md. -->
+  <joint name="wheel_right" type="continuous">
+    <parent link="shin_right"/><child link="wheel_right_link"/>
+    <!-- the wheel hangs outboard of the shin plates on a 5 mm dead axle:
+         pulley between the plates, 12 mm hex adapter outside, tyre centre
+         35 mm out from the leg plane (306 mm track). -->
+    <origin xyz="0.058 -0.035 -0.1165" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit effort="0.9" velocity="20"/>
+    <dynamics damping="0.02" friction="0.01"/>
+  </joint>
+  <!-- Drive motor: NEMA 17 on the inner shin plate, mirrored — see the left leg. -->
+  <link name="motor_right_link">
+    <visual>
+      <geometry><box size="0.042 0.040 0.042"/></geometry>
+      <material name="dark"/>
+    </visual>
+    <collision>
+      <geometry><box size="0.042 0.040 0.042"/></geometry>
+    </collision>
+    <inertial><mass value="0.280"/>
+      <inertia ixx="7.8493e-5" iyy="8.2320e-5" izz="7.8493e-5" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <joint name="motor_right_mount" type="fixed">
+    <parent link="shin_right"/><child link="motor_right_link"/>
+    <origin xyz="0.0143 0.044 -0.0286" rpy="0 0 0"/>
+  </joint>
+
+  <link name="wheel_right_link">
+    <!-- 1/10-scale RC monster-truck wheel: 130 mm dia, 60 mm wide, foam-filled
+         rubber tyre on a 12 mm hex. 0.065 m is the rolling radius the whole
+         chain closes on (check-urdf enforces it); mass is the listing's, weigh it.
+         Axis is y (the cylinder is rolled 90 deg about x), so iyy = mr^2/2. -->
+    <visual>
+      <origin rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.065" length="0.060"/></geometry>
+      <material name="dark"/>
+    </visual>
+    <collision>
+      <origin rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.065" length="0.060"/></geometry>
+    </collision>
+    <inertial><mass value="0.200"/>
+      <inertia ixx="2.7125e-4" iyy="4.2250e-4" izz="2.7125e-4" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+
+  <!-- FIX: tire friction was an SDF <surface><friction><ode> block nested
+       inside <collision>, which URDF parsers silently drop. Gazebo reads it
+       from a <gazebo reference> block instead. Soft RC rubber on a hard floor:
+       keep the imported design's figures until measured. -->
+  <gazebo reference="wheel_left_link">
+    <mu1>1.2</mu1><mu2>1.0</mu2>
+  </gazebo>
+  <gazebo reference="wheel_right_link">
+    <mu1>1.2</mu1><mu2>1.0</mu2>
+  </gazebo>
+
+  <!-- Knee return springs. Beni (Mondo Robotics' wheel-legged camera robot,
+       whose model is published) carries a passive spring across each knee so
+       the motor pays for motion, not for holding the crouch. Here the load is
+       worse than there: the knee holds 1.3 N.m standing and 2.3-2.6 N.m in a
+       crouch, against a 2.9 N.m servo. One extension spring per knee, modelled
+       as tau = k (ref - theta): 0.75 N.m/rad about a reference 1.73 rad past
+       the knee's upper limit, i.e. a preloaded spring. It cancels the static
+       load to within 0.3 N.m over the whole knee range. Gazebo's per-joint
+       tags; the sandbox and the training env read the same numbers.
+       See ../docs/03-hardware.md. -->
+  <gazebo reference="knee_left">
+    <springStiffness>0.75</springStiffness><springReference>1.73</springReference>
+  </gazebo>
+  <gazebo reference="knee_right">
+    <springStiffness>0.75</springStiffness><springReference>1.73</springReference>
+  </gazebo>
+
+</robot>

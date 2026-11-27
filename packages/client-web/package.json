@@ -1,0 +1,46 @@
+{
+  "name": "@laika/client-web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Laika's browser client: one chat pane in React + Vite, served at the origin root.",
+  "license": "MIT",
+  "author": "Felipe Lima",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/flplima/laika.git",
+    "directory": "packages/client-web"
+  },
+  "type": "module",
+  "//": "The browser chat client. The XState app actor decides, Effect does the I/O, React renders the shared chat view (the one the iOS app draws natively), with 100% parity with the iOS client and zero embedded server monitoring. Styles are hand-written CSS over the shared custom properties in @laika/client/design/tokens.css — no Tailwind, no PostCSS.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "lint": "eslint --config ../../eslint.config.mjs src/",
+    "format": "prettier --write ."
+  },
+  "dependencies": {
+    "@laika/client": "*",
+    "@laika/shared": "*",
+    "@xstate/effect": "1.0.0-beta.2",
+    "effect": "4.1.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "xstate": "6.0.0-beta.3"
+  },
+  "devDependencies": {
+    "@testing-library/dom": "^10.4.0",
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/user-event": "^14.6.3",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "5.2.0",
+    "fast-check": "4.9.0",
+    "jsdom": "^27.4.0",
+    "prettier": "^3.6.2",
+    "typescript": "^5.9.3",
+    "vite": "^6.0.7",
+    "vitest": "^3.2.7"
+  }
+}

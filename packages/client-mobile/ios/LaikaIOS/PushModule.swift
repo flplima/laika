@@ -1,0 +1,67 @@
+import Foundation
+#if canImport(UIKit)
+import UIKit
+#endif
+import UserNotifications
+
+/// Hands APNs device tokens from the AppDelegate callbacks to whoever is
+/// waiting on them (`ios.push.ts`). Registration is async and the
+/// callback lands on the AppDelegate, so this box bridges the two: waiters
+/// registered before the token arrives are resolved when it does; the result
+/// is cached for later callers (tokens are stable within a launch).
+final class PushTokenBox {
+    static let shared = PushTokenBox()
+    private let queue = DispatchQueue(label: "app.push.token")
+    private var result: Result<String, Error>?
+    private var waiters: [(Result<String, Error>) -> Void] = []
+
+    func whenResolved(_ callback: @escaping (Result<String, Error>) -> Void) {
+        queue.async {
+            if let result = self.result {
+                callback(result)
+            } else {
+                self.waiters.append(callback)
+            }
+        }
+    }
+
+    func resolve(_ newResult: Result<String, Error>) {
+        queue.async {
+            self.result = newResult
+            let pending = self.waiters
+            self.waiters = []
+            pending.forEach { $0(newResult) }
+        }
+    }
+
+    static func registerForPush(_ callback: @escaping ([String: Any]) -> Void) {
+        #if targetEnvironment(simulator) || os(macOS)
+        callback(["granted": false, "error": "Unsupported platform"])
+        return
+        #else
+        UNUserNotificationCenter.current().requestAuthorization(
+            options: [.alert, .badge, .sound]
+        ) { granted, error in
+            if let error = error {
+                callback(["granted": false, "error": error.localizedDescription])
+                return
+            }
+            guard granted else {
+                callback(["granted": false])
+                return
+            }
+            DispatchQueue.main.async {
+                UIApplication.shared.registerForRemoteNotifications()
+            }
+            PushTokenBox.shared.whenResolved { result in
+                switch result {
+                case .success(let token):
+                    callback(["granted": true, "deviceToken": token])
+                case .failure(let err):
+                    callback(["granted": true, "error": err.localizedDescription])
+                }
+            }
+        }
+        #endif
+    }
+}

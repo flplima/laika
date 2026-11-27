@@ -1,0 +1,160 @@
+# 06 · Roadmap
+
+What stands between a URDF that balances in Rapier and a robot that balances on
+a floor. Ordered by what blocks what.
+
+## Decided
+
+The parts list is the design. Everything below is in
+[`03-hardware.md`](03-hardware.md) with the reasoning; the shopping list
+mirrors it line for line.
+
+| Question | Decision | In the model as |
+|---|---|---|
+| **Drive** | 2 × NEMA 17, 3:1 GT2 belt, A4988 on a CNC Shield V3, 20 V, open loop | `motor_*_link` on the shin; `<limit effort="0.9" velocity="20"/>` plus the torque curve in the sandbox |
+| **Wheels** | 130 mm RC monster-truck on a 5 mm dead axle, 350 mm track | r = 0.065, `base_link` at 0.3815 |
+| **Servos** | five of one 35 kg·cm part, 6 V, no feedback | `effort="2.9"` everywhere |
+| **IMU** | MPU-6050 on the chassis floor, polled | `imu_link` |
+| **Power** | bank port 1 → 20 V → steppers + one 6 V/20 A converter; port 2 → mini PC; USB-A → phone | the anatomy inspector's power edges |
+| **Structure** | 14 plates of 3 mm aluminium, laser cut; servo bracket kits for the pivots | the plate list in `03-hardware.md` |
+| **Knee springs** | one preloaded extension spring per knee, carrying the static load | the Gazebo spring tags in the URDF |
+| **Controller** | the PID cascade on the Arduino first; a trained policy (`ml/`) as the second controller once the body exists | both in the sandbox, switchable |
+| **Brain OS** | Linux on the mini PC stick | done |
+
+## Before ordering
+
+- **Check the mini PC's adapter label.** 5 V means a plain USB-C cable from
+  the bank; 12 V means a second ZY12PDN. Either is fine; one is on the list and
+  the other is not.
+- **Confirm the 6 V converter accepts 20 V in.** The "12 V / 24 V" listings
+  usually take 9–36 V. Read the range before buying.
+
+## Still to verify on the bench
+
+- **Weigh the power bank.** A real 222 Wh pack is ≥ 1.3 kg. Lighter means the
+  capacity is overstated and the runtime halves. Total mass drives every torque
+  number, and the drive has 2× margin, not 3×.
+- **Weigh the steppers, the wheels and the mini PC.** All three are catalogue
+  or listing figures in the URDF.
+- **Thermals in the head.** A passively-cooled 10 W part in a closed box with
+  the phone. Vents real, temperature measured under load, before the enclosure
+  is final.
+- **The servo rail under stall**, and the bank's behaviour when the robot
+  brakes hard: a PD bank that sees reverse current trips. Two 2200 µF on each
+  rail first; a Schottky in series on the 20 V line if it still resets.
+- **Multi-port power sharing.** With the mini PC on port 2 the robot bus may
+  get 65 W, not 100. Measure what the bank actually delivers with both in use.
+
+## The one gap left open: the DXF
+
+The plate dimensions are in [`03-hardware.md`](03-hardware.md) and the pivot
+distances in the URDF, but the cut file does not exist yet, because its hole
+patterns depend on parts that have to be measured in hand: the servo bracket
+kit, the servo horn disc, the hex adapter. Order the brackets and one servo
+first, measure, then draw the DXF (a parametric generator beside
+`tools/check-urdf.mjs` that reads the URDF for the pivot distances is the
+natural shape), then order the plates.
+
+## Firmware — what the sandbox now says it must do
+
+1. **Ramp the step rate; never jump it.** The sandbox's "step-rate chase" of
+   1.0 N·m per rad/s is a ~10 ms chase toward the commanded wheel speed; the
+   stiff alternative falls off a 2 N·s shove. The ISR gets a *target* rate and
+   slews toward it.
+2. **Timer ISR, 1/8 microstepping**, up to ~19 kHz of step pulses for both
+   motors. Port B-Robot's; do not start from `AccelStepper`.
+3. **Poll the DMP.** D2/D3 belong to the shield. 100 Hz FIFO reads for the P
+   term, raw gyro at ~500 Hz for the D term.
+4. **Odometry = step count + pitch rate + commanded leg rates**, exactly as
+   `control.js` does it. There is no encoder to cross-check against; treat the
+   count as wrong after any stall.
+5. **Laika commands velocity and posture over USB serial. It never closes the
+   balance loop.**
+6. **Slew the ride-height command** at ~0.12 m/s. A step in height is a step
+   in where the axle sits under the body, and the balance loop reads it as a
+   shove — in the sandbox it is the difference between crouching to 0.24 m
+   and falling.
+7. **Let the hips carry the trim.** A slow integrator moves the axle under the
+   centre of mass (0.3 rad of hip per rad·second of held lean) so the chassis
+   sits level; without it the body rides 5° nose-down standing and 10°
+   crouched, and the crouched robot falls to a 2 N·s shove it otherwise
+   shrugs off.
+8. **Keep the loop under 10 ms of latency.** With the gains above, the
+   sandbox stands through 50 ms but loses a step of shove margin (4 → 3 N·s)
+   from 10 ms up, and the cold start — balancing while crouching from the
+   zero pose — fails past 25 ms. The IMU's 100 Hz sample interval is already
+   10 ms; nothing else may be added between it and the step generator.
+
+## Still open — the hardest one is unchanged
+
+**The estimator, not the controller.** The DMP retires most of this risk, not
+all of it. The sandbox reads perfect, instantaneous pitch; the hardware gets a
+noisy accelerometer sitting on a floor that two steppers are vibrating, a gyro
+that drifts, and a fusion filter whose lag goes straight into a loop with a
+160 ms fall time. Foam tape under the GY-521 and 1/8 microstepping first; a
+TMC2209 in each socket if the accelerometer is still unusable. Budget more
+effort here than for the balance gains.
+
+**Lost steps are silent.** The sandbox reports where it *would* have lost them
+(the 8° ramp: 46 % of the climb; the 5 N·s shove: the fall). On hardware the
+first symptom is the station-keeping loop confidently holding the wrong spot.
+A TMC2209's StallGuard is the cheap detector when it becomes a problem.
+
+## Next — capability the design implies but does not yet have
+
+### Use the legs
+
+The legs are passive: the controller servos them to a commanded ride height and
+nothing else. That is why the robot falls at a 30 mm step — half a wheel radius
+now — as a rigid body. Worth trying, in order:
+
+- **Done: the knee spring and the low stance.** The spring carries the static
+  load (Beni's and Ascento's trick); the 0.30 m stance lowers the centre of
+  mass and shortens the pendulum. The sandbox now rolls over the 30, 50 and
+  70 mm steps at 0.3 m/s where it used to fall at 30 — not through any
+  active leg control, through geometry and compliance alone.
+- **Independent left/right height** for a level body on a cambered surface.
+  The trained policy has the two hips and two knees as separate actions, so
+  it is free to learn this; the cascade commands both legs together.
+- **The trained policy.** `ml/` trains one on a Modal GPU from the same URDF
+  and exports it into the sandbox. It sees only what the robot can measure,
+  under 10–40 ms of randomised latency and pushes. Until it is better than
+  the cascade on the sandbox's own tests it stays the second controller.
+
+### Roll is unsolved and probably unsolvable as drawn
+
+Every joint axis is `y`. The wider track bought lateral robustness past 5 N·s
+in the sandbox, but a hard sideways push is still unrecoverable by actuation.
+Third contact point, hip roll, or a designed-for fall: a design decision, not a
+task.
+
+### Self-collision
+
+The thigh and shin carry `<collision>` now, but the knee range still allows the
+fold to 0.213 m, which would put the stepper into the thigh plates. Tighten the
+limit against the physical linkage, not the drawing.
+
+## Later — integrating with Laika
+
+The mini PC in the head is where Laika runs. The natural seam is the one the
+codebase already has: the robot is a **client**, and its sensors and actuators
+are events on the existing log.
+
+- The body publishes telemetry (pitch, step-count odometry, stall share,
+  battery) as events; `packages/shared/events.ts` is where their types go.
+- Motion intent arrives as events the Arduino consumes over serial. The balance
+  loop stays on the Arduino at 100 Hz+, deterministically.
+- The phone is already the face: a robot face is another view of the same
+  state machine in `packages/client-mobile`.
+- `camera_link` is the vision sensor; `camera_optical_frame` is there for
+  anything ROS-shaped.
+
+None of this is designed yet.
+
+## Not planned
+
+- **ROS.** Nothing here needs it. The URDF is a good interchange format on its
+  own, and `tools/check-urdf.mjs` validates it with no ROS installed.
+- **Servo position feedback.** Forty minutes and four solder joints when
+  station keeping needs it; not before.
+- **A high-fidelity simulator.** The sandbox is for design review.

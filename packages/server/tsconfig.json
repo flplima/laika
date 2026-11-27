@@ -1,0 +1,56 @@
+{
+  // TypeScript compiler preserves class and function names by default (no minification)
+  // This ensures better logging and debugging in production
+  "compilerOptions": {
+    // Effect v4 is ESM-only with subpath `exports`, which node10 resolution
+    // cannot read. `nodenext` reads them AND — since TypeScript 5.8 — allows a
+    // CommonJS file to import an ESM-only package, emitting a `require()` that
+    // Node 22.12+ resolves through require(esm). This package stays CommonJS:
+    // there is no "type": "module", so relative imports keep working without
+    // file extensions and none of the ~500 import sites had to change.
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    // No .d.ts: nothing imports @laika/server as a library (the deploy bundle
+    // runs the emitted .js), and the state machines' inferred types name
+    // @xstate/effect brand symbols that package does not export, which
+    // declaration emit cannot write.
+    "declaration": false,
+    "removeComments": true,
+    "emitDecoratorMetadata": true,
+    "experimentalDecorators": true,
+    "allowSyntheticDefaultImports": true,
+    "target": "ES2023",
+    "types": ["node", "vitest/globals"],
+    "sourceMap": true,
+    "outDir": "./dist",
+    "baseUrl": "./",
+    "incremental": true,
+    "skipLibCheck": true,
+    "strictNullChecks": true,
+    "forceConsistentCasingInFileNames": true,
+    "noImplicitAny": false,
+    "strictBindCallApply": false,
+    "noFallthroughCasesInSwitch": false,
+    "paths": {
+      // node_modules is hoisted to the monorepo root by npm workspaces; the
+      // local path is a fallback for when npm nests a copy under this package.
+      "@modelcontextprotocol/sdk/*": [
+        "./node_modules/@modelcontextprotocol/sdk/dist/cjs/*",
+        "../../node_modules/@modelcontextprotocol/sdk/dist/cjs/*"
+      ],
+      // Mapped to the sibling `packages/shared` source (not its node_modules symlink)
+      // on purpose: it makes @laika/shared part of this tsc program, so `npm
+      // run build` emits it to dist/shared for the deploy bundle. See bin/build.
+      "@laika/shared/events": ["../shared/events.ts"],
+      "@laika/shared/*": ["../shared/*"],
+      "@server/*": ["./*"],
+      "laika/skills": ["./plugins/index.ts"],
+      "laika/plugins": ["./plugins/index.ts"],
+      "laika/events": ["../shared/events.ts"]
+    }
+  },
+  "exclude": [
+    "node_modules",
+    "dist"
+  ]
+}

@@ -1,0 +1,404 @@
+// Integration tests over the SAME scenarios the web Storybook renders.
+//
+// Real <App/>, real state machine, real client-core — only the platform seam is
+// faked (in-memory store, scripted SSE, stubbed fetch), by the very module the
+// stories use. That shared harness is the point: a scenario you can eyeball in
+// Storybook is the one asserted here, so a story can't drift away from tested
+// behaviour.
+//
+// The fixtures live in @laika/client/client-core/scenarios and are the same
+// ones packages/mobile-app/src/__tests__/scenarios.test.tsx runs. Where the
+// assertions differ, the difference is real and called out in a comment — the
+// two clients share a state machine, not a UI.
+import { afterEach, describe, expect, test } from "vitest";
+import { screen, waitFor, within } from "@testing-library/dom";
+import userEvent from "@testing-library/user-event";
+
+import {
+  SCENARIOS_BY_ID,
+  scenarioId,
+  wireMessage,
+} from "@laika/client/client-core/scenarios";
+import { mountWebApp } from "@/web.app";
+import { mountScenario, type ScenarioHandle } from "@/testing/mount-scenario";
+
+let handle: ScenarioHandle | null = null;
+
+const boot = async (id: string) => {
+  handle = await mountScenario(SCENARIOS_BY_ID[id]!);
+  const view = mountWebApp();
+  return view.container;
+};
+
+afterEach(() => {
+  handle?.restore();
+  handle = null;
+});
+
+const composer = () => screen.getByPlaceholderText("Type a message...");
+
+describe("full-app scenarios", () => {
+  test("empty: boots to a usable composer and asks the server for everything", async () => {
+    await boot("empty");
+
+    expect(
+      screen.getByText("Nothing here yet. Say something."),
+    ).toBeInTheDocument();
+    expect(composer()).toBeEnabled();
+    // Nothing is sent just to open the app.
+    expect(handle!.posted).toHaveLength(0);
+
+    await waitFor(() => expect(handle!.openedUrls.length).toBe(1));
+    const url = new URL(handle!.openedUrls[0]!);
+    // The web client keeps messages in memory and reports a null cursor, so a
+    // cold start MUST be a full replay. A `since` here would mean the client
+    // asked only for what it missed while holding no history — an empty chat.
+    expect(url.searchParams.get("since")).toBeNull();
+    expect(url.searchParams.get("clientId")).toBe("web_scenario_client");
+  });
+
+  test("conversation: existing history renders without touching the network", async () => {
+    await boot("conversation");
+
+    expect(
+      await screen.findByText(/what is the weather in rio\?/i),
+    ).toBeInTheDocument();
+    expect(await screen.findByText(/and tomorrow\?/i)).toBeInTheDocument();
+    expect(
+      screen.queryByText("Nothing here yet. Say something."),
+    ).not.toBeInTheDocument();
+
+    // Rendering history POSTs nothing — easy to regress by fetching on mount.
+    expect(handle!.posted).toHaveLength(0);
+  });
+
+  test("conversation: markdown in a reply IS rendered by the web client", async () => {
+    const container = await boot("conversation");
+
+    await screen.findByText(/and tomorrow\?/i);
+    // This assertion used to be inverted, pinning the gap where only the iOS
+    // client rendered markdown. Both clients now parse with the SAME parser
+    // (@laika/client/client-core/markdown) and differ only in the renderer, so
+    // the fixture's `**28°C**` is bold here too and the asterisks are gone.
+    expect(container.textContent).not.toContain("**28°C**");
+    const bold = container.querySelector("strong");
+    expect(bold).not.toBeNull();
+    expect(bold!.textContent).toContain("28°C");
+  });
+
+  test("conversation: a user's own message is shown verbatim, not parsed", async () => {
+    // The counterpart to the test above, and the reason Bubble branches on role
+    // rather than always parsing: what you typed should render as you typed it.
+    // Underscores and asterisks in a question are punctuation, not formatting.
+    const container = await boot("conversation");
+
+    await screen.findByText(/and tomorrow\?/i);
+    const composer = screen.getByPlaceholderText("Type a message...");
+    await userEvent.type(composer, "why does **this** stay literal?");
+    await userEvent.keyboard("{Enter}");
+
+    await screen.findByText(/why does \*\*this\*\* stay literal\?/);
+    expect(container.textContent).toContain("**this**");
+  });
+
+  test("conversation: history in the store is what the stream resumes from", async () => {
+    await boot("conversation");
+
+    await waitFor(() => expect(handle!.openedUrls.length).toBe(1));
+    const url = new URL(handle!.openedUrls[0]!);
+    // Unlike the iOS client there is no persisted cursor here; the `since` can
+    // only ever come from what is already in the local store this session.
+    // The seeded history is 4 messages, so it is the 4th id.
+    expect(url.searchParams.get("since")).toBe(scenarioId(4));
+  });
+
+  test("thinking: a ThinkingEvent surfaces the indicator", async () => {
+    await boot("thinking");
+
+    expect(await screen.findByText("Reading your calendar…")).toBeVisible();
+  });
+
+  test("thread-running: a running agent thread shows a card, and ✕ asks the server to stop it", async () => {
+    const user = userEvent.setup();
+    await boot("thread-running");
+
+    expect(await screen.findByText("🧵 Compare NAS options")).toBeVisible();
+    expect(screen.getByText("1 step · find_skills")).toBeVisible();
+
+    await user.click(
+      screen.getByRole("button", { name: 'Stop "Compare NAS options"' }),
+    );
+    await waitFor(() =>
+      expect(
+        handle!.posted.some(
+          (e) =>
+            e.type === "ThreadCancelRequestedEvent" &&
+            (e.data as { threadId?: string }).threadId === scenarioId(10),
+        ),
+      ).toBe(true),
+    );
+    // Stopping shows at once; the ✕ is gone so it can't be pressed twice.
+    expect(await screen.findByText("stopping… · find_skills")).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: 'Stop "Compare NAS options"' }),
+    ).toBeNull();
+  });
+
+  test("thread-running: tapping a thread card lists its steps, and tapping again hides them", async () => {
+    const user = userEvent.setup();
+    await boot("thread-running");
+
+    const toggle = await screen.findByRole("button", {
+      name: "🧵 Compare NAS options · 1 step · find_skills",
+    });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("1. find_skills ✓")).toBeNull();
+
+    await user.click(toggle);
+    expect(await screen.findByText("1. find_skills ✓")).toBeVisible();
+
+    await user.click(
+      screen.getByRole("button", {
+        name: "🧵 Compare NAS options · 1 step · find_skills",
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText("1. find_skills ✓")).toBeNull(),
+    );
+  });
+
+  test("threads-stacked: cards pile up with the newest in front, and the pill fans them out", async () => {
+    const user = userEvent.setup();
+    const container = await boot("threads-stacked");
+
+    const more = await screen.findByRole("button", { name: "+2 more" });
+    // Piled up: only the newest card is reachable; the two behind it peek out.
+    expect(
+      screen.getByRole("button", { name: /^🧵 Plan the robot BOM/ }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: /^🧵 Compare NAS options/ }),
+    ).toBeNull();
+    const items = container.querySelectorAll(".thread-stack__item");
+    expect([...items].map((i) => i.className)).toEqual([
+      "thread-stack__item thread-stack__item--depth-0",
+      "thread-stack__item thread-stack__item--depth-1",
+      "thread-stack__item thread-stack__item--depth-2",
+    ]);
+    // Pinned outside the scroller, so scrolling the transcript doesn't move it.
+    expect(container.querySelector(".chat__scroll .thread-stack")).toBeNull();
+
+    await user.click(more);
+    expect(
+      await screen.findByRole("button", { name: /^🧵 Compare NAS options/ }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: /^🧵 Read my Ágora notes/ }),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Show less" })).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Show less" }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: /^🧵 Compare NAS options/ }),
+      ).toBeNull(),
+    );
+  });
+
+  test("round-trip: typing in the composer POSTs the wire event and the reply lands", async () => {
+    const user = userEvent.setup();
+    const container = await boot("round-trip");
+
+    await waitFor(() => expect(handle!.isStreamOpen()).toBe(true));
+
+    // Drive the real composer, not the machine: Enter-sends is the web client's
+    // own behaviour and nothing else covers it.
+    await user.click(composer());
+    await user.keyboard("what is the weather in rio?{Enter}");
+
+    // The draft is cleared on submit, and the message shows immediately as a
+    // pending bubble rather than waiting for the server to echo it.
+    await waitFor(() => expect(composer()).toHaveValue(""));
+    expect(screen.getByText("what is the weather in rio?")).toBeInTheDocument();
+
+    await waitFor(() => expect(handle!.posted.length).toBe(1));
+    const posted = handle!.posted[0]!;
+    expect(posted.type).toBe("MessageCreatedEvent");
+    expect(posted.source).toBe("client");
+    expect((posted.data as { content: string }).content).toBe(
+      "what is the weather in rio?",
+    );
+
+    // The scenario echoes the event, pulses a thinking status, replies, then
+    // clears the status.
+    await waitFor(() => expect(container.textContent).toContain("28°C"), {
+      timeout: 6000,
+    });
+
+    // Ordering matters and is easy to get wrong: the reply must sort AFTER the
+    // message it answers. Baked-in fixture ids sort before a live uuidv7 and
+    // render the conversation inside out.
+    const text = container.textContent!;
+    expect(text.indexOf("28°C")).toBeGreaterThan(
+      text.indexOf("what is the weather in rio?"),
+    );
+
+    // The echo is folded into the pending bubble instead of being appended
+    // beside it — one message on screen, not two.
+    expect(screen.getAllByText("what is the weather in rio?")).toHaveLength(1);
+
+    // And the status clears once the reply lands, rather than sticking forever.
+    await waitFor(
+      () =>
+        expect(container.textContent).not.toContain("Checking the forecast…"),
+      { timeout: 6000 },
+    );
+  });
+
+  test("round-trip: shift+enter breaks the line instead of sending", async () => {
+    const user = userEvent.setup();
+    await boot("round-trip");
+    await waitFor(() => expect(handle!.isStreamOpen()).toBe(true));
+
+    await user.click(composer());
+    await user.keyboard("first{Shift>}{Enter}{/Shift}second");
+
+    expect(composer()).toHaveValue("first\nsecond");
+    expect(handle!.posted).toHaveLength(0);
+  });
+
+  test("an empty or whitespace-only draft cannot be sent", async () => {
+    const user = userEvent.setup();
+    await boot("empty");
+    await waitFor(() => expect(handle!.isStreamOpen()).toBe(true));
+
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+
+    await user.click(composer());
+    await user.keyboard("   {Enter}");
+
+    expect(handle!.posted).toHaveLength(0);
+  });
+
+  test("stream-down: history still renders and nothing throws when SSE fails", async () => {
+    await boot("stream-down");
+
+    expect(await screen.findByText(/are you there\?/i)).toBeInTheDocument();
+    expect(await screen.findByText(/always/i)).toBeInTheDocument();
+
+    // It tried, and the failure didn't take the app down with it.
+    await waitFor(() => expect(handle!.openedUrls.length).toBe(1));
+    expect(handle!.isStreamOpen()).toBe(false);
+    expect(composer()).toBeEnabled();
+  });
+
+  test("catching-up: the backlog is announced as progress, then fully rendered", async () => {
+    const container = await boot("catching-up");
+
+    // A progress line while the server replays. Note the difference from the
+    // iOS client, which also holds the message list back: this one paints each
+    // message as it lands and only adds the counter. Same machine, different
+    // choice of UI — assert what this client actually does.
+    await waitFor(() => expect(container.textContent).toContain("catching up"));
+
+    await waitFor(
+      () => expect(container.textContent).not.toContain("catching up"),
+      { timeout: 8000 },
+    );
+    // The whole backlog arrived, not just the head of it.
+    expect(await screen.findByText("backlog message 120")).toBeInTheDocument();
+  });
+
+  test("pending-question: action buttons render and the composer yields to them", async () => {
+    await boot("pending-question");
+
+    expect(
+      await screen.findByText("Your alarm is going off. Stop it or snooze?"),
+    ).toBeInTheDocument();
+    // With the shared view (`viewChat`), the web client shares the same
+    // declarative questionOptionsBar as iOS Native.
+    expect(
+      await screen.findByRole("button", { name: "stop" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "snooze" })).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText("Type a message...")).toBeNull();
+  });
+
+  test("duplicate server frames are folded, not rendered twice", async () => {
+    await boot("empty");
+    await waitFor(() => expect(handle!.isStreamOpen()).toBe(true));
+
+    // The real stream replays on reconnect, so the same event can legitimately
+    // arrive more than once; the client must de-dupe by id.
+    const dup = wireMessage(90, {
+      content: "exactly once please",
+      role: "assistant",
+    });
+    handle!.push(dup);
+    handle!.push(dup);
+
+    await waitFor(() =>
+      expect(screen.getAllByText("exactly once please")).toHaveLength(1),
+    );
+  });
+
+  test("user and assistant messages land on opposite sides", async () => {
+    const container = await boot("conversation");
+
+    // `closest(".bubble")` rather than reading className off the matched node:
+    // a user message's text sits directly on the bubble, but an assistant reply
+    // is markdown, so the match is the <p class="md-para"> inside it. Asking
+    // for the enclosing bubble is what the assertion actually means, and it
+    // holds for both shapes.
+    const fromUser = await screen.findByText(/what is the weather in rio\?/i);
+    expect(fromUser.closest(".bubble")?.className).toContain("bubble--mine");
+
+    const fromAssistant = within(container).getByText(/Tomorrow looks similar/);
+    expect(fromAssistant.closest(".bubble")?.className).toContain(
+      "bubble--theirs",
+    );
+  });
+
+  test("attachments: tapping a markdown attachment chip opens the modal sheet and renders markdown", async () => {
+    const user = userEvent.setup();
+    const container = await boot("attachments");
+
+    const chip = await screen.findByRole("button", {
+      name: /review-tmuxy\.md/i,
+    });
+    expect(chip).toBeInTheDocument();
+    expect(container.querySelector(".sheet-scrim")).toBeNull();
+
+    await user.click(chip);
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "review-tmuxy.md",
+    });
+    expect(dialog).toBeInTheDocument();
+    await waitFor(() =>
+      expect(dialog.textContent).toContain("What the agent said it did"),
+    );
+    expect(dialog.textContent).toContain("use std::io::Write;");
+  });
+
+  test("grouped-bubbles: consecutive messages from the same sender share flat inner corners", async () => {
+    await boot("grouped-bubbles");
+
+    const ai1 = (await screen.findByText(/First log is clean/i)).closest(
+      ".bubble",
+    );
+    const ai2 = screen
+      .getByText(/Second log has 2 retries/i)
+      .closest(".bubble");
+    const ai3 = screen.getByText(/Third log finished/i).closest(".bubble");
+
+    expect(ai1?.className).toContain("bubble--grouped-next");
+    expect(ai1?.className).not.toContain("bubble--grouped-prev");
+
+    expect(ai2?.className).toContain("bubble--grouped-prev");
+    expect(ai2?.className).toContain("bubble--grouped-next");
+
+    expect(ai3?.className).toContain("bubble--grouped-prev");
+    expect(ai3?.className).not.toContain("bubble--grouped-next");
+  });
+});

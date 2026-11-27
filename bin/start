@@ -1,0 +1,97 @@
+#!/bin/bash
+# Start Laika locally under PM2 with a portless route.
+#
+# One PM2 process runs the unified stack:
+#
+#   <name>         `portless run … -- npm run dev` (@laika/server + embedded Vite for @laika/client-web)
+#
+# Everything the browser touches is on ONE origin:
+#
+#   https://laika.dev.local/            @laika/client-web         (React browser client)
+#   https://laika.dev.local/api/…       @laika/server        (API + SSE)
+#   https://laika.dev.local/robot/      @laika/robot       (URDF + docs + 3D physics sandbox)
+#
+# Usage:
+#   bin/start [name]          # default name: laika (or laika-<branch> in a worktree)
+#   bin/start --logs [name]   # stream logs after starting
+set -e
+
+SHOW_LOGS=false
+if [ "$1" = "--logs" ] || [ "$1" = "-l" ]; then
+  SHOW_LOGS=true
+  shift
+fi
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR"
+
+if [ -n "$1" ]; then
+  NAME="$1"
+else
+  GIT_COMMON="$(git rev-parse --git-common-dir 2>/dev/null || echo ".git")"
+  GIT_DIR="$(git rev-parse --git-dir 2>/dev/null || echo ".git")"
+  if [ "$GIT_DIR" != "$GIT_COMMON" ]; then
+    BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null | tr '/_' '-' | tr '[:upper:]' '[:lower:]')"
+    NAME="laika-${BRANCH}"
+  else
+    NAME="laika"
+  fi
+fi
+
+if [ -f "$ROOT_DIR/.envrc" ]; then
+  set -a
+  # shellcheck disable=SC1091
+  source "$ROOT_DIR/.envrc"
+  set +a
+fi
+
+PM2="$ROOT_DIR/node_modules/.bin/pm2"
+if [ ! -x "$PM2" ]; then
+  echo "❌ pm2 not found. Run 'npm install' first." >&2
+  exit 1
+fi
+
+for cmd in portless; do
+  if ! command -v "$cmd" >/dev/null 2>&1; then
+    echo "❌ '$cmd' not found on PATH." >&2
+    exit 1
+  fi
+done
+
+portless proxy start >/dev/null 2>&1 || true
+
+SCHEME="http"
+if portless list 2>/dev/null | grep -q "https://"; then
+  SCHEME="https"
+fi
+
+ROUTE_HOST="${NAME}.dev.local"
+PUBLIC_URL="${SCHEME}://${ROUTE_HOST}"
+
+"$PM2" delete "$NAME" >/dev/null 2>&1 || true
+
+echo "▶ Starting $NAME"
+echo "    /            → $PUBLIC_URL/             (@laika/client-web — React browser client)"
+echo "    /api         → $PUBLIC_URL/api/health"
+echo "    /robot       → $PUBLIC_URL/robot/       (URDF + docs + 3D physics sandbox)"
+
+PUBLIC_URL="$PUBLIC_URL" \
+"$PM2" start "portless run --name $NAME -- npm run start:dev -w @laika/server" \
+  --name "$NAME" \
+  --cwd "$ROOT_DIR" \
+  --time \
+  >/dev/null
+
+echo "▶ Waiting for stack to come up…"
+"$ROOT_DIR/bin/smoke" "$PUBLIC_URL" --wait 30
+
+echo ""
+echo "✓ $NAME is up at $PUBLIC_URL"
+echo "  Logs:   npx pm2 logs $NAME"
+echo "  Status: npx pm2 status"
+echo "  Smoke:  bin/smoke $PUBLIC_URL"
+echo "  Stop:   npm stop"
+
+if [ "$SHOW_LOGS" = true ]; then
+  exec "$PM2" logs "$NAME"
+fi

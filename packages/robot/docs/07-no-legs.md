@@ -1,0 +1,548 @@
+# 07 · What if the knees went? Three variants: no legs, hip only, two cubes
+
+The question came up on 2026-10-22: drop the knees. The answers were drawn
+as URDFs, and measured in the sandbox while it could load each of them; since
+2026-10-24 it loads only the two cubes:
+
+- [`urdf/two_wheel_robot.urdf`](../urdf/two_wheel_robot.urdf) — **no legs**,
+  the wheels bolted straight to the cabin.
+- [`urdf/two_wheel_hip_robot.urdf`](../urdf/two_wheel_hip_robot.urdf) —
+  **hip only**, a single-segment leg hanging from each hip servo.
+- [`urdf/two_cube_robot.urdf`](../urdf/two_cube_robot.urdf) — **two cubes**,
+  no body at all: the bank goes down into the wheel module, the mini PC up
+  into the head, and the neck is the only joint between them. The sandbox's
+  body.
+
+The first two keep the cabin, the head, the motors and the wheels; the two
+cubes drop the cabin. **The two cubes are the direction now** (2026-10-24)
+and the only body the sandbox loads; the wheel-legged model stays as ML's
+default and the others as the comparison. A fourth variant — a wheel module under the cabin, the body on a
+waist servo — was drawn, trained on Modal and dropped for the two cubes; it is
+in the git history (`urdf/two_wheel_base_robot.urdf` before 2026-10-24).
+
+## The body
+
+| | wheel-legs (the project) | hip only | wheels on the body | two cubes |
+|---|---|---|---|---|
+| Cabin | 85 × 96 × 210 mm | same | 85 × 96 × **255** mm — a 45 mm motor bay under the floor | **none** — a 160 × 160 × 175 wheel module, a 120 × 176 × 120 head |
+| Links / joints | 18 / 17, 7 actuated | 16 / 15, 5 actuated | 14 / 13, **3** actuated | 14 / 13, **3** actuated |
+| Servos | 5 (hips, knees, neck) | 3 (hips, neck) | **1** (neck) | 3 (neck, shoulder, elbow) |
+| Mass | 4.19 kg | 3.91 kg | **3.32 kg** | 4.65 kg (the 1.345 kg bank, the arms, 0.53 kg ballast) |
+| Ride height | 0.213 – 0.397 m, 0.30 m stance | **0.332 m, fixed** (see below) | **0.232 m, fixed** | 0.1075 m, fixed (the module's centre) |
+| Posture trim (body level) | yes | **yes** — 1° of hip standing | no | no — stands 5° nose-down on purpose (it sits backward); the neck can level the face |
+| Track | 306 mm | 306 mm | **206 mm** | 236 mm |
+| CoM above the axle (sandbox) | 180 mm | 210 mm | 139 mm | **52 mm** |
+| Fore-aft shove survived | 2.5 N·s | 2 N·s | **4 N·s** | **4 N·s** both ways, 5 forward (at the module's centre) |
+| Top of head | 0.600 m | 0.551 m | 0.450 m | **0.349 m** |
+| Belt | 280 mm GT2, 98 mm centres | 280 mm, 98 mm centres | 160 mm GT2, 38 mm centres | 160 mm, 37 mm centres |
+| Plates to cut | 14 (5 chassis + 8 leg + top) | 10 (5 chassis + 4 leg + top) | **6** (5 chassis + top) | **3** (floor + 2 side walls) — printed now, like the rest; front, back and head printed, no lids |
+| Modules | one | one | one | **two**, two cables through the neck |
+
+## Hip only: one segment per side
+
+Each leg is one pair of 3 mm plates, 173 mm from the hip pivot straight down
+to the axle — the shin, lengthened, hung on the hip servo. The stepper sits
+75 mm down the leg (22 mm clear of the hip bracket at any angle) and the
+same 280 mm belt runs the 98 mm down to the 60T on the axle. Hip range
+±46°; at full swing the wheel's top is still 44 mm under the cabin floor.
+Four plates, two servos and two knee springs fewer than the project's leg;
+the hip servos, brackets and plates are the ones already on the list.
+
+**What it keeps: the posture trim.** The hip puts the axle under the centre
+of mass, so the cabin rides level and the flashlight points forward. In the
+sandbox it stands with 1° of hip and 1.6° of pitch, creeping 3 mm/s.
+
+**What it does not keep: any ride height.** A one-segment leg cannot choose
+height and fore-aft position separately: swing it back and the axle moves
+behind the hip as it rises, and the body must lean forward to keep its mass
+over the wheels. Measured: a 40° swing (41 mm of height) demanded 42° of
+pitch, the posture loop swung the leg straight back, the steppers stalled and
+it fell. Anything smaller the trim simply undoes. So the slider is disabled
+for this body: the stance is the leg straight down, 0.332 m, and that is the
+only height it has.
+
+**And it is the tallest pendulum of the three.** 210 mm from axle to centre
+of mass against 180 for the stance the legged robot actually uses, because the
+leg hangs at full length instead of folding. It falls at 3 N·s where the
+legged body takes 2.5 and the no-legs body 4.
+
+So the middle option saves two servos and four plates and loses the thing
+the legs were for. If the knees go, go all the way; if the ride height
+matters, keep both.
+
+Each NEMA 17 stands in the bay with its shaft out through the side plate; a
+5 mm dead axle sits in a bracket 17 mm below the plate, 38 mm under the motor
+shaft, and the 20T → 60T belt joins them outside the plate. Nothing else
+changes: the bank still stands on end on the shelf, the mini PC is still glued
+to its face, the controller board is still in the floor compartment above the
+bay, the head is the same hood on the same neck.
+
+`base_link` keeps the legged model's frame — every fixed child and every
+cable anchor is identical — and the taller cabin box is simply drawn 22.5 mm
+below it. That is why the two files can share one chassis builder and one
+cable table in the sandbox.
+
+## Two cubes: no body at all
+
+The cabin was mostly a box around the bank. So it goes: the **bank moves down
+into the wheel module** and the **mini PC moves up into the head**, which grows
+from a 56 mm hood into a box of its own. Two modules, one joint between them —
+the neck — and Vector-style arms with elbows across the front (see *The arms*).
+
+The bank here is the one the build will use: a 60 000 mAh / 222 Wh station
+like the [Powerkit PD100W](https://outdoortid.dk/products/power-station-60-000-mah-lynladning-indbygget-display),
+**155 × 80 × 87 mm and 1.345 kg** — the vendor lists 98 mm wide, but that
+includes the leather carry strap and the two round buttons it hangs from,
+high on each side face; the strap comes off, the buttons stay, and 80 mm is
+the body estimated from the product photos (measure it) — with a round lamp on its
+face and a torch, a display with buttons and five ports (3 USB-A, 2 USB-C) on
+its top. The other bodies in this file still carry the older 148 × 72 × 48 mm,
+1.10 kg estimate.
+
+### The layout
+
+- **The wheel module is 160 × 160 × 175 mm**, 20 to 195 mm off the ground:
+  175 is the bank plus the floor and right-angle plugs, 160 deep is the bank
+  (87) plus a stepper (42) and walls, 160 wide was the bank with its strap (98) plus a belt
+  each side.
+  - The bank **stands at the back**, against the rear wall, lamp face
+    forward: the lamp shines over the motors and straight out through the
+    module's smoked acrylic front (2026-10-25; before, a window in a printed
+    wall). Its
+    button, display and ports are open to the hand (there is no lid): the lamp
+    is switched there, by hand — the sandbox's Lamp switch stands for it. The
+    carry strap comes off.
+  - In front of it, the two steppers lie on the floor, shafts out toward the
+    side walls, each 20T → 60T belt (37 mm centres, a 160 mm GT2 loop) on a
+    stub axle through its wall. Above them the controller board on a shelf, low enough
+    to stay under the lamp's beam; the converter and PD trigger stand on edge
+    against the front wall under the window; the IMU is on the floor between
+    the motors; the **neck servo stands at the front of the open top**,
+    bolted through its ears to a printed bracket on the front wall (its ears
+    are square to its shaft, so it cannot hang from anything horizontal).
+    There is no crossbar: the front and back walls keep the box square, and
+    up there the servo's horn, the arm drive and the tube's bushings turn.
+  - The electronics, from `03-hardware.md` with four servos instead of five:
+    the PD trigger, a 5 A fuse and a rocker switch through the right wall on
+    the 20 V line; the 20 A servo converter shrinks to a 6 V / 10 A buck with
+    its own two capacitors. The sandbox draws all of it, wire by wire.
+  - **The controller is one perfboard: an ESP32-S3 DevKitC-1, two TMC2208
+    stepper drivers, a mini buck for its 5 V, and the MPU-6050 IMU on the
+    floor** (2026-10-25). It replaced an Arduino UNO, a CNC Shield V3 with two
+    A4988s and a PCA9685. Why:
+    - The UNO (16 MHz, 8-bit, no FPU, three timers) balanced, with little
+      margin; its timers were the reason for the PCA9685 — a servo library
+      sharing them with the step pulses jitters one or the other. The S3 makes
+      the step pulses in its RMT/MCPWM hardware (FastAccelStepper) and the
+      servo pulses in its LEDC hardware, so nothing is shared and the PCA9685
+      goes. Two 240 MHz cores with an FPU leave room for a trained policy.
+    - TMC2208s in StealthChop are near-silent and shake the module far less
+      than A4988s, so the IMU reads the body, not the motors; UART lets the
+      firmware set current and microstepping.
+    - The IMU stays an MPU-6050 (GY-521, sold locally). An
+      ICM-42688-P was weighed: a little over half the gyro noise (2.8 against
+      5 mdps/√Hz) and steadier bias, but only sold imported, at four times the
+      price with import tax. The MPU-6050 is out of production, so test each
+      board on arrival. The TMC2208s were chosen over TMC2209s for price —
+      the same StealthChop, without the stall detection the robot does not
+      use.
+    - Wi-Fi to the mini PC removes the USB data cable from the neck.
+    Costs: 3.3 V logic (servos and TMC2208s accept it — test each before
+    soldering), hand wiring on perfboard instead of a plug-in shield, and new
+    firmware.
+  - **The cart** (2026-10-25): a first pass cost about 40% more than the
+    final one, part of it import tax — imported servos and rims, oversized kits, and
+    small hardware at several times its hardware-store price. The final one
+    is 26 items, all sold locally, plus
+    screws, washers, perfboard and terminals from local shops. The model
+    follows it part for part: 125 × 67 mm monster-truck wheels with a 5 mm
+    bore (on 12 mm hex adapters since 26/10 — see below; the module 17.5 mm off the floor, its edges at
+    12°), 17HS4401S steppers on TMC2208s (1.2 A RMS: 0.77 N·m at each wheel),
+    180° DS3218MG arm servos, an MG996R neck, the XL4016 (66 × 47 ×
+    25 mm) on edge under the shelf against the front wall, an 80 × 60 mm
+    controller perfboard for the 63 × 28 mm ESP32-S3, and black PETG. 4.54 kg.
+  - **The module in smoked grey acrylic** (2026-10-25), not printed: five
+    panels of 4 mm grey semi-transparent ("fumê") acrylic — the inside shows
+    through, dimmed — laser-cut to order with every hole in place, from
+    `cut/wheel-module-panels.dxf` / `.svg` (`node tools/acrylic-panels.mjs`
+    writes them from `sim/js/acrylic.js`, the same layout the sandbox draws;
+    `npm test` fails if they fall behind). The side walls are full size,
+    the front, back and floor fit between them, joined by printed L brackets
+    with M3 screws wherever the inside leaves room. Acrylic cannot hold a
+    press-fit bearing, so each stub axle runs in a printed flanged sleeve
+    through the wall and a printed pillow block on the floor beside the bank;
+    the arms' tube drops into an open slot at the top of each wall — its axis
+    is only 9.5 mm under the edge, too close for a hole. No lamp window: the
+    lamp shines through the front. The walls weigh 0.63 kg, ~0.14 kg more
+    than printed; they raise the centre of mass, and the trim went from ~5°
+    to 6.9° (the CoM ~7 mm behind the axle) — it still sits down backward,
+    balances, takes 4 N·s both ways, and now stays up after a 7 N·s knock.
+    Every part was re-checked for overlaps (none but the deliberate ones),
+    and the thinnest acrylic left between two openings is 2.3 mm.
+- **The head is 120 × 176 × 120 mm** — as deep as it is tall, wider only
+  because the phone lies across its face. The phone is its front, the mini PC
+  lies on its floor behind it under a vented lid, its power lead coming in
+  through a grommet in the back wall (a second grommet is spare), and the
+  phone plugs into the PC, so only one cable crosses the neck: USB-C power
+  up. The PC talks to the ESP32 over Wi-Fi. It sits 20 mm behind the pivot, its face flush with the module's
+  front, 42 mm above the module's top edge: looking up 25° brings its rear
+  corner within 4 mm of it, looking down 30° is free.
+
+**Solid, and kept out of itself.** In the sandbox every part of the robot
+collides with every other — the arm bars with the wheels, the crossbar with
+the head, the module and the floor — except two parts joined by a joint (the
+URDF convention; the arm's shaft runs through the module's walls). And the
+controller never asks for a collision: every step of the arms is checked
+first against the head (at the neck's current angle), the module, the
+wheels and, while balancing, the floor at the body's real pitch, with a 6 mm
+margin. If the straight step would hit, it tries straightening the elbow (a
+straight arm clears the head), then each joint alone, and otherwise holds.
+Asked to drive the crossbar into the module, it stopped short — before the
+floor check, the hooks went into the floor and threw the robot over
+backward. Every named pose reaches every other with the head level, tilted
+down or up.
+
+**No lid on the wheel module.** It is open above its walls (2026-10-24), and its back wall is plain — the heat rises
+out of the open top, and the bank stands against that wall anyway; the head keeps a printed lid with vent
+slots, and its two cables leave through grommeted holes in its back wall,
+with a service loop for the neck's travel. For the open module: Everything is reachable — the bank's buttons and
+ports, the boards, the plugs, the belts — and cools freely; in exchange, dust,
+crumbs and a dropped screw fall straight onto the 20 V terminals and into the
+belts, fingers reach the pulleys, the boxes are less stiff without the lids
+tying their walls, and a sideways fall lands the open top on the floor. A
+mesh, a clear lid or a magnetic lid keeps most of the access and closes most
+of that.
+
+### The simplified build (2026-10-25)
+
+Seven changes cut the bill by about a fifth (an eighth, dropping the PCA9685, was undone) without losing
+anything the sandbox tests: the module **printed in PETG panels** (no laser
+cutting); the **arms from hardware-store flat bar**; **steel washers** for the
+ballast; **loose GT2 pulleys and belts** instead of the 3:1 kits (whose
+200 mm belt did not fit); an **MG996R** at the neck (~1 N·m for a head that
+needs 0.5; the shoulder and elbow get 20 kg·cm servos, ~2 N·m); an
+**MG90S levelling the crossbar** instead of four belts and six pulleys; and the lamp window **printed** and the face's mask in **vinyl**.
+Measured after it: 4.64 kg, the CoM 4–8 mm behind the axle across the arm
+poses, 4 N·s both ways, parks at −2°, gets up from falls forward (that last
+with unlimited servo torque — see below).
+
+### Without a 3D printer (2026-10-26)
+
+There is no printer, so the printed parts were redistributed and the model
+follows: steel L brackets from a furniture kit (20 × 20 mm, M4 — the holes
+in the cut files are a guess until the kit is measured) join the panels; the
+axles run in flanged **F625ZZ**, the outer one through a 16 mm hole in the
+wall under an acrylic ring, the inner one in a pillow block of glued
+acrylic layers — rings and layers come off the same sheet as the panels;
+the head, the shelf and the neck servo's bracket are 3 mm smoked acrylic,
+laser-cut; the arm servos' 30T pulleys are aluminium (6.35 mm bore, so the
+horn's screw passes) on 25T disc horns, the elbow's aluminium on the 8 mm
+shaft. Only the tube's sleeves and pulley, the arm hubs, the yoke, the
+crossbar and the bank's hooks and foot go to a print service.
+
+Two things the old drawing hid. **The motors moved 7.5 mm inward:** a real
+20T pulley is 16 mm long with its hub, and each motor's face now bolts to a
+2.5 mm steel L bracket, so bracket, hub and teeth need 19.5 mm between motor
+and wall, not 12; the bracket's foot lifts the motor 2.5 mm and it sits 1.4 mm
+further forward to keep the belt's 37.7 mm centres. Its **shaft is cut from
+24 to 18 mm**, or it would touch the wall, and the motor is turned connector
+up, clear of the IMU. **The wheels need a hex adapter:** the axle turns with
+its 60T pulley, so each wheel is driven through an aluminium 12 mm hex
+adapter set-screwed to the axle's flat and held by an M5 nylock on a
+die-cut thread. Measured after it: 4.67 kg, the trim 6.7°.
+
+**The module in 3 mm, not 4** (2026-10-26). One sheet thickness for
+everything the laser cuts, the head and shelf already being 3 mm. The outside
+stays 160 × 160 × 175, so nothing outside the box moves (the arms, the 8 mm
+shaft, the wheels); the inside gains 1 mm a side. The floor, held only by its
+brackets, sits 1 mm up between the walls, so its top — and everything standing
+on it — is where it was; the 60T pulleys stay on their belt plane, 1 mm off the
+wall bearings, which now stand 1 mm proud of the 3 mm wall. Each pillow block is
+four layers (still 12 mm), its two M3 tapped into the glued joint between the
+middle two. Every corner of every cut piece is rounded 1 mm, the tube slot's
+mouth 1.5 mm: acrylic cracks from a sharp corner. The panels drop from 0.63 to
+0.48 kg: the robot weighs 4.52 kg, the CoM rises 0.4 mm and the sandbox's trim
+moves by 0.05°. Statically the wall is far from its limit (~1 MPa where a wheel's
+bearing presses it, against ~70 MPa); the cost is stiffness (~42 % of 4 mm) and
+toughness, so the module's bottom edges get a rubber U-channel against knocks.
+
+### The face
+
+The head's front is **one piece of 2 mm smoked acrylic**, the dead-front of a
+car's dashboard display: flat over the phone, bent through a 20 mm radius into
+the top of the head, corners rounded, and painted matt black on the inside
+everywhere but a window over the phone's active area (150 × 69 mm). The phone
+is glued against it with no air gap. A tint of ~20 % transmission dims the
+eyes once (the Redmi Note 9's ~450 nits become ~90, plenty indoors) but the
+ambient light that reaches the phone and comes back twice (to ~4 %), so its
+glass, its bezel and the edge of the window vanish into one black face. The
+phone's LCD black still glows a little in a dark room; the acrylic cuts that
+to a fifth, and the app draws on pure #000 (an OLED phone would remove it).
+
+What is easy to buy (an online store, searched 2026-10-24; only two
+searches got through, so the others were not checked):
+
+| Material | Found |
+|---|---|
+| **Smoked acrylic, 2 mm** | plenty: 50 × 30 cm, 50 × 40 cm and 2 × 1 m plates, also "Night & Day" (the dead-front grade) |
+| Smoked PETG, 1 mm | **not found**: only clear PETG in large sheets (1 × 0.5 m to 2 × 1 m), and filament |
+
+So the face is smoked acrylic, which is also why its curve is a single bend
+along one line: acrylic bends cleanly at ~160 °C with a heat gun over a
+40 mm PVC pipe (the 20 mm radius) but does not form in two directions. It
+cracks rather than dents; the robot sits down backward, which keeps the face
+off the floor. The mask is black vinyl (or black electrical tape) on the
+inside with the window cut out — cheaper and neater than spray; one
+50 × 30 cm plate makes three faces.
+
+### The arms: shoulder and elbow
+
+Vector's forks (two arms that move as one, a plate with hooks across the
+front — see the [teardown](https://www.fictiv.com/teardowns/anki-vector-robot-teardown)),
+given an elbow so they can fold close in front, reach, wave, go over the head
+to park, and push the robot back up after a fall forward.
+
+- **Geometry.** Each arm is an upper arm and a forearm of 130 mm, outside the
+  head (±101 mm on spacers off the side walls — the head is 176 mm wide, and the belts and pulleys on the arms' inner faces must clear it),
+  joined at their ends by a slim crossbar (200 × 6 × 12 mm) with two small
+  hooks at its centre, 28 mm below its pivot — subtle, where the first lift
+  had a 200 × 70 mm plate. Straight, 260 mm, the arms clear the head's top.
+- **Cut from flat bar.** The four arm bars are 3/4" × 1/8" (19 × 3.2 mm)
+  aluminium flat bar from a hardware store, sawn and drilled by hand.
+- **Both arm motors in the module.** Two DS3218MG, 20 kg·cm and **180°** (the 180° version: it also comes in 270°; it replaced the Rcxaz D2200GU, sold out on 2026-10-26, at the same standard size, 60 g and torque),
+  metal gears (no 270° servo of that size is sold locally). The elbow's
+  range needs ~171° (wave to fold) and fits; the shoulder's park behind and
+  reach over the head needed ~213°, so those went: the shoulder runs from 83°
+  behind to 97° forward, and switched off the arms fold in front while the
+  robot sits back onto its rear edge, at ~−15° (measured), and wakes from
+  there. The 270° park below is kept for a servo that allows it. The shoulder
+  servo turns a 1/2" aluminium tube (12.7 × 1.6 mm, 9.5 mm bore) through both
+  side walls in printed bushings; a printed hub clamps each upper arm to the
+  tube's end. The elbow servo turns the 8 mm shaft inside the tube: the tube
+  is in two pieces, joined by a printed yoke that arches over the gap
+  between them on the arms' side, and each end of the shaft runs on a 608 in
+  the arm's hub, out to a 20T pulley (8 mm bore) that the hub straddles.
+  **Both servos sit under the axis**, 50 mm down and 8 mm ahead, each
+  driving its joint 1:1 through a 160 mm GT2 belt between two printed 30T
+  pulleys — one on the tube, one on the shaft in the tube's gap. Drawn on
+  the axis itself they had the tube running through their bodies; 1:1 gears
+  would have had to be 40 mm across and met the bank, 12 mm behind the axis.
+  The yoke sweeps only the upper half, so it never crosses the belts. A
+  300 mm GT2 belt up each upper arm drives a 20T pulley on the 8 mm elbow
+  pin, 1:1 — so the elbow servo sets the forearm's angle to the ground
+  directly, both elbows move as one, and no motor rides on the arm. (The
+  first design had the tube on the elbow, but a 20T pulley cannot take a
+  12 mm bore.)
+- **The crossbar stays level by a micro servo**: an MG90S (13 g) at
+  the end of the left forearm turns the bar to minus the forearm's angle. It
+  replaced two levelling belts per arm and six pulleys, and their tensioning
+  (a parallelogram would lock with the arm vertical). It keeps the bar level
+  with the *module*, not the world; its lead runs up the left arm.
+- **Joint ranges and the ±180° read-back.** All angles are zeroed straight up,
+  positive forward and down (zeroed in front, the shoulder stuck at −150°).
+  Relative to the forearm the bar turns ~300° over every pose, so its
+  geometry is drawn turned −0.58 rad in its link and the joint spans ±3.0;
+  that is also why the park pose angles the forearms 41° below horizontal
+  instead of pointing them straight down (straight down, the bar's joint hit
+  its limit and the bar sat 38° off level).
+- **Poses** (IK on the hooks, elbow up): *fold* — hooks 75 mm up just in
+  front of the module, the arms framing the face like Vector's; *carry* — 62 mm;
+  *pick up* — hooks ~8 mm off the floor at the standing lean; *reach* — forward
+  and up; *over the head* — straight up; *wave* — upper arm forward, forearm
+  swinging; *park* — straight behind, plate on the floor.
+- **Balance.** CoM behind the axle, measured: ~6 mm at carry, 5–7 mm across
+  the front poses (the folded forearm keeps the mass in), 9 mm straight up;
+  the axle sits at the module's centre, with 0.53 kg of lead in the rear
+  corners holding the CoM back there (see below). The controller
+  recomputes the trim from the CoM every step. Balancing, nothing goes further
+  back than straight up (behind, the trim passes the front edge), and the hooks
+  go no lower than carrying height until the robot has settled — standing
+  still at its trim, with hysteresis — and descend slowly.
+- **Parking.** Switching balance off keeps it balancing while the arms come
+  over the head; past 19° behind vertical it leans back and lets go, lands on
+  the rear edge, and the arms press the hooks into the floor 0.19 m behind
+  the axle and lever it up to ~−2°: it stands on its wheels and the hooks,
+  unpowered, and takes 1 N·s nudges. (The sandbox's arm servos needed
+  25 N·m/rad of stiffness for that; at 12 the shoulder stayed short and
+  levered it up over half a minute.) Waking swings the arms up first and
+  balances from the rear edge.
+- **Getting up after a fall forward — not with the servos bought.** With the
+  servos held to their real stall torque (2026-10-25), it fails: it needs
+  ~8 N·m at both the shoulder and the elbow, four times the DS3218MG's. What
+  follows was measured while the sandbox's servos had unlimited torque.
+  The wheels hold, and the arms reach for
+  a point fixed in the world 0.26 m ahead of the axle with the hooks 30 mm
+  into the floor, so they keep pressing as the body turns; at ~45° they run
+  out of reach and the balance loop, wheels driving under it, finishes.
+  Measured: knocked over with 7–14 N·s from carry or fold (landing at 73–75°),
+  upright in ~1–2 s, every time. **Not** from lying flat (90°) with the arms
+  raised when it fell: the arms have no leverage there. 0.16 m of reach did
+  not lift it at all; 0.22 m and 0.28 m did.
+- **Measured otherwise.** At carry, fold or straight up: 4 N·s shoves both
+  ways (5 at carry), 2 m in reverse, parks and wakes.
+- **What it costs over the straight lift.** A second 270° servo, the
+  concentric tube and its bearings, more pulleys and belts,
+  four arm segments: roughly a tenth more on the bill, 4.12 kg in all (4.65 with the ballast the centred wheels need). Two degrees of freedom
+  to plan (IK, keeping clear of the head, the wheels and the floor), three
+  belts per side to tension, and some play at the elbow.
+
+### It sits down backward
+
+The bank is 36 % of the robot, so where it stands decides which way the robot
+falls. At the back, with the arms and motors in front, it was not enough on
+its own: the axle had to sit 10.6 mm ahead of the module's centre to keep the
+**centre of mass 5 mm behind it**. To put the wheels at the centre of the
+module's sides, the motors moved back 9 mm (to the bank's face, the belt
+still on 37 mm centres) and two **stacks of steel washers (or M10 nuts on an
+M6 bolt), 24 mm across, 75 mm tall and 0.265 kg each**, went into the rear
+corners of the floor beside the bank — the only room left (steel
+needs 1.45× the volume of lead, and those corners have the height). The CoM
+is back at 4.4–8 mm behind the axle across the arm poses, the edges are
+14° each way, and the robot weighs 4.65 kg. Motors behind the axle did not
+fit (beside the bank there is 37 mm to the wall, the belt takes 12 and a
+NEMA 17 is 40 long); motors on top of the bank would have covered its
+buttons and ports. With the ballast, getting up after a fall needed the arms
+to carry the robot further (to 23°, their foot coming in as it rises): handed
+to the balance loop at 45°, it swung on over the rear edge one time in two. From upright
+with nothing driving the wheels, gravity's 0.18 N·m about the axle is three
+times the ~0.06 N·m a de-energised NEMA 17's detent torque puts on the wheel
+through the 3:1 belt, so it tips backward every time and sits on the module's
+rear bottom edge, 14° back. 5 mm rather than 1 or 2 is that margin, and room
+for the CoM to be a few millimetres off the drawing.
+
+The price is the **trim**: balancing means holding the CoM over the axle, so
+it stands about 5° nose-down. The controller now computes that angle from the
+model and leans around it (legged bodies trim with their hips instead), and
+the neck can take it out of the face.
+
+**But balancing, the CoM is over the axle by definition**, so a power cut
+while it stands falls either way — in the sandbox, 5 of 10 forward. Switching
+balance off therefore goes through a **sit**: the controller leans it back past
+its trim first and only then lets the wheels go — 10 of 10 backward in the
+sandbox. The firmware's standby, low-battery and fault paths should do the
+same before they de-energise the steppers.
+
+### Moving the head and arms while it balances
+
+The head is 0.6 kg on the neck, and turning it moves the balance point:
+looking up 25° asks for ~10° of nose-down lean with the front edge at 12°
+(125 mm wheels). Measured in the sandbox before the fix, a nodding head
+(±25°, 0.5–2 Hz) never knocked the robot over, but it rocked the body 9°
+and walked it off up to 2 m in 20 s. Three changes, each from a trace:
+
+- **The neck stays where the body can still balance.** The controller
+  predicts the trim each neck angle would need (the head's centre of mass
+  swung about the pivot — it matches the measured trim to a tenth of a
+  degree) and cuts the command back to the angle whose trim keeps 5° from
+  either edge (`neckMargin`). Looking down is free; looking up stops at ~9°.
+- **The neck's command is shaped** (2.5 rad/s, 12 rad/s²), so a step in
+  it arrives as a smooth move instead of a kick into the body.
+- **Station keeping survives the rocking.** Rest is judged on the ground
+  speed averaged over 1 s, not the instant one, and the speed integrator may
+  not argue against the station once the robot is off it — the edge bound
+  had let it ratchet backward a few centimetres a nod.
+
+After them, 20 s of random arm poses every 0.25–0.5 s, nodding at 1–2 Hz,
+and both together: no falls, no edge contact, drift ≤ 8 cm. Driving back and
+forth while doing all of it also holds; the robot still covers more ground
+backward than forward, as it does with nothing moving — the trim leaves less
+room to lean forward.
+
+### The edges are the stops
+
+The module's bottom edges, 20 mm off the ground, are the stops: the robot
+cannot lean more than they allow. Two things this taught the controller:
+
+- **Bound the pitch, not the setpoint.** The inner loop commands wheel speed
+  kp·(pitch − lean), so at speed v the actual pitch sits v/(R·kp) off the
+  setpoint (6° at 0.45 m/s). A fixed cap on the setpoint either let it
+  overshoot onto the front edge while accelerating (and limit-cycle there) or
+  stopped it leaning far enough to brake out of a backward roll. The bounds now
+  apply to the predicted pitch, at half the room between the trim and each
+  edge, with no integrator windup against them.
+- **The edge is a little closer than the geometry says.** By the box it is
+  atan(20/80) = 14° each way; in the sandbox the
+  box already touches at ~11° forward (tyre sink, contact skin).
+
+Falling onto an edge is a question of energy, not statics: the robot arrives
+there from upright, and the energy released, `m·g·H·(1 − cos θ)`, has to be
+well under what rolling the CoM over the edge would take. The low CoM makes
+that easy here: 0.12 J falling onto the rear edge against 0.5 J to roll over it.
+
+### Measured in the sandbox
+
+- 4.65 kg with the arms and ballast, CoM 45 mm above the axle, 0.349 m to the top of the head, the
+  camera at 0.30 m.
+- Stands at 6° (trim 5°); switched off from upright or through the sit, it
+  rests on the rear edge at −14° every time; switched on, it is up within a
+  second.
+- Drives 2.6 m in 5 s at −0.5 m/s, and forward until the test world's crate
+  0.75 m ahead.
+- Takes 4 N·s shoves both ways and 5 N·s forward; 5 N·s backward is the
+  edge of it (applied at the module's centre, so not
+  directly comparable with the cabin bodies' figures), pitching ~12°.
+
+### What it costs
+
+- **It is small.** 0.35 m to the top of the head, the camera at 0.30 m: a
+  floor-level viewpoint, and a robot that reads as a toy rather than a
+  companion.
+- **It stands nose-down** by 5°, the price of falling backward.
+- **A power cut while balancing is a coin toss.** Only the sit guarantees the
+  backward fall; nothing passive can, because a balanced robot is balanced.
+- **The brain moves when the robot looks.** Every tilt flexes the two cables
+  through the neck, and the head is 0.62 kg on the servo — ~0.5 N·m at worst,
+  still nothing for a 2.9 N·m servo.
+- **20 mm of clearance**: a 15 mm door sill, not a thick rug; 236 mm of track.
+
+## What it buys
+
+- **Parts and money.** Four servos, two U-bracket kits, eight leg plates and
+  two knee springs come off the list: roughly 30% of the bill,
+  and the DXF shrinks to a box.
+- **Mass and the pendulum.** 0.87 kg lighter, and the centre of mass sits
+  **139 mm above the axle** (sandbox figure) against 180 mm for the legged
+  robot in its 0.30 m stance: a shorter, lighter pendulum that falls more
+  slowly. In the sandbox the cascade recovers from a 4 N·s fore-aft shove
+  that pitched it 30°, where the legged body falls at 3 N·s. Standing still it needs gentler gains (kp 60, kd 3
+  against 90 / 4): the stiffer legged tuning parks the steppers in their
+  stall band a third of the time.
+- **Firmware.** No leg IK, no posture trim, no servo rail at 20 A: the
+  balance loop is the whole controller. This is the textbook two-wheeled
+  balancer; every tutorial applies.
+
+## What it costs
+
+- **No ride height.** It cannot crouch to get under something, stand up to
+  see over something, or lower itself to be picked up. The body is a
+  0.45 m tower, always.
+- **No posture trim — the body carries the balance lean.** With legs, a slow
+  integrator rotates the hips until the axle sits under the centre of mass and
+  the cabin rides level. Here the only way to put the contact patch under the
+  mass is to tilt the whole body, so any mass offset or payload becomes a
+  permanent pitch, and the camera looks at the floor or the ceiling by the
+  same angle. The neck can hide it for the phone, not for the bank's
+  flashlight or the mini PC's display.
+- **No shock absorption, no step-down.** The legs are the suspension: a knee
+  that gives when a wheel drops off a threshold is what keeps the pitch
+  estimate honest. A rigid body on a 65 mm wheel reads every bump straight
+  into the IMU.
+- **A narrower base.** 206 mm of track instead of 306: the roll stiffness
+  against the sideways pushes nothing here can actuate is two thirds of what
+  it was. It also turns on a smaller circle, which is a plus.
+- **It is not Beni.** The thing that made this project a wheel-legged robot
+  rather than a Segway was the leg: the crouch-and-stand, the look. That goes.
+- **The trained policy does not apply.** Its observation and action spaces
+  include the hips and knees; the no-legs body runs the cascade only. A new
+  policy would need its own training run (smaller problem, though — 3 actions
+  instead of 7).
+
+## Where the variants stop
+
+- The checker passes on all of them (`tools/check-urdf.mjs urdf/<file>`): chain,
+  segment geometry, inertias, friction tags.
+- The sandbox balances, drives, stops and takes shoves on all of them, with the
+  anatomy inspector describing the parts each actually has.
+- There is no MJX model, no training run and no DXF for any. If one
+  becomes the body, `ml/robot_model.py` needs a branch for it and
+  `docs/03-hardware.md` becomes the source of truth again.

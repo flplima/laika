@@ -1,0 +1,171 @@
+import { createElement, type ReactNode } from "react";
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
+import {
+  startAppHost,
+  type AppHost,
+} from "@laika/client/client-core/app-machine";
+import { useChatView } from "@laika/client/react/app.hooks";
+import { createWebAppLayer } from "@/chat/web-chat.platform";
+
+// ---------------------------------------------------------------------------
+// XState decides, React renders.
+//
+// The XState app actor (`startAppHost`) is the state runtime. React only
+// draws its chat Model through the shared `viewChat` and the React binding
+// (`useChatView`), and every Msg the view emits goes to the actor as user
+// input, so what the user does shows in the same frame.
+// ---------------------------------------------------------------------------
+
+/** The root component: the app shell around the shared chat view. */
+function WebApp({ host }: { readonly host: AppHost }): ReactNode {
+  return createElement(
+    "div",
+    { className: "app" },
+    createElement("main", { className: "app__chat" }, useChatView(host)),
+  );
+}
+
+/**
+ * Scrolling near the top of the transcript asks the actor for older
+ * messages. In `flex-direction: column-reverse`, `scrollTop` is 0 at the
+ * bottom and negative (`-maxScroll`) at the top, where older messages sit.
+ */
+const listenForScrollToOlder = (host: AppHost): (() => void) => {
+  const onScroll = (e: Event) => {
+    const el = e.target;
+    if (
+      !(el instanceof HTMLElement) ||
+      !el.classList.contains("chat__scroll")
+    ) {
+      return;
+    }
+    const maxScroll = el.scrollHeight - el.clientHeight;
+    if (maxScroll <= 0) return;
+    const distanceToTop = maxScroll - Math.abs(el.scrollTop);
+    if (distanceToTop <= 120) {
+      host.send({ _tag: "RequestedLoadOlderMessages" }, { userInput: true });
+    }
+  };
+  document.addEventListener("scroll", onScroll, {
+    capture: true,
+    passive: true,
+  });
+  return () => {
+    document.removeEventListener("scroll", onScroll, { capture: true });
+  };
+};
+
+/**
+ * Press and hold the intent button to open the intent rail: a long press
+ * clicks it, and the click its release fires is swallowed.
+ */
+const listenForLongPress = (wrapper: HTMLElement): (() => void) => {
+  let pressTimer: ReturnType<typeof setTimeout> | null = null;
+  let suppressReleaseClick = false;
+  const clearPressTimer = () => {
+    if (pressTimer !== null) {
+      clearTimeout(pressTimer);
+      pressTimer = null;
+    }
+  };
+  const onPointerDown = (e: PointerEvent) => {
+    if (e.button !== 0) return;
+    const target =
+      e.target instanceof Element
+        ? e.target.closest<HTMLButtonElement>(".composer__intent-btn")
+        : null;
+    if (!target) return;
+    clearPressTimer();
+    suppressReleaseClick = false;
+    pressTimer = setTimeout(() => {
+      pressTimer = null;
+      suppressReleaseClick = true;
+      target.click();
+    }, 320);
+  };
+  const onPointerEnd = () => {
+    clearPressTimer();
+  };
+  const onCaptureClick = (e: MouseEvent) => {
+    if (!suppressReleaseClick || !e.isTrusted) return;
+    const target =
+      e.target instanceof Element
+        ? e.target.closest<HTMLButtonElement>(".composer__intent-btn")
+        : null;
+    if (target) {
+      suppressReleaseClick = false;
+      e.stopImmediatePropagation();
+      e.preventDefault();
+    }
+  };
+  wrapper.addEventListener("pointerdown", onPointerDown);
+  wrapper.addEventListener("pointerup", onPointerEnd);
+  wrapper.addEventListener("pointercancel", onPointerEnd);
+  wrapper.addEventListener("click", onCaptureClick, true);
+  return () => {
+    clearPressTimer();
+    wrapper.removeEventListener("pointerdown", onPointerDown);
+    wrapper.removeEventListener("pointerup", onPointerEnd);
+    wrapper.removeEventListener("pointercancel", onPointerEnd);
+    wrapper.removeEventListener("click", onCaptureClick, true);
+  };
+};
+
+// ---------------------------------------------------------------------------
+// Mount & cleanup
+// ---------------------------------------------------------------------------
+
+const activeAppCleanups = new Set<() => void>();
+
+export function cleanupMountedWebApps(): void {
+  for (const fn of activeAppCleanups) {
+    fn();
+  }
+  activeAppCleanups.clear();
+}
+
+export function mountWebApp(targetContainer?: HTMLElement): {
+  container: HTMLElement;
+  unmount: () => void;
+} {
+  const wrapper =
+    targetContainer ??
+    (() => {
+      const el = document.createElement("div");
+      document.body.appendChild(el);
+      return el;
+    })();
+
+  const app = startAppHost(createWebAppLayer());
+  const root = createRoot(wrapper);
+  // The first frame is drawn before this returns, as it was before React.
+  flushSync(() => {
+    root.render(createElement(WebApp, { host: app }));
+  });
+
+  const stopScroll = listenForScrollToOlder(app);
+  const stopLongPress = listenForLongPress(wrapper);
+
+  queueMicrotask(() => {
+    const input = wrapper.querySelector<HTMLTextAreaElement>("#composer-input");
+    if (input && typeof input.focus === "function") {
+      input.focus();
+    }
+  });
+  const unmount = () => {
+    stopLongPress();
+    stopScroll();
+    activeAppCleanups.delete(unmount);
+    root.unmount();
+    app.stop();
+    if (!targetContainer && wrapper.parentNode) {
+      wrapper.parentNode.removeChild(wrapper);
+    } else {
+      wrapper.innerHTML = "";
+    }
+  };
+  activeAppCleanups.add(unmount);
+
+  return { container: wrapper, unmount };
+}

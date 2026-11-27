@@ -1,0 +1,53 @@
+{
+  "name": "laika-dev",
+  "build": {
+    "dockerfile": "Dockerfile",
+    "args": {
+      "TZ": "${localEnv:TZ:America/Los_Angeles}"
+    }
+  },
+  "runArgs": [
+    "--init",
+    "--memory=6g",
+    "--shm-size=1g",
+    "--pids-limit=50000"
+  ],
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "anthropic.claude-code"
+      ],
+      "settings": {
+        "terminal.integrated.defaultProfile.linux": "bash"
+      }
+    }
+  },
+  "remoteUser": "user",
+  "mounts": [
+    "source=laika-bashhistory-${devcontainerId},target=/commandhistory,type=volume",
+    // Credentials are NOT mounted from host. Log in once inside the
+    // container; named volumes persist auth across rebuilds.
+    // ~/.claude.json lives outside ~/.claude/ — persist-claude-login.sh
+    // copies it into the volume on each container start.
+    "source=laika-gh-config,target=/home/user/.config/gh,type=volume",
+    "source=laika-claude-config,target=/home/user/.claude,type=volume",
+    "source=laika-ssh,target=/home/user/.ssh,type=volume",
+    "source=laika-git-config,target=/home/user/.config/git,type=volume",
+    // node_modules cache (single root tree) — avoids re-installing on rebuild
+    "source=laika-node-modules,target=/laika/node_modules,type=volume"
+  ],
+  "containerEnv": {
+    "NODE_OPTIONS": "--max-old-space-size=4096",
+    "CLAUDE_CONFIG_DIR": "/home/user/.claude",
+    "CHROME_CDP_URL": "http://localhost:9222",
+    "CHROME_URL": "http://localhost:9222",
+    "GIT_CONFIG_GLOBAL": "/home/user/.config/git/config",
+    // The host's user name, for bin/sim and bin/sim-tunnel to SSH into the Mac
+    "SIM_USER": "${localEnv:USER}"
+  },
+  "workspaceMount": "source=${localWorkspaceFolder},target=/laika,type=bind,consistency=delegated",
+  "workspaceFolder": "/laika",
+  "onCreateCommand": "sudo chown -R user:user /laika/node_modules",
+  "postCreateCommand": "npm install",
+  "postStartCommand": "sudo chown -R user:user /laika/node_modules && .devcontainer/persist-claude-login.sh"
+}

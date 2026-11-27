@@ -1,0 +1,131 @@
+import { Effect, Schema } from "effect";
+import {
+  AppStateResetRequestedEvent,
+  CronFiredEvent,
+  IntentionMatchedEvent,
+  IntentionUnknownEvent,
+  MessageActionSelectedEvent,
+  MessageCreatedEvent,
+  SkillFailedEvent,
+  ThreadCancelRequestedEvent,
+} from "@laika/shared/events";
+
+const MessageRoleSchema = Schema.Literals(["user", "assistant", "system"]);
+const MessageTypeSchema = Schema.Literals(["text", "image", "file", "markdown", "countdown", "confirm", "secret"]);
+
+export const MessageCreatedDataSchema = Schema.Struct({
+  content: Schema.String,
+  // Posting client's stable id (see MessageCreatedData.clientId).
+  clientId: Schema.optional(Schema.String),
+  role: MessageRoleSchema,
+  type: Schema.optional(MessageTypeSchema),
+  // v4 dropped `optionalWith`: an optional field plus a decoding default is
+  // now `optional(...)` piped through `withDecodingDefault`.
+  metadata: Schema.optional(
+    Schema.NullOr(Schema.Record(Schema.String, Schema.Unknown)),
+  ).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
+  actions: Schema.optional(Schema.Array(Schema.String)),
+  // Answer-timeout override (ms) for this message's `actions`. Absent → the
+  // conversation gate (statecharts/conversation-gate.machine.json) applies its 10-minute default.
+  answerTimeoutMs: Schema.optional(Schema.Number),
+  // User-chosen routing from the composer's intention chip (optional).
+  intent: Schema.optional(
+    Schema.NullOr(
+      Schema.Struct({ skill: Schema.String, handler: Schema.String }),
+    ),
+  ),
+  // Attachments (image | markdown | url). Validated permissively as objects
+  // carrying a `kind` discriminator so the union stays open-ended — the raw
+  // payload is what gets stored (ingest persists `minimal.data` verbatim).
+  attachments: Schema.optional(
+    Schema.Array(
+      // v4 splits "struct plus index signature" into `StructWithRest`.
+      Schema.StructWithRest(Schema.Struct({ kind: Schema.String }), [
+        Schema.Record(Schema.String, Schema.Unknown),
+      ]),
+    ),
+  ),
+});
+
+export const MessageActionSelectedDataSchema = Schema.Struct({
+  messageId: Schema.String,
+  selected: Schema.NullOr(Schema.String),
+});
+
+export const IntentionMatchedDataSchema = Schema.Struct({
+  messageId: Schema.String,
+  skill: Schema.String,
+  handler: Schema.String,
+  confidence: Schema.Number,
+});
+
+export const IntentionUnknownDataSchema = Schema.Struct({
+  messageId: Schema.String,
+  topCandidates: Schema.Array(
+    Schema.Struct({ id: Schema.String, score: Schema.Number }),
+  ),
+});
+
+export const SkillFailedDataSchema = Schema.Struct({
+  messageId: Schema.NullOr(Schema.String),
+  skill: Schema.String,
+  handler: Schema.String,
+  error: Schema.String,
+});
+
+export const CronFiredDataSchema = Schema.Struct({
+  skill: Schema.String,
+  handler: Schema.String,
+  firedAt: Schema.Number,
+});
+
+export const AppStateResetRequestedDataSchema = Schema.Struct({
+  reason: Schema.optional(Schema.String),
+});
+
+export const ThreadCancelRequestedDataSchema = Schema.Struct({
+  threadId: Schema.String,
+});
+
+/**
+ * Maps core event type → data schema. Consumed by {@link EventSchemaRegistry}
+ * at construction; skill-defined schemas are added at load time via
+ * `registry.register(type, schema)`.
+ */
+export const CORE_DATA_SCHEMAS = new Map<string, Schema.Top>([
+  [MessageCreatedEvent.type, MessageCreatedDataSchema],
+  [MessageActionSelectedEvent.type, MessageActionSelectedDataSchema],
+  [IntentionMatchedEvent.type, IntentionMatchedDataSchema],
+  [IntentionUnknownEvent.type, IntentionUnknownDataSchema],
+  [SkillFailedEvent.type, SkillFailedDataSchema],
+  [CronFiredEvent.type, CronFiredDataSchema],
+  [AppStateResetRequestedEvent.type, AppStateResetRequestedDataSchema],
+  [ThreadCancelRequestedEvent.type, ThreadCancelRequestedDataSchema],
+]);
+
+export const BaseEventJSONSchema = Schema.Struct({
+  id: Schema.String,
+  type: Schema.String,
+  causationId: Schema.NullOr(Schema.String),
+  timestamp: Schema.Number,
+  source: Schema.Literals(["client", "server"]),
+  data: Schema.Unknown,
+});
+
+export const PostEventBodySchema = Schema.Union([Schema.Struct({
+    id: Schema.String,
+    type: Schema.String,
+    causationId: Schema.optional(Schema.NullOr(Schema.String)),
+    timestamp: Schema.optional(Schema.Number),
+    source: Schema.optional(Schema.Literals(["client", "server"])),
+    data: Schema.Unknown,
+  }), Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      type: Schema.String,
+      causationId: Schema.optional(Schema.NullOr(Schema.String)),
+      timestamp: Schema.optional(Schema.Number),
+      source: Schema.optional(Schema.Literals(["client", "server"])),
+      data: Schema.Unknown,
+    }),
+  )]);

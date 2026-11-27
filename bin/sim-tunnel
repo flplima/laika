@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# sim-tunnel — SSH tunnels for the container <-> Mac iOS-simulator dev loop.
+#   -R 8787  : expose the container's Laika API to the sim (LAIKA_API_BASE=localhost:8787/api)
+#   -L 3200  : view serve-sim's browser UI from the container
+#   -L 3100  : read serve-sim's helper stream / accessibility endpoints
+# Keep this running in a terminal while you work. Ctrl-C to stop.
+# For a full message round-trip you also need the API running in the container:
+#   cd packages/server && PORT=8787 npm run start:dev
+#
+# Env overrides: SIM_HOST (default host.docker.internal), SIM_USER (the Mac user; the devcontainer sets it to the host's), SIM_KEY.
+set -euo pipefail
+SIM_HOST="${SIM_HOST:-host.docker.internal}"
+SIM_USER="${SIM_USER:?set SIM_USER to your Mac user name}"
+SIM_KEY="${SIM_KEY:-$HOME/.ssh/id_ed25519}"
+echo "tunnels: R:8787 (api->sim)  L:3200/3100 (serve-sim view)  via $SIM_USER@$SIM_HOST"
+# Forward-target host per server (IPv4/IPv6 matters):
+#   :8787 the Laika API binds 0.0.0.0 → IPv4 only, so target 127.0.0.1 (localhost→::1 would
+#         resolve to a dead address and the SSE stream would never reach the API).
+exec ssh -N -o StrictHostKeyChecking=no -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 \
+  -i "$SIM_KEY" \
+  -R 8787:127.0.0.1:8787 \
+  -L 3200:localhost:3200 -L 3100:localhost:3100 \
+  "$SIM_USER@$SIM_HOST"

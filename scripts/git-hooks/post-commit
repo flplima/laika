@@ -1,0 +1,11 @@
+#!/usr/bin/env sh
+
+# Get version from package.json
+VERSION=$(node -p "require('./package.json').version")
+
+echo ""
+echo "========================================="
+echo "✅ Commit successful!"
+echo "========================================="
+echo "Version: $VERSION"
+echo "========================================="

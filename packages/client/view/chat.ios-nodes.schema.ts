@@ -1,0 +1,483 @@
+/**
+ * The iOS Native view tree (`IosNativeNode`), schema-first.
+ *
+ * `chat.ios-binding.ts` builds these trees as JSON and the iOS and macOS apps
+ * draw them in SwiftUI. This file is the one source for both sides:
+ *
+ * - the TypeScript types below are `Schema.Type` of the schemas;
+ * - `npm run gen:swift` (`packages/client-mobile/scripts/swift-gen.main.ts`)
+ *   walks the same schemas and writes the Swift `Decodable` types to
+ *   `packages/client-mobile/ios/LaikaIOS/Generated/NativeViewNodes.swift`.
+ *
+ * How a schema maps to Swift: `Schema.Int` is `Int`, `Schema.Number` is
+ * `Double`, strings and string literals are `String`, `Schema.NullOr(X)` is
+ * `X?`, arrays are `[X]`. A struct with an `identifier` is a Swift `struct`; a
+ * union of structs tagged by one literal field (`_tag` or `type`) is a Swift
+ * `enum` with one case per variant, named after the tag. A `description`
+ * becomes a `///` comment.
+ *
+ * By default Swift requires every field: a missing key or a value of the
+ * wrong type fails the whole tree, and a nullable field may be missing. The
+ * `swift*` annotations below relax that per field, so a tree from an older JS
+ * bundle still decodes. The JS side never decodes with these schemas; the
+ * mobile tests check every rendered tree against them.
+ */
+
+import { Schema } from "effect";
+
+// ── Swift decoding annotations ────────────────────────────────────────────
+
+/**
+ * The `swift` annotation the generator reads: a fallback Swift expression
+ * (it may name fields decoded before this one) and whether a value of the
+ * wrong type falls back too.
+ */
+export interface SwiftFieldAnnotation {
+  readonly fallback?: string;
+  readonly lenient?: boolean;
+}
+
+/** Swift: a missing, null or wrong-typed value decodes as `swiftExpr`. */
+const swiftOr = (swiftExpr: string) => ({
+  swift: { fallback: swiftExpr, lenient: true } satisfies SwiftFieldAnnotation,
+});
+
+/** Swift: a missing or null value decodes as `swiftExpr`; a wrong type still fails. */
+const swiftOrIfMissing = (swiftExpr: string) => ({
+  swift: {
+    fallback: swiftExpr,
+    lenient: false,
+  } satisfies SwiftFieldAnnotation,
+});
+
+/** Swift, on a nullable field: a wrong-typed value decodes as `nil`. */
+const swiftNilIfInvalid = {
+  swift: { lenient: true } satisfies SwiftFieldAnnotation,
+};
+
+/**
+ * The `swiftEnum` annotation on a tagged union: whether a single-field case
+ * takes its value unlabeled (`.text(String)` rather than `.text(value:)`),
+ * and which tag an unknown tag decodes as (without one, it fails).
+ */
+export interface SwiftEnumAnnotation {
+  readonly unlabeledSingleValue?: boolean;
+  readonly unknownTagAs?: string;
+}
+
+// ── Leaf structs ──────────────────────────────────────────────────────────
+
+export const AttributedHighlightSpan = Schema.Struct({
+  location: Schema.Int.annotate({
+    description:
+      "UTF-16 code unit start offset in `draft` (matches NSString / NSRange).",
+  }),
+  length: Schema.Int.annotate({ description: "UTF-16 code unit length." }),
+  text: Schema.String,
+  emoji: Schema.NullOr(Schema.String),
+  onTapHandlerId: Schema.Int,
+}).annotate({ identifier: "AttributedHighlightSpan" });
+export type AttributedHighlightSpan = typeof AttributedHighlightSpan.Type;
+
+export const NativeQuestionOption = Schema.Struct({
+  label: Schema.String,
+  onSelectHandlerId: Schema.Int,
+}).annotate({ identifier: "NativeQuestionOption" });
+export type NativeQuestionOption = typeof NativeQuestionOption.Type;
+
+export const NativeIntentChip = Schema.Struct({
+  id: Schema.String,
+  label: Schema.String,
+  scorePercent: Schema.Int,
+  isPicked: Schema.Boolean,
+  isAuto: Schema.Boolean,
+  onSelectHandlerId: Schema.Int,
+}).annotate({ identifier: "NativeIntentChip" });
+export type NativeIntentChip = typeof NativeIntentChip.Type;
+
+export const NativeAttachmentChip = Schema.Struct({
+  kind: Schema.Literals(["markdown", "image", "audio", "url"]),
+  url: Schema.String,
+  filename: Schema.String,
+  label: Schema.String,
+  onOpenHandlerId: Schema.NullOr(Schema.Int),
+}).annotate({ identifier: "NativeAttachmentChip" });
+export type NativeAttachmentChip = typeof NativeAttachmentChip.Type;
+
+// ── Markdown (`../client-core/markdown.ts` parses into these shapes) ──────
+
+const inlines: Schema.Codec<ReadonlyArray<NativeMarkdownInline>> = Schema.Array(
+  Schema.suspend(
+    (): Schema.Codec<NativeMarkdownInline> => NativeMarkdownInline,
+  ),
+);
+
+const MarkdownText = Schema.Struct({
+  type: Schema.tag("text"),
+  value: Schema.String.annotate(swiftOr('""')),
+});
+const MarkdownStrong = Schema.Struct({
+  type: Schema.tag("strong"),
+  children: inlines.annotate(swiftOr("[]")),
+});
+const MarkdownEmphasis = Schema.Struct({
+  type: Schema.tag("emphasis"),
+  children: inlines.annotate(swiftOr("[]")),
+});
+const MarkdownDelete = Schema.Struct({
+  type: Schema.tag("delete"),
+  children: inlines.annotate(swiftOr("[]")),
+});
+const MarkdownInlineCode = Schema.Struct({
+  type: Schema.tag("inlineCode"),
+  value: Schema.String.annotate(swiftOr('""')),
+});
+const MarkdownLink = Schema.Struct({
+  type: Schema.tag("link"),
+  url: Schema.String.annotate(swiftOr('""')),
+  children: inlines.annotate(swiftOr("[]")),
+});
+const MarkdownBreak = Schema.Struct({ type: Schema.tag("break") }).annotate({
+  swiftCase: "lineBreak",
+});
+
+export interface NativeMarkdownText extends Schema.Struct.Type<
+  typeof MarkdownText.fields
+> {}
+export interface NativeMarkdownStrong extends Schema.Struct.Type<
+  typeof MarkdownStrong.fields
+> {}
+export interface NativeMarkdownEmphasis extends Schema.Struct.Type<
+  typeof MarkdownEmphasis.fields
+> {}
+export interface NativeMarkdownDelete extends Schema.Struct.Type<
+  typeof MarkdownDelete.fields
+> {}
+export interface NativeMarkdownInlineCode extends Schema.Struct.Type<
+  typeof MarkdownInlineCode.fields
+> {}
+export interface NativeMarkdownLink extends Schema.Struct.Type<
+  typeof MarkdownLink.fields
+> {}
+export interface NativeMarkdownBreak extends Schema.Struct.Type<
+  typeof MarkdownBreak.fields
+> {}
+
+export type NativeMarkdownInline =
+  | NativeMarkdownText
+  | NativeMarkdownStrong
+  | NativeMarkdownEmphasis
+  | NativeMarkdownDelete
+  | NativeMarkdownInlineCode
+  | NativeMarkdownLink
+  | NativeMarkdownBreak;
+
+export const NativeMarkdownInline: Schema.Codec<NativeMarkdownInline> =
+  Schema.Union([
+    MarkdownText,
+    MarkdownStrong,
+    MarkdownEmphasis,
+    MarkdownDelete,
+    MarkdownInlineCode,
+    MarkdownLink,
+    MarkdownBreak,
+  ]).annotate({
+    identifier: "NativeMarkdownInline",
+    swiftEnum: {
+      unlabeledSingleValue: true,
+      unknownTagAs: "break",
+    } satisfies SwiftEnumAnnotation,
+  });
+
+const blocks: Schema.Codec<ReadonlyArray<NativeMarkdownBlock>> = Schema.Array(
+  Schema.suspend((): Schema.Codec<NativeMarkdownBlock> => NativeMarkdownBlock),
+);
+
+const MarkdownParagraph = Schema.Struct({
+  type: Schema.tag("paragraph"),
+  children: inlines.annotate(swiftOr("[]")),
+});
+const MarkdownHeading = Schema.Struct({
+  type: Schema.tag("heading"),
+  depth: Schema.Int.annotate(swiftOr("1")),
+  children: inlines.annotate(swiftOr("[]")),
+});
+const MarkdownCode = Schema.Struct({
+  type: Schema.tag("code"),
+  value: Schema.String.annotate(swiftOr('""')),
+  lang: Schema.NullOr(Schema.String).annotate(swiftNilIfInvalid),
+});
+const MarkdownBlockquote = Schema.Struct({
+  type: Schema.tag("blockquote"),
+  children: blocks.annotate(swiftOr("[]")),
+});
+const MarkdownList = Schema.Struct({
+  type: Schema.tag("list"),
+  ordered: Schema.Boolean.annotate(swiftOr("false")),
+  start: Schema.Int.annotate(swiftOr("1")),
+  items: Schema.Array(blocks).annotate(swiftOr("[]")),
+});
+const MarkdownThematicBreak = Schema.Struct({
+  type: Schema.tag("thematicBreak"),
+});
+
+export interface NativeMarkdownParagraph extends Schema.Struct.Type<
+  typeof MarkdownParagraph.fields
+> {}
+export interface NativeMarkdownHeading extends Schema.Struct.Type<
+  typeof MarkdownHeading.fields
+> {}
+export interface NativeMarkdownCode extends Schema.Struct.Type<
+  typeof MarkdownCode.fields
+> {}
+export interface NativeMarkdownBlockquote extends Schema.Struct.Type<
+  typeof MarkdownBlockquote.fields
+> {}
+export interface NativeMarkdownList extends Schema.Struct.Type<
+  typeof MarkdownList.fields
+> {}
+export interface NativeMarkdownThematicBreak extends Schema.Struct.Type<
+  typeof MarkdownThematicBreak.fields
+> {}
+
+export type NativeMarkdownBlock =
+  | NativeMarkdownParagraph
+  | NativeMarkdownHeading
+  | NativeMarkdownCode
+  | NativeMarkdownBlockquote
+  | NativeMarkdownList
+  | NativeMarkdownThematicBreak;
+
+export const NativeMarkdownBlock: Schema.Codec<NativeMarkdownBlock> =
+  Schema.Union([
+    MarkdownParagraph,
+    MarkdownHeading,
+    MarkdownCode,
+    MarkdownBlockquote,
+    MarkdownList,
+    MarkdownThematicBreak,
+  ]).annotate({
+    identifier: "NativeMarkdownBlock",
+    swiftEnum: {
+      unlabeledSingleValue: true,
+      unknownTagAs: "thematicBreak",
+    } satisfies SwiftEnumAnnotation,
+  });
+
+// ── The node tree ─────────────────────────────────────────────────────────
+
+const node: Schema.Codec<IosNativeNode> = Schema.suspend(
+  (): Schema.Codec<IosNativeNode> => IosNativeNode,
+);
+
+const Screen = Schema.Struct({
+  _tag: Schema.tag("Screen"),
+  connectionStatus: Schema.Literals([
+    "loading",
+    "connecting",
+    "online",
+    "offline",
+  ]),
+  isReplaying: Schema.Boolean.annotate(swiftOr("false")),
+  transcript: node,
+  footer: node,
+  modalSheet: Schema.NullOr(node),
+  /** The server's node name, only with two or more servers. */
+  serverLabel: Schema.NullOr(Schema.String),
+});
+
+const Transcript = Schema.Struct({
+  _tag: Schema.tag("Transcript"),
+  replayNotice: Schema.NullOr(node),
+  emptyNotice: Schema.NullOr(node),
+  bubbles: Schema.Array(node),
+  threadCards: Schema.Array(node).annotate({
+    ...swiftOrIfMissing("[]"),
+    description: "Newest first; pinned over the top of the transcript.",
+  }),
+  threadStackExpanded: Schema.Boolean.annotate(swiftOr("true")),
+  onToggleThreadStackHandlerId: Schema.NullOr(Schema.Int),
+  threadStackToggleLabel: Schema.NullOr(Schema.String),
+  thinkingIndicator: Schema.NullOr(node),
+});
+
+const ReplayNotice = Schema.Struct({
+  _tag: Schema.tag("ReplayNotice"),
+  loaded: Schema.Int,
+  total: Schema.Int,
+  remaining: Schema.Int.annotate(swiftOr("max(0, total - loaded)")),
+  label: Schema.String.annotate(
+    swiftOr('"catching up — \\(loaded)/\\(total)"'),
+  ),
+  fractionCompleted: Schema.Number,
+});
+
+const EmptyNotice = Schema.Struct({
+  _tag: Schema.tag("EmptyNotice"),
+  text: Schema.String,
+});
+
+const Bubble = Schema.Struct({
+  _tag: Schema.tag("Bubble"),
+  id: Schema.String,
+  role: Schema.Literals(["user", "assistant"]),
+  content: Schema.String,
+  displayText: Schema.String.annotate(swiftOr("content")),
+  markdownBlocks: Schema.Array(NativeMarkdownBlock).annotate(swiftOr("[]")),
+  isPending: Schema.Boolean,
+  isSecret: Schema.Boolean,
+  groupedWithPrev: Schema.Boolean.annotate(swiftOr("false")),
+  groupedWithNext: Schema.Boolean.annotate(swiftOr("false")),
+  attachments: Schema.Array(NativeAttachmentChip).annotate(swiftOr("[]")),
+});
+
+const ModalSheet = Schema.Struct({
+  _tag: Schema.tag("ModalSheet"),
+  title: Schema.String,
+  status: Schema.Literals(["loading", "loaded", "error"]),
+  content: Schema.NullOr(Schema.String),
+  displayText: Schema.String.annotate(swiftOr('""')),
+  markdownBlocks: Schema.Array(NativeMarkdownBlock).annotate(swiftOr("[]")),
+  error: Schema.NullOr(Schema.String),
+  onCloseHandlerId: Schema.Int,
+});
+
+const ThinkingIndicator = Schema.Struct({
+  _tag: Schema.tag("ThinkingIndicator"),
+  text: Schema.String,
+});
+
+const ThreadCard = Schema.Struct({
+  _tag: Schema.tag("ThreadCard"),
+  id: Schema.String,
+  title: Schema.String,
+  meta: Schema.String.annotate({
+    ...swiftOr('""'),
+    description: "`3 steps · find_skills`, or `stopping… · …` after ✕.",
+  }),
+  isStopping: Schema.Boolean.annotate(swiftOr("false")),
+  onCancelHandlerId: Schema.NullOr(Schema.Int).annotate({
+    description: 'Null once ✕ was pressed ("stopping…").',
+  }),
+  isExpanded: Schema.Boolean.annotate(swiftOr("false")),
+  stepLines: Schema.Array(Schema.String).annotate({
+    ...swiftOr("[]"),
+    description: "Shown when expanded, oldest first.",
+  }),
+  onToggleHandlerId: Schema.Int,
+}).annotate({
+  description:
+    "A running agent thread (packages/server/docs/agent-threads.md).",
+});
+
+const QuestionOptionsBar = Schema.Struct({
+  _tag: Schema.tag("QuestionOptionsBar"),
+  messageId: Schema.String,
+  prompt: Schema.String,
+  options: Schema.Array(NativeQuestionOption),
+  onDismissHandlerId: Schema.Int,
+});
+
+const IntentRail = Schema.Struct({
+  _tag: Schema.tag("IntentRail"),
+  candidates: Schema.Array(NativeIntentChip),
+  onCloseHandlerId: Schema.Int.annotate(swiftOr("0")),
+});
+
+const AttributedComposer = Schema.Struct({
+  _tag: Schema.tag("AttributedComposer"),
+  draft: Schema.String,
+  placeholder: Schema.String,
+  highlightSpans: Schema.Array(AttributedHighlightSpan).annotate({
+    description:
+      "Native `NSRange` highlight spans for `UITextView.attributedText`.",
+  }),
+  predictedIntentSkill: Schema.NullOr(Schema.String).annotate(
+    swiftNilIfInvalid,
+  ),
+  predictedIntentLabel: Schema.NullOr(Schema.String).annotate(
+    swiftNilIfInvalid,
+  ),
+  predictedIntentScorePercent: Schema.NullOr(Schema.Int).annotate(
+    swiftNilIfInvalid,
+  ),
+  predictedIntentIsPicked: Schema.Boolean.annotate(swiftOr("false")),
+  intentRail: Schema.NullOr(node),
+  showRailToggle: Schema.Boolean,
+  onToggleRailHandlerId: Schema.Int,
+  onInputHandlerId: Schema.Int,
+  onSubmitHandlerId: Schema.Int,
+  canSubmit: Schema.Boolean,
+});
+
+export interface IosNativeScreen extends Schema.Struct.Type<
+  typeof Screen.fields
+> {}
+export interface IosNativeTranscript extends Schema.Struct.Type<
+  typeof Transcript.fields
+> {}
+export interface IosNativeReplayNotice extends Schema.Struct.Type<
+  typeof ReplayNotice.fields
+> {}
+export interface IosNativeEmptyNotice extends Schema.Struct.Type<
+  typeof EmptyNotice.fields
+> {}
+export interface IosNativeBubble extends Schema.Struct.Type<
+  typeof Bubble.fields
+> {}
+export interface IosNativeModalSheet extends Schema.Struct.Type<
+  typeof ModalSheet.fields
+> {}
+export interface IosNativeThinkingIndicator extends Schema.Struct.Type<
+  typeof ThinkingIndicator.fields
+> {}
+export interface IosNativeThreadCard extends Schema.Struct.Type<
+  typeof ThreadCard.fields
+> {}
+export interface IosNativeQuestionOptionsBar extends Schema.Struct.Type<
+  typeof QuestionOptionsBar.fields
+> {}
+export interface IosNativeIntentRail extends Schema.Struct.Type<
+  typeof IntentRail.fields
+> {}
+export interface IosNativeAttributedComposer extends Schema.Struct.Type<
+  typeof AttributedComposer.fields
+> {}
+
+export type IosNativeNode =
+  | IosNativeScreen
+  | IosNativeTranscript
+  | IosNativeReplayNotice
+  | IosNativeEmptyNotice
+  | IosNativeBubble
+  | IosNativeModalSheet
+  | IosNativeThinkingIndicator
+  | IosNativeThreadCard
+  | IosNativeQuestionOptionsBar
+  | IosNativeIntentRail
+  | IosNativeAttributedComposer;
+
+export const IosNativeNode: Schema.Codec<IosNativeNode> = Schema.Union([
+  Screen,
+  Transcript,
+  ReplayNotice,
+  EmptyNotice,
+  Bubble,
+  ModalSheet,
+  ThinkingIndicator,
+  ThreadCard,
+  QuestionOptionsBar,
+  IntentRail,
+  AttributedComposer,
+]).annotate({ identifier: "IosNativeNode" });
+
+/** The named types the Swift generator writes, in file order. */
+export const SWIFT_NODE_TYPES: ReadonlyArray<Schema.Top> = [
+  AttributedHighlightSpan,
+  NativeQuestionOption,
+  NativeIntentChip,
+  NativeAttachmentChip,
+  NativeMarkdownInline,
+  NativeMarkdownBlock,
+  IosNativeNode,
+];

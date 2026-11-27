@@ -1,0 +1,24 @@
+{
+  "name": "@laika/shared",
+  "version": "0.0.0",
+  "private": true,
+  "description": "What the server and the clients both need: the event and wire types, projections, the statechart runtime and the UUIDv7 helper.",
+  "license": "MIT",
+  "author": "Felipe Lima",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/flplima/laika.git",
+    "directory": "packages/shared"
+  },
+  "//": "Source-exported internal package: `exports` points at raw .ts, so there is no build step and no dist/ to keep in sync. Each consumer's own toolchain compiles it — tsx/tsc for @laika/server (CommonJS), Vite for @laika/client-web and @laika/client-mobile (ESM). That sidesteps needing dual CJS+ESM output. Deliberately has no `type` field: the nearest-package.json lookup then leaves these files CommonJS for core's tsc/tsx, while the bundlers treat the .ts source as ESM regardless.",
+  "exports": {
+    "./*": "./*.ts"
+  },
+  "//sideEffects": "No stylesheets or import side effects live here, so bundlers can tree-shake unused modules.",
+  "sideEffects": false,
+  "dependencies": {
+    "@xstate/effect": "1.0.0-beta.2",
+    "effect": "4.1.0",
+    "xstate": "6.0.0-beta.3"
+  }
+}

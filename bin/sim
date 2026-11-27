@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# sim — drive the iOS Simulator on the Mac host from inside the container.
+# Uses the locked-down laika-container SSH key + sim-guard forced command.
+#
+#   sim shot [out.png]         capture a screenshot into the container (default: sim-shot.png)
+#   sim tap <x> <y>            tap at normalized 0..1 coords
+#   sim type <text...>         type text (US keyboard)
+#   sim button [name]          hardware button (default: home)
+#   sim gesture '<json>'       raw gesture
+#   sim rotate <orientation>   portrait|landscape_left|...
+#   sim simctl <args...>       run `xcrun simctl <args>` on the Mac
+#   sim serve-sim <args...>    run any `npx serve-sim <args>` subcommand
+#   sim tunnel                 foreground: forward :3200 (UI) + :3100 (helper) to the Mac
+#
+# Overridable via env: SIM_HOST (default host.docker.internal), SIM_KEY, SIM_USER (the Mac user; the devcontainer sets it to the host's).
+set -euo pipefail
+
+SIM_HOST="${SIM_HOST:-host.docker.internal}"
+SIM_USER="${SIM_USER:?set SIM_USER to your Mac user name}"
+SIM_KEY="${SIM_KEY:-$HOME/.ssh/id_ed25519}"
+SSH=(ssh -i "$SIM_KEY" -o StrictHostKeyChecking=no -o BatchMode=yes -o ConnectTimeout=10 "$SIM_USER@$SIM_HOST")
+
+sub="${1:-}"; [ $# -gt 0 ] && shift || true
+
+case "$sub" in
+  shot|screenshot)
+    out="${1:-sim-shot.png}"
+    "${SSH[@]}" 'xcrun simctl io booted screenshot --type=png -' > "$out"
+    echo "$out" ;;
+  tap|type|button|gesture|rotate|camera|memory-warning|ca-debug)
+    "${SSH[@]}" "npx serve-sim $sub $*" ;;
+  simctl)
+    "${SSH[@]}" "xcrun simctl $*" ;;
+  serve-sim)
+    "${SSH[@]}" "npx serve-sim $*" ;;
+  tunnel)
+    exec "${SSH[@]}" -N -L 3200:localhost:3200 -L 3100:localhost:3100 ;;
+  *)
+    sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+    exit 1 ;;
+esac

@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Smoke-check the unified origin: every surface must answer 200 AND contain
+# its expected marker.
+#
+# Usage:
+#   bin/smoke [base-url] [--wait <seconds>]
+set -euo pipefail
+
+BASE="https://laika.dev.local"
+WAIT=0
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --wait|-w) WAIT="${2:?--wait requires seconds}"; shift 2 ;;
+    http://*|https://*) BASE="${1%/}"; shift ;;
+    *) echo "usage: bin/smoke [base-url] [--wait <seconds>]" >&2; exit 2 ;;
+  esac
+done
+
+CURL=(curl -ksS --max-time 5)
+
+if [ "$WAIT" -gt 0 ]; then
+  deadline=$((SECONDS + WAIT))
+  while ! "${CURL[@]}" -f -o /dev/null "$BASE/api/health" 2>/dev/null; do
+    if [ "$SECONDS" -ge "$deadline" ]; then
+      echo "  ✗ timed out after ${WAIT}s waiting for $BASE/api/health" >&2
+      exit 1
+    fi
+    sleep 0.5
+  done
+fi
+
+fail=0
+
+check() {
+  local label="$1" path="$2" needle="$3" min_bytes="${4:-1}"
+  local url="${BASE}${path}"
+  local tmp status size
+  tmp="$(mktemp)"
+  status="$("${CURL[@]}" -o "$tmp" -w '%{http_code}' "$url" 2>/dev/null || echo 000)"
+  size="$(wc -c <"$tmp" | tr -d ' ')"
+
+  if [ "$status" != "200" ]; then
+    printf "  ✗ %-16s %s → HTTP %s\n" "$label" "$path" "$status" >&2
+    fail=1
+  elif [ "$size" -lt "$min_bytes" ]; then
+    printf "  ✗ %-16s %s → 200 but only %sB (expected ≥%sB)\n" \
+      "$label" "$path" "$size" "$min_bytes" >&2
+    fail=1
+  elif [ -n "$needle" ] && ! grep -q "$needle" "$tmp"; then
+    printf "  ✗ %-16s %s → 200 (%sB) but missing %q\n" \
+      "$label" "$path" "$size" "$needle" >&2
+    fail=1
+  else
+    printf "  ✓ %-16s %-28s 200  %7sB\n" "$label" "$path" "$size"
+  fi
+  rm -f "$tmp"
+}
+
+check "api"        "/api/health"               '"ok"'           2
+check "web"        "/"                         '<div id="root"' 100
+check "robot"      "/robot/"                   'URDF'           500
+check "robot-urdf" "/robot/urdf/two_wheel_leg_robot.urdf" '<robot' 1000
+
+exit "$fail"

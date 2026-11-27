@@ -1,0 +1,165 @@
+#!/bin/bash
+# Build script for Laika.
+# Produces a self-contained dist/ that is the bundle root for the
+# deploy-agent flow. After build, dist/ contains everything needed to
+# run the app from a single directory:
+#
+#   dist/
+#     start.sh           # entrypoint; pm2 runs `bash start.sh`
+#     package.json       # @laika/server's runtime deps (flat, no workspaces)
+#     package-lock.json  # produced by `npm install` below
+#     tsconfig.json      # path aliases so tsx can resolve compiled imports
+#     node_modules/      # production deps (npm install --omit=dev)
+#     core/              # compiled API server JS
+#     shared/            # compiled @laika/shared (via @laika/shared/* paths)
+#     plugins/           # raw plugin source (loaded dynamically at runtime)
+#     web/               # Vite static export (@laika/client-web, React)   → /
+#     robot/             # @laika/robot verbatim (URDF + docs + sandbox) → /robot
+#
+# The served layout matches development (see packages/server/http/http.mounts.ts):
+#   /  web  ·  /api  core  ·  /robot  the robot body
+set -e
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+DIST_DIR="$ROOT_DIR/dist"
+cd "$ROOT_DIR"
+
+echo "Cleaning previous build..."
+rm -rf "$DIST_DIR"
+mkdir -p "$DIST_DIR"
+
+echo "Building the web client (@laika/client-web)..."
+cd "$ROOT_DIR/packages/client-web"
+rm -rf dist
+npm run build
+mv dist "$DIST_DIR/web"
+
+cd "$ROOT_DIR"
+
+echo "Staging the robot body (@laika/robot)..."
+mkdir -p "$DIST_DIR/robot"
+tar -C "$ROOT_DIR/packages/robot" --exclude=node_modules -cf - . \
+  | tar -C "$DIST_DIR/robot" -xf -
+if [ ! -f "$DIST_DIR/robot/urdf/two_wheel_leg_robot.urdf" ]; then
+  echo "❌ robot bundle is missing its URDF — /robot would serve a broken sandbox." >&2
+  exit 1
+fi
+node "$DIST_DIR/robot/tools/check-urdf.mjs" > /dev/null
+
+echo "Building API (@laika/server)..."
+cd "$ROOT_DIR/packages/server"
+rm -rf dist
+npx tsc --project tsconfig.json
+mv dist/server "$DIST_DIR/core"
+mv dist/shared "$DIST_DIR/shared"
+rm -rf dist
+
+cd "$ROOT_DIR"
+
+echo "Copying plugin sources..."
+cp -r "$ROOT_DIR/plugins" "$DIST_DIR/plugins"
+
+echo "Staging package.json (slimmed from packages/server/package.json)..."
+node -e '
+  const fs = require("fs");
+  const p = JSON.parse(fs.readFileSync("packages/server/package.json", "utf8"));
+  delete p.devDependencies;
+  delete p.scripts;
+  delete p.workspaces;
+  for (const dep of Object.keys(p.dependencies || {})) {
+    if (dep.startsWith("@laika/")) delete p.dependencies[dep];
+  }
+  p.name = "laika";
+  p.private = true;
+  const effectVersion = p.dependencies && p.dependencies.effect;
+  const lock = JSON.parse(fs.readFileSync("package-lock.json", "utf8"));
+  const family = {};
+  for (const [path, meta] of Object.entries(lock.packages || {})) {
+    const name = path.split("node_modules/").pop();
+    if ((name === "effect" || name.startsWith("@effect/")) && meta.version === effectVersion) {
+      family[name] = effectVersion;
+    }
+  }
+  delete family.effect;
+  if (Object.keys(family).length) p.overrides = { ...(p.overrides || {}), ...family };
+  fs.writeFileSync(process.argv[1], JSON.stringify(p, null, 2) + "\n");
+' "$DIST_DIR/package.json"
+
+echo "Writing tsconfig.json..."
+cat > "$DIST_DIR/tsconfig.json" <<'TSCONFIG'
+{
+  "compilerOptions": {
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "target": "ES2023",
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "baseUrl": "./",
+    "paths": {
+      "laika/skills": ["./core/plugins/index.js"],
+      "laika/plugins": ["./core/plugins/index.js"],
+      "laika/events": ["./shared/events.js"],
+      "@laika/shared/events": ["./shared/events.js"],
+      "@laika/shared/*": ["./shared/*"],
+      "@server/*": ["./core/*"]
+    }
+  }
+}
+TSCONFIG
+
+echo "Installing production deps into bundle..."
+cd "$DIST_DIR"
+npm install --omit=dev --ignore-scripts --no-audit --no-fund 2>&1 | tail -5
+echo "Rebuilding sharp native binary (classifier dependency)..."
+npm rebuild sharp --no-audit --no-fund 2>&1 | tail -3
+cd "$ROOT_DIR"
+
+echo "Writing start.sh..."
+cat > "$DIST_DIR/start.sh" <<'STARTSCRIPT'
+#!/bin/bash
+# Entrypoint for the bundled Laika app. `.envrc` (untracked) provides the
+# environment; we source `.envrc` and let core resolve everything else
+# relative to this dir.
+#
+# A loop, not an exec: when a plugin or skill in ~/.config/laika changes, Laika shuts down and exits 75, and this starts it
+# again, re-reading `.envrc` on the way. Any other exit ends the script.
+set -e
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$DIR"
+
+# Every build deletes this directory, so nothing kept may live in it. The
+# storage defaults are relative (storage/skills.sqlite, storage/assets, …):
+# point them at the storage/ beside the bundle, which builds leave alone.
+if [ ! -e "$DIR/storage" ]; then
+  mkdir -p "$DIR/../storage"
+  ln -s ../storage "$DIR/storage"
+fi
+
+while :; do
+  if [ -f .envrc ]; then
+    . ./.envrc
+  fi
+
+  export NODE_ENV="${NODE_ENV:-production}"
+  export PORT="${PORT:-5095}"
+  export WEB_DIST_DIR="${WEB_DIST_DIR:-$DIR/web}"
+  export ROBOT_DIR="${ROBOT_DIR:-$DIR/robot}"
+  export SKILLS_DIR="${SKILLS_DIR:-$DIR/plugins}"
+  # Plugins outside this bundle (~/.config/laika) resolve
+  # their bare imports (effect, …) from the bundle's node_modules: one copy of
+  # every shared library, whichever directory a plugin lives in.
+  export NODE_PATH="$DIR/node_modules${NODE_PATH:+:$NODE_PATH}"
+  export MCP_STORAGE_DIR="${MCP_STORAGE_DIR:-$DIR/storage/mcp}"
+
+  code=0
+  node_modules/.bin/tsx core/core.main.js || code=$?
+  [ "$code" -eq 75 ] || exit "$code"
+  echo "[start.sh] plugins changed, starting Laika again"
+done
+STARTSCRIPT
+chmod +x "$DIST_DIR/start.sh"
+
+node -p "require('$ROOT_DIR/package.json').version" > "$DIST_DIR/VERSION" 2>/dev/null ||
+  echo "dev" > "$DIST_DIR/VERSION"
+
+echo "Build complete: $DIST_DIR  ($(du -sh "$DIST_DIR" | cut -f1))"

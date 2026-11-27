@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# bin/ios-device — build the iOS shell and run it on a physically attached
+# iPhone, without opening Xcode.app. Same result as ⌘R, scriptable, and the
+# only way to do it over SSH.
+#
+#   bin/ios-device                     # pick the only attached device
+#   bin/ios-device <udid|name-substr>  # or say which one
+#   LAIKA_IOS_DEVICE=<udid> bin/ios-device
+#
+#   CONFIGURATION=Release bin/ios-device   # default Debug
+#   NO_LAUNCH=1 bin/ios-device             # install but don't launch
+#   SKIP_PREP=1 bin/ios-device             # skip bundle+xcodegen+pod install
+#
+# Why the build targets `generic/platform=iOS` and never `id=<udid>`: pointing
+# the build at the device makes xcodebuild mount the developer disk image
+# before it will even start compiling, which fails on a locked phone with a
+# misleading "Timed out waiting for all destinations…" after a 60s stall.
+# Building generic needs no device at all; only install/launch do — and they
+# name the problem outright, which is what the retry loop below waits out.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+IOS="$ROOT/packages/client-mobile/ios"
+CONFIGURATION="${CONFIGURATION:-Debug}"
+DERIVED="${DERIVED_DATA:-$ROOT/packages/client-mobile/ios/build/device}"
+
+[ "$(uname)" = "Darwin" ] || { echo "✗ needs macOS + Xcode" >&2; exit 1; }
+
+# xcode-select often points at CommandLineTools, which cannot build an iOS app.
+if [ -z "${DEVELOPER_DIR:-}" ] && ! xcrun --find devicectl >/dev/null 2>&1; then
+  [ -d /Applications/Xcode.app ] || { echo "✗ Xcode.app not found — devicectl needs the full Xcode" >&2; exit 1; }
+  export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+fi
+
+# ── which device ──────────────────────────────────────────────────────────────
+WANT="${1:-${LAIKA_IOS_DEVICE:-}}"
+DEVJSON="$(mktemp -t laika-devices)"
+trap 'rm -f "$DEVJSON"' EXIT
+xcrun devicectl list devices --json-output "$DEVJSON" >/dev/null
+
+# Prints "<udid>\t<name> (<model>)" for each paired iOS device, filtered by $WANT
+# (matched against udid or name, case-insensitively) when one was given.
+DEVICE_LINES="$(node -e '
+const [file, want] = process.argv.slice(1);
+const json = JSON.parse(require("fs").readFileSync(file, "utf8"));
+const devices = json.result.devices.filter((d) =>
+  d.hardwareProperties?.platform === "iOS" &&
+  d.hardwareProperties?.reality !== "simulated" &&
+  d.connectionProperties?.pairingState === "paired");
+const w = want.toLowerCase();
+const match = (d) =>
+  !w || d.identifier.toLowerCase() === w || (d.deviceProperties?.name ?? "").toLowerCase().includes(w);
+for (const d of devices.filter(match))
+  console.log(`${d.identifier}\t${d.deviceProperties?.name} (${d.hardwareProperties?.marketingName})`);
+' "$DEVJSON" "$WANT")"
+
+COUNT="$(printf '%s' "$DEVICE_LINES" | grep -c . || true)"
+if [ "$COUNT" -eq 0 ]; then
+  echo "✗ no paired iOS device${WANT:+ matching \"$WANT\"}. Attached and unlocked once?" >&2
+  echo "  xcrun devicectl list devices" >&2
+  exit 1
+elif [ "$COUNT" -gt 1 ]; then
+  echo "✗ more than one device — pass a udid or part of a name:" >&2
+  printf '%s\n' "$DEVICE_LINES" | sed 's/^/    /' >&2
+  exit 1
+fi
+UDID="${DEVICE_LINES%%$'\t'*}"
+DEVICE_NAME="${DEVICE_LINES#*$'\t'}"
+echo "▶ device: $DEVICE_NAME"
+
+# ── build ─────────────────────────────────────────────────────────────────────
+# bin/ios-xcode embeds a fresh bundle, regenerates the project and installs
+# pods. The build below still lets Xcode's pre-build phase re-check the bundle
+# (SKIP_BUILD=0), so this can never ship a stale one; SKIP_PREP=1 turns both off
+# and embeds whatever is already in dist/.
+if [ "${SKIP_PREP:-0}" = "1" ]; then
+  echo "▶ skipping prep (SKIP_PREP=1) — Xcode's pre-build phase still embeds the bundle"
+else
+  NO_OPEN=1 "$ROOT/bin/ios-xcode"
+fi
+
+mkdir -p "$(dirname "$DERIVED")"
+echo "▶ xcodebuild ($CONFIGURATION)…"
+(cd "$IOS" && SKIP_BUILD="${SKIP_PREP:-0}" xcodebuild \
+  -project LaikaIOS.xcodeproj -scheme LaikaIOS \
+  -configuration "$CONFIGURATION" -destination 'generic/platform=iOS' \
+  -derivedDataPath "$DERIVED" -allowProvisioningUpdates build \
+  >"$DERIVED.log" 2>&1) || {
+    echo "✗ build failed — last lines of $DERIVED.log:" >&2
+    grep -E '(error|warning): ' "$DERIVED.log" | tail -20 >&2 || tail -30 "$DERIVED.log" >&2
+    exit 1
+  }
+APP="$DERIVED/Build/Products/$CONFIGURATION-iphoneos/LaikaIOS.app"
+[ -d "$APP" ] || { echo "✗ built, but no app at $APP" >&2; exit 1; }
+BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")"
+echo "✓ built $APP ($BUNDLE_ID)"
+
+# ── install ───────────────────────────────────────────────────────────────────
+# Two failures here are worth waiting out rather than reporting:
+#   * DeviceLocked — installing mounts the developer disk image, which iOS
+#     refuses while the phone is locked. Person-shaped; wait for a person.
+#   * a dropped CoreDevice tunnel — the wired connection idles out and the next
+#     call re-establishes it, so a lone "Connection reset by peer" means retry,
+#     not unplug the cable.
+# Anything else is a real error and fails immediately.
+LOG="$DERIVED.install.log"
+warned_locked=0
+for attempt in $(seq 1 30); do
+  if xcrun devicectl device install app --device "$UDID" "$APP" >"$LOG" 2>&1; then
+    echo "✓ installed $BUNDLE_ID"
+    break
+  fi
+  if grep -q 'DeviceLocked' "$LOG"; then
+    [ "$warned_locked" = 0 ] && echo "⏳ the phone is locked — unlock it and keep it awake…"
+    warned_locked=1
+  elif grep -qE 'ControlChannelConnectionError|CoreDeviceError error 4000' "$LOG"; then
+    echo "⏳ device connection dropped — retrying (is the cable seated?)…"
+  else
+    echo "✗ install failed:" >&2; tail -25 "$LOG" >&2; exit 1
+  fi
+  [ "$attempt" = 30 ] && { echo "✗ gave up after 30 attempts — see $LOG" >&2; exit 1; }
+  sleep 10
+done
+
+[ "${NO_LAUNCH:-0}" = "1" ] && { echo "✓ done (not launched)"; exit 0; }
+xcrun devicectl device process launch --device "$UDID" "$BUNDLE_ID" >/dev/null
+echo "✓ launched on $DEVICE_NAME — the footer under the composer should read $(cd "$ROOT" && git describe --always --dirty 2>/dev/null || echo '?')"

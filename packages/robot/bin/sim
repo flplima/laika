@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+"""Serve the robot sandbox.
+
+The page fetches ../urdf/*.urdf, so the server root has to be robot/, not
+robot/sim/. Everything is sent no-store: ES modules are cached aggressively
+otherwise, and a stale module is very hard to tell apart from a physics bug.
+"""
+import functools, http.server, os, socketserver, sys, threading, webbrowser
+
+PORT = int(os.environ.get("PORT", "8099"))
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+
+
+class Handler(http.server.SimpleHTTPRequestHandler):
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-store, max-age=0")
+        super().end_headers()
+
+    def log_message(self, fmt, *args):
+        if "404" in (fmt % args):
+            sys.stderr.write("  404 %s\n" % (args[0] if args else ""))
+
+
+class Server(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
+if __name__ == "__main__":
+    url = f"http://localhost:{PORT}/sim/"
+    print(f"Robot body sandbox → {url}\nCtrl-C to stop.")
+    if "--no-open" not in sys.argv:
+        threading.Timer(1.0, lambda: webbrowser.open(url)).start()
+    with Server(("127.0.0.1", PORT), functools.partial(Handler, directory=ROOT)) as httpd:
+        try:
+            httpd.serve_forever()
+        except KeyboardInterrupt:
+            print()

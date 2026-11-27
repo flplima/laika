@@ -1,0 +1,2836 @@
+//
+//  NativeViewBridge.swift
+//  LaikaIOS
+//
+//  iOS Native Binding — SwiftUI + UIKit `UITextView` Bridge
+//  Styled with the Gruvbox Dark palette and Paper Mono (https://paper.design/mono).
+//
+
+import Combine
+import CoreText
+import Foundation
+@preconcurrency import JavaScriptCore
+import SwiftUI
+#if canImport(UIKit)
+import UIKit
+public typealias LaikaPlatformColor = UIColor
+public typealias LaikaPlatformFont = UIFont
+#elseif canImport(AppKit)
+import AppKit
+public typealias LaikaPlatformColor = NSColor
+public typealias LaikaPlatformFont = NSFont
+#endif
+
+// MARK: - 0. Gruvbox Dark Palette & Paper Mono Typography
+//
+// The colours and the Paper Mono face names are generated from
+// `packages/client/design/tokens.css` into `Generated/DesignTokens.swift`
+// (`npm run gen:swift`). What follows is Swift-only: the UI scale, font
+// registration and the weight → face lookup.
+
+extension Gruvbox {
+    public static var uiScale: CGFloat = 1.0
+    private static var fontsRegistered = false
+
+    public static func registerBundledFontsIfNeeded() {
+        guard !fontsRegistered else { return }
+        fontsRegistered = true
+        for name in bundledFontNames {
+            if let url = Bundle.main.url(forResource: name, withExtension: "ttf")
+                ?? Bundle.main.url(forResource: name, withExtension: "ttf", subdirectory: "Fonts")
+            {
+                CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+            }
+        }
+    }
+
+    public static func uiFont(size: CGFloat, weight: LaikaPlatformFont.Weight = .regular) -> LaikaPlatformFont {
+        registerBundledFontsIfNeeded()
+        let scaledSize = size * uiScale
+        let psName: String
+        switch weight {
+        case .bold, .heavy, .black:
+            psName = paperMonoBold
+        case .semibold:
+            psName = paperMonoSemiBold
+        case .medium:
+            psName = paperMonoMedium
+        default:
+            psName = paperMonoRegular
+        }
+        return LaikaPlatformFont(name: psName, size: scaledSize) ?? .monospacedSystemFont(ofSize: scaledSize, weight: weight)
+    }
+
+    public static func font(size: CGFloat, weight: Font.Weight = .regular) -> Font {
+        registerBundledFontsIfNeeded()
+        let scaledSize = size * uiScale
+        let psName: String
+        switch weight {
+        case .bold, .heavy, .black:
+            psName = paperMonoBold
+        case .semibold:
+            psName = paperMonoSemiBold
+        case .medium:
+            psName = paperMonoMedium
+        default:
+            psName = paperMonoRegular
+        }
+        return Font.custom(psName, fixedSize: scaledSize)
+    }
+}
+
+// MARK: - 1. Decodable View Tree (`IosNativeNode`)
+//
+// The types and their decoding are generated from the Effect Schema in
+// `packages/client/view/chat.ios-nodes.schema.ts` into
+// `Generated/NativeViewNodes.swift` (`npm run gen:swift`). What follows is
+// Swift-only: the conveniences SwiftUI and UIKit use.
+
+extension AttributedHighlightSpan {
+    public var nsRange: NSRange {
+        NSRange(location: location, length: length)
+    }
+}
+
+extension NativeQuestionOption: Identifiable {
+    public var id: Int { onSelectHandlerId }
+}
+
+extension NativeIntentChip: Identifiable {}
+
+extension NativeAttachmentChip: Identifiable {
+    public var id: String { "\(kind):\(url):\(filename)" }
+}
+
+// MARK: - 2. JavaScriptCore Runtime Bridge (`NativeChatRuntime`)
+
+@MainActor
+public final class NativeChatRuntime: ObservableObject {
+    @Published public private(set) var rootNode: IosNativeNode?
+    @Published public var keyboardHeight: CGFloat = 0
+    @Published public var isComposerFocused: Bool = false
+    @Published public var uiScale: CGFloat = Gruvbox.uiScale
+    public weak var composerTextView: LaikaComposerTextView?
+    private let jsContext: JSContext
+    private let kvStore = UserDefaults(suiteName: "app.laika.kv") ?? .standard
+    private var cachedMsgKeys: [String]?
+    private var nextTimerId = 1
+    private var timers: [Int: DispatchWorkItem] = [:]
+
+    public init(bundleJS: String, apiBaseUrl: String? = nil) {
+        Gruvbox.registerBundledFontsIfNeeded()
+        #if os(macOS)
+        let savedScale = UserDefaults.standard.double(forKey: "laika.macos.uiScale")
+        if savedScale >= 0.75 && savedScale <= 1.6 {
+            Gruvbox.uiScale = CGFloat(savedScale)
+            self.uiScale = CGFloat(savedScale)
+        }
+        #endif
+        guard let ctx = JSContext() else {
+            fatalError("Failed to initialize JavaScriptCore JSContext")
+        }
+        self.jsContext = ctx
+
+        ctx.exceptionHandler = { _, exc in
+            let msg = exc?.toString() ?? "unknown JS exception"
+            let stack = exc?.objectForKeyedSubscript("stack")?.toString() ?? ""
+            LogStore.shared.log("JS_ERROR", "\(msg) \(stack)")
+        }
+
+        // The server to start on, and the ordered list the JS server
+        // directory chooses from (a single override is a one-server list).
+        if let apiBaseUrl = apiBaseUrl {
+            ctx.setObject(apiBaseUrl, forKeyedSubscript: "__LAIKA_API_BASE__" as NSString)
+            ctx.setObject([apiBaseUrl], forKeyedSubscript: "__LAIKA_API_BASES__" as NSString)
+        } else if let base = LaikaConfig.launchAPIBase ?? LaikaConfig.plistAPIBase {
+            // No plist server either: the JS side picks its own default.
+            ctx.setObject(base, forKeyedSubscript: "__LAIKA_API_BASE__" as NSString)
+            ctx.setObject(LaikaConfig.apiBases, forKeyedSubscript: "__LAIKA_API_BASES__" as NSString)
+        }
+
+        // 1. Timers (`setTimeout` / `clearTimeout`) required by Effect's fiber scheduler and telemetry
+        let setTimeoutBlock: @convention(block) (JSValue, Double) -> Int = { [weak self] fn, ms in
+            guard let self = self else { return 0 }
+            let id = self.nextTimerId
+            self.nextTimerId += 1
+            let delay = max(0, ms) / 1000.0
+            let item = DispatchWorkItem { [weak self] in
+                self?.timers.removeValue(forKey: id)
+                fn.call(withArguments: [])
+            }
+            self.timers[id] = item
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
+            return id
+        }
+        let clearTimeoutBlock: @convention(block) (Int) -> Void = { [weak self] id in
+            if let item = self?.timers.removeValue(forKey: id) {
+                item.cancel()
+            }
+        }
+        ctx.setObject(setTimeoutBlock, forKeyedSubscript: "setTimeout" as NSString)
+        ctx.setObject(clearTimeoutBlock, forKeyedSubscript: "clearTimeout" as NSString)
+
+        // 2. Console logging routed to LogStore
+        let jsLog: @convention(block) (String, String) -> Void = { level, msg in
+            LogStore.shared.log(level, msg)
+        }
+        ctx.setObject(jsLog, forKeyedSubscript: "__laikaLog" as NSString)
+        ctx.evaluateScript("""
+        globalThis.console = {
+          log: (...a) => __laikaLog("JS", a.map(String).join(" ")),
+          info: (...a) => __laikaLog("JS", a.map(String).join(" ")),
+          warn: (...a) => __laikaLog("WARN", a.map(String).join(" ")),
+          error: (...a) => __laikaLog("ERROR", a.map(String).join(" ")),
+          debug: (...a) => __laikaLog("DEBUG", a.map(String).join(" "))
+        };
+        """)
+
+        // 3. Install KVStorage backing onto globalThis.__laikaKvGet / GetMany / Set / Remove / Keys
+        let kvGet: @convention(block) (String) -> String? = { [weak self] key in
+            self?.kvStore.string(forKey: key)
+        }
+        let kvGetMany: @convention(block) ([String]) -> [Any] = { [weak self] keys in
+            guard let self = self else { return [] }
+            return keys.map { key in
+                if let val = self.kvStore.string(forKey: key) {
+                    return val as Any
+                }
+                return NSNull()
+            }
+        }
+        let kvSet: @convention(block) (String, String) -> Void = { [weak self] key, val in
+            guard let self = self else { return }
+            self.kvStore.set(val, forKey: key)
+            if key.hasPrefix("msg:"), var cached = self.cachedMsgKeys {
+                if !cached.contains(key) {
+                    cached.append(key)
+                    cached.sort()
+                    self.cachedMsgKeys = cached
+                }
+            }
+        }
+        let kvRemove: @convention(block) (String) -> Void = { [weak self] key in
+            guard let self = self else { return }
+            self.kvStore.removeObject(forKey: key)
+            if key.hasPrefix("msg:") {
+                self.cachedMsgKeys?.removeAll { $0 == key }
+            }
+        }
+        let kvKeys: @convention(block) (String) -> [String] = { [weak self] prefix in
+            guard let self = self else { return [] }
+            if prefix == "msg:", let cached = self.cachedMsgKeys {
+                return cached
+            }
+            let dict = self.kvStore.dictionaryRepresentation()
+            let sorted = dict.keys.filter { $0.hasPrefix(prefix) }.sorted()
+            if prefix == "msg:" {
+                self.cachedMsgKeys = sorted
+            }
+            return sorted
+        }
+        ctx.setObject(kvGet, forKeyedSubscript: "__laikaKvGet" as NSString)
+        ctx.setObject(kvGetMany, forKeyedSubscript: "__laikaKvGetMany" as NSString)
+        ctx.setObject(kvSet, forKeyedSubscript: "__laikaKvSet" as NSString)
+        ctx.setObject(kvRemove, forKeyedSubscript: "__laikaKvRemove" as NSString)
+        ctx.setObject(kvKeys, forKeyedSubscript: "__laikaKvKeys" as NSString)
+
+        // 4. Native SSE, Push, Device & Signed HTTP Bridge (`SSEManager` + `PushTokenBox` + `Signer`)
+        let sseOpen: @convention(block) (String, String) -> Void = { streamId, url in
+            SSEManager.shared.open(streamId, url)
+        }
+        let sseClose: @convention(block) (String) -> Void = { streamId in
+            SSEManager.shared.close(streamId)
+        }
+        let ssePost: @convention(block) (String, String, JSValue) -> Void = { urlString, body, callback in
+            LogStore.shared.log("SSE", "post URL: \(urlString)")
+            guard let url = URL(string: urlString) else {
+                DispatchQueue.main.async { _ = callback.call(withArguments: [NSNull()]) }
+                return
+            }
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            Signer.sign(&req)
+            req.httpBody = body.data(using: .utf8)
+            URLSession.shared.dataTask(with: req) { data, response, error in
+                let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+                LogStore.shared.log("SSE", "post status: \(code) error: \(error?.localizedDescription ?? "none")")
+                let str = data.flatMap { String(data: $0, encoding: .utf8) }
+                DispatchQueue.main.async {
+                    if let str = str, (200..<300).contains(code) {
+                        _ = callback.call(withArguments: [str])
+                    } else {
+                        _ = callback.call(withArguments: [NSNull()])
+                    }
+                }
+            }.resume()
+        }
+        let pushRegister: @convention(block) (JSValue) -> Void = { callback in
+            PushTokenBox.registerForPush { result in
+                DispatchQueue.main.async {
+                    _ = callback.call(withArguments: [result])
+                }
+            }
+        }
+        // `body` arrives as a JSValue, not a `String?`: bridged to an optional
+        // string, a JS `null` becomes the text "null", and a GET that carries a
+        // body fails in URLSession ("resource exceeds maximum size").
+        let nativeFetch: @convention(block) (String, String, JSValue, JSValue, JSValue) -> Void = { urlString, method, bodyValue, resolve, reject in
+            let body: String? = bodyValue.isString ? bodyValue.toString() : nil
+            guard let url = URL(string: urlString) else {
+                DispatchQueue.main.async { _ = reject.call(withArguments: ["Invalid URL: \(urlString)"]) }
+                return
+            }
+            var req = URLRequest(url: url)
+            req.httpMethod = method
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            Signer.sign(&req)
+            if let body = body {
+                req.httpBody = body.data(using: .utf8)
+            }
+            URLSession.shared.dataTask(with: req) { data, response, error in
+                if let error = error {
+                    DispatchQueue.main.async { _ = reject.call(withArguments: [error.localizedDescription]) }
+                    return
+                }
+                let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+                let text = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+                DispatchQueue.main.async {
+                    _ = resolve.call(withArguments: [code, text])
+                }
+            }.resume()
+        }
+        ctx.setObject(sseOpen, forKeyedSubscript: "__laikaSseOpen" as NSString)
+        ctx.setObject(sseClose, forKeyedSubscript: "__laikaSseClose" as NSString)
+        ctx.setObject(ssePost, forKeyedSubscript: "__laikaSsePost" as NSString)
+        ctx.setObject(pushRegister, forKeyedSubscript: "__laikaPushRegister" as NSString)
+        ctx.setObject(nativeFetch, forKeyedSubscript: "__laikaNativeFetch" as NSString)
+
+        ctx.evaluateScript("""
+        (function() {
+          const sseListeners = new Set();
+          globalThis.__laikaEmitSse = function(sid, kind, payload, isB64) {
+            for (const fn of Array.from(sseListeners)) {
+              try { fn(sid, kind, payload, isB64); } catch (e) { console.error(e); }
+            }
+          };
+          globalThis.NativeModules = {
+            SSE: {
+              open: function(sid, url) { __laikaSseOpen(sid, url); },
+              close: function(sid) { __laikaSseClose(sid); },
+              post: function(url, body, cb) { __laikaSsePost(url, body, cb || function(){}); },
+              addListener: function(nameOrFn, maybeFn) {
+                const fn = typeof maybeFn === 'function' ? maybeFn : nameOrFn;
+                if (typeof fn === 'function') sseListeners.add(fn);
+              },
+              removeListener: function(nameOrFn, maybeFn) {
+                const fn = typeof maybeFn === 'function' ? maybeFn : nameOrFn;
+                sseListeners.delete(fn);
+              }
+            },
+            Push: {
+              registerForPush: function(cb) { __laikaPushRegister(cb || function(){}); }
+            },
+            Device: {
+              copyToClipboard: function(_t, cb) { if (cb) cb(); }
+            }
+          };
+          globalThis.fetch = function(url, init) {
+            const method = (init && init.method) || "GET";
+            const body = (init && typeof init.body === "string") ? init.body : null;
+            return new Promise(function(resolve, reject) {
+              __laikaNativeFetch(String(url), method, body, function(status, text) {
+                resolve({
+                  ok: status >= 200 && status < 300,
+                  status: status,
+                  text: function() { return Promise.resolve(text); },
+                  json: function() {
+                    try { return Promise.resolve(JSON.parse(text)); }
+                    catch (e) { return Promise.reject(e); }
+                  }
+                });
+              }, function(err) {
+                reject(new Error(String(err)));
+              });
+            });
+          };
+        })();
+        """)
+
+        SSEManager.shared.jsEventHandler = { [weak self] sid, kind, payload, isB64 in
+            DispatchQueue.main.async {
+                _ = self?.jsContext
+                    .objectForKeyedSubscript("__laikaEmitSse")?
+                    .call(withArguments: [sid, kind, payload, isB64])
+            }
+        }
+
+        // 5. Register `__laikaOnRender(jsonString)` callback invoked by the JS runtime
+        let onRender: @convention(block) (String) -> Void = { [weak self] json in
+            guard let data = json.data(using: .utf8),
+                  let decoded = try? JSONDecoder().decode(IosNativeNode.self, from: data)
+            else { return }
+            if Thread.isMainThread {
+                var tx = Transaction()
+                tx.disablesAnimations = true
+                withTransaction(tx) {
+                    self?.rootNode = decoded
+                }
+            } else {
+                Task { @MainActor in
+                    var tx = Transaction()
+                    tx.disablesAnimations = true
+                    withTransaction(tx) {
+                        self?.rootNode = decoded
+                    }
+                }
+            }
+        }
+        ctx.setObject(onRender, forKeyedSubscript: "__laikaOnRender" as NSString)
+        ctx.evaluateScript(bundleJS)
+    }
+
+    public func dispatchTap(_ handlerId: Int) {
+        jsContext
+            .objectForKeyedSubscript("__laikaDispatchTap")?
+            .call(withArguments: [handlerId])
+    }
+
+    public func dispatchInput(_ handlerId: Int, text: String) {
+        jsContext
+            .objectForKeyedSubscript("__laikaDispatchInput")?
+            .call(withArguments: [handlerId, text])
+    }
+
+    public func loadOlder() {
+        jsContext
+            .objectForKeyedSubscript("__laikaLoadOlder")?
+            .call(withArguments: [])
+    }
+
+    public func appForeground() {
+        jsContext
+            .objectForKeyedSubscript("__laikaAppForeground")?
+            .call(withArguments: [])
+    }
+
+    /// Development control (`__laikaDebug` in `chat.ios-runtime.ts`):
+    /// `send`, `tap` or `state`. Returns the JS side's JSON string, or nil
+    /// when the runtime has not mounted. Call on the main thread, like every
+    /// other entry into the JS context.
+    public func debugCall(_ command: String, _ argument: String?) -> String? {
+        guard
+            let debug = jsContext.objectForKeyedSubscript("__laikaDebug"),
+            !debug.isUndefined,
+            let fn = debug.objectForKeyedSubscript(command),
+            !fn.isUndefined
+        else { return nil }
+        let args: [Any] = argument.map { [$0] } ?? []
+        guard let result = fn.call(withArguments: args), result.isString else {
+            return nil
+        }
+        return result.toString()
+    }
+
+    public func setUiScale(_ next: CGFloat) {
+        let clamped = (min(max(next, 0.75), 1.6) * 100).rounded() / 100
+        guard abs(clamped - uiScale) > 0.001 else { return }
+        Gruvbox.uiScale = clamped
+        uiScale = clamped
+        #if os(macOS)
+        UserDefaults.standard.set(Double(clamped), forKey: "laika.macos.uiScale")
+        composerTextView?.refreshTypography()
+        #endif
+    }
+}
+
+// MARK: - 3. Native UIKit / AppKit Composer with `NSAttributedString` Intention Pills
+
+#if canImport(UIKit)
+public final class LaikaComposerTextView: UITextView {
+    /// Sticky focus by default (parity with previous `LaikaTextView` in `TextInput.m`):
+    /// keeps the virtual keyboard up when tapping Send or interacting with chips, and
+    /// only resigns when `dismissKeyboardByGesture()` sets `allowResignFocus = true`.
+    public var allowResignFocus: Bool = false
+    public var onFocusChange: ((Bool) -> Void)?
+    public let placeholderLabel = UILabel()
+
+    override public init(frame: CGRect, textContainer: NSTextContainer?) {
+        super.init(frame: frame, textContainer: textContainer)
+        placeholderLabel.font = Gruvbox.uiFont(size: 15)
+        placeholderLabel.textColor = Gruvbox.uiMuted
+        placeholderLabel.isUserInteractionEnabled = false
+        addSubview(placeholderLabel)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override public var canBecomeFirstResponder: Bool {
+        true
+    }
+
+    override public var canResignFirstResponder: Bool {
+        allowResignFocus ? super.canResignFirstResponder : false
+    }
+
+    public func updatePlaceholder(_ placeholder: String) {
+        if placeholderLabel.text != placeholder {
+            placeholderLabel.text = placeholder
+        }
+        placeholderLabel.isHidden = !text.isEmpty
+    }
+
+    public func focusComposer() {
+        allowResignFocus = false
+        guard window != nil else { return }
+        if !isFirstResponder {
+            _ = becomeFirstResponder()
+        } else {
+            reloadInputViews()
+        }
+        onFocusChange?(isFirstResponder)
+    }
+
+    public func dismissKeyboardByGesture() {
+        allowResignFocus = true
+        if isFirstResponder {
+            _ = resignFirstResponder()
+        }
+        onFocusChange?(false)
+    }
+
+    override public func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        super.touchesEnded(touches, with: event)
+        focusComposer()
+    }
+
+    override public func layoutSubviews() {
+        super.layoutSubviews()
+        placeholderLabel.frame = CGRect(
+            x: 2,
+            y: 6,
+            width: max(0, bounds.width - 4),
+            height: 20
+        )
+    }
+
+    override public func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window != nil, !allowResignFocus else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self,
+                  self.window != nil,
+                  !self.allowResignFocus
+            else { return }
+            self.focusComposer()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+            guard let self = self,
+                  self.window != nil,
+                  !self.allowResignFocus,
+                  !self.isFirstResponder
+            else { return }
+            self.focusComposer()
+        }
+    }
+}
+
+public struct AttributedComposerInputView: UIViewRepresentable {
+    public let runtime: NativeChatRuntime
+    public let draft: String
+    public let placeholder: String
+    public let highlightSpans: [AttributedHighlightSpan]
+    public let isFocused: Bool
+    public let onInput: (String) -> Void
+    public let onTapSpan: (Int) -> Void
+    public var onSubmit: (() -> Void)? = nil
+
+    public func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+
+    public func makeUIView(context: Context) -> LaikaComposerTextView {
+        let tv = LaikaComposerTextView()
+        tv.delegate = context.coordinator
+        tv.isScrollEnabled = false
+        tv.showsVerticalScrollIndicator = false
+        tv.backgroundColor = .clear
+        tv.font = Gruvbox.uiFont(size: 15)
+        tv.textColor = Gruvbox.uiForeground
+        tv.tintColor = Gruvbox.uiPrimary
+        tv.textContainerInset = UIEdgeInsets(top: 6, left: 2, bottom: 6, right: 2)
+        tv.textContainer.lineFragmentPadding = 0
+        tv.keyboardAppearance = .dark
+        tv.onFocusChange = { [weak runtime] focused in
+            if runtime?.isComposerFocused != focused {
+                withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.22)) {
+                    runtime?.isComposerFocused = focused
+                }
+            }
+        }
+        tv.updatePlaceholder(placeholder)
+        runtime.composerTextView = tv
+
+        let tap = UITapGestureRecognizer(
+            target: context.coordinator,
+            action: #selector(Coordinator.handleTap(_:))
+        )
+        tap.cancelsTouchesInView = false
+        tap.delegate = context.coordinator
+        tv.addGestureRecognizer(tap)
+        return tv
+    }
+
+    @available(iOS 16.0, *)
+    public func sizeThatFits(
+        _ proposal: ProposedViewSize,
+        uiView: LaikaComposerTextView,
+        context: Context
+    ) -> CGSize? {
+        let width = max(proposal.width ?? 240, 120)
+        // 1 row height (32pt) when unfocused; 2 row height (52pt) when focused.
+        let minHeight: CGFloat = isFocused ? 52 : 32
+        let maxHeight: CGFloat = 116
+        let fitting = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
+        let targetHeight = min(max(fitting.height, minHeight), maxHeight)
+        let shouldScroll = fitting.height > maxHeight
+        if uiView.isScrollEnabled != shouldScroll {
+            uiView.isScrollEnabled = shouldScroll
+        }
+        return CGSize(width: width, height: targetHeight)
+    }
+
+    public func updateUIView(_ uiView: LaikaComposerTextView, context: Context) {
+        context.coordinator.parent = self
+        if runtime.composerTextView !== uiView {
+            runtime.composerTextView = uiView
+        }
+        uiView.updatePlaceholder(placeholder)
+        guard uiView.markedTextRange == nil else { return }
+        guard context.coordinator.lastDraft != draft
+            || context.coordinator.lastSpans != highlightSpans
+            || uiView.attributedText.string != draft
+        else { return }
+
+        context.coordinator.lastDraft = draft
+        context.coordinator.lastSpans = highlightSpans
+
+        let attributed = NSMutableAttributedString(
+            string: draft,
+            attributes: [
+                .font: Gruvbox.uiFont(size: 15),
+                .foregroundColor: Gruvbox.uiForeground
+            ]
+        )
+
+        let utf16Len = (draft as NSString).length
+        for span in highlightSpans {
+            let range = span.nsRange
+            guard range.location >= 0, NSMaxRange(range) <= utf16Len else { continue }
+            attributed.addAttributes(
+                [
+                    .backgroundColor: Gruvbox.uiPrimary.withAlphaComponent(0.22),
+                    .foregroundColor: Gruvbox.uiForeground
+                ],
+                range: range
+            )
+        }
+
+        let selected = uiView.selectedRange
+        uiView.attributedText = attributed
+        uiView.updatePlaceholder(placeholder)
+        if NSMaxRange(selected) <= utf16Len {
+            uiView.selectedRange = selected
+        }
+    }
+
+    public final class Coordinator: NSObject, UITextViewDelegate, UIGestureRecognizerDelegate {
+        var parent: AttributedComposerInputView
+        var lastDraft: String?
+        var lastSpans: [AttributedHighlightSpan] = []
+
+        init(_ parent: AttributedComposerInputView) {
+            self.parent = parent
+        }
+
+        public func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            true
+        }
+
+        public func textViewDidBeginEditing(_ textView: UITextView) {
+            (textView as? LaikaComposerTextView)?.allowResignFocus = false
+            if !parent.runtime.isComposerFocused {
+                withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.22)) {
+                    parent.runtime.isComposerFocused = true
+                }
+            }
+        }
+
+        public func textViewDidEndEditing(_ textView: UITextView) {
+            if parent.runtime.isComposerFocused {
+                withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.22)) {
+                    parent.runtime.isComposerFocused = false
+                }
+            }
+        }
+
+        public func textViewDidChange(_ textView: UITextView) {
+            lastDraft = textView.text ?? ""
+            (textView as? LaikaComposerTextView)?.updatePlaceholder(parent.placeholder)
+            parent.onInput(textView.text ?? "")
+        }
+
+        @objc func handleTap(_ recognizer: UITapGestureRecognizer) {
+            guard let tv = recognizer.view as? LaikaComposerTextView else { return }
+            tv.focusComposer()
+            guard !parent.highlightSpans.isEmpty else { return }
+            let location = recognizer.location(in: tv)
+            let charIndex = tv.layoutManager.characterIndex(
+                for: location,
+                in: tv.textContainer,
+                fractionOfDistanceBetweenInsertionPoints: nil
+            )
+            for span in parent.highlightSpans {
+                if NSLocationInRange(charIndex, span.nsRange) {
+                    parent.onTapSpan(span.onTapHandlerId)
+                    return
+                }
+            }
+        }
+    }
+}
+
+// MARK: - 4. Native iOS Glass
+
+public struct NativeGlassBackground: UIViewRepresentable {
+    public let tint: UIColor
+    public let useNativeGlass: Bool
+
+    public init(tint: UIColor, useNativeGlass: Bool = true) {
+        self.tint = tint
+        self.useNativeGlass = useNativeGlass
+    }
+
+    public func makeUIView(context: Context) -> UIVisualEffectView {
+        let effect: UIVisualEffect
+        if useNativeGlass, #available(iOS 26.0, *) {
+            let glass = UIGlassEffect(style: .regular)
+            glass.tintColor = tint
+            effect = glass
+        } else {
+            effect = UIBlurEffect(style: .systemThinMaterialDark)
+        }
+        let view = UIVisualEffectView(effect: effect)
+        view.overrideUserInterfaceStyle = .dark
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    public func updateUIView(_ uiView: UIVisualEffectView, context: Context) {}
+}
+
+private struct LaikaComposerGlassModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content
+                .glassEffect(
+                    .regular.tint(Gruvbox.composer),
+                    in: .rect(cornerRadius: 24)
+                )
+                .environment(\.colorScheme, .dark)
+        } else {
+            content
+                .background(
+                    NativeGlassBackground(
+                        tint: Gruvbox.uiComposer,
+                        useNativeGlass: true
+                    )
+                    .background(Gruvbox.composer)
+                    .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    .allowsHitTesting(false)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                        .stroke(Color.white.opacity(0.14), lineWidth: 1)
+                        .allowsHitTesting(false)
+                )
+        }
+    }
+}
+
+#elseif canImport(AppKit)
+
+public final class LaikaComposerTextView: NSTextView {
+    public var allowResignFocus: Bool = false
+    public var onFocusChange: ((Bool) -> Void)?
+    public var onSubmitCommand: (() -> Void)?
+    public var onTapCharacterIndex: ((Int) -> Bool)?
+    public var placeholderText: String = "" {
+        didSet {
+            if oldValue != placeholderText {
+                needsDisplay = true
+            }
+        }
+    }
+
+    public func updatePlaceholder(_ placeholder: String) {
+        placeholderText = placeholder
+        needsDisplay = true
+    }
+
+    public func refreshTypography() {
+        let nextFont = Gruvbox.uiFont(size: 15)
+        font = nextFont
+        if let storage = textStorage, storage.length > 0 {
+            storage.addAttribute(
+                .font,
+                value: nextFont,
+                range: NSRange(location: 0, length: storage.length)
+            )
+        }
+        needsLayout = true
+        needsDisplay = true
+    }
+
+    public func focusComposer() {
+        allowResignFocus = false
+        guard let window = window else { return }
+        if window.firstResponder !== self {
+            window.makeFirstResponder(self)
+        }
+        onFocusChange?(true)
+    }
+
+    public func dismissKeyboardByGesture() {
+        allowResignFocus = true
+        if let window = window, window.firstResponder === self {
+            window.makeFirstResponder(nil)
+        }
+        onFocusChange?(false)
+    }
+
+    override public func becomeFirstResponder() -> Bool {
+        let ok = super.becomeFirstResponder()
+        if ok { onFocusChange?(true) }
+        return ok
+    }
+
+    override public func resignFirstResponder() -> Bool {
+        let ok = super.resignFirstResponder()
+        if ok { onFocusChange?(false) }
+        return ok
+    }
+
+    override public func keyDown(with event: NSEvent) {
+        // Return (36) or Keypad Enter (76) without Shift submits; Shift+Return inserts newline.
+        if (event.keyCode == 36 || event.keyCode == 76) && !event.modifierFlags.contains(.shift) && !hasMarkedText() {
+            onSubmitCommand?()
+            return
+        }
+        super.keyDown(with: event)
+    }
+
+    override public func mouseDown(with event: NSEvent) {
+        if let layoutManager = layoutManager, let textContainer = textContainer {
+            let point = convert(event.locationInWindow, from: nil)
+            let containerPoint = NSPoint(
+                x: point.x - textContainerInset.width,
+                y: point.y - textContainerInset.height
+            )
+            let charIndex = layoutManager.characterIndex(
+                for: containerPoint,
+                in: textContainer,
+                fractionOfDistanceBetweenInsertionPoints: nil
+            )
+            if onTapCharacterIndex?(charIndex) == true {
+                return
+            }
+        }
+        super.mouseDown(with: event)
+        onFocusChange?(true)
+    }
+
+    override public func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        if string.isEmpty && !placeholderText.isEmpty {
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: Gruvbox.uiFont(size: 15),
+                .foregroundColor: Gruvbox.uiMuted,
+            ]
+            let rect = NSRect(
+                x: textContainerInset.width + 2,
+                y: textContainerInset.height,
+                width: max(0, bounds.width - textContainerInset.width * 2 - 4),
+                height: 22
+            )
+            (placeholderText as NSString).draw(in: rect, withAttributes: attrs)
+        }
+    }
+
+    override public func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard window != nil, !allowResignFocus else { return }
+        DispatchQueue.main.async { [weak self] in
+            self?.focusComposer()
+        }
+    }
+}
+
+public struct AttributedComposerInputView: NSViewRepresentable {
+    public let runtime: NativeChatRuntime
+    public let draft: String
+    public let placeholder: String
+    public let highlightSpans: [AttributedHighlightSpan]
+    public let isFocused: Bool
+    public let onInput: (String) -> Void
+    public let onTapSpan: (Int) -> Void
+    public var onSubmit: (() -> Void)? = nil
+
+    public func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+
+    public func makeNSView(context: Context) -> LaikaComposerTextView {
+        let textStorage = NSTextStorage()
+        let layoutManager = NSLayoutManager()
+        textStorage.addLayoutManager(layoutManager)
+        let textContainer = NSTextContainer(
+            containerSize: NSSize(width: 240, height: CGFloat.greatestFiniteMagnitude)
+        )
+        textContainer.widthTracksTextView = true
+        textContainer.lineFragmentPadding = 0
+        layoutManager.addTextContainer(textContainer)
+
+        let tv = LaikaComposerTextView(
+            frame: NSRect(x: 0, y: 0, width: 240, height: 32),
+            textContainer: textContainer
+        )
+        tv.delegate = context.coordinator
+        tv.drawsBackground = false
+        tv.backgroundColor = .clear
+        tv.isRichText = false
+        tv.isAutomaticQuoteSubstitutionEnabled = false
+        tv.isAutomaticDashSubstitutionEnabled = false
+        tv.font = Gruvbox.uiFont(size: 15)
+        tv.textColor = Gruvbox.uiForeground
+        tv.insertionPointColor = Gruvbox.uiPrimary
+        tv.textContainerInset = NSSize(width: 2, height: 6)
+        tv.isVerticallyResizable = true
+        tv.isHorizontallyResizable = false
+        tv.onFocusChange = { [weak runtime] focused in
+            if runtime?.isComposerFocused != focused {
+                withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.22)) {
+                    runtime?.isComposerFocused = focused
+                }
+            }
+        }
+        tv.onSubmitCommand = { [weak coordinator = context.coordinator] in
+            coordinator?.parent.onSubmit?()
+        }
+        tv.onTapCharacterIndex = { [weak coordinator = context.coordinator] charIndex in
+            guard let parent = coordinator?.parent else { return false }
+            for span in parent.highlightSpans {
+                if NSLocationInRange(charIndex, span.nsRange) {
+                    parent.onTapSpan(span.onTapHandlerId)
+                    return true
+                }
+            }
+            return false
+        }
+        tv.updatePlaceholder(placeholder)
+        runtime.composerTextView = tv
+        return tv
+    }
+
+    @available(macOS 13.0, *)
+    public func sizeThatFits(
+        _ proposal: ProposedViewSize,
+        nsView: LaikaComposerTextView,
+        context: Context
+    ) -> CGSize? {
+        let width = max(proposal.width ?? 240, 120)
+        let minHeight: CGFloat = isFocused ? 52 : 32
+        let maxHeight: CGFloat = 116
+        if let tc = nsView.textContainer, let lm = nsView.layoutManager {
+            tc.containerSize = NSSize(
+                width: max(width - nsView.textContainerInset.width * 2, 80),
+                height: .greatestFiniteMagnitude
+            )
+            lm.ensureLayout(for: tc)
+            let used = lm.usedRect(for: tc)
+            let fittingHeight = ceil(used.height + nsView.textContainerInset.height * 2)
+            let targetHeight = min(max(fittingHeight, minHeight), maxHeight)
+            return CGSize(width: width, height: targetHeight)
+        }
+        return CGSize(width: width, height: minHeight)
+    }
+
+    public func updateNSView(_ nsView: LaikaComposerTextView, context: Context) {
+        context.coordinator.parent = self
+        if runtime.composerTextView !== nsView {
+            runtime.composerTextView = nsView
+        }
+        nsView.updatePlaceholder(placeholder)
+        guard !nsView.hasMarkedText() else { return }
+        guard context.coordinator.lastDraft != draft
+            || context.coordinator.lastSpans != highlightSpans
+            || context.coordinator.lastUiScale != runtime.uiScale
+            || nsView.string != draft
+        else { return }
+
+        context.coordinator.lastDraft = draft
+        context.coordinator.lastSpans = highlightSpans
+        context.coordinator.lastUiScale = runtime.uiScale
+
+        let attributed = NSMutableAttributedString(
+            string: draft,
+            attributes: [
+                .font: Gruvbox.uiFont(size: 15),
+                .foregroundColor: Gruvbox.uiForeground,
+            ]
+        )
+
+        let utf16Len = (draft as NSString).length
+        for span in highlightSpans {
+            let range = span.nsRange
+            guard range.location >= 0, NSMaxRange(range) <= utf16Len else { continue }
+            attributed.addAttributes(
+                [
+                    .backgroundColor: Gruvbox.uiPrimary.withAlphaComponent(0.22),
+                    .foregroundColor: Gruvbox.uiForeground,
+                ],
+                range: range
+            )
+        }
+
+        let selected = nsView.selectedRange()
+        nsView.textStorage?.setAttributedString(attributed)
+        nsView.updatePlaceholder(placeholder)
+        if NSMaxRange(selected) <= utf16Len {
+            nsView.setSelectedRange(selected)
+        }
+    }
+
+    public final class Coordinator: NSObject, NSTextViewDelegate {
+        var parent: AttributedComposerInputView
+        var lastDraft: String?
+        var lastSpans: [AttributedHighlightSpan] = []
+        var lastUiScale: CGFloat = Gruvbox.uiScale
+
+        init(_ parent: AttributedComposerInputView) {
+            self.parent = parent
+        }
+
+        public func textDidChange(_ notification: Notification) {
+            guard let tv = notification.object as? LaikaComposerTextView else { return }
+            lastDraft = tv.string
+            tv.updatePlaceholder(parent.placeholder)
+            parent.onInput(tv.string)
+        }
+    }
+}
+
+public struct NativeGlassBackground: NSViewRepresentable {
+    public let tint: NSColor
+    public let useNativeGlass: Bool
+
+    public init(tint: NSColor, useNativeGlass: Bool = true) {
+        self.tint = tint
+        self.useNativeGlass = useNativeGlass
+    }
+
+    public func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = .hudWindow
+        view.blendingMode = .withinWindow
+        view.state = .active
+        view.appearance = NSAppearance(named: .darkAqua)
+        return view
+    }
+
+    public func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
+}
+
+private struct LaikaComposerGlassModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *) {
+            content
+                .glassEffect(
+                    .regular.tint(Gruvbox.composer),
+                    in: .rect(cornerRadius: 24)
+                )
+                .environment(\.colorScheme, .dark)
+        } else {
+            content
+                .background(
+                    NativeGlassBackground(
+                        tint: Gruvbox.uiComposer,
+                        useNativeGlass: true
+                    )
+                    .background(Gruvbox.composer)
+                    .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    .allowsHitTesting(false)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                        .stroke(Color.white.opacity(0.14), lineWidth: 1)
+                        .allowsHitTesting(false)
+                )
+        }
+    }
+}
+
+#endif
+
+// MARK: - 5. SwiftUI Declarative View Renderer (`NativeChatView`)
+
+public struct NativeChatView: View {
+    @ObservedObject public var runtime: NativeChatRuntime
+    private static var lastOpenedURLString: String?
+    private static var lastOpenedTimestamp: TimeInterval = 0
+
+    public init(runtime: NativeChatRuntime) {
+        self.runtime = runtime
+    }
+
+    public static func resolveURL(_ raw: String) -> URL? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if let direct = URL(string: trimmed), direct.scheme != nil {
+            return direct
+        }
+        if let encoded = trimmed.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed),
+           let url = URL(string: encoded), url.scheme != nil {
+            return url
+        }
+        if trimmed.hasPrefix("/") {
+            return URL(string: LaikaConfig.origin + trimmed)
+        }
+        return nil
+    }
+
+    @MainActor
+    public static func openExternalURL(_ url: URL) {
+        let now = Date().timeIntervalSince1970
+        if lastOpenedURLString == url.absoluteString, now - lastOpenedTimestamp < 0.5 {
+            return
+        }
+        lastOpenedURLString = url.absoluteString
+        lastOpenedTimestamp = now
+        LogStore.shared.log("INFO", "Opening URL: \(url.absoluteString)")
+        #if canImport(UIKit)
+        UIApplication.shared.open(url, options: [:], completionHandler: nil)
+        #elseif canImport(AppKit)
+        NSWorkspace.shared.open(url)
+        #endif
+    }
+
+    private var screenBackground: Color {
+        #if os(macOS)
+        return Gruvbox.background.opacity(0.74)
+        #else
+        return Gruvbox.background
+        #endif
+    }
+
+    public var body: some View {
+        GeometryReader { outerGeo in
+            #if os(macOS)
+            let topInset = max(outerGeo.safeAreaInsets.top, 28)
+            #else
+            let topInset = max(outerGeo.safeAreaInsets.top, 54)
+            #endif
+            let bottomInset = outerGeo.safeAreaInsets.bottom
+            Group {
+                if let root = runtime.rootNode {
+                    renderScreen(
+                        root,
+                        topInset: topInset,
+                        bottomInset: bottomInset,
+                        viewportHeight: outerGeo.size.height + outerGeo.safeAreaInsets.top + outerGeo.safeAreaInsets.bottom
+                    )
+                    .id(runtime.uiScale)
+                } else {
+                    Text("Starting Laika…")
+                        .font(Gruvbox.font(size: 14))
+                        .foregroundColor(Gruvbox.muted)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(screenBackground)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .ignoresSafeArea()
+        }
+        .tint(Gruvbox.primary)
+        .environment(\.openURL, OpenURLAction { url in
+            Self.openExternalURL(url)
+            return .handled
+        })
+        .ignoresSafeArea(.keyboard)
+    }
+
+    @ViewBuilder
+    private func renderScreen(
+        _ node: IosNativeNode,
+        topInset: CGFloat,
+        bottomInset: CGFloat,
+        viewportHeight: CGFloat
+    ) -> some View {
+        if case let .screen(_, isReplaying, transcript, footer, modalSheet, serverLabel) = node {
+            let kbHeight = runtime.keyboardHeight
+            let activeIntentSheet: (candidates: [NativeIntentChip], onCloseId: Int)? = {
+                if case let .attributedComposer(
+                    _, _, _, _, _, _, _, intentRailNode, _, onToggleId, _, _, _
+                ) = footer,
+                   let rail = intentRailNode,
+                   case let .intentRail(candidates, onCloseId) = rail
+                {
+                    return (candidates, onCloseId > 0 ? onCloseId : onToggleId)
+                }
+                return nil
+            }()
+
+            ZStack(alignment: .bottom) {
+                screenBackground
+
+                renderTranscript(
+                    transcript,
+                    topInset: topInset,
+                    bottomInset: bottomInset,
+                    viewportHeight: viewportHeight
+                )
+
+                if !isReplaying {
+                    renderFooter(footer, bottomInset: kbHeight > 0 ? 0 : bottomInset)
+                        .offset(y: -kbHeight)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .topTrailing) {
+                // The server in use, only with two or more servers.
+                if let serverLabel {
+                    Text(serverLabel)
+                        .font(Gruvbox.font(size: 11))
+                        .foregroundColor(Gruvbox.muted)
+                        .padding(.top, topInset + 4)
+                        .padding(.trailing, 12)
+                        .allowsHitTesting(false)
+                        .accessibilityLabel("Server \(serverLabel)")
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if let intentSheet = activeIntentSheet {
+                    IntentPickerSheetView(
+                        candidates: intentSheet.candidates,
+                        bottomInset: bottomInset,
+                        viewportHeight: viewportHeight,
+                        onSelect: { handlerId in
+                            runtime.dispatchTap(handlerId)
+                        },
+                        onClose: {
+                            runtime.dispatchTap(intentSheet.onCloseId)
+                        }
+                    )
+                } else if let sheet = modalSheet,
+                   case let .modalSheet(title, status, _, displayText, markdownBlocks, error, onCloseId) = sheet
+                {
+                    ModalSheetView(
+                        title: title,
+                        status: status,
+                        displayText: displayText,
+                        markdownBlocks: markdownBlocks,
+                        error: error,
+                        bottomInset: bottomInset,
+                        viewportHeight: viewportHeight,
+                        onClose: {
+                            runtime.dispatchTap(onCloseId)
+                        }
+                    )
+                }
+            }
+        } else {
+            renderNode(node)
+        }
+    }
+
+    private struct NativeMarkdownBlocksView: View, Equatable {
+        let blocks: [NativeMarkdownBlock]
+        let isMuted: Bool
+
+        init(blocks: [NativeMarkdownBlock], isMuted: Bool = false) {
+            self.blocks = blocks
+            self.isMuted = isMuted
+        }
+
+        private static func buildInlineAttributed(
+            _ nodes: [NativeMarkdownInline],
+            baseSize: CGFloat,
+            baseWeight: Font.Weight,
+            isItalic: Bool = false,
+            isStrikethrough: Bool = false,
+            textColor: Color
+        ) -> AttributedString {
+            var result = AttributedString()
+            for node in nodes {
+                switch node {
+                case let .text(val):
+                    var attr = AttributedString(val)
+                    var font = Gruvbox.font(size: baseSize, weight: baseWeight)
+                    if isItalic { font = font.italic() }
+                    attr.font = font
+                    attr.foregroundColor = textColor
+                    if isStrikethrough { attr.strikethroughStyle = .single }
+                    result.append(attr)
+
+                case let .strong(children):
+                    result.append(
+                        buildInlineAttributed(
+                            children,
+                            baseSize: baseSize,
+                            baseWeight: .bold,
+                            isItalic: isItalic,
+                            isStrikethrough: isStrikethrough,
+                            textColor: textColor
+                        )
+                    )
+
+                case let .emphasis(children):
+                    result.append(
+                        buildInlineAttributed(
+                            children,
+                            baseSize: baseSize,
+                            baseWeight: baseWeight,
+                            isItalic: true,
+                            isStrikethrough: isStrikethrough,
+                            textColor: textColor
+                        )
+                    )
+
+                case let .delete(children):
+                    result.append(
+                        buildInlineAttributed(
+                            children,
+                            baseSize: baseSize,
+                            baseWeight: baseWeight,
+                            isItalic: isItalic,
+                            isStrikethrough: true,
+                            textColor: textColor
+                        )
+                    )
+
+                case let .inlineCode(val):
+                    var attr = AttributedString(" \(val) ")
+                    attr.font = Gruvbox.font(size: max(baseSize - 1, 12), weight: baseWeight)
+                    attr.foregroundColor = Gruvbox.positive
+                    attr.backgroundColor = Gruvbox.bubbleDim
+                    result.append(attr)
+
+                case let .link(url, children):
+                    var sub = buildInlineAttributed(
+                        children,
+                        baseSize: baseSize,
+                        baseWeight: baseWeight,
+                        isItalic: isItalic,
+                        isStrikethrough: isStrikethrough,
+                        textColor: Gruvbox.primary
+                    )
+                    sub.underlineStyle = .single
+                    if let linkURL = NativeChatView.resolveURL(url) {
+                        sub.link = linkURL
+                    }
+                    result.append(sub)
+
+                case .lineBreak:
+                    var br = AttributedString("\n")
+                    br.font = Gruvbox.font(size: baseSize, weight: baseWeight)
+                    result.append(br)
+                }
+            }
+            return result
+        }
+
+        private static func collectLinkURLs(_ nodes: [NativeMarkdownInline]) -> [URL] {
+            var urls: [URL] = []
+            for node in nodes {
+                switch node {
+                case let .link(raw, _):
+                    if let url = NativeChatView.resolveURL(raw) {
+                        urls.append(url)
+                    }
+                case let .strong(children), let .emphasis(children), let .delete(children):
+                    urls.append(contentsOf: collectLinkURLs(children))
+                case .text, .inlineCode, .lineBreak:
+                    break
+                }
+            }
+            return urls
+        }
+
+        private static func splitIntoLines(_ nodes: [NativeMarkdownInline]) -> [[NativeMarkdownInline]] {
+            var lines: [[NativeMarkdownInline]] = []
+            var current: [NativeMarkdownInline] = []
+            for node in nodes {
+                if case .lineBreak = node {
+                    lines.append(current)
+                    current = []
+                } else {
+                    current.append(node)
+                }
+            }
+            if !current.isEmpty || lines.isEmpty {
+                lines.append(current)
+            }
+            return lines
+        }
+
+        @ViewBuilder
+        private func renderInlineNodes(
+            _ children: [NativeMarkdownInline],
+            baseSize: CGFloat,
+            baseWeight: Font.Weight,
+            textColor: Color
+        ) -> some View {
+            let lines = Self.splitIntoLines(children)
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(Array(lines.enumerated()), id: \.offset) { _, lineNodes in
+                    let links = Self.collectLinkURLs(lineNodes)
+                    let textView = Text(
+                        Self.buildInlineAttributed(
+                            lineNodes,
+                            baseSize: baseSize,
+                            baseWeight: baseWeight,
+                            textColor: textColor
+                        )
+                    )
+                    .lineSpacing(4)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                    if let firstURL = links.first {
+                        textView
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                NativeChatView.openExternalURL(firstURL)
+                            }
+                            #if canImport(AppKit)
+                            .onHover { inside in
+                                if inside {
+                                    NSCursor.pointingHand.push()
+                                } else {
+                                    NSCursor.pop()
+                                }
+                            }
+                            #endif
+                    } else {
+                        textView
+                    }
+                }
+            }
+        }
+
+        private func headingSize(for depth: Int) -> CGFloat {
+            switch depth {
+            case 1: return 20
+            case 2: return 17
+            default: return 16
+            }
+        }
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(Array(blocks.enumerated()), id: \.offset) { idx, block in
+                    switch block {
+                    case let .paragraph(children):
+                        renderInlineNodes(
+                            children,
+                            baseSize: 14,
+                            baseWeight: .regular,
+                            textColor: isMuted ? Gruvbox.muted : Gruvbox.foreground
+                        )
+
+                    case let .heading(depth, children):
+                        renderInlineNodes(
+                            children,
+                            baseSize: headingSize(for: depth),
+                            baseWeight: .bold,
+                            textColor: Gruvbox.foreground
+                        )
+                        .padding(.top, 6)
+                        .padding(.bottom, 2)
+
+                    case let .code(value, _):
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            Text(value)
+                                .font(Gruvbox.font(size: 13))
+                                .lineSpacing(3)
+                                .foregroundColor(Gruvbox.positive)
+                                .fixedSize(horizontal: true, vertical: true)
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Gruvbox.bubbleDim)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .padding(.vertical, 2)
+
+                    case let .blockquote(children):
+                        HStack(alignment: .top, spacing: 12) {
+                            Rectangle()
+                                .fill(Gruvbox.line)
+                                .frame(width: 3)
+                            NativeMarkdownBlocksView(blocks: children, isMuted: true)
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.vertical, 2)
+
+                    case let .list(ordered, start, items):
+                        VStack(alignment: .leading, spacing: 4) {
+                            ForEach(Array(items.enumerated()), id: \.offset) { itemIdx, itemBlocks in
+                                HStack(alignment: .top, spacing: 8) {
+                                    Text(ordered ? "\(start + itemIdx)." : "•")
+                                        .font(Gruvbox.font(size: 14))
+                                        .foregroundColor(Gruvbox.muted)
+                                    NativeMarkdownBlocksView(blocks: itemBlocks, isMuted: isMuted)
+                                }
+                            }
+                        }
+
+                    case .thematicBreak:
+                        Rectangle()
+                            .fill(Gruvbox.line)
+                            .frame(height: 1)
+                            .padding(.vertical, 6)
+                    }
+                }
+            }
+        }
+    }
+
+    private struct TopRoundedSheetShape: Shape {
+        var radius: CGFloat = 16
+
+        func path(in rect: CGRect) -> Path {
+            #if canImport(UIKit)
+            let bezier = UIBezierPath(
+                roundedRect: rect,
+                byRoundingCorners: [.topLeft, .topRight],
+                cornerRadii: CGSize(width: radius, height: radius)
+            )
+            return Path(bezier.cgPath)
+            #else
+            var p = Path()
+            let r = min(radius, min(rect.width, rect.height) / 2)
+            p.move(to: CGPoint(x: rect.minX, y: rect.maxY))
+            p.addLine(to: CGPoint(x: rect.minX, y: rect.minY + r))
+            p.addQuadCurve(to: CGPoint(x: rect.minX + r, y: rect.minY), control: CGPoint(x: rect.minX, y: rect.minY))
+            p.addLine(to: CGPoint(x: rect.maxX - r, y: rect.minY))
+            p.addQuadCurve(to: CGPoint(x: rect.maxX, y: rect.minY + r), control: CGPoint(x: rect.maxX, y: rect.minY))
+            p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+            p.closeSubpath()
+            return p
+            #endif
+        }
+    }
+
+    private struct ModalSheetView: View {
+        let title: String
+        let status: String
+        let displayText: String
+        let markdownBlocks: [NativeMarkdownBlock]
+        let error: String?
+        let bottomInset: CGFloat
+        let viewportHeight: CGFloat
+        let onClose: () -> Void
+
+        @State private var dragOffset: CGFloat = 0
+
+        @ViewBuilder
+        private var sheetBodyContent: some View {
+            VStack(alignment: .leading, spacing: 0) {
+                if status == "loading" {
+                    Text("Loading…")
+                        .font(Gruvbox.font(size: 14))
+                        .foregroundColor(Gruvbox.muted)
+                } else if status == "error" {
+                    Text("Couldn't load it: \(error ?? "Unknown error")")
+                        .font(Gruvbox.font(size: 14))
+                        .foregroundColor(Gruvbox.negative)
+                } else if !markdownBlocks.isEmpty {
+                    NativeMarkdownBlocksView(blocks: markdownBlocks)
+                } else {
+                    Text(displayText)
+                        .font(Gruvbox.font(size: 14))
+                        .lineSpacing(4)
+                        .foregroundColor(Gruvbox.foreground)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+
+        var body: some View {
+            ZStack(alignment: .bottom) {
+                Gruvbox.background.opacity(0.72)
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        onClose()
+                    }
+
+                VStack(alignment: .leading, spacing: 0) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        HStack {
+                            Spacer()
+                            Capsule()
+                                .fill(Gruvbox.line)
+                                .frame(width: 40, height: 4)
+                            Spacer()
+                        }
+                        .padding(.bottom, 8)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            onClose()
+                        }
+
+                        Text(title)
+                            .font(Gruvbox.font(size: 18, weight: .bold))
+                            .foregroundColor(Gruvbox.foreground)
+                            .padding(.bottom, 8)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture()
+                            .onChanged { value in
+                                dragOffset = max(0, value.translation.height)
+                            }
+                            .onEnded { value in
+                                if value.translation.height > 90 {
+                                    dragOffset = 0
+                                    onClose()
+                                } else {
+                                    withAnimation(.easeOut(duration: 0.18)) {
+                                        dragOffset = 0
+                                    }
+                                }
+                            }
+                    )
+
+                    if #available(iOS 16.0, *) {
+                        ViewThatFits(in: .vertical) {
+                            sheetBodyContent
+                                .fixedSize(horizontal: false, vertical: true)
+                            ScrollView(showsIndicators: false) {
+                                sheetBodyContent
+                            }
+                        }
+                    } else {
+                        ScrollView(showsIndicators: false) {
+                            sheetBodyContent
+                        }
+                    }
+                }
+                .padding(.top, 12)
+                .padding(.horizontal, 16)
+                .padding(.bottom, max(24, bottomInset + 12))
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .background(Gruvbox.surface)
+                .clipShape(TopRoundedSheetShape(radius: 16))
+                .overlay(alignment: .top) {
+                    TopRoundedSheetShape(radius: 16)
+                        .stroke(Color.white.opacity(0.12), lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
+                .frame(maxHeight: viewportHeight * 0.82, alignment: .bottom)
+                .offset(y: dragOffset)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            .ignoresSafeArea()
+        }
+    }
+
+    private struct IntentPickerSheetView: View {
+        let candidates: [NativeIntentChip]
+        let bottomInset: CGFloat
+        let viewportHeight: CGFloat
+        let onSelect: (Int) -> Void
+        let onClose: () -> Void
+
+        @State private var dragOffset: CGFloat = 0
+
+        @ViewBuilder
+        private var sheetBodyContent: some View {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(candidates) { chip in
+                    let isActive = chip.isPicked || chip.isAuto
+                    Button {
+                        onSelect(chip.onSelectHandlerId)
+                    } label: {
+                        HStack(spacing: 12) {
+                            Text(chip.label)
+                                .font(Gruvbox.font(size: 14, weight: isActive ? .semibold : .regular))
+                                .foregroundColor(isActive ? Gruvbox.primary : Gruvbox.foreground)
+                                .lineLimit(1)
+                            Spacer(minLength: 8)
+                            Text("\(chip.scorePercent)%")
+                                .font(Gruvbox.font(size: 13, weight: .medium))
+                                .foregroundColor(isActive ? Gruvbox.primary : Gruvbox.muted)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 11)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(chip.isPicked ? Gruvbox.primary.opacity(0.18) : Gruvbox.bubbleDim)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .stroke(
+                                    chip.isPicked
+                                        ? Gruvbox.primary
+                                        : chip.isAuto
+                                        ? Gruvbox.primary.opacity(0.45)
+                                        : Gruvbox.line.opacity(0.6),
+                                    lineWidth: 1
+                                )
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+
+        var body: some View {
+            ZStack(alignment: .bottom) {
+                Gruvbox.background.opacity(0.72)
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        onClose()
+                    }
+
+                VStack(alignment: .leading, spacing: 0) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        HStack {
+                            Spacer()
+                            Capsule()
+                                .fill(Gruvbox.line)
+                                .frame(width: 40, height: 4)
+                            Spacer()
+                        }
+                        .padding(.bottom, 8)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            onClose()
+                        }
+
+                        Text("Predicted intent")
+                            .font(Gruvbox.font(size: 18, weight: .bold))
+                            .foregroundColor(Gruvbox.foreground)
+                            .padding(.bottom, 10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture()
+                            .onChanged { value in
+                                dragOffset = max(0, value.translation.height)
+                            }
+                            .onEnded { value in
+                                if value.translation.height > 90 {
+                                    dragOffset = 0
+                                    onClose()
+                                } else {
+                                    withAnimation(.easeOut(duration: 0.18)) {
+                                        dragOffset = 0
+                                    }
+                                }
+                            }
+                    )
+
+                    if #available(iOS 16.0, *) {
+                        ViewThatFits(in: .vertical) {
+                            sheetBodyContent
+                                .fixedSize(horizontal: false, vertical: true)
+                            ScrollView(showsIndicators: false) {
+                                sheetBodyContent
+                            }
+                        }
+                    } else {
+                        ScrollView(showsIndicators: false) {
+                            sheetBodyContent
+                        }
+                    }
+                }
+                .padding(.top, 12)
+                .padding(.horizontal, 16)
+                .padding(.bottom, max(24, bottomInset + 12))
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .background(Gruvbox.surface)
+                .clipShape(TopRoundedSheetShape(radius: 16))
+                .overlay(alignment: .top) {
+                    TopRoundedSheetShape(radius: 16)
+                        .stroke(Color.white.opacity(0.12), lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
+                .frame(maxHeight: viewportHeight * 0.82, alignment: .bottom)
+                .offset(y: dragOffset)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            .ignoresSafeArea()
+        }
+    }
+
+    private struct PredictedIntentBadgeView: View {
+        let skill: String
+        let isPicked: Bool
+        let onTrigger: () -> Void
+
+        @State private var isPressing = false
+
+        var body: some View {
+            Text(skill)
+                .font(Gruvbox.font(size: 12, weight: isPicked ? .semibold : .regular))
+                .foregroundColor(Gruvbox.primary)
+                .lineLimit(1)
+                .padding(.horizontal, 10)
+                .frame(height: 30)
+                .background(
+                    Capsule()
+                        .fill(isPicked ? Gruvbox.primary.opacity(0.20) : Gruvbox.surface.opacity(0.75))
+                )
+                .overlay(
+                    Capsule()
+                        .stroke(
+                            isPicked ? Gruvbox.primary : Gruvbox.primary.opacity(0.45),
+                            lineWidth: 1
+                        )
+                )
+                .scaleEffect(isPressing ? 0.95 : 1.0)
+                .contentShape(Capsule())
+                .onTapGesture {
+                    onTrigger()
+                }
+                .onLongPressGesture(
+                    minimumDuration: 0.32,
+                    maximumDistance: 24,
+                    pressing: { pressing in
+                        withAnimation(.easeOut(duration: 0.12)) {
+                            isPressing = pressing
+                        }
+                    },
+                    perform: {
+                        onTrigger()
+                    }
+                )
+                #if canImport(AppKit)
+                .help("Press and hold to change predicted intent")
+                .onHover { inside in
+                    if inside {
+                        NSCursor.pointingHand.push()
+                    } else {
+                        NSCursor.pop()
+                    }
+                }
+                #endif
+        }
+    }
+
+    private struct BubbleCornerShape: Shape {
+        let role: String
+        let groupedWithPrev: Bool
+        let groupedWithNext: Bool
+        var radius: CGFloat = 16
+
+        func path(in rect: CGRect) -> Path {
+            let tl: CGFloat = (role == "user" || !groupedWithPrev) ? radius : 0
+            let tr: CGFloat = (role == "assistant" || !groupedWithPrev) ? radius : 0
+            let br: CGFloat = (role == "assistant") ? radius : 0
+            let bl: CGFloat = (role == "user") ? radius : 0
+
+            #if canImport(UIKit)
+            let bezier = UIBezierPath()
+            bezier.move(to: CGPoint(x: rect.minX + tl, y: rect.minY))
+
+            // Top-right corner
+            bezier.addLine(to: CGPoint(x: rect.maxX - tr, y: rect.minY))
+            if tr > 0 {
+                bezier.addArc(
+                    withCenter: CGPoint(x: rect.maxX - tr, y: rect.minY + tr),
+                    radius: tr,
+                    startAngle: -.pi / 2,
+                    endAngle: 0,
+                    clockwise: true
+                )
+            }
+
+            // Bottom-right corner (or user tail)
+            if role == "user" && !groupedWithNext {
+                bezier.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - 10))
+                bezier.addQuadCurve(
+                    to: CGPoint(x: rect.maxX + 6, y: rect.maxY),
+                    controlPoint: CGPoint(x: rect.maxX, y: rect.maxY - 2)
+                )
+                bezier.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+            } else {
+                bezier.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - br))
+                if br > 0 {
+                    bezier.addArc(
+                        withCenter: CGPoint(x: rect.maxX - br, y: rect.maxY - br),
+                        radius: br,
+                        startAngle: 0,
+                        endAngle: .pi / 2,
+                        clockwise: true
+                    )
+                }
+            }
+
+            // Bottom-left corner (or assistant tail)
+            if role != "user" && !groupedWithNext {
+                bezier.addLine(to: CGPoint(x: rect.minX - 6, y: rect.maxY))
+                bezier.addQuadCurve(
+                    to: CGPoint(x: rect.minX, y: rect.maxY - 10),
+                    controlPoint: CGPoint(x: rect.minX, y: rect.maxY - 2)
+                )
+            } else {
+                bezier.addLine(to: CGPoint(x: rect.minX + bl, y: rect.maxY))
+                if bl > 0 {
+                    bezier.addArc(
+                        withCenter: CGPoint(x: rect.minX + bl, y: rect.maxY - bl),
+                        radius: bl,
+                        startAngle: .pi / 2,
+                        endAngle: .pi,
+                        clockwise: true
+                    )
+                }
+            }
+
+            // Top-left corner
+            bezier.addLine(to: CGPoint(x: rect.minX, y: rect.minY + tl))
+            if tl > 0 {
+                bezier.addArc(
+                    withCenter: CGPoint(x: rect.minX + tl, y: rect.minY + tl),
+                    radius: tl,
+                    startAngle: .pi,
+                    endAngle: -.pi / 2,
+                    clockwise: true
+                )
+            }
+
+            bezier.close()
+            return Path(bezier.cgPath)
+            #else
+            var p = Path()
+            p.move(to: CGPoint(x: rect.minX + tl, y: rect.minY))
+            p.addLine(to: CGPoint(x: rect.maxX - tr, y: rect.minY))
+            if tr > 0 {
+                p.addQuadCurve(
+                    to: CGPoint(x: rect.maxX, y: rect.minY + tr),
+                    control: CGPoint(x: rect.maxX, y: rect.minY)
+                )
+            }
+            if role == "user" && !groupedWithNext {
+                p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - 10))
+                p.addQuadCurve(
+                    to: CGPoint(x: rect.maxX + 6, y: rect.maxY),
+                    control: CGPoint(x: rect.maxX, y: rect.maxY - 2)
+                )
+                p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+            } else {
+                p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - br))
+                if br > 0 {
+                    p.addQuadCurve(
+                        to: CGPoint(x: rect.maxX - br, y: rect.maxY),
+                        control: CGPoint(x: rect.maxX, y: rect.maxY)
+                    )
+                }
+            }
+            if role != "user" && !groupedWithNext {
+                p.addLine(to: CGPoint(x: rect.minX - 6, y: rect.maxY))
+                p.addQuadCurve(
+                    to: CGPoint(x: rect.minX, y: rect.maxY - 10),
+                    control: CGPoint(x: rect.minX, y: rect.maxY - 2)
+                )
+            } else {
+                p.addLine(to: CGPoint(x: rect.minX + bl, y: rect.maxY))
+                if bl > 0 {
+                    p.addQuadCurve(
+                        to: CGPoint(x: rect.minX, y: rect.maxY - bl),
+                        control: CGPoint(x: rect.minX, y: rect.maxY)
+                    )
+                }
+            }
+            p.addLine(to: CGPoint(x: rect.minX, y: rect.minY + tl))
+            if tl > 0 {
+                p.addQuadCurve(
+                    to: CGPoint(x: rect.minX + tl, y: rect.minY),
+                    control: CGPoint(x: rect.minX, y: rect.minY)
+                )
+            }
+            p.closeSubpath()
+            return p
+            #endif
+        }
+    }
+
+    private struct BubbleRowView: View, Equatable {
+        let id: String
+        let role: String
+        let displayText: String
+        let markdownBlocks: [NativeMarkdownBlock]
+        let isPending: Bool
+        let groupedWithPrev: Bool
+        let groupedWithNext: Bool
+        let attachments: [NativeAttachmentChip]
+        let onTapAttachment: (Int) -> Void
+
+        static func == (lhs: BubbleRowView, rhs: BubbleRowView) -> Bool {
+            lhs.id == rhs.id &&
+            lhs.role == rhs.role &&
+            lhs.displayText == rhs.displayText &&
+            lhs.markdownBlocks == rhs.markdownBlocks &&
+            lhs.isPending == rhs.isPending &&
+            lhs.groupedWithPrev == rhs.groupedWithPrev &&
+            lhs.groupedWithNext == rhs.groupedWithNext &&
+            lhs.attachments == rhs.attachments
+        }
+
+        /// Only the user's messages sit in a bubble. The assistant's are plain
+        /// markdown on the background, the full width of the transcript, the
+        /// way other AI chat apps show a reply.
+        private var mine: Bool { role == "user" }
+
+        var body: some View {
+            HStack(spacing: 0) {
+                if mine { Spacer(minLength: 64) }
+                VStack(alignment: .leading, spacing: 0) {
+                    if !markdownBlocks.isEmpty {
+                        NativeMarkdownBlocksView(blocks: markdownBlocks)
+                    } else {
+                        Text(displayText)
+                            .font(Gruvbox.font(size: 14))
+                            .lineSpacing(4)
+                            .foregroundColor(Gruvbox.foreground)
+                    }
+
+                    if !attachments.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(attachments) { att in
+                                Button {
+                                    if let handlerId = att.onOpenHandlerId {
+                                        onTapAttachment(handlerId)
+                                    } else if let url = NativeChatView.resolveURL(att.url) {
+                                        NativeChatView.openExternalURL(url)
+                                    }
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Text(att.label)
+                                            .font(Gruvbox.font(size: 12))
+                                            .foregroundColor(Gruvbox.foreground)
+                                            .lineLimit(1)
+                                        Spacer(minLength: 8)
+                                        Text("▸")
+                                            .font(Gruvbox.font(size: 12))
+                                            .foregroundColor(Gruvbox.muted)
+                                    }
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 6)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(Gruvbox.surface)
+                                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .stroke(Gruvbox.line, lineWidth: 1)
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.top, 8)
+                    }
+                }
+                .padding(.horizontal, mine ? 17 : 0)
+                .padding(.vertical, mine ? 11 : 4)
+                .frame(maxWidth: mine ? nil : .infinity, alignment: .leading)
+                .background {
+                    if mine {
+                        BubbleCornerShape(
+                            role: role,
+                            groupedWithPrev: groupedWithPrev,
+                            groupedWithNext: groupedWithNext
+                        )
+                        .fill(Gruvbox.bubble)
+                    }
+                }
+                .opacity(isPending ? 0.5 : 1.0)
+            }
+            // Back-to-back bubbles nearly touch; back-to-back assistant
+            // messages, with no bubble to tell them apart, get a paragraph's gap.
+            .padding(.top, groupedWithPrev ? (mine ? 2 : 10) : 12)
+        }
+    }
+
+    private struct IndexedBubble: Identifiable {
+        let id: String
+        let index: Int
+        let node: IosNativeNode
+    }
+
+    private func bubbleIdentity(_ node: IosNativeNode, fallbackIndex: Int) -> String {
+        if case let .bubble(id, _, _, _, _, _, _, _, _, _) = node {
+            return id
+        }
+        return "idx-\(fallbackIndex)"
+    }
+
+    @ViewBuilder
+    private func renderTranscript(
+        _ node: IosNativeNode,
+        topInset: CGFloat,
+        bottomInset: CGFloat,
+        viewportHeight: CGFloat
+    ) -> some View {
+        if case let .transcript(replayNotice, emptyNotice, bubbles, threadCards, stackExpanded, onToggleStackId, stackToggleLabel, thinkingIndicator) = node {
+            let indexedBubbles = bubbles.enumerated().reversed().map { idx, b in
+                IndexedBubble(
+                    id: bubbleIdentity(b, fallbackIndex: idx),
+                    index: idx,
+                    node: b
+                )
+            }
+            // Thread cards are pinned over the transcript, under the status
+            // bar, so they stay in view however far up the user scrolls.
+            ZStack(alignment: .top) {
+                ScrollView(showsIndicators: false) {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        if let thinking = thinkingIndicator {
+                            renderNode(thinking)
+                                .padding(.top, 12)
+                                .scaleEffect(x: 1, y: -1)
+                        }
+                        ForEach(indexedBubbles) { item in
+                            Group {
+                                if case let .bubble(id, role, _, displayText, markdownBlocks, isPending, _, groupedWithPrev, groupedWithNext, attachments) = item.node {
+                                    BubbleRowView(
+                                        id: id,
+                                        role: role,
+                                        displayText: displayText,
+                                        markdownBlocks: markdownBlocks,
+                                        isPending: isPending,
+                                        groupedWithPrev: groupedWithPrev,
+                                        groupedWithNext: groupedWithNext,
+                                        attachments: attachments,
+                                        onTapAttachment: { handlerId in
+                                            runtime.composerTextView?.dismissKeyboardByGesture()
+                                            runtime.dispatchTap(handlerId)
+                                        }
+                                    )
+                                    .equatable()
+                                } else {
+                                    renderNode(item.node)
+                                }
+                            }
+                            .scaleEffect(x: 1, y: -1)
+                            .onAppear {
+                                if item.index <= 8 && bubbles.count >= 25 {
+                                    runtime.loadOlder()
+                                }
+                            }
+                        }
+                        if let empty = emptyNotice {
+                            renderNode(empty)
+                                .scaleEffect(x: 1, y: -1)
+                        }
+                        if let replay = replayNotice {
+                            renderNode(replay)
+                                .scaleEffect(x: 1, y: -1)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.top, runtime.keyboardHeight > 0
+                        ? runtime.keyboardHeight + (runtime.isComposerFocused ? 108 : 90)
+                        : bottomInset + (runtime.isComposerFocused ? 108 : 90))
+                    .padding(.bottom, topInset + 20)
+                }
+                .scaleEffect(x: 1, y: -1)
+                .mask(transcriptEdgeFade(topInset: topInset))
+                if !threadCards.isEmpty {
+                    renderThreadStack(
+                        threadCards,
+                        expanded: stackExpanded,
+                        onToggleId: onToggleStackId,
+                        toggleLabel: stackToggleLabel
+                    )
+                    .padding(.top, topInset + 8)
+                }
+            }
+        } else {
+            renderNode(node)
+        }
+    }
+
+    @ViewBuilder
+    private func renderFooter(_ node: IosNativeNode, bottomInset: CGFloat) -> some View {
+        renderNode(node)
+            .padding(.bottom, bottomInset > 0 ? max(bottomInset - 10, 12) : 10)
+            .frame(maxWidth: .infinity)
+    }
+
+    /// The transcript's own edges fade out (like CSS `mask-image`) instead
+    /// of a colored overlay: messages thin into the screen background under
+    /// the status bar (or title bar) and as they reach the bottom.
+    ///
+    /// The two fades mirror each other: the same height (the top inset plus
+    /// 20 pt) measured from the top edge and from the bottom of what is
+    /// visible (the screen's bottom edge, or the top of the keyboard), with
+    /// opacity 0% at the edge, 20% halfway and 100% at the inner end. The top
+    /// one ends where the oldest message sits when scrolled all the way up.
+    private func transcriptEdgeFade(topInset: CGFloat) -> some View {
+        GeometryReader { geo in
+            let h = max(geo.size.height, 1)
+            let fadeHeight = topInset + 20
+            let midOpacity = 0.2
+            let visibleBottom = h - runtime.keyboardHeight
+            let fraction = { (y: CGFloat) in min(max(y / h, 0), 1) }
+            let topMid = fraction(fadeHeight / 2)
+            let topSolid = fraction(fadeHeight)
+            let bottomSolid = max(fraction(visibleBottom - fadeHeight), topSolid)
+            let bottomMid = max(fraction(visibleBottom - fadeHeight / 2), bottomSolid)
+            let bottomEdge = max(fraction(visibleBottom), bottomMid)
+            LinearGradient(
+                stops: [
+                    .init(color: .clear, location: 0),
+                    .init(color: .black.opacity(midOpacity), location: topMid),
+                    .init(color: .black, location: topSolid),
+                    .init(color: .black, location: bottomSolid),
+                    .init(color: .black.opacity(midOpacity), location: bottomMid),
+                    .init(color: .clear, location: bottomEdge),
+                    .init(color: .clear, location: 1),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
+    }
+
+    /// Running thread cards, newest first. One sits alone; two or more pile
+    /// up like stacked snackbars: the newest in front and up to two peeking
+    /// out below it, until the "+N more" pill fans them out into a column.
+    @ViewBuilder
+    private func renderThreadStack(
+        _ cards: [IosNativeNode],
+        expanded: Bool,
+        onToggleId: Int?,
+        toggleLabel: String?
+    ) -> some View {
+        VStack(spacing: 6) {
+            if expanded || cards.count < 2 {
+                ForEach(Array(cards.enumerated()), id: \.offset) { _, card in
+                    renderNode(card)
+                }
+            } else {
+                let pile = Array(cards.prefix(3).enumerated())
+                ZStack(alignment: .top) {
+                    ForEach(pile, id: \.offset) { depth, card in
+                        // Behind the front card only a clean edge shows: the
+                        // card is shifted down, narrowed, and its text hidden.
+                        renderNode(card)
+                            .opacity(depth == 0 ? 1 : 0)
+                            .background(
+                                depth == 0
+                                    ? AnyView(EmptyView())
+                                    : AnyView(
+                                        RoundedRectangle(cornerRadius: 12)
+                                            .fill(depth == 1 ? Gruvbox.bubble : Gruvbox.surface)
+                                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Gruvbox.line, lineWidth: 1))
+                                    )
+                            )
+                            .scaleEffect(1 - CGFloat(depth) * 0.05, anchor: .top)
+                            .offset(y: CGFloat(depth) * 12)
+                            .allowsHitTesting(depth == 0)
+                            .accessibilityHidden(depth > 0)
+                            .zIndex(Double(3 - depth))
+                    }
+                }
+                .padding(.bottom, CGFloat(pile.count - 1) * 12)
+            }
+            if let toggleId = onToggleId, let label = toggleLabel {
+                Button {
+                    runtime.dispatchTap(toggleId)
+                } label: {
+                    Text(label)
+                        .font(Gruvbox.font(size: 11))
+                        .foregroundColor(Gruvbox.muted)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 3)
+                        .background(Gruvbox.background)
+                        .clipShape(Capsule())
+                        .overlay(Capsule().stroke(Gruvbox.line, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .frame(maxWidth: 360)
+        .padding(.horizontal, 16)
+        .shadow(color: Gruvbox.background.opacity(0.7), radius: 9, x: 0, y: 6)
+        .animation(.easeOut(duration: 0.18), value: expanded)
+    }
+
+    private func renderNode(_ node: IosNativeNode) -> AnyView {
+        AnyView(renderNodeContent(node))
+    }
+
+    @ViewBuilder
+    private func renderNodeContent(_ node: IosNativeNode) -> some View {
+        switch node {
+        case let .screen(_, isReplaying, transcript, footer, _, _):
+            VStack(spacing: 0) {
+                renderNode(transcript)
+                if !isReplaying {
+                    renderNode(footer)
+                }
+            }
+            .background(Gruvbox.background.ignoresSafeArea())
+
+        case let .transcript(replayNotice, emptyNotice, bubbles, threadCards, stackExpanded, onToggleStackId, stackToggleLabel, thinkingIndicator):
+            ZStack(alignment: .top) {
+                ScrollView(showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if let replay = replayNotice { renderNode(replay) }
+                        if let empty = emptyNotice { renderNode(empty) }
+                        ForEach(Array(bubbles.enumerated()), id: \.offset) { _, b in
+                            renderNode(b)
+                        }
+                        if let thinking = thinkingIndicator { renderNode(thinking) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 20)
+                    .padding(.bottom, 96)
+                    .scaleEffect(x: 1, y: -1)
+                }
+                .scaleEffect(x: 1, y: -1)
+                if !threadCards.isEmpty {
+                    renderThreadStack(
+                        threadCards,
+                        expanded: stackExpanded,
+                        onToggleId: onToggleStackId,
+                        toggleLabel: stackToggleLabel
+                    )
+                    .padding(.top, 8)
+                }
+            }
+
+        case let .replayNotice(loaded, total, _, _, _):
+            Text("catching up — \(loaded)/\(total)")
+                .font(Gruvbox.font(size: 11))
+                .foregroundColor(Gruvbox.muted)
+                .frame(maxWidth: .infinity, alignment: .center)
+
+        case let .emptyNotice(text):
+            Text(text)
+                .font(Gruvbox.font(size: 14))
+                .foregroundColor(Gruvbox.muted)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.vertical, 64)
+
+        case let .bubble(id, role, _, displayText, markdownBlocks, isPending, _, groupedWithPrev, groupedWithNext, attachments):
+            BubbleRowView(
+                id: id,
+                role: role,
+                displayText: displayText,
+                markdownBlocks: markdownBlocks,
+                isPending: isPending,
+                groupedWithPrev: groupedWithPrev,
+                groupedWithNext: groupedWithNext,
+                attachments: attachments,
+                onTapAttachment: { handlerId in
+                    runtime.composerTextView?.dismissKeyboardByGesture()
+                    runtime.dispatchTap(handlerId)
+                }
+            )
+
+        case let .modalSheet(title, status, _, displayText, markdownBlocks, error, onCloseId):
+            ModalSheetView(
+                title: title,
+                status: status,
+                displayText: displayText,
+                markdownBlocks: markdownBlocks,
+                error: error,
+                bottomInset: 0,
+                viewportHeight: 720,
+                onClose: {
+                    runtime.dispatchTap(onCloseId)
+                }
+            )
+
+        case let .thinkingIndicator(text):
+            Text(text)
+                .font(Gruvbox.font(size: 11).italic())
+                .foregroundColor(Gruvbox.muted)
+
+        case let .threadCard(_, title, meta, isStopping, onCancelId, isExpanded, stepLines, onToggleId):
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    // The text is the toggle: tap to open or close the steps.
+                    Button {
+                        runtime.dispatchTap(onToggleId)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("🧵 \(title)")
+                                .font(Gruvbox.font(size: 13))
+                                .foregroundColor(Gruvbox.foreground)
+                                .lineLimit(1)
+                            Text(meta)
+                                .font(Gruvbox.font(size: 11))
+                                .foregroundColor(Gruvbox.muted)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint(isExpanded ? "Hide steps" : "Show steps")
+                    if let cancelId = onCancelId {
+                        Button {
+                            runtime.dispatchTap(cancelId)
+                        } label: {
+                            Text("✕")
+                                .font(Gruvbox.font(size: 14))
+                                .foregroundColor(Gruvbox.muted)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 4)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Stop \(title)")
+                    }
+                }
+                if isExpanded {
+                    Rectangle()
+                        .fill(Gruvbox.line)
+                        .frame(height: 1)
+                    VStack(alignment: .leading, spacing: 2) {
+                        if stepLines.isEmpty {
+                            Text("No steps yet.")
+                                .font(Gruvbox.font(size: 11))
+                                .foregroundColor(Gruvbox.muted)
+                        }
+                        ForEach(Array(stepLines.enumerated()), id: \.offset) { _, line in
+                            Text(line)
+                                .font(Gruvbox.font(size: 11))
+                                .foregroundColor(Gruvbox.muted)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(Gruvbox.bubbleDim)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Gruvbox.line, lineWidth: 1))
+            .opacity(isStopping ? 0.6 : 1)
+            .frame(maxWidth: 320, alignment: .leading)
+
+        case let .questionOptionsBar(_, _, options, onDismissId):
+            HStack(spacing: 8) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(options) { opt in
+                            Button {
+                                runtime.dispatchTap(opt.onSelectHandlerId)
+                            } label: {
+                                Text(opt.label)
+                                    .font(Gruvbox.font(size: 11))
+                                    .foregroundColor(Gruvbox.primary)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 2)
+                                    .background(Gruvbox.primary.opacity(0.18))
+                                    .clipShape(Capsule())
+                                    .overlay(
+                                        Capsule().stroke(Gruvbox.primary, lineWidth: 1)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                Button {
+                    runtime.dispatchTap(onDismissId)
+                } label: {
+                    Text("×")
+                        .font(Gruvbox.font(size: 16))
+                        .foregroundColor(Gruvbox.muted)
+                        .padding(.horizontal, 4)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .modifier(LaikaComposerGlassModifier())
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
+
+        case let .intentRail(candidates, onCloseId):
+            IntentPickerSheetView(
+                candidates: candidates,
+                bottomInset: 0,
+                viewportHeight: 720,
+                onSelect: { handlerId in
+                    runtime.dispatchTap(handlerId)
+                },
+                onClose: {
+                    runtime.dispatchTap(onCloseId)
+                }
+            )
+
+        case let .attributedComposer(
+            draft,
+            placeholder,
+            spans,
+            predictedIntentSkill,
+            _,
+            _,
+            predictedIntentIsPicked,
+            _,
+            showRailToggle,
+            onToggleId,
+            onInputId,
+            onSubmitId,
+            canSubmit
+        ):
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .bottom, spacing: 8) {
+                    AttributedComposerInputView(
+                        runtime: runtime,
+                        draft: draft,
+                        placeholder: placeholder,
+                        highlightSpans: spans,
+                        isFocused: runtime.isComposerFocused,
+                        onInput: { runtime.dispatchInput(onInputId, text: $0) },
+                        onTapSpan: { runtime.dispatchTap($0) },
+                        onSubmit: { if canSubmit { runtime.dispatchTap(onSubmitId) } }
+                    )
+                    .frame(maxWidth: .infinity)
+
+                    if let skill = predictedIntentSkill, !skill.isEmpty {
+                        PredictedIntentBadgeView(
+                            skill: skill,
+                            isPicked: predictedIntentIsPicked,
+                            onTrigger: {
+                                runtime.composerTextView?.dismissKeyboardByGesture()
+                                runtime.dispatchTap(onToggleId)
+                            }
+                        )
+                        .padding(.bottom, 1)
+                    } else if showRailToggle {
+                        PredictedIntentBadgeView(
+                            skill: "⋯",
+                            isPicked: false,
+                            onTrigger: {
+                                runtime.composerTextView?.dismissKeyboardByGesture()
+                                runtime.dispatchTap(onToggleId)
+                            }
+                        )
+                        .padding(.bottom, 1)
+                    }
+
+                    Button {
+                        runtime.dispatchTap(onSubmitId)
+                    } label: {
+                        ZStack {
+                            Circle()
+                                .fill(Gruvbox.surface)
+                                .frame(width: 32, height: 32)
+                            Text("➤")
+                                .font(Gruvbox.font(size: 14))
+                                .foregroundColor(Gruvbox.primary)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!canSubmit)
+                    .opacity(canSubmit ? 1.0 : 0.3)
+                }
+                .padding(.leading, 18)
+                .padding(.trailing, 11)
+                .padding(.vertical, 11)
+                .background(
+                    Color.clear
+                        .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                        .onTapGesture {
+                            runtime.composerTextView?.focusComposer()
+                        }
+                )
+                .modifier(LaikaComposerGlassModifier())
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
+        }
+    }
+}
+
+// MARK: - 5. Platform Hosting View Controller (`NativeChatViewController`)
+
+#if canImport(UIKit)
+@MainActor
+public final class NativeChatViewController: UIHostingController<NativeChatView> {
+    private let chatRuntime: NativeChatRuntime
+    private var foregroundObserver: NSObjectProtocol?
+    private var keyboardChangeObserver: NSObjectProtocol?
+    private var keyboardHideObserver: NSObjectProtocol?
+    private var hookedPans = Set<ObjectIdentifier>()
+    private weak var transcriptScrollView: UIScrollView?
+    private var dismissedThisDrag = false
+
+    public init(bundleJS: String, apiBaseUrl: String? = nil) {
+        let runtime = NativeChatRuntime(bundleJS: bundleJS, apiBaseUrl: apiBaseUrl)
+        self.chatRuntime = runtime
+        super.init(rootView: NativeChatView(runtime: runtime))
+    }
+
+    @available(*, unavailable)
+    required dynamic init?(coder aDecoder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override public func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = Gruvbox.uiBackground
+        let nc = NotificationCenter.default
+
+        foregroundObserver = nc.addObserver(
+            forName: UIApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.chatRuntime.appForeground()
+                self?.chatRuntime.composerTextView?.focusComposer()
+            }
+        }
+
+        keyboardChangeObserver = nc.addObserver(
+            forName: UIResponder.keyboardWillChangeFrameNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            let endScreen = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue
+            let duration = (note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.25
+            let curveRaw = (note.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] as? UInt) ?? 7
+            MainActor.assumeIsolated {
+                guard let self = self, let endScreen = endScreen else { return }
+                let end = self.view.window.map {
+                    self.view.convert(endScreen, from: $0.screen.coordinateSpace)
+                } ?? endScreen
+                let overlap = max(0, self.view.bounds.intersection(end).height)
+                self.updateKeyboardOverlap(overlap, duration: duration, curveRaw: curveRaw)
+            }
+        }
+
+        keyboardHideObserver = nc.addObserver(
+            forName: UIResponder.keyboardWillHideNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            let duration = (note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.25
+            let curveRaw = (note.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] as? UInt) ?? 7
+            MainActor.assumeIsolated {
+                self?.updateKeyboardOverlap(0, duration: duration, curveRaw: curveRaw)
+            }
+        }
+    }
+
+    override public func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        configureScrollViews(in: view)
+        chatRuntime.composerTextView?.focusComposer()
+    }
+
+    override public func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        configureScrollViews(in: view)
+    }
+
+    private func updateKeyboardOverlap(_ target: CGFloat, duration: Double, curveRaw: UInt = 7) {
+        let old = chatRuntime.keyboardHeight
+        guard abs(old - target) > 0.5 else { return }
+        let safeBottom = view.safeAreaInsets.bottom
+        let oldTopPadding = old > 0 ? old + 108 : safeBottom + 90
+        let newTopPadding = target > 0 ? target + 108 : safeBottom + 90
+        let paddingDelta = newTopPadding - oldTopPadding
+
+        // Native iOS keyboard curve (UIViewAnimationCurve 7 = cubic-bezier(0.22, 1.0, 0.36, 1.0)):
+        // high initial velocity that snaps immediately with the keyboard instead of lagging behind.
+        withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: min(duration, 0.22))) {
+            chatRuntime.keyboardHeight = target
+            chatRuntime.isComposerFocused = target > 0
+        }
+
+        guard let sv = transcriptScrollView else { return }
+        let options = UIView.AnimationOptions(rawValue: curveRaw << 16)
+            .union([.allowUserInteraction, .beginFromCurrentState])
+
+        // In the flipped ScrollView (`scaleEffect(x: 1, y: -1)`), `LazyVStack`'s `.padding(.top)`
+        // sits at the visual bottom (between the newest message and the screen bottom).
+        // - When `contentOffset.y == 0` (at the bottom of the messages container) and the
+        //   keyboard opens (`target > old`), `.padding(.top)` grows by `paddingDelta`, which
+        //   automatically lifts all messages above the keyboard + composer while keeping
+        //   `contentOffset.y == 0`.
+        // - If the user is actively dragging/decelerating or scrolled up into history when
+        //   the keyboard slides down (`target < old`), shifting `contentOffset.y` by
+        //   `paddingDelta` cancels out the `.padding(.top)` change so the messages under
+        //   the finger never jump or lag.
+        if sv.isTracking || sv.isDecelerating || sv.contentOffset.y > 40 {
+            UIView.animate(withDuration: min(duration, 0.22), delay: 0, options: options) {
+                let nextY = max(0, sv.contentOffset.y + paddingDelta)
+                sv.contentOffset = CGPoint(x: sv.contentOffset.x, y: nextY)
+            }
+        } else if target > old && sv.contentOffset.y > 0 {
+            UIView.animate(withDuration: min(duration, 0.22), delay: 0, options: options) {
+                sv.contentOffset = CGPoint(x: sv.contentOffset.x, y: 0)
+            }
+        }
+    }
+
+    /// Configures all transcript scroll views with `.keyboardDismissMode = .none`
+    /// and attaches `listPanned(_:)` so short slides never drop the keyboard,
+    /// while a big slide down (or dragging down into the composer) dismisses it.
+    private func configureScrollViews(in root: UIView) {
+        if let sv = root as? UIScrollView {
+            sv.keyboardDismissMode = .none
+            if !(sv is UITextView) && sv.bounds.height > 120 {
+                if transcriptScrollView !== sv {
+                    transcriptScrollView = sv
+                }
+                if hookedPans.insert(ObjectIdentifier(sv)).inserted {
+                    sv.panGestureRecognizer.addTarget(self, action: #selector(listPanned(_:)))
+                }
+            }
+        }
+        for sub in root.subviews {
+            configureScrollViews(in: sub)
+        }
+    }
+
+    @objc private func listPanned(_ pan: UIPanGestureRecognizer) {
+        guard chatRuntime.keyboardHeight > 0 else { return }
+        switch pan.state {
+        case .began:
+            dismissedThisDrag = false
+        case .changed:
+            let finger = pan.location(in: view).y
+            if pan.translation(in: view).y > 0, finger >= composerTop() {
+                dismissKeyboardByGesture()
+            }
+        case .ended:
+            let travel = pan.translation(in: view).y
+            let speed = pan.velocity(in: view).y
+            let visible = view.bounds.height - chatRuntime.keyboardHeight
+            if travel > visible * 0.4 || (travel > 60 && speed > 1800) {
+                dismissKeyboardByGesture()
+            }
+        default:
+            break
+        }
+    }
+
+    private func dismissKeyboardByGesture() {
+        guard !dismissedThisDrag else { return }
+        dismissedThisDrag = true
+        chatRuntime.composerTextView?.dismissKeyboardByGesture()
+    }
+
+    private func composerTop() -> CGFloat {
+        if let tv = chatRuntime.composerTextView, tv.window != nil {
+            return tv.convert(tv.bounds, to: view).minY - 16
+        }
+        return view.bounds.height - chatRuntime.keyboardHeight - 80
+    }
+
+    deinit {
+        if let obs = foregroundObserver {
+            NotificationCenter.default.removeObserver(obs)
+        }
+        if let obs = keyboardChangeObserver {
+            NotificationCenter.default.removeObserver(obs)
+        }
+        if let obs = keyboardHideObserver {
+            NotificationCenter.default.removeObserver(obs)
+        }
+    }
+}
+#elseif canImport(AppKit)
+@MainActor
+public final class NativeChatViewController: NSHostingController<NativeChatView> {
+    public let chatRuntime: NativeChatRuntime
+    private var foregroundObserver: NSObjectProtocol?
+
+    public init(bundleJS: String, apiBaseUrl: String? = nil) {
+        let runtime = NativeChatRuntime(bundleJS: bundleJS, apiBaseUrl: apiBaseUrl)
+        self.chatRuntime = runtime
+        super.init(rootView: NativeChatView(runtime: runtime))
+    }
+
+    @available(*, unavailable)
+    required dynamic init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override public func viewDidLoad() {
+        super.viewDidLoad()
+        view.wantsLayer = true
+        view.layer?.backgroundColor = NSColor.clear.cgColor
+        foregroundObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.chatRuntime.appForeground()
+                self?.chatRuntime.composerTextView?.focusComposer()
+            }
+        }
+    }
+
+    override public func viewDidAppear() {
+        super.viewDidAppear()
+        chatRuntime.composerTextView?.focusComposer()
+    }
+
+    public func reload() {
+        chatRuntime.appForeground()
+        chatRuntime.composerTextView?.focusComposer()
+    }
+
+    public func zoomIn() {
+        chatRuntime.setUiScale(chatRuntime.uiScale + 0.1)
+    }
+
+    public func zoomOut() {
+        chatRuntime.setUiScale(chatRuntime.uiScale - 0.1)
+    }
+
+    public func resetZoom() {
+        chatRuntime.setUiScale(1.0)
+    }
+
+    deinit {
+        if let obs = foregroundObserver {
+            NotificationCenter.default.removeObserver(obs)
+        }
+    }
+}
+#endif

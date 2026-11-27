@@ -1,0 +1,278 @@
+/**
+ * Everything the app machine does to the outside world, as Effect programs
+ * over the client services in `../services/` (`LocalDatabase`,
+ * `ServerEvents`). A client supplies them as a Layer (`clientLayer`) —
+ * IndexedDB or the iOS key-value store, streaming fetch or the Swift SSE
+ * module — and nothing in here knows which.
+ *
+ * Each effect runs, then sends the machine the event for its outcome. None
+ * fails: an error becomes an event too (`ERROR_OCCURRED`, or the effect's
+ * own failure event).
+ */
+
+import { Effect, Option, Stream } from "effect";
+import { createEffectEventStreamLogic } from "@xstate/effect";
+import type { AnyActorRef } from "xstate";
+
+import {
+  EMPTY_CLASSIFY_RESULT,
+  type ChatMessage,
+} from "../services/chat-data.schema";
+import { LocalDatabase } from "../services/local-database.service";
+import { ServerDirectory } from "../services/server-directory.service";
+import { ServerEvents } from "../services/server-events.service";
+import { olderPageRequest } from "./app.actions";
+import { translateServerEvent, type ServerStreamEvent } from "./app.events";
+import type { AppEffects, AppEvent } from "./app.machine";
+
+const send = (self: AnyActorRef, event: AppEvent) =>
+  Effect.sync(() => self.send(event));
+
+/** An I/O failure as the event the old MVU commands answered with. */
+const reportingTo =
+  (self: AnyActorRef) =>
+  <R>(effect: Effect.Effect<void, Error, R>): Effect.Effect<void, never, R> =>
+    Effect.catch(effect, (e) =>
+      send(self, { type: "ERROR_OCCURRED", data: { error: e.message } }),
+    );
+
+/**
+ * Latest wins, like the old MVU's `interrupt: true` commands: a result is sent
+ * only if no newer run of the same effect started on the same actor since.
+ */
+const latestRun = new Map<string, number>();
+const latestOnly =
+  (self: AnyActorRef, name: string) =>
+  <A, R>(
+    effect: Effect.Effect<A, never, R>,
+    deliver: (a: A) => AppEvent,
+  ): Effect.Effect<void, never, R> => {
+    // The process-unique id of this actor run (not `id`/`address`, which
+    // every root app actor shares).
+    const session = (self as { readonly sessionId?: string }).sessionId;
+    const key = `${session}:${name}`;
+    const run = (latestRun.get(key) ?? 0) + 1;
+    latestRun.set(key, run);
+    return effect.pipe(
+      Effect.flatMap((a) =>
+        latestRun.get(key) === run ? send(self, deliver(a)) : Effect.void,
+      ),
+    );
+  };
+
+const saveAndAnnounce = (self: AnyActorRef, message: ChatMessage) =>
+  LocalDatabase.use((db) => db.save(message)).pipe(
+    Effect.flatMap((saved) =>
+      send(self, {
+        type: "MESSAGE_SAVED_ON_DATABASE",
+        data: { message: saved },
+      }),
+    ),
+    reportingTo(self),
+  );
+
+// ── Invoked actors ───────────────────────────────────────────────────────
+
+export const actors = {
+  /** The SSE connection for the `online` state; each event goes to the machine. */
+  serverEvents: createEffectEventStreamLogic(
+    ({ input }: { input: { lastMessageId: string | null } }) =>
+      // `.use`, not Effect.gen: client-core avoids generator syntax, which the
+      // Strict type-check rejects for `yield*` on a service.
+      Stream.unwrap(
+        ServerEvents.use((server) =>
+          Effect.succeed(server.events(input.lastMessageId)),
+        ),
+      ).pipe(
+        Stream.map(translateServerEvent),
+        Stream.filter((e): e is ServerStreamEvent => e !== null),
+      ),
+  ),
+
+  /** Every change of server the directory makes, as SERVER_CHANGED. */
+  serverDirectory: createEffectEventStreamLogic(() =>
+    Stream.unwrap(
+      Effect.serviceOption(ServerDirectory).pipe(
+        Effect.map(
+          Option.match({
+            onNone: () => Stream.empty,
+            onSome: (directory) => directory.watch,
+          }),
+        ),
+      ),
+    ).pipe(
+      Stream.map(
+        (change): AppEvent => ({
+          type: "SERVER_CHANGED",
+          data: {
+            baseUrl: change.baseUrl,
+            node: change.node,
+            multiple: change.multiple,
+            moved: change.moved,
+          },
+        }),
+      ),
+    ),
+  ),
+};
+
+/**
+ * The server directory, when the client has one. Optional on purpose: a
+ * client (or a test) without it talks to one server and never probes.
+ */
+const withDirectory = <A>(
+  f: (directory: ServerDirectory["Service"]) => Effect.Effect<A>,
+): Effect.Effect<void> =>
+  Effect.serviceOption(ServerDirectory).pipe(
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.void,
+        onSome: (directory) => Effect.asVoid(f(directory)),
+      }),
+    ),
+  );
+
+// ── Effects (fire-and-forget actions) ────────────────────────────────────
+
+export const effects = {
+  loadMessages: ({ self }) =>
+    LocalDatabase.use((db) => db.load).pipe(
+      Effect.flatMap(({ messages, maxMessageId }) =>
+        send(self, {
+          type: "MESSAGES_LOADED",
+          data: { messages: [...messages], maxMessageId },
+        }),
+      ),
+      Effect.catch((e) =>
+        send(self, { type: "MESSAGES_LOAD_FAILED", data: { error: e.message } }),
+      ),
+    ),
+
+  // Runs before `showOlderMessages`, so it sees the window as it was.
+  loadOlderMessages: ({ context, self }) => {
+    const page = olderPageRequest(context);
+    if (!page) return Effect.void;
+    return LocalDatabase.use((db) => db.loadOlder(page.beforeId, page.limit)).pipe(
+      Effect.flatMap((messages) =>
+        send(self, {
+          type: "OLDER_MESSAGES_LOADED",
+          data: { messages: [...messages] },
+        }),
+      ),
+      reportingTo(self),
+    );
+  },
+
+  saveIncomingMessage: ({ event, self }) =>
+    saveAndAnnounce(self, event.data.message),
+
+  // Persist the message the preceding action just updated, so a resolved
+  // question stays resolved across reloads (the save upserts).
+  saveTouchedMessage: ({ context, event, self }) => {
+    const touched = context.messages.find((m) => m.id === event.data.messageId);
+    return touched ? saveAndAnnounce(self, touched) : Effect.void;
+  },
+
+  // On connect: the message queued while offline, before the flush moves it.
+  postQueuedMessage: ({ context, self }) => {
+    const queued = context.queuedMessage;
+    if (!queued) return Effect.void;
+    return ServerEvents.use((server) => server.postMessage(queued)).pipe(
+      Effect.flatMap(() =>
+        send(self, {
+          type: "MESSAGE_POSTED",
+          data: { messageId: queued.messageId },
+        }),
+      ),
+      reportingTo(self),
+    );
+  },
+
+  // While connected: the message the preceding action just put in flight.
+  postInFlightMessage: ({ context, self }) => {
+    if (context.outbox._tag !== "InFlight") return Effect.void;
+    const queued = context.outbox.message;
+    return ServerEvents.use((server) => server.postMessage(queued)).pipe(
+      Effect.flatMap(() =>
+        send(self, {
+          type: "MESSAGE_POSTED",
+          data: { messageId: queued.messageId },
+        }),
+      ),
+      reportingTo(self),
+    );
+  },
+
+  // Tell the server to cancel its pending question (posted as selected: null).
+  postCancellation: ({ event, self }) =>
+    ServerEvents.use((server) =>
+      server.postCancellation(event.data.messageId),
+    ).pipe(
+      Effect.flatMap(() =>
+        send(self, {
+          type: "CANCELLATION_POSTED",
+          data: { messageId: event.data.messageId },
+        }),
+      ),
+      reportingTo(self),
+    ),
+
+  postThreadCancel: ({ event, self }) =>
+    ServerEvents.use((server) =>
+      server.postThreadCancel(event.data.threadId),
+    ).pipe(
+      Effect.flatMap(() =>
+        send(self, {
+          type: "THREAD_CANCEL_POSTED",
+          data: { threadId: event.data.threadId },
+        }),
+      ),
+      reportingTo(self),
+    ),
+
+  resetDatabase: ({ self }) =>
+    LocalDatabase.use((db) => db.reset).pipe(
+      Effect.flatMap(() =>
+        send(self, { type: "DATABASE_RESET_COMPLETED", data: {} }),
+      ),
+      reportingTo(self),
+    ),
+
+  // The draft as it is when typing paused (the machine debounces). The
+  // answer always names the text it is about, which is how the machine drops
+  // a stale one; a failed classification routes nowhere.
+  classifyDraft: ({ context, self }) => {
+    const text = context.draft.trim();
+    return latestOnly(self, "classifyDraft")(
+      ServerEvents.use((server) => server.classifyDraft(text)).pipe(
+        Effect.catch(() => Effect.succeed(EMPTY_CLASSIFY_RESULT)),
+        Effect.map((result) => ({ ...result, text })),
+      ),
+      (result) => ({ type: "DRAFT_CLASSIFIED", data: { result } }),
+    );
+  },
+
+  fetchAttachment: ({ event, self }) => {
+    const { url } = event.data;
+    return latestOnly(self, "fetchAttachment")(
+      ServerEvents.use((server) => server.fetchDocument(url)).pipe(
+        Effect.map(
+          (content): AppEvent => ({
+            type: "ATTACHMENT_FETCHED",
+            data: { url, content },
+          }),
+        ),
+        Effect.catch((e) =>
+          Effect.succeed<AppEvent>({
+            type: "ATTACHMENT_FETCH_FAILED",
+            data: { url, error: e.message },
+          }),
+        ),
+      ),
+      (reply) => reply,
+    );
+  },
+  // Connection lost or app foregrounded: the best server that answers. A
+  // change arrives through the `serverDirectory` actor.
+  chooseServer: () => withDirectory((directory) => directory.choose),
+} satisfies AppEffects;

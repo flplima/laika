@@ -1,0 +1,231 @@
+/**
+ * The data the client services read and write, as Effect Schemas: a stored
+ * chat message, a user message waiting to be posted, and the draft
+ * classifier's answer. Renderer-free, so the services and every UI layer
+ * (the view's `chat.model.ts` re-exports these) share one definition.
+ */
+
+import { Schema } from "effect";
+
+export const ChatMessageSchema = Schema.Struct({
+  id: Schema.String,
+  content: Schema.String,
+  role: Schema.Literals(["user", "assistant"]),
+  createdAt: Schema.String,
+  type: Schema.String,
+  metadata: Schema.optional(Schema.NullOr(Schema.String)),
+  pending: Schema.optional(Schema.Boolean),
+});
+export type ChatMessage = typeof ChatMessageSchema.Type;
+
+export const IntentRefSchema = Schema.Struct({
+  skill: Schema.String,
+  handler: Schema.String,
+});
+export type IntentRef = typeof IntentRefSchema.Type;
+
+export const QueuedMessageSchema = Schema.Struct({
+  messageId: Schema.String,
+  content: Schema.String,
+  role: Schema.Literals(["user", "assistant"]),
+  causationId: Schema.String,
+  secret: Schema.optional(Schema.Boolean),
+  intent: Schema.optional(IntentRefSchema),
+});
+export type QueuedMessage = typeof QueuedMessageSchema.Type;
+
+export const IntentMatchOffsetSchema = Schema.Struct({
+  start: Schema.Number,
+  end: Schema.Number,
+});
+
+export const IntentCandidateSchema = Schema.Struct({
+  id: Schema.String,
+  skill: Schema.String,
+  handler: Schema.String,
+  score: Schema.Number,
+  match: Schema.optional(IntentMatchOffsetSchema),
+  emoji: Schema.optional(Schema.String),
+});
+export type IntentCandidate = typeof IntentCandidateSchema.Type;
+
+export const ClassifyResultSchema = Schema.Struct({
+  available: Schema.Boolean,
+  threshold: Schema.Number,
+  candidates: Schema.Array(IntentCandidateSchema),
+  text: Schema.String,
+});
+export type ClassifyResult = typeof ClassifyResultSchema.Type;
+
+// ── The chat's state, as data ─────────────────────────────────────────────
+//
+// Everything a client renders, renderer-free: the XState app machine holds it
+// in its context (`client-core/app/app.selectors.ts` reads it back out as a
+// `ChatModel`) and the view's `chat.model.ts` builds its `Model` from the same
+// pieces. The tagged unions are declared once as field maps, so the view can
+// turn them into its constructors and this file into plain schemas.
+
+export const ReplayProgressSchema = Schema.Struct({
+  total: Schema.Number,
+  loaded: Schema.Number,
+});
+export type ReplayProgress = typeof ReplayProgressSchema.Type;
+
+export const ActiveSheetSchema = Schema.Struct({
+  url: Schema.String,
+  title: Schema.String,
+  status: Schema.Literals(["loading", "loaded", "error"]),
+  content: Schema.NullOr(Schema.String),
+  error: Schema.NullOr(Schema.String),
+});
+export type ActiveSheet = typeof ActiveSheetSchema.Type;
+
+/** An agent-thread card; see ../thread-cards.ts. */
+export const ThreadCardSchema = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  state: Schema.Literals([
+    "running",
+    "cancelling",
+    "completed",
+    "failed",
+    "cancelled",
+    "interrupted",
+  ]),
+  steps: Schema.Number,
+  progress: Schema.NullOr(Schema.String),
+  stepLines: Schema.Array(Schema.String),
+  startedAt: Schema.Number,
+});
+
+/** Where the client is with the local database and the server. */
+export const ConnectionStateFields = {
+  ConnectingToLocalDatabase: {},
+  ConnectingToServer: {},
+  Connected: {},
+  Disconnected: {},
+  ResettingDatabase: {},
+} as const;
+
+/** Catching up with the server's history, or live. */
+export const ConnectionPhaseFields = {
+  Inactive: {},
+  CatchingUp: {
+    replay: Schema.NullOr(ReplayProgressSchema),
+  },
+  Live: {
+    initializedAt: Schema.Number,
+  },
+} as const;
+
+/** The outgoing user message: none, waiting for a connection, or posted. */
+export const OutboxStateFields = {
+  Idle: {},
+  QueuedOffline: {
+    message: QueuedMessageSchema,
+  },
+  InFlight: {
+    message: QueuedMessageSchema,
+  },
+} as const;
+
+/** What the composer asks for: text, a question's options, or a secret. */
+export const ComposerModeFields = {
+  ComposingText: {},
+  AnsweringQuestion: {
+    messageId: Schema.String,
+    prompt: Schema.String,
+    actions: Schema.Array(Schema.String),
+  },
+  AwaitingSecret: {
+    messageId: Schema.String,
+    prompt: Schema.String,
+  },
+} as const;
+
+/** Where the draft will be routed. */
+export const DraftIntentStateFields = {
+  Untyped: {},
+  Classifying: {
+    text: Schema.String,
+  },
+  AutoMatched: {
+    candidate: IntentCandidateSchema,
+  },
+  UserOverridden: {
+    candidate: IntentCandidateSchema,
+  },
+  NoMatch: {},
+} as const;
+
+const taggedUnion = <const F extends Record<string, Schema.Struct.Fields>>(
+  fields: F,
+) =>
+  Schema.Union(
+    Object.entries(fields).map(([tag, f]) => Schema.TaggedStruct(tag, f)),
+  ) as unknown as Schema.Codec<
+    {
+      [K in keyof F & string]: Schema.Struct.Type<F[K]> & {
+        readonly _tag: K;
+      };
+    }[keyof F & string]
+  >;
+
+export const ConnectionStateSchema = taggedUnion(ConnectionStateFields);
+export type ConnectionStateValue = typeof ConnectionStateSchema.Type;
+export const ConnectionPhaseSchema = taggedUnion(ConnectionPhaseFields);
+export type ConnectionPhaseValue = typeof ConnectionPhaseSchema.Type;
+export const OutboxStateSchema = taggedUnion(OutboxStateFields);
+export type OutboxStateValue = typeof OutboxStateSchema.Type;
+export const ComposerModeSchema = taggedUnion(ComposerModeFields);
+export type ComposerModeValue = typeof ComposerModeSchema.Type;
+export const DraftIntentStateSchema = taggedUnion(DraftIntentStateFields);
+export type DraftIntentStateValue = typeof DraftIntentStateSchema.Type;
+
+export const EMPTY_CLASSIFY_RESULT: ClassifyResult = {
+  available: false,
+  threshold: 1,
+  candidates: [],
+  text: "",
+};
+
+/** Every field of the chat's state, the same one the view's `Model` has. */
+export const ChatModelSchema = Schema.Struct({
+  connection: ConnectionStateSchema,
+  connectionPhase: ConnectionPhaseSchema,
+  outbox: OutboxStateSchema,
+  composerMode: ComposerModeSchema,
+  draftIntent: DraftIntentStateSchema,
+  messages: Schema.Array(ChatMessageSchema),
+  pendingMessages: Schema.Array(ChatMessageSchema),
+  lastMessageId: Schema.NullOr(Schema.String),
+  thinking: Schema.NullOr(Schema.String),
+  /** First catch-up timestamp of this session (never overwritten on reconnect). */
+  serverInitializedAt: Schema.NullOr(Schema.Number),
+  replay: Schema.NullOr(ReplayProgressSchema),
+  queuedMessage: Schema.NullOr(QueuedMessageSchema),
+  /** Composer UI state. */
+  draft: Schema.String,
+  nextDraftId: Schema.NullOr(Schema.String),
+  classifyResult: ClassifyResultSchema,
+  intentOverride: Schema.NullOr(IntentCandidateSchema),
+  railOpen: Schema.Boolean,
+  /** Number of most-recent messages rendered initially; grows on scroll-up. */
+  visibleCount: Schema.optional(Schema.Number),
+  loadingOlderMessages: Schema.optional(Schema.Boolean),
+  exhaustedOlderMessages: Schema.optional(Schema.Boolean),
+  /** Currently open modal sheet (e.g. markdown document attachment viewer). */
+  activeSheet: Schema.optional(Schema.NullOr(ActiveSheetSchema)),
+  /** Agent threads the server is running (cards above the composer). */
+  threads: Schema.optional(Schema.Array(ThreadCardSchema)),
+  /** Thread cards the user opened to see their steps. */
+  expandedThreadIds: Schema.optional(Schema.Array(Schema.String)),
+  /** The pile of thread cards is fanned out (only matters with 2 or more). */
+  threadStackOpen: Schema.optional(Schema.Boolean),
+  /**
+   * The node name of the server in use, set only while the client holds
+   * two or more servers (the chat shows it); absent with one.
+   */
+  serverNode: Schema.optional(Schema.String),
+});
+export type ChatModel = typeof ChatModelSchema.Type;

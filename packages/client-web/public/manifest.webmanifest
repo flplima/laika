@@ -1,0 +1,35 @@
+{
+  "//": "The web app manifest — what makes @laika/client-web installable. Served from the ORIGIN ROOT, which is where this app lives in both dev and prod (packages/core/http/mounts.ts), so `start_url` and `scope` are both '/' and neither has to differ between environments.",
+  "//colors": "background_color and theme_color are the ONE place in this package where a raw hex is unavoidable — a JSON manifest cannot read a CSS custom property. Both are --laika-background (gruvbox dark0_hard) from @laika/client/design/tokens.css, and index.html's <meta name=theme-color> is the third copy of the same value. Change the token and change all three.",
+  "//icons": "Generated from the iOS app icon (packages/mobile-app/ios/.../icon-1024.png) so the installed web app and the native app are the same Laika. The 'maskable' entry is the art scaled to 80% on the icon's own navy — Android masks icons to an arbitrary shape and crops anything outside that safe circle, so a full-bleed icon would lose the helmet.",
+  "id": "/",
+  "name": "Laika",
+  "short_name": "Laika",
+  "description": "Laika — a chat with an event-sourced backend you can watch think.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#141617",
+  "theme_color": "#141617",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

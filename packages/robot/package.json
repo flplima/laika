@@ -1,0 +1,20 @@
+{
+  "name": "@laika/robot",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The robot body: URDF model, static validator, and the 3D physics sandbox served at /robot.",
+  "license": "MIT",
+  "author": "Felipe Lima",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/flplima/laika.git",
+    "directory": "packages/robot"
+  },
+  "type": "module",
+  "scripts": {
+    "check": "node tools/check-urdf.mjs",
+    "sim": "bin/sim",
+    "test": "node tools/check-urdf.mjs && node tools/acrylic-panels.mjs --check",
+    "cut": "node tools/acrylic-panels.mjs"
+  }
+}

@@ -1,0 +1,367 @@
+// The two cubes as a system rather than as a kinematic tree.
+//
+// The URDF says where every part is and what it weighs; it cannot say what a
+// part is FOR, or that the IMU's I²C line is the reason the ESP32 can close a
+// 160 ms balance loop at all. That is what this file carries: one entry per
+// element, anchored to the real link names so the inspector can highlight and
+// frame it, plus the typed edges between them — power, data, command, and the
+// mechanical chain.
+//
+// Facts here are the ones from ../docs; when a number is an estimate or is
+// unverified it says so, exactly as the docs do. Link and joint names must
+// match the URDF — main.js asserts that at boot, so a rename fails loudly
+// instead of quietly dropping a part out of the list.
+
+export const KINDS = {
+  power:      { label: 'Power',     color: 0xe0b341, css: '#e0b341' },
+  data:       { label: 'Data',      color: 0x4fb6d8, css: '#4fb6d8' },
+  command:    { label: 'Command',   color: 0xd2603a, css: '#d2603a' },
+  mechanical: { label: 'Mechanical', color: 0x8fa6c4, css: '#8fa6c4' },
+};
+
+export const GROUPS = [
+  { id: 'body',   label: 'Body' },
+  { id: 'brain',  label: 'Brain & senses' },
+  { id: 'motion', label: 'Drive' },
+  { id: 'power',  label: 'Power' },
+];
+
+export const ELEMENTS = [
+  // ------------------------------------------------------------------ body
+  {
+    id: 'chassis', name: 'Wheel module', group: 'body', links: ['base_link', 'ballast_left_link', 'ballast_right_link'],
+    role: 'The lower cube: everything heavy, and the frame every other number is measured from.',
+    detail: `A 160 × 160 × 175 mm box from 17.5 to 192.5 mm off the ground, of 3 mm smoked grey
+acrylic panels, laser-cut with every hole in place and every corner rounded (cut/wheel-module-panels.dxf)
+and screwed together through steel L brackets: side walls full size,
+front, back and floor between them; the front and back keep the open top square,
+so there is no crossbar. Acrylic cannot hold a press-fit bearing, so each axle
+runs in two flanged F625ZZ — one through the wall under an acrylic ring, one in
+a pillow block of four acrylic layers on the floor — and the arms' tube drops into an open slot at the top of each wall.
+Everything inside shows dimly through the grey. The power bank stands at the back against the
+rear wall, its round lamp shining forward over the motors and straight out
+through the smoked front; its top — torch, display, buttons, ports — is open to the hand. In front of it the two steppers stand on steel L brackets; above
+them a shelf carries the controller board — an ESP32-S3 with two TMC2208
+stepper drivers on one perfboard — and four 2200 µF capacitors (two on the 20 V bus, two on the servo rail). Under the shelf, on edge against the front wall, the
+XL4016 makes the servos' 6 V; the PD trigger's lead runs along the right wall. The PD trigger, the
+5 A fuse and the main rocker switch sit by the right wall, the switch through
+it. The neck servo stands at the front of the open top, bolted through its
+ears to an acrylic bracket on the front wall; the two arm servos sit under the
+arms' axis, each driving it through a short belt. The bank puts the centre
+of mass 5 mm behind the axle, on purpose: switched off from upright it always
+falls backward and sits on its rear bottom edge; balancing, it stands 5°
+nose-down.`,
+    facts: [
+      ['Mass', '0.800 kg — structure, buck, boards\' wiring, neck servo; estimate'],
+      ['Size', '160 × 160 × 175 mm, 17.5 mm off the ground'],
+      ['Frame', 'base_link, at the box\'s centre, 0.105 m up; the axle 42.5 mm straight below'],
+      ['Ballast', '2 stacks of steel washers, 0.265 kg each, in the rear floor corners beside the bank — what lets the wheels sit at the centre'],
+      ['Houses', 'power bank (back) · steppers, controller (ESP32-S3 + 2 × TMC2208), buck, capacitors, neck and arm servos (front) · PD trigger, fuse, switch (right wall) · IMU (floor)'],
+      ['Rests', 'parked on its wheels and the arms\' hooks at ~−2°; without the arms, on its rear bottom edge — the CoM is 5 mm behind the axle'],
+      ['Stops', 'its bottom edges: 14° each way (the sandbox touches ~2° sooner)'],
+    ],
+    doc: '../docs/07-no-legs.md',
+  },
+  {
+    id: 'head', name: 'Head', group: 'body', links: ['head_link'],
+    joints: ['neck_tilt'],
+    role: 'The upper cube: the face, the camera and the brain, on the neck servo.',
+    detail: `A box of 3 mm smoked acrylic, laser-cut, 120 deep × 176 wide × 120 tall — as deep as it is tall, and
+wider only because the phone lies across its face. Its face is one piece of
+2 mm smoked acrylic (~20 % transmission), flat over the phone and bent through
+a 20 mm radius into the top of the head, corners rounded, painted matt black
+on the inside everywhere but a window over the screen's active area: switched
+off it is one black glass face, lit only the eyes show and the phone's outline
+disappears. The phone is glued against its inside with no air gap; the mini PC
+lies on the floor behind it, under a lid with vent slots, and its
+its power lead comes in through a grommeted hole in the back wall. Plastic and acrylic
+all round, so the PC's Wi-Fi is not inside A U-bracket drops through its floor to the neck servo's horn. Two grommeted
+holes in the back wall: one lets the bank's USB-C power in, with a service loop
+for the neck; the other is spare (a USB lead to flash the ESP32). The mini PC
+talks to the wheel module over Wi-Fi, so no data crosses the neck. The head sits 20 mm behind the pivot with its face flush with the
+module's front, 42 mm above the module's top edge: looking up 25° its rear
+corner comes within 4 mm of it, looking down 30° is free.`,
+    facts: [
+      ['Mass', '0.225 kg — shell only; 0.62 kg with the phone and the mini PC'],
+      ['Size', '120 × 176 × 120 mm (deep × wide × tall)'],
+      ['Face', '2 mm smoked acrylic, 170 mm wide, bent R20 into the top; black mask inside, 150 × 69 mm window'],
+      ['Joint', 'neck_tilt · revolute · 30° down, 25° up — one of the robot\'s two servos'],
+      ['Servo', 'MG996R — ~1.0 N·m at 6 V, twice what the head needs'],
+      ['Load', '~0.5 N·m at worst'],
+      ['Crossing the neck', 'one USB-C power lead, near the axis so it barely flexes; data goes over Wi-Fi'],
+    ],
+    mount: 'Pitches on base_link at (42, 0, 95.5) mm — the servo shaft, 8 mm above the module\'s top edge; the servo stands on a bracket from the front wall.',
+    doc: '../docs/07-no-legs.md',
+  },
+  {
+    id: 'footprint', name: 'Ground frame', group: 'body', links: ['base_footprint'],
+    role: 'The reference frame on the floor — where ride height is measured from.',
+    detail: `Not a part: the point on the ground under the module's centre. The wheels
+touch the floor right under it, and the module's bottom edges are 20 mm above
+it — the only other things that ever touch the ground.`,
+    facts: [
+      ['Kind', 'frame, massless'],
+      ['Ride height', '0.105 m to base_link'],
+      ['Track', '236 mm, tyre centre to tyre centre'],
+    ],
+    doc: '../docs/02-kinematics.md',
+  },
+  // ----------------------------------------------------------------- brain
+  {
+    id: 'minipc', name: 'Mini PC', group: 'brain', links: ['mini_pc_link'],
+    role: 'The brain — the machine Laika itself runs on.',
+    detail: `ASAWAKA / Aitek model 8000: Intel Celeron J4105, 8 GB LPDDR4, 128 GB eMMC,
+passively cooled, running Linux. It lies flat on the head's floor behind the
+phone, ports to the back: USB-C power from the bank's second port, one USB-A to
+the phone. It does not balance the robot — it sends setpoints to the ESP32 in
+the wheel module over Wi-Fi (UDP on the robot's own network) and reads
+telemetry back. Its heat leaves through the vent slots
+in the head's lid.`,
+    facts: [
+      ['CPU', 'Celeron J4105 · 4C/4T · 10 W'],
+      ['Memory', '8 GB LPDDR4 · 128 GB eMMC'],
+      ['OS', 'Linux (replaced Windows 11)'],
+      ['Size', '100 × 50 × 20 mm'],
+      ['Mass', '0.200 kg — estimate, weigh it'],
+      ['Ports used', 'USB-C in (bank) · USB-A → phone · Wi-Fi → ESP32'],
+    ],
+    mount: 'Flat on the head\'s floor, 35 mm behind the neck pivot, long side across, its ports 13 mm in front of the back wall\'s two cable exits.',
+    doc: '../docs/03-hardware.md',
+  },
+  {
+    id: 'controller', name: 'Controller · ESP32-S3 + TMC2208', group: 'brain', links: ['mcu_link'],
+    role: 'The reflexes: the balance loop, the step pulses and the four servos run here.',
+    detail: `One 80 × 60 mm perfboard on the shelf above the steppers: an ESP32-S3
+DevKitC-1 N16R8 (63 × 28 mm) on headers, two TMC2208 v1.2 stepper drivers
+under heatsinks, an MP1584 buck
+making its 5 V from the 20 V bus, and screw terminals for the 20 V (past two
+2200 µF capacitors) and the servos' 6 V. Everything with a deadline lives here —
+the cascaded balance controller, the two step pulse trains, the sit-down before
+the steppers are released — so a busy Linux box can never stall the loop that
+keeps the robot upright. Both cores run at 240 MHz with a floating-point unit,
+so a small trained policy fits beside the PID. The step pulses come from its
+RMT/MCPWM hardware and the four servos' pulses from its LEDC hardware — no
+timers shared, no interrupts fought over — which is why the PCA9685 is gone.
+The TMC2208s run in StealthChop: near-silent and with far less vibration
+reaching the IMU than the A4988s they replaced. It talks to the mini PC over
+Wi-Fi, and to its IMU over I²C. It replaced an Arduino UNO, a CNC Shield V3 with
+two A4988s, and a PCA9685.`,
+    facts: [
+      ['Mass', '0.040 kg, board and all'],
+      ['Runs', 'pitch PD → wheel speed, speed PI → lean around the 5° trim; the sit-down'],
+      ['Drives', '2 steppers via TMC2208 (step/dir, UART config); 4 servos by LEDC PWM — neck, shoulder, elbow, crossbar'],
+      ['Reads', 'MPU-6050 over I²C — no encoders, the step count is the odometry'],
+      ['Logic', '3.3 V — servos accept it; test each before soldering'],
+      ['Link', 'Wi-Fi (UDP) to the mini PC · USB-C only for flashing'],
+    ],
+    mount: 'On the shelf at (40, 0, −29.5) mm from base_link, long side across, the servo headers to the left.',
+    doc: '../docs/03-hardware.md',
+  },
+  {
+    id: 'imu', name: 'IMU · MPU-6050', group: 'brain', links: ['imu_link'],
+    role: 'The inner ear. Without it nothing here can balance at all.',
+    detail: `A GY-521 (MPU-6050) on standoffs on the module's floor, between the two
+steppers, 35 mm below the axle — the closest to the axle anything gets, so body
+rotation adds as little tangential acceleration as possible. Six axes are
+enough: gravity is an absolute pitch reference. Read at 1 kHz into the ESP32,
+which fuses it into pitch itself. An ICM-42688-P was considered — a little over
+half the gyro noise and steadier bias — but is only sold imported; the
+TMC2208s already keep most of the motor vibration off it. The MPU-6050 is out
+of production, so test each board on arrival (many are clones).`,
+    facts: [
+      ['Part', 'MPU-6050 on GY-521 · I²C'],
+      ['Size / mass', '21 × 16 × 3 mm · 0.003 kg'],
+      ['Noise', 'gyro ~5 mdps/√Hz'],
+      ['Position', '(35, 0, −77.5) mm from base_link'],
+      ['Axes', 'aligned with base_link — no firmware rotation'],
+    ],
+    mount: 'In the wheel module, never the head — neck_tilt would inject head motion into the pitch estimate.',
+    doc: '../docs/03-hardware.md',
+  },
+  {
+    id: 'phone', name: 'Phone · the face', group: 'brain', links: ['phone_link'],
+    role: 'Eyes, voice and a second set of sensors, on the neck.',
+    detail: `A Redmi Note 9 in landscape across the head's face: its screen is the
+robot's face — two light eyes on a black background, shown through the smoked
+acrylic so only the eyes appear — its front camera the vision sensor, its
+speaker and microphones the voice. Its LCD's black still glows faintly; the
+acrylic cuts that to a fifth, and the app's background must be pure #000. It plugs into the mini PC by USB-C — power, and a wired link to the
+brain — so it needs no lead of its own from the bank.`,
+    facts: [
+      ['Size', '162.5 × 77.1 × 8.9 mm'],
+      ['Mass', '0.199 kg'],
+      ['Link', 'USB-C → mini PC'],
+    ],
+    mount: 'Glued to the inside of the face acrylic, the active area behind the mask\'s window, no air gap.',
+    doc: '../docs/03-hardware.md',
+  },
+  {
+    id: 'camera', name: 'Camera frames', group: 'brain',
+    links: ['camera_link', 'camera_optical_frame'], anchor: 'camera_link',
+    role: 'Where the robot sees from — in two conventions, on purpose.',
+    detail: `The phone's front camera, published twice: camera_link in the body
+convention (x forward, z up) for everything in this file, and
+camera_optical_frame in the ROS optical convention (z forward, y down) that
+vision tooling expects. Publishing both avoids a silent 90° error the day
+something reads the camera pose.`,
+    facts: [
+      ['Height', '~0.30 m off the ground, standing'],
+      ['Frames', 'camera_link · camera_optical_frame (rpy −90°, 0, −90°)'],
+    ],
+    mount: 'Fixed to phone_link — it tilts with the neck.',
+    doc: '../docs/02-kinematics.md',
+  },
+  // ---------------------------------------------------------------- motion
+  {
+    id: 'motors', name: 'Drive motors', group: 'motion',
+    links: ['motor_left_link', 'motor_right_link'], anchor: 'motor_left_link',
+    role: 'The only actuators that can keep the robot upright.',
+    detail: `Two NEMA 17 steppers (17HS4401S: 0.42 N·m at 1.5 A), lying on the module's floor in
+front of the bank, each on a steel L bracket (its face bolted to the upright, the foot under it, connector up),
+shafts out toward the side walls, cut to 18 mm. Each drives its stub axle through a 3:1 GT2 belt
+(20T → 60T, 37.7 mm centres, 160 mm loop) in the 19.5 mm between motor and wall — the bracket,
+the pulley's hub, its teeth: no backlash, which is what lets a stepper
+balancer stand still. Each takes a 4-wire lead from its TMC2208 on the
+controller board, in StealthChop — quiet, and gentle on the IMU. The TMC2208
+gives at most 1.2 A RMS, so they hold ~0.34 N·m: 0.77 N·m at each wheel after
+the belt, with a margin for the torque lost at speed. Give the drivers a
+heatsink each; the open top is their airflow.
+De-energised, their detent torque through the belt is a third of what the 5 mm
+CoM offset applies — so the robot still sits down backward.`,
+    facts: [
+      ['Part', 'NEMA 17 17HS4401S, 40 mm, 0.42 N·m, 1.5 A, 5 mm shaft'],
+      ['Mass', '0.290 kg each'],
+      ['Reduction', 'GT2 20T → 60T, 3:1'],
+      ['Driver', 'TMC2208 on the controller board, 20 V, StealthChop'],
+      ['Idle draw', '~14 W for the two, held at 1.2 A'],
+    ],
+    mount: 'At (33.4, ±36.5, −60) mm from base_link, against the bank\'s face, 2.5 mm up on its bracket\'s foot.',
+    doc: '../docs/03-hardware.md',
+  },
+  {
+    id: 'wheels', name: 'Wheels', group: 'motion',
+    links: ['wheel_left_link', 'wheel_right_link'], anchor: 'wheel_left_link',
+    joints: ['wheel_left', 'wheel_right'],
+    role: 'Two contact patches, no caster — the reason this thing is a pendulum.',
+    detail: `125 × 67 mm 1/10 RC monster-truck wheels (a set of four: two spares), their
+12 mm hex hubs driven by an aluminium hex adapter set-screwed to a 5 mm stub
+axle, an M5 nylock on its end; the axle turns in two flanged F625ZZ, one in
+the side wall, one in a pillow block: 236 mm apart. The axle is
+42.5 mm straight below the module's centre; the bank and two washer stacks in the
+rear corners keep the centre of mass 5 mm behind it.`,
+    facts: [
+      ['Diameter', '125 mm, 67 mm wide'],
+      ['Mass', '~0.13 kg each — estimate, weigh one'],
+      ['Track', '236 mm'],
+      ['Friction', 'μ 1.2 / 1.0 in the URDF'],
+    ],
+    mount: 'Continuous joints on base_link at (0, ±118, −42.5) mm; 60T pulley inside the wall, the hex adapter and nut outside.',
+    doc: '../docs/02-kinematics.md',
+  },
+  {
+    id: 'lift', name: 'Arms · shoulder and elbow', group: 'motion',
+    links: ['lift_arm_link', 'lift_forearm_link', 'lift_plate_link'], anchor: 'lift_plate_link',
+    joints: ['lift', 'lift_elbow', 'lift_plate'],
+    role: 'Vector-style arms with an elbow, a slim bar with hooks between them: fold, reach, wave, get up.',
+    detail: `Two arms that move as one, each an upper arm and a forearm of 130 mm, outside
+the head (±101 mm, on spacers off the side walls), joined at their ends by a
+slim crossbar with two small hooks at its centre, all cut from 3/4" × 1/8"
+aluminium flat bar from a hardware store. Both arm motors are DS3218MG servos (20 kg·cm,
+180°, metal gears) in the wheel module:
+the shoulder servo turns a 1/2" aluminium tube through both walls (printed
+bushings), the arms clamped to its ends by printed hubs; the elbow servo turns
+the 8 mm shaft inside the tube. Each servo sits under the axis and drives it
+1:1 through a 160 mm GT2 belt between two 30T pulleys (aluminium on the
+servo's 25T disc horn and on the shaft, printed on the tube) — the elbow's on
+the shaft, in a gap where the tube is split and joined by a printed yoke over
+the top; a 20T pulley on each end of the shaft and a GT2 belt
+up each upper arm drive the
+elbow — 1:1, so it sets the forearm's angle to the ground directly and both
+elbows move as one. The crossbar is kept level by its own MG90S micro servo, at
+the end of the left forearm, commanded to minus the forearm's angle — it
+replaced four levelling belts and six pulleys. Folded, the hooks sit just in front of the module
+like Vector's; between, the hooks go anywhere in reach. The shoulder's 180°
+runs from 83° behind straight up to 97° forward — no 270° servo of that size
+is sold locally — so the arms no longer park behind on the floor: switched
+off, they fold in front and the robot sits back onto its rear edge. Balancing, nothing goes further
+back than straight up, and the hooks no lower than carrying height until the
+robot has settled. After a fall forward the arms reach for the floor ahead to
+lever it back up — but that takes ~8 N·m at the shoulder and the elbow, and
+the DS3218MGs have 2: with real servo torque it does not get up.`,
+    facts: [
+      ['Actuators', '2 × DS3218MG 180° in the module · MG90S on the crossbar · ESP32 PWM'],
+      ['Segments', '130 mm + 130 mm; a 200 × 6 × 12 mm crossbar, the hooks 28 mm under it at the centre'],
+      ['Elbow drive', '8 mm shaft inside the shoulder\'s 1/2" tube, 20T GT2 pulleys and 300 mm belts, 1:1 to each elbow'],
+      ['Level by', 'an MG90S micro servo on the left forearm'],
+      ['Mass', '0.105 kg upper arms · 0.045 kg forearms · 0.038 kg crossbar + MG90S · 0.10 kg servos and tube'],
+      ['Off', 'arms folded in front, sitting back on the rear edge at ~−15°; wakes from there'],
+    ],
+    mount: 'Shoulder revolute on base_link at (22, 0, 78) mm; elbow 130 mm up the arm; angles from straight up.',
+    doc: '../docs/07-no-legs.md',
+  },
+  // ----------------------------------------------------------------- power
+  {
+    id: 'powerbank', name: 'Power bank', group: 'power', links: ['powerbank_link'],
+    role: 'The whole energy budget — and 36 % of the robot\'s mass.',
+    detail: `A 60 000 mAh / 222 Wh station like the Powerkit PD100W, 155 × 80 × 87 mm
+and 1.345 kg, standing at the back of the wheel module against the rear wall.
+Where it stands decides which way the robot falls: it puts the centre of mass
+~7 mm behind the axle. Its round lamp faces forward, out through the smoked
+front; its torch, display, buttons and ports are open to the hand — the
+module has no lid. Two of its five ports are used: USB-C 1 through a 20 V PD trigger, a
+5 A fuse and the main switch to the steppers and the 6 V buck; USB-C 2 up
+through the neck to the mini PC. No converter sits between the motors and the
+computer, so a stall cannot brown out the brain.`,
+    facts: [
+      ['Model', '60 000 mAh station like the Powerkit PD100W'],
+      ['Capacity', '222 Wh nominal · 100 W USB-C out'],
+      ['Ports', '3 × USB-A, 2 × USB-C on the top; lamp on the face'],
+      ['Size', '155 × 80 × 87 mm (tall × wide × deep) — the vendor\'s 98 mm includes the strap and its buttons; estimate, measure it'],
+      ['Strap buttons', 'one high on each side face, ~20 mm across; the strap comes off, the buttons stay'],
+      ['Mass', '1.345 kg, vendor figure'],
+      ['Runtime', '~3 h balancing — the steppers burn ~18 W even standing still'],
+    ],
+    mount: 'Standing against the rear wall, 33.5 mm behind the module\'s centre, held by printed hooks onto its strap buttons and a bracket at its foot.',
+    doc: '../docs/03-hardware.md',
+  },
+];
+
+// Typed edges between elements: what powers, informs, commands or carries what.
+export const RELATIONS = [
+  // power ---------------------------------------------------------------
+  { from: 'powerbank', to: 'motors',  kind: 'power', label: 'USB-C 1 → PD trigger 20 V → 5 A fuse → switch → controller 20 V → TMC2208s (2 × 2200 µF) · ~20–40 W' },
+  { from: 'powerbank', to: 'head',    kind: 'power', label: '20 V → 6 V buck (2 × 2200 µF) → controller 6 V → neck servo' },
+  { from: 'powerbank', to: 'minipc',  kind: 'power', label: 'USB-C 2, up through the neck · ~15 W, nothing shared with the motors' },
+  { from: 'powerbank', to: 'controller', kind: 'power', label: '20 V → a mini buck on the board → 5 V for the ESP32' },
+  { from: 'minipc',    to: 'phone',   kind: 'power', label: 'USB-C — the face charges off the brain' },
+
+  // data ----------------------------------------------------------------
+  { from: 'imu',     to: 'controller', kind: 'data', label: 'I²C · gyro and accel at 1 kHz, fused on the ESP32' },
+  { from: 'controller', to: 'minipc', kind: 'data', bidir: true, label: 'Wi-Fi (UDP) · setpoints down, telemetry up — nothing through the neck' },
+  { from: 'camera',  to: 'phone',   kind: 'data', label: 'front camera feed' },
+  { from: 'phone',   to: 'minipc',  kind: 'data', bidir: true, label: 'USB · the mobile client, and the phone\'s gyro as the head IMU' },
+
+  // command -------------------------------------------------------------
+  { from: 'controller', to: 'motors', kind: 'command', label: 'step + dir pulses from RMT hardware · wheel speed from the balance loop; the step count is the only odometry' },
+  { from: 'controller', to: 'head', kind: 'command', label: 'neck angle, LEDC PWM' },
+  { from: 'controller', to: 'lift', kind: 'command', label: 'shoulder, elbow and crossbar angles, LEDC PWM' },
+  { from: 'powerbank', to: 'lift', kind: 'power', label: '6 V servo rail' },
+  { from: 'chassis', to: 'lift',   kind: 'mechanical', label: 'shoulder on a shaft through both side walls, elbow by a concentric tube and belts; a micro servo keeps the crossbar level' },
+
+  // mechanical ----------------------------------------------------------
+  { from: 'chassis', to: 'head',      kind: 'mechanical', label: 'neck_tilt · revolute, 30° down, 25° up' },
+  { from: 'chassis', to: 'wheels',    kind: 'mechanical', label: 'wheel_left / wheel_right · continuous, stub axles through the side walls' },
+  { from: 'motors',  to: 'wheels',    kind: 'mechanical', label: 'GT2 belt, 20T → 60T · 3:1, no backlash' },
+  { from: 'wheels',  to: 'footprint', kind: 'mechanical', label: 'the two contact patches — the whole support polygon' },
+];
+
+export const byId = Object.fromEntries(ELEMENTS.map((e) => [e.id, e]));
+
+// Every edge touching an element, from either end, with the other end resolved.
+export function relationsOf(id) {
+  return RELATIONS.flatMap((r) => {
+    if (r.from === id) return [{ ...r, other: r.to, out: true }];
+    if (r.to === id) return [{ ...r, other: r.from, out: false }];
+    return [];
+  });
+}

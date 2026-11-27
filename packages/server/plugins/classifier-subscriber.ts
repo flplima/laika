@@ -1,0 +1,324 @@
+import { Effect, Layer } from "effect";
+import {
+  IntentionMatchedEvent,
+  IntentionUnknownEvent,
+  MessageActionSelectedEvent,
+  MessageCreatedEvent,
+} from "@laika/shared/events";
+import { Events, subscribeWithCausation } from "../events/events.service";
+import { SkillRegistry } from "./plugins.registry";
+import { Classifier } from "../core/classifier.service";
+import { Router } from "../core/router.service";
+import { LanguageModel } from "../core/language-model.service";
+import { MessagesRead } from "../projections/messages.read";
+import { ConversationGate } from "../gate/gate.service";
+import {
+  fillSlots,
+  missingSlots,
+  needsResolution,
+  resolveReferences,
+} from "./resolve-references";
+
+const TOP_CANDIDATES = 3;
+
+const norm = (s: string): string => s.trim().toLowerCase();
+
+/**
+ * Resolve a user reply to one of an action message's button labels. First an
+ * exact (trimmed, case-insensitive) comparison; on no match, the default AI
+ * service picks the closest option or returns 'unknown'. Returns the matched
+ * label, or `null` for 'unknown' / AI failure.
+ */
+const matchAction = (
+  text: string,
+  labels: ReadonlyArray<string>,
+  ai: typeof LanguageModel.Service,
+): Effect.Effect<string | null> =>
+  Effect.gen(function* () {
+    const exact = labels.find((l) => norm(l) === norm(text));
+    if (exact !== undefined) return exact;
+
+    const prompt = `
+A user was shown a multiple-choice question with these options:
+${labels.map((l, i) => `${i + 1}. ${l}`).join("\n")}
+
+The user replied:
+"${text}"
+
+Which option did they choose? Reply with ONLY the exact text of the matching
+option, or the single word "unknown" if their reply matches none of them.
+`;
+
+    const raw = yield* ai
+      .generateText(prompt)
+      .pipe(Effect.catch(() => Effect.succeed("unknown")));
+
+    // Strip wrapping quotes / trailing punctuation the model sometimes adds.
+    const answer = norm(raw).replace(/^["'`]+|["'`.!?]+$/g, "");
+    if (answer === "unknown" || answer.length === 0) return null;
+    // Accept an exact label echo, or a 1-based option number.
+    const byLabel = labels.find((l) => norm(l) === answer);
+    if (byLabel !== undefined) return byLabel;
+    const asIndex = Number.parseInt(answer, 10);
+    if (Number.isInteger(asIndex) && labels[asIndex - 1] !== undefined) {
+      return labels[asIndex - 1];
+    }
+    return null;
+  });
+
+/**
+ * Subscribes to MessageCreatedEvent (role:'user'), runs command-prefix match
+ * first, then the router. Emits IntentionMatchedEvent or IntentionUnknownEvent.
+ *
+ * Also trains both routing tiers on startup from registered message triggers:
+ * the MiniLM classifier embeds each example, and the router turns the same
+ * examples into the criteria describing each option to the DecisionModel.
+ */
+export const ClassifierSubscriberLive = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const registry = yield* SkillRegistry;
+    const classifier = yield* Classifier;
+    const router = yield* Router;
+    const events = yield* Events;
+    const reads = yield* MessagesRead;
+    const gate = yield* ConversationGate;
+    const ai = yield* LanguageModel;
+
+    // Train classifier from message-trigger examples. If the model failed to
+    // load, registration is a no-op and classify() returns nothing, so every
+    // message falls through to the conversational responder — say so loudly
+    // rather than logging a misleading "trained N intents".
+    yield* classifier.clear();
+    yield* router.clear();
+    if (!classifier.available) {
+      yield* Effect.logError(
+        "🚨 ClassifierSubscriber: model unavailable — intents NOT trained; " +
+          "all messages will route to the conversational fallback until the " +
+          "classifier model loads.",
+      );
+    } else {
+      for (const entry of registry.messageEntries) {
+        if (entry.trigger.examples.length > 0) {
+          yield* classifier
+            .register(entry.id, entry.trigger.examples)
+            .pipe(
+              Effect.catch((err) =>
+                Effect.logWarning(
+                  `Classifier: failed to register ${entry.id}: ${err.message}`,
+                ),
+              ),
+            );
+          // The same examples describe each option to the remote tier, so the
+          // two tiers can never be choosing between different intent sets.
+          yield* router.register(entry.id, entry.trigger.examples);
+        }
+      }
+      yield* Effect.log(
+        `ClassifierSubscriber: trained ${registry.messageEntries.length} intents ` +
+          `(threshold ${classifier.threshold}` +
+          (router.available
+            ? `, escalating to the DecisionModel below ${router.fastPath}`
+            : ", DecisionModel tier off") +
+          ")",
+      );
+    }
+
+    const commandIndex = new Map(
+      registry.commandEntries.map((e) => [e.trigger.command.toLowerCase(), e]),
+    );
+
+    const handle = (event: {
+      id: string;
+      data: {
+        content: string;
+        role: string;
+        intent?: { skill: string; handler: string } | null;
+      };
+    }) =>
+      Effect.gen(function* () {
+        // `system` messages are a schedule's prompt (Cron page; see
+        // skills/schedules.service.ts). They route exactly like the user's,
+        // except that they are never the answer to a pending question or a
+        // requested secret: a schedule firing must not answer for the user.
+        const role = event.data.role;
+        if (role !== "user" && role !== "system") return;
+        const text = event.data.content.trim();
+        if (!text) return;
+        const fromUser = role === "user";
+
+        // 0a) secret gate — if an assistant message is awaiting a secret reply
+        // (its metadata carried `secretRequest: {skill,handler}`), this user
+        // message IS the secret (e.g. a pasted OAuth code, already masked to
+        // "******" by ingest). Route it straight to that handler and mark the
+        // request answered so it won't re-fire. The ConversationGate machine
+        // (statecharts/conversation-gate.machine.json) decides what is pending, as of THIS message.
+        const pendingSecret = fromUser ? yield* gate.pendingSecret(event.id) : null;
+        if (pendingSecret) {
+          yield* events.emit({
+            type: IntentionMatchedEvent.type,
+            data: {
+              messageId: event.id,
+              skill: pendingSecret.skill,
+              handler: pendingSecret.handler,
+              confidence: 1.0,
+            },
+          });
+          yield* events.emit({
+            type: MessageActionSelectedEvent.type,
+            data: { messageId: pendingSecret.id, selected: "secret" },
+          });
+          return;
+        }
+
+        // 0b) action-button gate — if the most recent assistant message offered
+        // buttons and is still unanswered, this user message IS the answer.
+        // Match it against the labels (exact, then AI), record the selection,
+        // and skip the classifier/skills entirely.
+        const pending = fromUser ? yield* gate.pendingQuestion(event.id) : null;
+        if (pending && pending.actions.length > 0) {
+          const selected = yield* matchAction(text, pending.actions, ai);
+          yield* events.emit({
+            type: MessageActionSelectedEvent.type,
+            data: { messageId: pending.id, selected },
+          });
+          return;
+        }
+
+        // 1) command-prefix match (zero threshold)
+        const firstToken = text.split(/\s+/)[0]?.toLowerCase() ?? "";
+        const bare = commandIndex.get(firstToken);
+        const cmdMatch =
+          (bare && !bare.trigger.slashOnly ? bare : undefined) ??
+          (firstToken.startsWith("/")
+            ? commandIndex.get(firstToken.slice(1))
+            : undefined);
+
+        if (cmdMatch) {
+          yield* events.emit({
+            type: IntentionMatchedEvent.type,
+            data: {
+              messageId: event.id,
+              skill: cmdMatch.skill,
+              handler: cmdMatch.handler,
+              confidence: 1.0,
+            },
+          });
+          return;
+        }
+
+        // Fill the slots a matched handler declared but this message omits.
+        // Runs AFTER routing on purpose — see ./resolve-references — so it can
+        // never change which handler runs, only what that handler is told.
+        const withSlots = (
+          needs: readonly string[] | undefined,
+          current: { text: string; changed: boolean },
+        ) =>
+          Effect.gen(function* () {
+            const gaps = missingSlots(current.text, needs);
+            if (gaps.length === 0) return current;
+            const filled = yield* fillSlots(
+              current.text,
+              gaps,
+              yield* reads.recent(6),
+              ai,
+            );
+            return filled.changed ? filled : current;
+          });
+
+        // 2) explicit user choice — the composer's intention chip. Routing is
+        // settled; slot filling below still runs, so picking a chip never costs
+        // you the grounding.
+        const chosen = event.data.intent;
+        if (chosen?.skill && chosen?.handler) {
+          const entry = registry.findById(`${chosen.skill}.${chosen.handler}`);
+          if (entry && entry.trigger.kind === "message") {
+            const final = yield* withSlots(entry.trigger.needs, {
+              text,
+              changed: false,
+            });
+            yield* events.emit({
+              type: IntentionMatchedEvent.type,
+              data: {
+                messageId: event.id,
+                skill: entry.skill,
+                handler: entry.handler,
+                confidence: 1.0,
+                ...(final.changed ? { resolvedContent: final.text } : {}),
+              },
+            });
+            return;
+          }
+        }
+
+        // 3) route the user's own words FIRST. The router is MiniLM alone when
+        // it is confident, and MiniLM + the DecisionModel when it is not — see
+        // core/router.service.ts.
+        let decision = yield* router.route(text);
+        let resolved = { text, changed: false };
+
+        // 4) only if that failed, try rewriting the message to stand on its own
+        // and route again — "and tomorrow?" carries no intent until the
+        // previous turn is folded into it.
+        //
+        // Gating the rewrite on a FAILED routing is what makes it safe.
+        // A rewrite is the one step here that can change which handler runs, and
+        // an unconditional one will eventually reroute a message that was
+        // already routed correctly: "how is the weather tomorrow?" classifies to
+        // `weather.current` at 0.84 entirely on its own, and nothing good can
+        // come of letting a model second-guess that. It also means the common
+        // case — a message that routes fine — costs no model call at all.
+        //
+        // Whether the message leans on the previous turn is answered by the
+        // routing request itself when the remote tier ran (it is one more
+        // question against the same state, so it costs nothing), and by the
+        // local keyword heuristic when it did not.
+        const dependent =
+          decision.selfContained === null
+            ? needsResolution(text)
+            : !decision.selfContained;
+
+        if (!decision.id && dependent) {
+          resolved = yield* resolveReferences(text, yield* reads.recent(6), ai);
+          if (resolved.changed) {
+            const retry = yield* router.route(resolved.text);
+            if (retry.id) decision = retry;
+            else resolved = { text, changed: false };
+          }
+        }
+
+        if (decision.id) {
+          const entry = registry.findById(decision.id);
+          if (entry && entry.trigger.kind === "message") {
+            // 5) fill the slots this handler declared but the message omits.
+            const final = yield* withSlots(entry.trigger.needs, resolved);
+            yield* events.emit({
+              type: IntentionMatchedEvent.type,
+              data: {
+                messageId: event.id,
+                skill: entry.skill,
+                handler: entry.handler,
+                confidence: decision.confidence,
+                ...(final.changed ? { resolvedContent: final.text } : {}),
+              },
+            });
+            return;
+          }
+        }
+
+        yield* events.emit({
+          type: IntentionUnknownEvent.type,
+          data: {
+            messageId: event.id,
+            topCandidates: decision.candidates
+              .slice(0, TOP_CANDIDATES)
+              .map((r) => ({ id: r.id, score: r.score })),
+          },
+        });
+      });
+
+    yield* Effect.forkScoped(
+      subscribeWithCausation(MessageCreatedEvent, handle),
+    );
+    yield* Effect.log("ClassifierSubscriber: subscribed");
+  }),
+);

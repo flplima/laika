@@ -1,16 +1,70 @@
 {
   "name": "laika",
-  "version": "0.0.2",
-  "main": "index.js",
+  "version": "0.0.443",
   "private": true,
-  "workspaces": [
-    "client-web",
-    "server"
-  ],
-  "repository": "https://github.com/flplima/laika.git",
-  "author": "Felipe Lima <felipe.lds@live.com>",
+  "description": "A personal AI assistant you talk to in a chat: an Effect-TS event-sourced server, a React web app and native iOS/macOS apps.",
   "license": "MIT",
+  "author": "Felipe Lima",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/flplima/laika.git"
+  },
+  "homepage": "https://github.com/flplima/laika",
+  "bugs": "https://github.com/flplima/laika/issues",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "//": "Monorepo root. Frontend clients run on XState + Effect: @laika/client-web renders with React, @laika/client-mobile natively.",
+  "workspaces": [
+    "packages/shared",
+    "packages/client",
+    "packages/server",
+    "packages/client-web",
+    "packages/client-mobile",
+    "packages/client-macos",
+    "packages/robot"
+  ],
   "scripts": {
-    "docker:up": "docker-compose up"
+    "build": "bin/build",
+    "start": "bin/start",
+    "stop": "bin/stop",
+    "tui": "npm run tui -w @laika/server",
+    "devcontainer": "bin/devcontainer",
+    "format": "npm run format -w @laika/client-web",
+    "lint": "eslint packages/",
+    "build:mobile": "npm --prefix packages/client-mobile run build",
+    "ios": "bin/ios-device",
+    "macos": "bin/macos-app --run",
+    "build:macos": "bin/macos-app",
+    "ios:bundle": "bin/ios-bundle",
+    "gen:swift": "tsx packages/client-mobile/scripts/swift-gen.main.ts",
+    "ios:xcode": "bin/ios-xcode",
+    "dev:web": "npm run dev -w @laika/client-web",
+    "build:web": "npm run build -w @laika/client-web",
+    "test": "npm run lint && npm run test:shared && npm run test:client && npm run test:core && npm run test:mobile && npm run test:web",
+    "test:core": "npm run test -w @laika/server",
+    "test:shared": "tsx --test \"packages/shared/statecharts/*.test.ts\"",
+    "test:client": "npx vitest run packages/client/client-core/app/__tests__/ && tsx --test \"packages/client/client-core/app/*.test.ts\" \"packages/client/client-core/*.test.ts\"",
+    "test:mobile": "npm --prefix packages/client-mobile run test",
+    "test:web": "npm run test -w @laika/client-web",
+    "test:e2e": "vitest run --config tests/vitest.config.ts",
+    "postinstall": "sh scripts/install-git-hooks.sh && sh scripts/install-plugins.sh"
+  },
+  "devDependencies": {
+    "@effect/eslint-plugin": "^0.3.2",
+    "@types/node": "^24.9.1",
+    "@xstate/test": "2.0.0-beta.1",
+    "eslint": "^9.18.0",
+    "fast-check": "4.9.0",
+    "pm2": "^7.0.3",
+    "prettier": "^3.6.2",
+    "puppeteer": "^24.17.0",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.20.0"
+  },
+  "dependencies": {
+    "@xstate/effect": "1.0.0-beta.2",
+    "effect": "4.1.0",
+    "xstate": "6.0.0-beta.3"
   }
 }

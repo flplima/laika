@@ -1,0 +1,284 @@
+# Agent threads (draft spec)
+
+Status: v1 core built, 2026-11-12.
+
+| part | state | where |
+| --- | --- | --- |
+| `LanguageModel` / `DecisionModel` (§3) | built | `core/language-model.*.ts`, `core/decision-model.*.ts` |
+| thread events (§6) | built | `packages/shared/events.ts` |
+| state fold + runner (§5, §9) | built | `threads/threads.service.ts` |
+| main-thread tools (§7) | built | `threads/threads.tools.ts`, wired in `plugins/plugins.dispatcher.ts` |
+| result → main-thread turn (§7) | built | `FallbackResponderLive` |
+| `ctx.threads` for skills (§7) | built | `threads/threads.handle.ts` (late-bound: Threads depends on SkillRegistry), `plugins/plugins.context.ts` |
+| UI card (§10) | built | `client/client-core/thread-cards.ts` (fold), `chat.ui.ts` `threadCard`, web and iOS cards with ✕ |
+
+## 1. The idea
+
+The conversation runs in the **main thread**. When a request is long or
+complex ("research X and compare", "go through my notes and find…"), the main
+thread does not do it inline. It **spawns an agent thread**: a separate model
+loop with its own goal, model, tools and budget. The main thread keeps talking
+to the user; the thread reports back when it is done.
+
+Same shape as Claude Code subagents:
+
+- the thread sees only its **goal** (plus any context the main thread chose to
+  pass), not the whole chat;
+- it gets a **subset of the main thread's tools**, never more;
+- the main thread sees only the thread's **final answer**, not its transcript,
+  so its own context stays small.
+
+## 2. What exists today
+
+| piece | where | gap |
+| --- | --- | --- |
+| model↔tool loop | `core/agent.service.ts` (`Agent.run`) | 10 steps, 60 s, blocking, in-memory: nothing survives a restart or shows in the log |
+| "main thread" | the fallback responder in `plugins/plugins.dispatcher.ts`: `agent.run` over skill-doc tools, last 5 messages | no way to hand work off; a long task blocks the reply until the 60 s timeout |
+| status | `core/thinking.service.ts` | one process-wide `Ref`: can't show two things at once |
+| skills | `ctx.agent.run(...)` | same blocking loop |
+
+An agent thread is `Agent.run` made **durable, async and observable**: its
+lifecycle lives in the event log, it runs on its own fiber, and its result
+re-enters the main thread as an event.
+
+## 3. Models: `LanguageModel` and `DecisionModel`
+
+Laika talks to two kinds of model. Each is an **interface**; a vendor is an
+**adapter** behind it. Nothing outside the adapters names a vendor.
+
+| interface | answers | adapters | replaces |
+| --- | --- | --- | --- |
+| `LanguageModel` | text, and tool calls in a loop | `anthropic`, `gemini`, `openai`, `fake` | `Ai` (`core/ai.service.ts`, one service with a `switch (provider)` in every method) |
+| `DecisionModel` | typed questions (choice, score, yes/no) with calibrated confidence | `jev` (TypeSafe), `gemini` (Gemini Decision, `gemini-decision-1`) | `TypeSafe` (`core/typesafe.service.ts`) |
+
+```ts
+interface LanguageModel {
+  readonly id: string; // "anthropic:claude-sonnet-5-5"
+  readonly generateText: (
+    prompt: string | Prompt,
+    opts?: GenerateOptions,
+  ) => Effect<string, LanguageModelError>;
+  readonly chat: (opts: ChatOptions) => Effect<ChatResponse, LanguageModelError>;
+  readonly analyzeFile: (
+    bytes: Uint8Array,
+    prompt: string,
+    opts: AnalyzeFileOptions,
+  ) => Effect<string, LanguageModelError>;
+}
+
+interface DecisionModel {
+  readonly id: string; // "jev:<pinned model>"
+  readonly available: boolean;
+  readonly ask: (
+    state: unknown,
+    questions: Record<string, Question>,
+  ) => Effect<Answers, DecisionModelError>;
+}
+```
+
+- **Files**: `core/language-model.service.ts` (interface, error, the
+  `LanguageModel` tag, `fromConfig` layer) and one file per adapter:
+  `language-model.anthropic.ts`, `language-model.gemini.ts`,
+  `language-model.openai.ts`, `language-model.fake.ts`. Same for
+  `decision-model.service.ts` + `decision-model.jev.ts` +
+  `decision-model.gemini.ts`. `DECISION_MODEL=jev|gemini|off` picks one.
+- **Today's `switch (provider)`** becomes one layer per adapter.
+  `AI_PROVIDER` picks the default one, as it does now.
+- **`transcribe` leaves `LanguageModel`**: speech-to-text is a different
+  capability, with its own fallback rule (Anthropic has none). It becomes a
+  `Transcriber` interface, out of scope here.
+- **Who uses which**:
+  - `DecisionModel`: the router, memory-subscriber's yes/no gates.
+  - `LanguageModel`: `Agent.run`, the fallback responder, `resolveReferences`,
+    `fillSlots`, `matchAction`, `ctx.ai` in skills, and **every agent thread**.
+
+### Several models at once
+
+A thread chooses its model, so one `LanguageModel` per process is not enough.
+A **`LanguageModels`** registry holds every configured adapter under an alias:
+
+```ts
+interface LanguageModels {
+  readonly get: (alias: ModelAlias) => LanguageModel; // "default" | "fast" | "smart"
+}
+```
+
+Aliases map to `adapter:model` in config (`LANGUAGE_MODEL_FAST=gemini:…`). The
+`LanguageModel` tag stays, provided as `models.get("default")`, so callers that
+don't care keep working.
+
+## 4. Concepts
+
+- **Thread**: one agent run. Id = the id of its `ThreadStartedEvent`
+  (UUIDv7, like every event).
+- **Main thread**: the conversation itself. Id `"main"`. Not a row anywhere;
+  it is the parent every first-level thread points to.
+- **Parent**: the thread that spawned it. v1: always `"main"` (depth 1, threads
+  can't spawn threads).
+- **Toolset**: the tools a thread may call, named by string. Resolved at run
+  time against the parent's tools. A name the parent doesn't have is rejected
+  at spawn.
+- **Budget**: `maxSteps`, `timeoutMs`, optional `maxTokens`. Defaults much
+  larger than `Agent.run`'s (say 40 steps, 15 min).
+
+## 5. Lifecycle
+
+```
+            spawn                      tool calls…
+ (none) ───────────▶ running ─────────────────────────┐
+                       │  │                            │
+             cancel    │  │ answer / max_steps /       │
+         ┌─────────────┘  │ timeout / tool_error       │
+         ▼                ▼                            │
+     cancelled        completed | failed               │
+                                                       │
+   server restart while running ──▶ interrupted ◀──────┘
+```
+
+`foldThreads` / `applyThreadEvent` (`threads/threads.service.ts`) fold these
+events into a table. Like the gate, it is a projection of the log, rebuilt at
+boot; no snapshot is stored. A plain fold, not a statechart: five states, one
+way through, and a terminal state is final.
+
+On boot, any thread with a `ThreadStartedEvent` and no terminal event is
+`interrupted`: the server emits `ThreadInterruptedEvent` and the main thread
+tells the user. (Resuming is v2, see §11.)
+
+## 6. Events (`@laika/shared/events`)
+
+All server-emitted; none client-emittable except cancel.
+
+| event | data | notes |
+| --- | --- | --- |
+| `ThreadStartedEvent` | `parentId`, `goal`, `context?`, `tools: string[]`, `model`, `budget`, `title` | `causationId` = the message that triggered it. `title` is a 3–6 word label for the UI |
+| `ThreadStepEvent` | `threadId`, `index`, `assistantText?`, `toolCalls: {name, args, result?, error?}[]` | one per loop turn (today's `AgentStep`). Results truncated to N KB |
+| `ThreadCompletedEvent` | `threadId`, `answer`, `stopReason` | `stopReason`: `completed`, `max_steps`, `timeout`, `tool_error` |
+| `ThreadFailedEvent` | `threadId`, `error` | provider error, crash |
+| `ThreadCancelRequestedEvent` | `threadId` | client-emittable (a ✕ in the UI) or from the main thread |
+| `ThreadCancelledEvent` | `threadId` | the fiber was interrupted |
+| `ThreadInterruptedEvent` | `threadId` | emitted at boot for orphans |
+
+Every event a thread's tools emit carries the `ThreadStartedEvent` as its
+causation root, so a chain reads: user message → thread started → steps →
+completed → main-thread reply.
+
+Progress text (`"reading 12 notes…"`) stays broadcast-only, like
+`ThinkingEvent`, but keyed by `threadId`.
+
+## 7. The main thread's side
+
+The main agent gets three tools:
+
+```ts
+spawn_thread({
+  goal: string,          // self-contained: the thread can't see the chat
+  context?: string,      // facts from the chat the thread needs
+  tools: string[],       // names, ⊆ the main thread's tools
+  model?: "fast" | "smart",  // LanguageModels aliases (§3), never raw model ids
+  title: string,
+}) → { threadId }
+
+thread_status({ threadId }) → { state, steps, lastProgress }
+cancel_thread({ threadId }) → { ok }
+```
+
+`spawn_thread` returns at once. The main thread then answers the user in the
+same turn ("on it, I'll look through your notes"), and the turn ends.
+
+When the thread ends, a **thread-subscriber** (like `classifier-subscriber`)
+sees the terminal event and runs a main-thread turn with the result injected:
+
+```
+system: thread "Compare NAS options" completed.
+answer: …
+```
+
+The main model decides what to tell the user: relay it, summarize it, or
+follow up with another thread. The thread never posts to the chat itself.
+
+Skills get the same power without the main agent:
+
+```ts
+const { threadId } = await ctx.threads.spawn({ goal, tools, model });
+const result = await ctx.threads.wait(threadId);  // optional
+```
+
+## 8. Tools: "provided by the main thread"
+
+`AgentTool` objects hold closures, so they can't go in an event. Threads name
+tools; a **`Toolbox` service** maps names to `AgentTool`s:
+
+- the main thread's toolbox = what the fallback responder builds today (skill
+  doc tools, search) + MCP tools + introspection;
+- `spawn_thread` validates `tools ⊆ main toolbox`, then the runner resolves
+  the names when the fiber starts;
+- the thread's own toolbox never contains `spawn_thread` (v1, depth 1);
+- a tool that disappeared between spawn and run (plugin removed) fails that
+  call, it doesn't crash the thread.
+
+## 9. Runner
+
+`Threads` service (`threads/threads.service.ts`):
+
+- subscribes to `ThreadStartedEvent`, forks a fiber running the
+  `Agent.run` loop on `LanguageModels.get(thread.model)` with `brief: false` (the answer goes to a model, not the
+  user) and the thread's budget;
+- `onStep` → emits `ThreadStepEvent`;
+- keeps `Map<threadId, Fiber>` for cancel; `ThreadCancelRequestedEvent` →
+  `Fiber.interrupt` → `ThreadCancelledEvent`, logged by the cancel path (a
+  fiber interrupted before it starts runs no finalizer of its own);
+- `spawn`, `cancel` and terminal events apply to the table at once, so
+  `wait` right after `spawn` works; the bus copy is skipped;
+- caps concurrency (`THREADS_MAX`, 3); a spawn past it is refused;
+- wraps everything in `withCausation(threadStartedEvent.id)`.
+
+`Agent.run` takes a `languageModel` now (`LanguageModels.get(alias)`).
+Budget: `THREAD_MAX_STEPS` (40), `THREAD_TIMEOUT_MS` (15 min). v2 resume
+still needs the loop to expose its message history.
+
+## 10. UI
+
+- A running thread shows as a **card pinned at the top of the chat**, under
+  the status line and outside the scroller, so it stays in view however far
+  up the user reads: title, step count, latest progress, ✕ to cancel. It goes
+  away when the thread ends, because the main thread's reply carries the
+  result.
+- Two or more **pile up like stacked snackbars**: the newest in front, up to
+  two peeking out below it as plain edges, and a `+N more` pill that fans the
+  pile into a column (`Show less` folds it back). Only the front card can be
+  tapped while piled; the ones behind are hidden from screen readers.
+- The fold is `client-core/thread-cards.ts`, shared by web and iOS. The ✕ goes
+  `ClickedCancelThread` → `PostThreadCancel` → wire
+  `ThreadCancelRequestedEvent`, and the card says "stopping…" at once.
+- iOS: the same card as a native `ThreadCard` node (`chat.ios-binding.ts` →
+  `NativeViewBridge.swift`), ✕ included.
+- Tapping a card opens its last 20 steps, one line each (`stepLine`: tools
+  with ✓/✗, then what the model said). Tool results are not shown.
+- Cards for threads from before a reload stay hidden: a reload replays them
+  all, already ended.
+
+## 11. Not in v1
+
+- threads spawning threads (depth > 1);
+- resuming an interrupted thread from its `ThreadStepEvent`s;
+- a thread asking the user a question mid-run (would route through the gate:
+  thread → `awaitingUser` → the answer goes to the thread, not the classifier);
+- sending a running thread a follow-up message ("also check prices");
+- per-thread cost accounting.
+
+## 12. Decisions
+
+Taken as recommended for v1 (2026-11-12); revisit any of them.
+
+1. **Does the main thread ever wait?** Recommend: never in chat. `spawn` is
+   always async; only skills may `wait`.
+2. **Who tells the user the result?** Recommend: the main thread, in a new
+   turn (§7). Alternative: the thread posts its answer directly (cheaper, one
+   less model call, but the voice and context are off).
+3. **Persist steps?** Recommend: yes, `ThreadStepEvent` in the log, results
+   truncated. Gives the UI, debugging and v2 resume. Cost: log growth.
+4. **Restart policy?** Recommend: `interrupted` + tell the user in v1; resume
+   in v2.
+5. **Where does the main thread live?** Today it is the fallback responder,
+   which only runs when no skill matched. Should a matched skill's reply also
+   be able to spawn (via `ctx.threads`), or only the fallback agent?

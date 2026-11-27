@@ -1,0 +1,494 @@
+import { BaseEvent, globalEventRegistry } from "./base-event.class";
+import type { EventClass } from "./base-event.class";
+import type { Attachment } from "./attachment";
+
+export {
+  BaseEvent,
+  EventRegistry,
+  globalEventRegistry,
+} from "./base-event.class";
+export type {
+  Attachment,
+  AttachmentKind,
+  AudioAttachment,
+  ImageAttachment,
+  MarkdownAttachment,
+  UrlAttachment,
+} from "./attachment";
+export type {
+  BaseEventJSON,
+  EventClass,
+  EventSource,
+} from "./base-event.class";
+
+// ---------------------------------------------------------------------------
+// Core event vocabulary (6 types).
+// ---------------------------------------------------------------------------
+
+export interface MessageCreatedData {
+  content: string;
+  /**
+   * Which client posted this (role:'user' only): the same stable id the SSE
+   * `clientId` query param carries. Diagnostic, so a message in the log can
+   * be traced back to the device that sent it.
+   */
+  clientId?: string;
+  role: "user" | "assistant" | "system";
+  type?: "text" | "image" | "file" | "markdown" | "countdown" | "confirm";
+  metadata?: Record<string, unknown> | null;
+  /**
+   * Action-button labels rendered under an assistant message. Pressing a button
+   * submits its label as the user's next message; the server matches that reply
+   * against these labels (see {@link MessageActionSelectedEvent}).
+   */
+  actions?: string[];
+  /**
+   * How long (ms) the server waits for an answer to this message's `actions`
+   * before auto-cancelling the question (emitting `MessageActionSelectedEvent`
+   * with `selected: null`, which the skill handles as "no response"). Only
+   * meaningful when `actions` is present. Defaults to 10 minutes server-side.
+   */
+  answerTimeoutMs?: number;
+  /**
+   * Attachments rendered below the message — images, markdown documents, and
+   * rich URL links. See {@link Attachment}. Carried on the wire and folded into
+   * the client message; image/markdown bytes live server-side under
+   * `storage/assets` and are referenced by `url`.
+   */
+  attachments?: Attachment[];
+  /**
+   * Explicit routing chosen by the user via the composer's intention chip. When
+   * present on a `role:'user'` message the classifier-subscriber skips
+   * classification and dispatches straight to this skill/handler. `null`/absent
+   * → classify as usual.
+   */
+  intent?: { skill: string; handler: string } | null;
+}
+
+/**
+ * Fundamental conversational unit. Emitted by client (role:'user') and server
+ * (role:'assistant'). The event's `id` IS the message id.
+ */
+export class MessageCreatedEvent extends BaseEvent<MessageCreatedData> {
+  static readonly type = "MessageCreatedEvent";
+}
+
+export interface MessageActionSelectedData {
+  /** The assistant message whose buttons were answered. */
+  messageId: string;
+  /**
+   * The matched button label, or `null` when the user's reply matched none of
+   * the options ('unknown'). Folded into the message projection to disable the
+   * buttons and highlight the chosen one.
+   */
+  selected: string | null;
+}
+
+/**
+ * Records the user's answer to an action-button question. Server-emitted only;
+ * the messages projection folds it to mark the question answered, and the
+ * client folds it to render the buttons as disabled/selected.
+ */
+export class MessageActionSelectedEvent extends BaseEvent<MessageActionSelectedData> {
+  static readonly type = "MessageActionSelectedEvent";
+}
+
+export interface IntentionMatchedData {
+  messageId: string;
+  skill: string;
+  handler: string;
+  confidence: number;
+  /**
+   * The message rewritten to stand on its own, when the conversation supplied
+   * something it was missing ("…wash clothes" → "…wash clothes tomorrow, 30
+   * Aug 2026"). Present ONLY when resolution actually changed the text, so its
+   * presence is itself the signal that context was inherited — which is what
+   * makes it worth carrying on the event rather than recomputing it.
+   *
+   * The skill receives it as `ctx.resolved`; `ctx.message.content` always stays
+   * the user's own words. See packages/core/skills/resolve-references.ts.
+   */
+  resolvedContent?: string;
+}
+
+/** Classifier picked a skill with confidence ≥ threshold. */
+export class IntentionMatchedEvent extends BaseEvent<IntentionMatchedData> {
+  static readonly type = "IntentionMatchedEvent";
+}
+
+export interface IntentionUnknownData {
+  messageId: string;
+  topCandidates: Array<{ id: string; score: number }>;
+}
+
+/** Classifier found nothing above threshold — fallback subscriber runs. */
+export class IntentionUnknownEvent extends BaseEvent<IntentionUnknownData> {
+  static readonly type = "IntentionUnknownEvent";
+}
+
+export interface SkillFailedData {
+  messageId: string | null;
+  skill: string;
+  handler: string;
+  error: string;
+}
+
+/** A skill handler threw. Triggers the error-reply subscriber. */
+export class SkillFailedEvent extends BaseEvent<SkillFailedData> {
+  static readonly type = "SkillFailedEvent";
+}
+
+export interface CronFiredData {
+  skill: string;
+  handler: string;
+  firedAt: number;
+}
+
+/** Cron / every / at schedule fired — causation root for emissions it spawns. */
+export class CronFiredEvent extends BaseEvent<CronFiredData> {
+  static readonly type = "CronFiredEvent";
+}
+
+export interface PluginDispatchRequestedData {
+  /** The node (`LAIKA_NODE`) that must run the handler; every other node ignores it. */
+  target: string;
+  skill: string;
+  handler: string;
+  /** Which kind of trigger fired. */
+  trigger: "message" | "command" | "event" | "schedule";
+  /**
+   * The event that triggered the handler, in the log of both servers: the
+   * `IntentionMatchedEvent` (message, command), the event itself (event), or
+   * the `CronFiredEvent` (schedule; null for a silent schedule).
+   */
+  eventId: string | null;
+  /** Schedules only: when the schedule fired, ms since the epoch. */
+  firedAt?: number;
+}
+
+/**
+ * This server is about to run a plugin handler whose `requires` it does not
+ * meet, so it asks `target`, a connected peer that meets them, to run it
+ * instead. The one event a server reacts to without being its origin: see
+ * the server README, "capabilities".
+ */
+export class PluginDispatchRequestedEvent extends BaseEvent<PluginDispatchRequestedData> {
+  static readonly type = "PluginDispatchRequestedEvent";
+  static readonly clientVisible = false;
+}
+globalEventRegistry.register(PluginDispatchRequestedEvent);
+
+export interface SchedulePausedData {
+  /** The schedule's id: `skill.handler` for a skill's `onSchedule`. */
+  scheduleId: string;
+  paused: boolean;
+}
+
+/**
+ * A schedule was paused or resumed (the app's Cron page). The log is the only
+ * record: the Schedules service folds these at boot, and the cron runner skips
+ * a paused schedule's fires.
+ */
+export class SchedulePausedEvent extends BaseEvent<SchedulePausedData> {
+  static readonly type = "SchedulePausedEvent";
+}
+
+/** A user-created schedule: on these days, at this time, send this prompt. */
+export interface CustomScheduleData {
+  scheduleId: string;
+  /** Days of the week it runs, 0 = Sunday … 6 = Saturday. */
+  days: number[];
+  /** "HH:MM", 24-hour, in the server's user timezone. */
+  time: string;
+  /** Sent to Laika as a `system` message when it runs. */
+  prompt: string;
+}
+
+/** A schedule was created from the app's Cron page. */
+export class ScheduleCreatedEvent extends BaseEvent<CustomScheduleData> {
+  static readonly type = "ScheduleCreatedEvent";
+}
+
+/** A user-created schedule was edited (the whole definition, replaced). */
+export class ScheduleUpdatedEvent extends BaseEvent<CustomScheduleData> {
+  static readonly type = "ScheduleUpdatedEvent";
+}
+
+export interface ScheduleDeletedData {
+  scheduleId: string;
+}
+
+/** A user-created schedule was deleted. */
+export class ScheduleDeletedEvent extends BaseEvent<ScheduleDeletedData> {
+  static readonly type = "ScheduleDeletedEvent";
+}
+
+export interface AppStateResetRequestedData {
+  reason?: string;
+}
+
+/** Dev/admin signal. Subscriber wipes projections (not the event log). */
+export class AppStateResetRequestedEvent extends BaseEvent<AppStateResetRequestedData> {
+  static readonly type = "AppStateResetRequestedEvent";
+}
+
+export interface McpServerConnectedData {
+  /** The MCP server URL whose OAuth flow just completed. */
+  serverUrl: string;
+}
+
+/**
+ * A remote MCP server finished its OAuth dance (`/api/mcp/callback` exchanged
+ * the code for tokens). Skills that declare the server in `mcpServers`
+ * subscribe via `onEvent` to confirm the connection to the user and resume any
+ * request that was parked while waiting for authorization.
+ */
+export class McpServerConnectedEvent extends BaseEvent<McpServerConnectedData> {
+  static readonly type = "McpServerConnectedEvent";
+}
+
+export interface MemoryNotedData {
+  /** Id of the memory row in the memory store. */
+  memoryId: string;
+  /** The remembered fact, as stored. */
+  content: string;
+  /** Loose taxonomy: "fact" (default), "preference", "person", "project", … */
+  kind: string;
+  /** True when an existing near-identical memory was refreshed, not inserted. */
+  updated: boolean;
+}
+
+/**
+ * A durable fact was written to Laika's long-term memory — either extracted
+ * automatically from a user message (memory-subscriber) or explicitly via the
+ * memory skill. Server-emitted only; chained off the message that produced it.
+ */
+export class MemoryNotedEvent extends BaseEvent<MemoryNotedData> {
+  static readonly type = "MemoryNotedEvent";
+}
+
+// ---------------------------------------------------------------------------
+// Replicated state (packages/server/README.md "several servers"): every write
+// to plugin storage, memory and push subscriptions is one of these events, and
+// each store is a last-write-wins projection of them (by event id), so every
+// server converges on the same state. Server-emitted only.
+// ---------------------------------------------------------------------------
+
+export interface StorageChangedData {
+  skill: string;
+  key: string;
+  /** The value, JSON-encoded; `null` deletes the key. */
+  value: string | null;
+}
+
+/**
+ * A plugin's key-value storage changed (`ctx.storage.set`/`del`). Holds OAuth
+ * tokens, so it is a sensitive event: it never reaches a client.
+ */
+export class StorageChangedEvent extends BaseEvent<StorageChangedData> {
+  static readonly type = "StorageChangedEvent";
+}
+
+export interface MemoryChangedData {
+  memoryId: string;
+  /** The fact; `null` means the memory was forgotten. */
+  content: string | null;
+  kind: string;
+  sourceEventId: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/**
+ * A memory was written, refreshed or forgotten. Carries the text only: each
+ * server embeds it with its own MiniLM model.
+ */
+export class MemoryChangedEvent extends BaseEvent<MemoryChangedData> {
+  static readonly type = "MemoryChangedEvent";
+}
+
+export type PushSubscriptionData =
+  | { platform?: "web"; endpoint: string; keys: { p256dh: string; auth: string } }
+  | { platform: "apns"; deviceToken: string };
+
+export interface PushSubscriptionChangedData {
+  clientId: string;
+  /** The subscription; `null` unsubscribes the client. */
+  subscription: PushSubscriptionData | null;
+}
+
+/**
+ * A client subscribed to (or left) push notifications. Holds push endpoint
+ * keys and device tokens, so it is a sensitive event.
+ */
+export class PushSubscriptionChangedEvent extends BaseEvent<PushSubscriptionChangedData> {
+  static readonly type = "PushSubscriptionChangedEvent";
+}
+
+// ---------------------------------------------------------------------------
+// Agent threads (packages/server/docs/agent-threads.md).
+//
+// A thread is one agent run the main conversation handed a long task to. Its
+// whole lifecycle is in the log: started → steps → one terminal event
+// (completed | failed | cancelled | interrupted). The id of its
+// ThreadStartedEvent IS the thread id.
+// ---------------------------------------------------------------------------
+
+/** Which LanguageModel a thread runs on; aliases, never raw model ids. */
+export type ThreadModel = "default" | "fast" | "smart";
+
+export interface ThreadStartedData {
+  /** `"main"` for a thread the conversation spawned, `skill:<name>` for a skill's. */
+  parentId: string;
+  /** 3–6 words for the UI. */
+  title: string;
+  /** Self-contained: the thread cannot see the conversation. */
+  goal: string;
+  /** Facts from the conversation the thread needs. */
+  context?: string;
+  /** Tool names, a subset of the parent's tools. */
+  tools: string[];
+  model: ThreadModel;
+  budget: { maxSteps: number; timeoutMs: number };
+}
+
+export class ThreadStartedEvent extends BaseEvent<ThreadStartedData> {
+  static readonly type = "ThreadStartedEvent";
+}
+
+export interface ThreadStepToolCall {
+  name: string;
+  args: unknown;
+  /** Truncated: the full result stays in the thread's own context. */
+  result?: string;
+  error?: string;
+}
+
+export interface ThreadStepData {
+  threadId: string;
+  index: number;
+  assistantText?: string;
+  toolCalls: ThreadStepToolCall[];
+}
+
+/** One model↔tool round of a running thread. */
+export class ThreadStepEvent extends BaseEvent<ThreadStepData> {
+  static readonly type = "ThreadStepEvent";
+}
+
+export type ThreadStopReason =
+  | "completed"
+  | "max_steps"
+  | "timeout"
+  | "tool_error";
+
+export interface ThreadCompletedData {
+  threadId: string;
+  answer: string;
+  stopReason: ThreadStopReason;
+}
+
+export class ThreadCompletedEvent extends BaseEvent<ThreadCompletedData> {
+  static readonly type = "ThreadCompletedEvent";
+}
+
+export interface ThreadFailedData {
+  threadId: string;
+  error: string;
+}
+
+/** The run itself broke (a provider error, a crash), not the task. */
+export class ThreadFailedEvent extends BaseEvent<ThreadFailedData> {
+  static readonly type = "ThreadFailedEvent";
+}
+
+export interface ThreadRefData {
+  threadId: string;
+}
+
+/** Stop a running thread: the ✕ on its card, or the main thread's cancel. */
+export class ThreadCancelRequestedEvent extends BaseEvent<ThreadRefData> {
+  static readonly type = "ThreadCancelRequestedEvent";
+}
+
+/** The thread's fiber was interrupted after a cancel request. */
+export class ThreadCancelledEvent extends BaseEvent<ThreadRefData> {
+  static readonly type = "ThreadCancelledEvent";
+}
+
+/** The server restarted while the thread ran; emitted at boot. */
+export class ThreadInterruptedEvent extends BaseEvent<ThreadRefData> {
+  static readonly type = "ThreadInterruptedEvent";
+}
+
+export const THREAD_EVENT_TYPES: ReadonlySet<string> = new Set([
+  ThreadStartedEvent.type,
+  ThreadStepEvent.type,
+  ThreadCompletedEvent.type,
+  ThreadFailedEvent.type,
+  ThreadCancelRequestedEvent.type,
+  ThreadCancelledEvent.type,
+  ThreadInterruptedEvent.type,
+]);
+
+// ---------------------------------------------------------------------------
+// Registration + client-emittable whitelist.
+// ---------------------------------------------------------------------------
+
+export const CORE_EVENT_CLASSES: ReadonlyArray<EventClass<any>> = [
+  MessageCreatedEvent,
+  MessageActionSelectedEvent,
+  IntentionMatchedEvent,
+  IntentionUnknownEvent,
+  SkillFailedEvent,
+  CronFiredEvent,
+  SchedulePausedEvent,
+  ScheduleCreatedEvent,
+  ScheduleUpdatedEvent,
+  ScheduleDeletedEvent,
+  AppStateResetRequestedEvent,
+  McpServerConnectedEvent,
+  MemoryNotedEvent,
+  StorageChangedEvent,
+  MemoryChangedEvent,
+  PushSubscriptionChangedEvent,
+  ThreadStartedEvent,
+  ThreadStepEvent,
+  ThreadCompletedEvent,
+  ThreadFailedEvent,
+  ThreadCancelRequestedEvent,
+  ThreadCancelledEvent,
+  ThreadInterruptedEvent,
+];
+
+for (const cls of CORE_EVENT_CLASSES) {
+  globalEventRegistry.register(cls);
+}
+
+/**
+ * Events the client may submit via POST /events. Server force-sets
+ * `source: 'client'` and rejects anything not in this set. Skill-defined
+ * client-emittable events register themselves at module load.
+ */
+export const CLIENT_EMITTABLE: Set<string> = new Set([
+  MessageCreatedEvent.type,
+  AppStateResetRequestedEvent.type,
+  // Lets the client cancel/dismiss a pending action-button question (the "×" on
+  // the options bar) by posting `selected: null` — same shape the server emits.
+  MessageActionSelectedEvent.type,
+  // The ✕ on a thread's card.
+  ThreadCancelRequestedEvent.type,
+]);
+
+export const registerClientEmittable = (type: string): void => {
+  CLIENT_EMITTABLE.add(type);
+};
+
+// Re-export Message helpers for convenience.
+export type {
+  MessageData,
+  MessageRole,
+  MessageType,
+  ProjectedMessage,
+} from "./message.class";
+export { Message } from "./message.class";

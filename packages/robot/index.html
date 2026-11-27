@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Laika · Robot Body</title>
+<style>
+  :root{--bg:#12151a;--panel:#191d24;--line:#2c323d;--ink:#e6eaf0;--dim:#9aa5b4;--accent:#d2603a;color-scheme:dark}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:15px/1.6 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  .wrap{max-width:760px;margin:0 auto;padding:56px 24px 80px}
+  h1{font-size:26px;margin:0 0 6px;letter-spacing:-.01em}
+  .sub{color:var(--dim);margin:0 0 36px}
+  .cta{display:block;border:1px solid var(--line);border-radius:12px;padding:20px 22px;
+    background:var(--panel);text-decoration:none;color:inherit;margin-bottom:32px;transition:border-color .15s}
+  .cta:hover{border-color:var(--accent)}
+  .cta strong{display:block;font-size:17px;margin-bottom:4px}
+  .cta span{color:var(--dim);font-size:13.5px}
+  h2{font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.1em;
+    text-transform:uppercase;color:var(--dim);margin:34px 0 14px}
+  ul{list-style:none;padding:0;margin:0}
+  li{border-top:1px solid var(--line);padding:11px 2px}
+  li a{color:var(--ink);text-decoration:none;font-weight:500}
+  li a:hover{color:var(--accent)}
+  li p{margin:3px 0 0;color:var(--dim);font-size:13.5px}
+  table{border-collapse:collapse;width:100%;font-size:13.5px}
+  td{border-top:1px solid var(--line);padding:8px 2px}
+  td:first-child{color:var(--dim);width:44%}
+  td:last-child{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+  code{font-size:12.5px;color:var(--accent);background:var(--panel);padding:1px 5px;border-radius:4px}
+  footer{margin-top:44px;color:var(--dim);font-size:13px;border-top:1px solid var(--line);padding-top:16px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>Laika&rsquo;s robot body</h1>
+  <p class="sub">A two-wheel-leg balancing robot &mdash; a wheeled inverted pendulum on
+  articulated legs, carrying a phone as its face and a mini PC as its brain.
+  Laika is the mind; this is the chassis it runs on.</p>
+
+  <a class="cta" href="sim/">
+    <strong>Open the physics sandbox &rarr;</strong>
+    <span>Drive it around an obstacle course in 3D, or take it apart: the anatomy
+    panel flies to any part and shows what it does and what it is wired to.
+    Built live from the URDF &mdash; balance loop, leg IK, and a full control panel.</span>
+  </a>
+
+  <h2>The robot</h2>
+  <table>
+    <tr><td>Actuated joints</td><td>7 &mdash; hip &times;2, knee &times;2, wheel &times;2, neck tilt</td></tr>
+    <tr><td>Mass</td><td>4.573 kg</td></tr>
+    <tr><td>Ride height</td><td>0.30 m stance (zero pose 0.3815 m) &middot; 0.213&ndash;0.397 m under leg control</td></tr>
+    <tr><td>Overall height</td><td>0.650 m</td></tr>
+    <tr><td>Wheels</td><td>130 mm &empty; RC, 350 mm track</td></tr>
+    <tr><td>Brain</td><td>Intel Celeron J4105, 8 GB / 128 GB</td></tr>
+    <tr><td>Face</td><td>Redmi Note 9 &mdash; screen is the eyes</td></tr>
+    <tr><td>Attitude</td><td>MPU-6050 IMU on the chassis floor</td></tr>
+    <tr><td>Drive</td><td>2 &times; NEMA 17 stepper, 3:1 belt, open loop</td></tr>
+    <tr><td>Brain OS</td><td>Linux</td></tr>
+    <tr><td>Power</td><td>222 Wh / 100 W USB-C PD bank &rarr; 20 V bus + 6 V servo rail</td></tr>
+  </table>
+
+  <h2>Documentation</h2>
+  <ul>
+    <li><a href="docs/01-provenance.md">01 &middot; Provenance</a>
+      <p>Where the design came from and what was imported.</p></li>
+    <li><a href="docs/02-kinematics.md">02 &middot; Kinematics</a>
+      <p>Frames, link lengths, ride-height workspace, and the failure modes the geometry guarantees.</p></li>
+    <li><a href="docs/03-hardware.md">03 &middot; Hardware</a>
+      <p>Bill of materials, the real parts, electronics and power.</p></li>
+    <li><a href="docs/04-review-findings.md">04 &middot; Review findings</a>
+      <p>The eleven defects in the imported URDF, and how each was fixed.</p></li>
+    <li><a href="docs/05-simulator.md">05 &middot; The simulator</a>
+      <p>How the sandbox works, the control design, and what it measured.</p></li>
+    <li><a href="docs/06-roadmap.md">06 &middot; Roadmap</a>
+      <p>What has to happen before this thing moves.</p></li>
+  </ul>
+
+  <h2>The model</h2>
+  <ul>
+    <li><a href="urdf/two_wheel_leg_robot.urdf">two_wheel_leg_robot.urdf</a>
+      <p>The model. Reviewed and fixed; this is the one to use.</p></li>
+    <li><a href="urdf/two_wheel_leg_robot.imported.urdf">two_wheel_leg_robot.imported.urdf</a>
+      <p>The unreviewed import, kept so the review stays auditable.</p></li>
+  </ul>
+
+  <footer>
+    Validate the model with <code>node tools/check-urdf.mjs</code>, or run the
+    sandbox locally with <code>packages/robot/bin/sim</code>.
+  </footer>
+
+</div>
+</body>
+</html>

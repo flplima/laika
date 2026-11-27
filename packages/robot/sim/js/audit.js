@@ -1,0 +1,130 @@
+// Geometry audits for the drawn robot, run from the browser console:
+//
+//   await __sim.audit.parts()            // parts passing into other parts
+//   await __sim.audit.cables()           // cables and plugs passing through parts
+//   await __sim.audit.cables({ poses })  // the same with the arms and neck posed
+//
+// Exact triangle intersection (three-mesh-bvh, loaded on first use). A pose is
+// { s, e, neck } — shoulder, elbow, neck — or a POSES name; the default set
+// covers the arms' range. Both return a list of findings; empty is clean.
+//
+// What does not count: parts that only touch (each tested part is shrunk 1%
+// about its own centre), a cable's last 8 mm at either end (where it plugs
+// in), a plug against the part its own port is on or the pins it is pushed
+// onto. And the overlaps that
+// are holes in the real part, which the drawing does not cut: listed in
+// THROUGH, by build-part pair.
+import * as THREE from 'three';
+import { POSES } from './control.js';
+
+const BVH_URL = 'https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.8.3/+esm';
+let bvh = null;
+const lib = async () => (bvh ??= await import(BVH_URL));
+
+// Parts that pass through holes in other parts: the axle through its sleeve
+// and wheel, the tube through the walls and the hubs, pins through the arm
+// bars, bolts and standoffs into the floor, the rocker through its wall, a
+// pulley on its motor's shaft.
+export const THROUGH = new Set([
+  'arm-drive × module-box', 'axles × module-box', 'module-box × power-switch', 'axles × wheel_left_link', 'axles × wheel_right_link',
+  'lift_forearm_link × lift_plate_link', 'lift_arm_link × lift_forearm_link', 'arm-drive × lift_arm_link',
+  'motor-mounts × motor_left_link', 'motor-mounts × motor_right_link', 'ballast_left_link × module-box', 'ballast_right_link × module-box',
+  'module-box × shelf', 'imu_link × module-box',
+]);
+
+export const DEFAULT_POSES = [null, 'fold', 'carry', 'pick', 'reach', 'up', 'back',
+  { s: -1.4, e: 0.5 }, { s: -0.7, e: 1.8 }, { s: 0.5, e: -0.6 }, { s: 1.0, e: 2.3 }, { s: 1.69, e: 1.0 }, { s: 1.2, e: 0.2, neck: 0.52 }, { s: 0.0, e: 0.0, neck: -0.44 }];
+
+export function makeAudit(sim) {
+  const { physics, controller: c, view } = sim;
+
+  function pose(p) {
+    sim.setPaused(true);
+    physics.reset(); c.reset(); c.cmd.balance = true; sim.settle(2);
+    if (p) {
+      const q = typeof p === 'string' ? { ...POSES[p] } : p;
+      c.cmd.shoulder = q.s; c.cmd.elbow = q.e; c.cmd.neck = q.neck ?? 0; c.liftFree = true; sim.settle(4);
+    }
+    view.sync(physics);
+  }
+
+  function solids() {
+    const list = [...view.linkMeshes.values()].flat()
+      .filter((m) => m.visible && !m.userData.primitive && m.geometry.attributes.position && !m.material.isMeshBasicMaterial);
+    for (const m of list) {
+      m.updateWorldMatrix(true, false);
+      m.geometry.boundsTree ??= new bvh.MeshBVH(m.geometry);
+      m.userData.wbox = new THREE.Box3().setFromBufferAttribute(m.geometry.attributes.position).applyMatrix4(m.matrixWorld);
+    }
+    return list;
+  }
+
+  const label = (p) => (p == null ? 'rest' : typeof p === 'string' ? p : `s ${p.s} e ${p.e}${p.neck ? ` neck ${p.neck}` : ''}`);
+
+  async function parts({ poses = [null, 'pick', 'back'] } = {}) {
+    await lib();
+    const found = new Map();
+    for (const p of poses) {
+      pose(p);
+      const list = solids();
+      for (let i = 0; i < list.length; i++) for (let k = i + 1; k < list.length; k++) {
+        const a = list[i], b = list[k];
+        if (a.userData.part === b.userData.part) continue;
+        const key = [a.userData.part, b.userData.part].sort().join(' × ');
+        if (THROUGH.has(key) || found.has(key) || !a.userData.wbox.intersectsBox(b.userData.wbox)) continue;
+        b.geometry.computeBoundingBox();
+        const cc = b.geometry.boundingBox.getCenter(new THREE.Vector3());
+        const shrink = new THREE.Matrix4().makeTranslation(cc.x, cc.y, cc.z)
+          .multiply(new THREE.Matrix4().makeScale(0.99, 0.99, 0.99)).multiply(new THREE.Matrix4().makeTranslation(-cc.x, -cc.y, -cc.z));
+        const mat = a.matrixWorld.clone().invert().multiply(b.matrixWorld).multiply(shrink);
+        if (a.geometry.boundsTree.intersectsGeometry(b.geometry, mat)) found.set(key, label(p));
+      }
+    }
+    sim.setPaused(false);
+    return [...found].map(([k, p]) => `${k} (${p})`);
+  }
+
+  async function cables({ poses = DEFAULT_POSES } = {}) {
+    await lib();
+    const found = new Set();
+    for (const p of poses) {
+      pose(p);
+      const list = solids();
+      view.cables.items.forEach((it, idx) => {
+        if (it.rod || !it.meshes[0]?.visible) return;
+        const curve = new THREE.CatmullRomCurve3(it.world, false, 'catmullrom', 0.6), len = curve.getLength();
+        const R = it.def.r * (1 + Math.sqrt(it.def.wires.length - 1));          // n wires bundled round
+        for (let a = 0.008; a < len - 0.008; a += 0.010) {
+          const b = Math.min(len - 0.008, a + 0.010), pts = [];
+          for (let k = 0; k <= 6; k++) pts.push(curve.getPointAt((a + (b - a) * k / 6) / len));
+          const geo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 8, R, 6, false);
+          const box = new THREE.Box3().setFromBufferAttribute(geo.attributes.position), tb = new bvh.MeshBVH(geo);
+          for (const m of list) {
+            if (m.userData.wbox.intersectsBox(box) && tb.intersectsGeometry(m.geometry, m.matrixWorld)) {
+              found.add(`cable #${idx} ${it.def.part} × ${m.userData.part} (${label(p)}, ${Math.round(a * 1000)} mm along)`);
+            }
+          }
+          geo.dispose();
+        }
+        it.plugs.forEach((pl, k) => {
+          if (!pl) return;
+          const end = pl.port ?? it.world[k === 0 ? 0 : it.world.length - 1];   // where it meets its port
+          pl.mesh.updateWorldMatrix(true, false);
+          const g = pl.mesh.geometry; g.boundsTree ??= new bvh.MeshBVH(g);
+          const pbox = new THREE.Box3().setFromObject(pl.mesh), around = pbox.clone().expandByScalar(0.001);
+          for (const m of list) {
+            if (!m.userData.wbox.intersectsBox(pbox) || m.userData.wbox.clone().expandByScalar(0.0025).containsPoint(end)) continue;
+            if (around.containsBox(m.userData.wbox)) continue;                   // the pins it is pushed onto
+            if (g.boundsTree.intersectsGeometry(m.geometry, pl.mesh.matrixWorld.clone().invert().multiply(m.matrixWorld))) {
+              found.add(`plug ${k ? 'end' : 'start'} of cable #${idx} ${it.def.part} × ${m.userData.part} (${label(p)})`);
+            }
+          }
+        });
+      });
+    }
+    sim.setPaused(false);
+    return [...found];
+  }
+
+  return { parts, cables };
+}

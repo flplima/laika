@@ -1,0 +1,20 @@
+{
+  "name": "@laika/client-macos",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Laika's native macOS app: the iOS app's SwiftUI UI and JS bundle, built with swiftc.",
+  "license": "MIT",
+  "author": "Felipe Lima",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/flplima/laika.git",
+    "directory": "packages/client-macos"
+  },
+  "//": "A native SwiftUI macOS app that runs the same JS bundle (laika.ios.bundle.js in JavaScriptCore) and the same Swift UI and modules as the iOS app, compiled from packages/client-mobile/ios/LaikaIOS. It is a workspace anyway because AGENTS.md's rule is that EVERY package under packages/ is one, and holding to that keeps `npm run <script> -w @laika/client-macos` uniform across the repo. It declares no dependencies, so `npm install` does nothing here beyond registering the name.",
+  "//build": "There is deliberately no Xcode project — see bin/macos-app and the README. swiftc ships with the Command Line Tools, so this builds on a machine that has never installed Xcode.",
+  "scripts": {
+    "build": "../../bin/macos-app",
+    "start": "../../bin/macos-app --run",
+    "start:local": "../../bin/macos-app --run --local"
+  }
+}

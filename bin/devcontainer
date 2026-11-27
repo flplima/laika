@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+#
+# Start the laika devcontainer with an interactive shell or a custom command.
+#
+# Credentials are NOT mounted from the host. Log in once inside the
+# container — named volumes persist auth (gh, claude, ssh, git) across runs.
+#
+# Usage:
+#   npm run devcontainer           # build (if needed) + interactive shell
+#   bin/devcontainer --build       # build image only, then exit
+#   bin/devcontainer --cmd "..."   # run a custom command instead of a shell
+#
+# Flags:
+#   --build          Build image only, then exit
+#   --cmd "..."      Run a custom command instead of an interactive shell
+#
+
+set -e
+
+cd "$(dirname "$0")/.."
+
+IMAGE_NAME="laika-dev"
+DOCKERFILE=".devcontainer/Dockerfile"
+DIR_NAME="$(basename "$(pwd)")"
+CONTAINER_NAME="${DIR_NAME//[^a-zA-Z0-9_.-]/-}"
+
+# ---------------------------------------------------------------------------
+# Parse args
+# ---------------------------------------------------------------------------
+BUILD_ONLY=0
+CONTAINER_CMD=""
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --build) BUILD_ONLY=1; shift ;;
+        --cmd)   CONTAINER_CMD="$2"; shift 2 ;;
+        *)       shift ;;
+    esac
+done
+
+# ---------------------------------------------------------------------------
+# Build image (if missing, or when --build was passed)
+# ---------------------------------------------------------------------------
+if [ "$BUILD_ONLY" = 1 ] || ! docker image inspect "$IMAGE_NAME" &>/dev/null; then
+    echo "Building devcontainer image..."
+    docker build -t "$IMAGE_NAME" -f "$DOCKERFILE" .
+    [ "$BUILD_ONLY" = 1 ] && exit 0
+fi
+
+# ---------------------------------------------------------------------------
+# Clean up any leftover container with the same name from a prior crash
+# ---------------------------------------------------------------------------
+docker rm -f "$CONTAINER_NAME" 2>/dev/null || true
+
+# ---------------------------------------------------------------------------
+# Ensure credential volumes are owned by `user`.
+#
+# When a named volume is first mounted at a path the image doesn't define,
+# Docker creates the mount point as root and locks ownership in. This
+# throwaway root container chowns the volumes to user:user.
+# ---------------------------------------------------------------------------
+docker run --rm \
+    -v laika-gh-config:/home/user/.config/gh \
+    -v laika-claude-config:/home/user/.claude \
+    -v laika-ssh:/home/user/.ssh \
+    -v laika-git-config:/home/user/.config/git \
+    -v laika-node-modules:/laika/node_modules \
+    --user root \
+    "$IMAGE_NAME" \
+    sh -c 'chown -R user:user /home/user/.config/gh /home/user/.claude /home/user/.ssh /home/user/.config/git /laika/node_modules; chmod 700 /home/user/.ssh' \
+    >/dev/null
+
+# ---------------------------------------------------------------------------
+# Mounts
+# ---------------------------------------------------------------------------
+MOUNTS=(
+    -v "$(pwd):/laika"
+    # node_modules cache — avoids re-installing on every container start
+    -v laika-node-modules:/laika/node_modules
+    # Credentials persist across runs; never mounted from host
+    -v laika-gh-config:/home/user/.config/gh
+    -v laika-claude-config:/home/user/.claude
+    -v laika-ssh:/home/user/.ssh
+    -v laika-git-config:/home/user/.config/git
+    -v laika-bashhistory:/commandhistory
+)
+
+# ---------------------------------------------------------------------------
+# Run
+# ---------------------------------------------------------------------------
+echo "==> Container: $CONTAINER_NAME"
+echo "==> Ports:     localhost:3000-3010 (one port per instance; api serves api+web+HMR)"
+echo ""
+
+INIT_SCRIPT='
+    gh auth setup-git 2>/dev/null
+    .devcontainer/persist-claude-login.sh
+'
+
+TTY_FLAG="-it"
+[ ! -t 0 ] && TTY_FLAG="-i"
+
+exec docker run $TTY_FLAG --rm \
+    --name "$CONTAINER_NAME" \
+    --init \
+    --memory=6g \
+    --shm-size=1g \
+    --pids-limit=50000 \
+    --add-host host.docker.internal:host-gateway \
+    -p 3000-3010:3000-3010 \
+    "${MOUNTS[@]}" \
+    -e PORT=3000 \
+    -e NODE_OPTIONS=--max-old-space-size=4096 \
+    -e CLAUDE_CONFIG_DIR=/home/user/.claude \
+    -e CHROME_CDP_URL=http://host.docker.internal:9222 \
+    -e CHROME_URL=http://host.docker.internal:9222 \
+    -e GIT_CONFIG_GLOBAL=/home/user/.config/git/config \
+    -w /laika \
+    -u user \
+    "$IMAGE_NAME" \
+    bash -lic "${INIT_SCRIPT}${CONTAINER_CMD:-exec bash -l}"

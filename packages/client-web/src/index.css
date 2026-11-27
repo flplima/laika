@@ -1,0 +1,1105 @@
+@import "@laika/client/design/tokens.css";
+
+/**
+ * The web client's stylesheet. Plain CSS — no Tailwind.
+ *
+ * Every colour is a `var(--laika-*)` from the shared tokens imported above, so
+ * the palette still has exactly one definition across both clients. Where a
+ * colour needs transparency it goes through `color-mix()` against the same
+ * variable rather than a hand-copied rgba(), so a palette change still reaches
+ * these rules.
+ */
+
+/* ── Reset ─────────────────────────────────────────────────────────────────
+   Replaces Tailwind's preflight, which went away with Tailwind. Only the parts
+   this app actually relied on: predictable box sizing, no default body margin,
+   a 1.5 line-height (preflight set this on `html`; without it every bubble
+   renders ~30% tighter than it used to), and form controls that inherit type
+   instead of falling back to the UA font. */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background-color: var(--laika-background);
+  color: var(--laika-foreground);
+  font-family: var(--laika-font-mono);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  overscroll-behavior: none;
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+  margin: 0;
+}
+
+p {
+  margin: 0;
+}
+
+/* ── App shell ─────────────────────────────────────────────────────────────
+   Pure chat client shell, identical to the iOS client. */
+.app {
+  display: flex;
+  height: 100%;
+  min-width: 0;
+  flex-direction: column;
+
+  /* Standalone (installed as a PWA) and mobile Safari both hand us the whole
+     screen — index.html sets `viewport-fit=cover`, and the iOS status-bar
+     style is `black-translucent`. Top and bottom insets are carried by the
+     full-width blurred statusline (`.chat__fade--top`) and footer composer
+     (`.composer`) so content scrolls underneath both. */
+  padding-right: env(safe-area-inset-right);
+  padding-left: env(safe-area-inset-left);
+}
+
+.app__chat {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+
+/* ── Chat ──────────────────────────────────────────────────────────────────
+   `--chat-width` is the one place the column width is written down; the
+   transcript and the composer both read it so they can never disagree. */
+.chat {
+  --chat-width: 600px;
+  --chat-statusline-height: calc(max(54px, env(safe-area-inset-top)) + 24px);
+
+  position: relative;
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* Reversed scroll: the browser anchors a `column-reverse` scroller at the flex
+   START, which is visually the BOTTOM. So the transcript opens on the newest
+   message and stays pinned there as messages arrive — without any JS, and
+   without fighting a user who has scrolled up to read history (their offset
+   from the bottom is what the browser preserves).
+
+   The transcript stays a single normal-order child: with one child, reversing
+   the direction only moves the anchor, it doesn't reorder anything, so message
+   order is untouched. */
+/* The server in use, shown only when the client holds two or more. */
+.chat__server {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 6px);
+  right: 12px;
+  z-index: 3;
+  font-size: 11px;
+  color: var(--laika-muted);
+  pointer-events: none;
+}
+
+.chat__body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+}
+
+.chat__scroll {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column-reverse;
+  overflow-y: auto;
+  overflow-anchor: auto;
+  padding: calc(var(--chat-statusline-height) + 1rem) 1rem
+    calc(7.75rem + env(safe-area-inset-bottom));
+
+  scrollbar-width: none; /* Firefox, and Chrome 121+ */
+  -ms-overflow-style: none; /* legacy Edge */
+}
+
+.chat__scroll::-webkit-scrollbar {
+  display: none; /* Safari, and Chrome before 121 */
+}
+
+/* Top statusline bar: both backdrop blur AND a linear opacity gradient from
+   100% opacity at the top to 0% opacity at the bottom (`--laika-statusline`). */
+.chat__fade {
+  position: absolute;
+  right: 0;
+  left: 0;
+  pointer-events: none;
+}
+
+.chat__fade--top {
+  top: 0;
+  z-index: 5;
+  height: var(--chat-statusline-height);
+}
+
+.chat__fade--top::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  mask-image: linear-gradient(
+    to bottom,
+    #000 0%,
+    rgba(0, 0, 0, 0.75) 50%,
+    transparent 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    #000 0%,
+    rgba(0, 0, 0, 0.75) 50%,
+    transparent 100%
+  );
+}
+
+.chat__fade--top::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to bottom,
+    var(--laika-statusline) 0%,
+    color-mix(in srgb, var(--laika-statusline) 75%, transparent) 50%,
+    transparent 100%
+  );
+}
+
+.chat__fade--bottom {
+  display: none;
+}
+
+.chat__transcript {
+  display: flex;
+  width: 100%;
+  max-width: var(--chat-width);
+  margin: 0 auto;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.chat__notice {
+  text-align: center;
+  font-size: 11px;
+  color: var(--laika-muted);
+}
+
+.chat__empty {
+  padding: 4rem 0;
+  text-align: center;
+  font-size: 0.875rem;
+  color: var(--laika-muted);
+}
+
+.chat__thinking {
+  font-size: 11px;
+  font-style: italic;
+  color: var(--laika-muted);
+}
+
+/* ── Agent threads: a pile of cards pinned under the statusline ──────────
+   Outside the scroller, so it stays put however far up you read. One card
+   sits alone; two or more pile up like stacked snackbars — the newest in
+   front, two peeking out below it — until the "+N more" pill fans them out. */
+.thread-stack {
+  position: absolute;
+  top: calc(var(--chat-statusline-height) - 0.75rem);
+  right: 0;
+  left: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0 1rem;
+  pointer-events: none;
+}
+
+.thread-stack__pile {
+  display: grid;
+  width: 100%;
+  max-width: 26rem;
+  isolation: isolate;
+}
+
+.thread-stack__item {
+  grid-area: 1 / 1;
+  pointer-events: auto;
+  transform-origin: top center;
+  transition:
+    transform 180ms ease,
+    opacity 180ms ease;
+}
+
+.thread-stack__item--depth-0 {
+  z-index: 3;
+}
+
+/* Peeking cards: shifted down and narrowed, their text hidden so only a
+   clean edge shows under the front card. */
+.thread-stack__item--depth-1 {
+  z-index: 2;
+  transform: translateY(0.75rem) scale(0.95);
+  pointer-events: none;
+}
+
+.thread-stack__item--depth-2 {
+  z-index: 1;
+  transform: translateY(1.5rem) scale(0.9);
+  pointer-events: none;
+}
+
+.thread-stack__item--depth-1 .thread-card {
+  background: var(--laika-bubble);
+}
+
+.thread-stack__item--depth-2 .thread-card {
+  background: var(--laika-surface);
+}
+
+.thread-stack__item--depth-1 .thread-card > *,
+.thread-stack__item--depth-2 .thread-card > * {
+  visibility: hidden;
+}
+
+.thread-stack__item--depth-3 {
+  display: none;
+}
+
+/* Fanned out: one card per row, no overlap. */
+.thread-stack--expanded .thread-stack__pile {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+/* Room under a pile for the cards peeking out of it. */
+.thread-stack--collapsed:has(.thread-stack__item--depth-1) .thread-stack__pile {
+  padding-bottom: 0.75rem;
+}
+
+.thread-stack--collapsed:has(.thread-stack__item--depth-2) .thread-stack__pile {
+  padding-bottom: 1.5rem;
+}
+
+.thread-stack__toggle {
+  padding: 0.1875rem 0.75rem;
+  border: 1px solid var(--laika-line);
+  border-radius: 999px;
+  background: var(--laika-background);
+  box-shadow: 0 4px 12px
+    color-mix(in srgb, var(--laika-background) 80%, transparent);
+  font: inherit;
+  font-size: 11px;
+  color: var(--laika-muted);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.thread-stack__toggle:hover {
+  color: var(--laika-foreground);
+}
+
+.thread-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--laika-line);
+  border-radius: 0.75rem;
+  background: var(--laika-bubble-dim);
+  box-shadow: 0 6px 18px
+    color-mix(in srgb, var(--laika-background) 70%, transparent);
+}
+
+.thread-card--stopping {
+  opacity: 0.6;
+}
+
+.thread-card__head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* The text is the toggle: a button, so it's reachable by keyboard. */
+.thread-card__text {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+
+.thread-card__steps {
+  margin: 0;
+  padding: 0.375rem 0 0;
+  border-top: 1px solid var(--laika-line);
+  list-style: none;
+  font-size: 11px;
+  color: var(--laika-muted);
+}
+
+.thread-card__steps li + li {
+  margin-top: 0.125rem;
+}
+
+.thread-card__title {
+  font-size: 0.8125rem;
+  color: var(--laika-foreground);
+}
+
+.thread-card__meta {
+  font-size: 11px;
+  color: var(--laika-muted);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.thread-card__cancel {
+  flex: none;
+  padding: 0.25rem 0.5rem;
+  border: none;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: var(--laika-muted);
+  cursor: pointer;
+}
+
+.thread-card__cancel:hover {
+  color: var(--laika-negative);
+}
+
+/* ── Bubbles ───────────────────────────────────────────────────────────── */
+.bubble-row {
+  display: flex;
+}
+
+.bubble-row--mine {
+  justify-content: flex-end;
+}
+
+.bubble-row--theirs {
+  justify-content: flex-start;
+}
+
+.bubble-row--grouped-prev {
+  margin-top: -0.625rem;
+}
+
+/* Without a bubble, back-to-back assistant messages need a paragraph's gap
+   to read as separate replies. */
+.bubble-row--theirs.bubble-row--grouped-prev {
+  margin-top: -0.25rem;
+}
+
+.bubble-row--system {
+  justify-content: center;
+}
+
+.bubble-system {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 85%;
+  padding: 0.5rem 0.875rem;
+  border: 1px solid var(--laika-line);
+  border-radius: 0.75rem;
+  text-align: center;
+}
+
+.bubble-system-label {
+  font-size: 0.75rem;
+  color: var(--laika-muted);
+}
+
+.bubble-system-text {
+  margin-top: 0.25rem;
+  font-size: 0.875rem;
+  color: var(--laika-foreground);
+}
+
+.bubble {
+  position: relative;
+  max-width: 80%;
+  padding: 0.6875rem 1.0625rem;
+  border-radius: 1rem;
+  font-size: 0.875rem;
+  color: var(--laika-foreground);
+  white-space: pre-wrap;
+  animation: message-in 0.28s ease-out;
+  /* A long unbroken token — an OAuth URL is the usual culprit — has no space to
+     wrap at, so `max-width` alone doesn't hold it: the text spills straight out
+     of the bubble. `anywhere` lets the break land mid-token, and unlike
+     `break-word` it also lets the bubble shrink below the token's width, which
+     is what keeps the 400px chat column intact. `min-width: 0` because the
+     bubble is a flex item, and flex items refuse to shrink past their content
+     otherwise. */
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The user's bubble: the same colour the iOS and macOS clients use. */
+.bubble--mine {
+  background-color: var(--laika-bubble);
+  border-bottom-right-radius: 0;
+}
+
+.bubble--mine.bubble--grouped-prev {
+  border-top-right-radius: 0;
+}
+
+/* The assistant has no bubble: its markdown sits on the background, the full
+   width of the column, the way other AI chat apps show a reply. Only the
+   user's messages keep a bubble (and a tail). */
+.bubble--theirs {
+  width: 100%;
+  max-width: 100%;
+  padding: 0.25rem 0;
+  border-radius: 0;
+}
+
+.bubble--mine:not(.bubble--grouped-next)::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  width: 10px;
+  height: 10px;
+  pointer-events: none;
+}
+
+.bubble--mine:not(.bubble--grouped-next)::after {
+  right: -6px;
+  background-color: var(--laika-bubble);
+  clip-path: path("M 4 0 Q 4 8 10 10 L 0 10 Z");
+}
+
+/* Optimistic message: posted, not yet acknowledged by the server. */
+.bubble--pending {
+  opacity: 0.5;
+}
+
+/* ── Message attachments ───────────────────────────────────────────────────
+   Rendered under a bubble's text. The error reports the server attaches when a
+   skill fails are the main inhabitant, so the document chip is the case that
+   matters most: it has to read as secondary to the message, and it has to
+   expand without leaving the transcript. */
+.msg-attachments {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  margin-top: 0.5rem;
+}
+
+.msg-image {
+  max-width: 100%;
+  border-radius: 0.5rem;
+  display: block;
+}
+
+.msg-audio {
+  max-width: 100%;
+}
+
+/* Chip shared by documents and rich links. `text-align: left` because a
+   <button> centres its text by default and these sit in a left-aligned column. */
+.msg-file {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  width: 100%;
+  text-align: left;
+  padding: 0.375rem 0.5rem;
+  border: 1px solid var(--laika-line);
+  border-radius: 0.5rem;
+  background-color: var(--laika-surface);
+  color: var(--laika-foreground);
+  font-size: 0.75rem;
+  font-family: var(--laika-font-mono);
+  cursor: pointer;
+  /* A generated report filename is long and has no spaces to wrap at. */
+  overflow-wrap: anywhere;
+}
+
+.msg-file:hover {
+  border-color: var(--laika-primary);
+}
+
+.msg-file-chevron {
+  margin-left: auto;
+  color: var(--laika-muted);
+}
+
+.msg-doc-body {
+  margin-top: 0.375rem;
+  padding: 0.5rem 0.625rem;
+  border-radius: 0.5rem;
+  background-color: var(--laika-background);
+  font-size: 0.75rem;
+  /* The report embeds a fenced block of provider JSON that can be thousands of
+     characters wide and hundreds of lines long. Cap the height and let it
+     scroll, so opening one never pushes the composer off the screen. */
+  max-height: 18rem;
+  overflow: auto;
+}
+
+/* Provider errors are single JSON lines hundreds of characters wide. In a
+   400px chat column a horizontal scrollbar means reading the message one
+   swipe at a time, so wrap instead — these are logs, not code samples whose
+   indentation has to survive. */
+.msg-doc-body pre,
+.msg-doc-body code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.msg-doc-loading {
+  color: var(--laika-muted);
+}
+
+/* ── Modal Sheet (DocumentSheet / Sheet parity across Web & iOS) ───────────
+   Bottom modal sheet over a full-bleed scrim (`rgba(20, 22, 23, 0.72)`),
+   with grabber pill, bold filename title, and vertically scrollable markdown
+   body (`max-height: 82%`). */
+@keyframes sheet-rise {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+.sheet-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  background-color: rgba(20, 22, 23, 0.72);
+}
+
+.sheet-scrim--intents {
+  position: fixed;
+  pointer-events: auto;
+}
+
+.intent-sheet__list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.intent-sheet__option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.6875rem 0.875rem;
+  border: 1px solid color-mix(in srgb, var(--laika-line) 60%, transparent);
+  border-radius: 0.625rem;
+  background-color: var(--laika-bubble-dim);
+  color: var(--laika-foreground);
+  font-family: var(--laika-font-mono);
+  font-size: 0.875rem;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 150ms ease,
+    background-color 150ms ease;
+}
+
+.intent-sheet__option:hover {
+  border-color: var(--laika-primary);
+}
+
+.intent-sheet__option--auto {
+  border-color: color-mix(in srgb, var(--laika-primary) 45%, transparent);
+  color: var(--laika-primary);
+}
+
+.intent-sheet__option--picked {
+  border-color: var(--laika-primary);
+  background-color: color-mix(in srgb, var(--laika-primary) 18%, transparent);
+  color: var(--laika-primary);
+}
+
+.intent-sheet__label {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.intent-sheet__score {
+  flex-shrink: 0;
+  font-size: 0.8125rem;
+  color: var(--laika-muted);
+}
+
+.intent-sheet__option--auto .intent-sheet__score,
+.intent-sheet__option--picked .intent-sheet__score {
+  color: var(--laika-primary);
+}
+
+.sheet-backdrop {
+  position: absolute;
+  inset: 0;
+  cursor: pointer;
+}
+
+.sheet-panel {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: var(--chat-width);
+  max-height: 82%;
+  padding: 0.75rem 1rem calc(1.5rem + env(safe-area-inset-bottom));
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  border-top-left-radius: 1rem;
+  border-top-right-radius: 1rem;
+  background-color: var(--laika-surface);
+  overflow: hidden;
+  animation: sheet-rise 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sheet-header {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.sheet-grabber-row {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding-bottom: 0.5rem;
+  cursor: pointer;
+}
+
+.sheet-grabber {
+  width: 2.5rem;
+  height: 0.25rem;
+  border-radius: 9999px;
+  background-color: var(--laika-line);
+}
+
+.sheet-title {
+  margin: 0;
+  padding-bottom: 0.5rem;
+  font-family: var(--laika-font-mono);
+  font-size: 1.125rem;
+  line-height: 1.75rem;
+  font-weight: 700;
+  color: var(--laika-foreground);
+}
+
+.sheet-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--laika-foreground);
+}
+
+.sheet-loading {
+  margin: 0;
+  font-family: var(--laika-font-mono);
+  font-size: 0.875rem;
+  color: var(--laika-muted);
+}
+
+.sheet-error {
+  margin: 0;
+  font-family: var(--laika-font-mono);
+  font-size: 0.875rem;
+  color: var(--laika-negative);
+}
+
+/* Matches the iOS client's message entry transition. */
+@keyframes message-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ── Composer ──────────────────────────────────────────────────────────── */
+.composer {
+  /* Floating dock at the bottom with safe-area padding; the rounded glass
+     rectangle lives on `.composer__box` so messages scroll underneath it. */
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 10;
+  width: 100%;
+  padding: 0.25rem 1rem calc(0.75rem + env(safe-area-inset-bottom));
+  pointer-events: none;
+}
+
+/* ── Intention chips ───────────────────────────────────────────────────────
+   A horizontal rail above the composer box showing where the draft would be
+   routed. It scrolls rather than wraps: wrapping would change the composer's
+   height as you type, shoving the transcript around on every keystroke, which
+   is far more distracting than a rail you can swipe. */
+.composer__intents {
+  pointer-events: auto;
+  display: flex;
+  max-width: var(--chat-width);
+  margin: 0 auto 0.5rem;
+  gap: 0.375rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.composer__intents::-webkit-scrollbar {
+  display: none;
+}
+
+.chip {
+  flex-shrink: 0;
+  padding: 0.125rem 0.5rem;
+  border: 1px solid color-mix(in srgb, var(--laika-line) 60%, transparent);
+  border-radius: 9999px;
+  background-color: transparent;
+  color: var(--laika-muted);
+  cursor: pointer;
+  font-size: 11px;
+  white-space: nowrap;
+  transition:
+    color 150ms ease,
+    border-color 150ms ease;
+}
+
+.chip:hover {
+  color: var(--laika-foreground);
+}
+
+/* What the server WOULD pick on its own — shown, but not as a commitment. */
+.chip--auto {
+  border-color: color-mix(in srgb, var(--laika-primary) 40%, transparent);
+  color: var(--laika-primary);
+}
+
+/* What the user picked. Deliberately louder than --auto: an override is a
+   decision, and it has to be obvious that it is in force before sending. */
+.chip--picked {
+  border-color: var(--laika-primary);
+  background-color: color-mix(in srgb, var(--laika-primary) 18%, transparent);
+  color: var(--laika-primary);
+}
+
+.composer__box {
+  pointer-events: auto;
+  display: flex;
+  width: 100%;
+  max-width: var(--chat-width);
+  margin: 0 auto;
+  align-items: flex-end;
+  gap: 0.625rem;
+  padding: 0.6875rem 0.6875rem 0.6875rem 1.125rem;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 1.5rem;
+  background-color: var(--laika-composer);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+}
+
+.composer__field {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+/* Every metric that decides where a glyph lands, in ONE place. The mirror only
+   lines up with the textarea while these are identical, and setting them twice
+   is how they drift: `line-height` is spelled out rather than left at `normal`
+   precisely because `normal` is the browser's business and a textarea and a div
+   are entitled to resolve it differently. */
+.composer__typography {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.375rem 0.125rem;
+  border: 0;
+  font: inherit;
+  font-size: 0.9375rem;
+  line-height: 20px;
+  letter-spacing: normal;
+  tab-size: 4;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+/* 1 row height (32px) when unfocused; 2 row height (52px) when focused. */
+.composer__input {
+  position: relative;
+  z-index: 1;
+  min-height: 32px;
+  max-height: 7rem;
+  background-color: transparent;
+  color: var(--laika-foreground);
+  resize: none;
+  outline: none;
+}
+
+.composer__input:focus {
+  min-height: 52px;
+}
+
+.composer__input::placeholder {
+  color: var(--laika-muted);
+}
+
+/* The highlight layer. Transparent text: the characters you read are still the
+   textarea's, so even if a metric ever drifts the message stays legible and
+   only the pill is off. */
+.composer__mirror {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  color: transparent;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* The pill. `box-shadow` rather than padding, and `position: relative` rather
+   than any offset — an inline box's horizontal padding pushes the text after it
+   along, which the textarea underneath would not do, and the two would part
+   ways from that character on. A spread shadow paints outside the box without
+   occupying any. */
+.composer__match {
+  position: relative;
+  border-radius: 0.25rem;
+  background-color: color-mix(in srgb, var(--laika-primary) 22%, transparent);
+  box-shadow: 0 0 0 2px
+    color-mix(in srgb, var(--laika-primary) 22%, transparent);
+  color: transparent;
+}
+
+/* Absolutely positioned for the same reason: an emoji in the flow would shift
+   every character after it in the mirror alone. It sits raised into the line's
+   leading, off the end of the pill, where there is space above the following
+   word rather than on top of it. */
+/* Above the textarea, not behind it. The mirror deliberately sets no z-index —
+   it must not open a stacking context, or this could not rise past the input
+   layered over it, and the badge would be drawn under the very characters it
+   sits beside. Raised into the line's leading for the same reason: that is the
+   one strip of the line box with nothing in it. */
+.composer__match-emoji {
+  position: absolute;
+  z-index: 2;
+  top: -0.62em;
+  left: 100%;
+  margin-left: 0.05em;
+  color: initial;
+  font-size: 0.7em;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.composer__rail-toggle {
+  flex-shrink: 0;
+  align-self: center;
+  padding: 0 0.25rem;
+  border: 0;
+  background: none;
+  color: var(--laika-muted);
+  cursor: pointer;
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.composer__rail-toggle:hover {
+  color: var(--laika-foreground);
+}
+
+.composer__intent-btn {
+  flex-shrink: 0;
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  height: 1.875rem;
+  padding: 0 0.625rem;
+  border: 1px solid color-mix(in srgb, var(--laika-primary) 45%, transparent);
+  border-radius: 9999px;
+  background-color: color-mix(in srgb, var(--laika-surface) 75%, transparent);
+  color: var(--laika-primary);
+  font-family: var(--laika-font-mono);
+  font-size: 0.75rem;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  transition:
+    transform 120ms ease,
+    border-color 150ms ease,
+    background-color 150ms ease;
+}
+
+.composer__intent-btn:hover {
+  border-color: var(--laika-primary);
+}
+
+.composer__intent-btn:active {
+  transform: scale(0.95);
+}
+
+.composer__intent-btn--picked {
+  border-color: var(--laika-primary);
+  background-color: color-mix(in srgb, var(--laika-primary) 20%, transparent);
+  font-weight: 600;
+}
+
+.composer__send {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 9999px;
+  background-color: var(--laika-surface);
+  color: var(--laika-primary);
+  cursor: pointer;
+  transition: opacity 150ms ease;
+}
+
+.composer__send:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+/* ── Markdown (chat/Markdown.tsx) ──────────────────────────────────────────
+   Assistant messages are markdown. These rules live here rather than inline
+   because the browser has a CSS cascade to style generated nodes.
+
+   Everything is tuned to sit INSIDE a bubble: no outer margins (the bubble owns
+   its padding), and the first/last child margins are collapsed so a one-line
+   reply is the same height it was before markdown existed. */
+/* The bubble keeps `pre-wrap` for USER messages, which are shown verbatim. Once
+   markdown has parsed the block structure, inheriting it would render the
+   source's own newlines a second time on top of the block layout — a reply
+   would come out double-spaced. Blocks handle their own spacing from here. */
+.md {
+  white-space: normal;
+}
+
+.md > :first-child {
+  margin-top: 0;
+}
+
+.md > :last-child {
+  margin-bottom: 0;
+}
+
+.md-para {
+  margin: 0.25rem 0;
+}
+
+.md-heading {
+  margin: 0.5rem 0 0.25rem;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.md-heading--h1 {
+  font-size: 1.25rem;
+}
+
+.md-heading--h2 {
+  font-size: 1.0625rem;
+}
+
+.md-link {
+  color: var(--laika-primary);
+  text-decoration: underline;
+  cursor: pointer;
+  /* Long URLs are the reason this component exists; let them break anywhere
+     rather than push the bubble wider than the column. */
+  overflow-wrap: anywhere;
+}
+
+.md-inline-code {
+  padding: 0.05rem 0.3rem;
+  border-radius: 0.25rem;
+  background-color: var(--laika-bubble-dim);
+  color: var(--laika-positive);
+  font-family: var(--laika-font-mono);
+  font-size: 0.8125rem;
+}
+
+.md-code {
+  margin: 0.375rem 0;
+  padding: 0.5rem 0.75rem;
+  overflow-x: auto;
+  border-radius: 0.5rem;
+  background-color: var(--laika-bubble-dim);
+  color: var(--laika-positive);
+  font-family: var(--laika-font-mono);
+  font-size: 0.8125rem;
+  /* A code block is the one place a long token should NOT be broken — wrapping
+     it would change what the code says. It scrolls instead. */
+  white-space: pre;
+}
+
+.md-quote {
+  margin: 0.375rem 0;
+  padding-left: 0.75rem;
+  border-left: 3px solid var(--laika-line);
+  color: var(--laika-muted);
+}
+
+.md-list {
+  margin: 0.25rem 0;
+  padding-left: 1.25rem;
+}
+
+.md-list-item {
+  margin: 0.125rem 0;
+}
+
+/* The bubble already sets the paragraph rhythm; a <p> inside a list item would
+   otherwise add a second helping of vertical space per bullet. */
+.md-list-item .md-para {
+  margin: 0;
+}
+
+.md-rule {
+  margin: 0.5rem 0;
+  border: 0;
+  border-top: 1px solid var(--laika-line);
+}

@@ -1,0 +1,23 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "target": "ES2022",
+    "jsx": "preserve",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "noEmit": true
+  },
+  "include": [
+    "./mobile.main.ts",
+    "./mobile.app.ts",
+    "./platform/ios.*.ts",
+    "./state/mobile-chat.platform.ts",
+    "./testing/mount-scenario.ts",
+    "./__tests__/**/*.ts",
+    "./__tests__/**/*.tsx",
+    "../../shared/*.ts",
+    "../../client/client-core/*.ts",
+    "../../client/view/*.ts"
+  ],
+  "exclude": ["../../shared/**/*.test.ts", "../../client/**/*.test.ts"]
+}

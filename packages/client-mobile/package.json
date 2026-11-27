@@ -1,0 +1,36 @@
+{
+  "name": "@laika/client-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Laika's iPhone client: the JavaScriptCore bundle and the native SwiftUI LaikaIOS app.",
+  "license": "MIT",
+  "author": "Felipe Lima",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/flplima/laika.git",
+    "directory": "packages/client-mobile"
+  },
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "format": "prettier --write .",
+    "test": "vitest run",
+    "typecheck": "tsc -p src/tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@laika/client": "*",
+    "@laika/shared": "*",
+    "@xstate/effect": "1.0.0-beta.2",
+    "effect": "4.1.0",
+    "xstate": "6.0.0-beta.3"
+  },
+  "devDependencies": {
+    "prettier": "^3.8.3",
+    "typescript": "~5.9.3",
+    "vite": "^6.4.3",
+    "vitest": "^3.2.4"
+  },
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  }
+}

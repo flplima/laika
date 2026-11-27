@@ -1,0 +1,941 @@
+# @laika/server
+
+Laika's backend: one long-running Node process that keeps the event log, streams it to the clients, loads the plugins and routes every message to one of them. It is event-sourced on [Effect](https://effect.website) v4, with Effect's own HTTP server on Node (no NestJS, no Express). In dev it also runs Vite in-process and serves `@laika/client-web`, so the whole stack answers on one port.
+
+Read this before editing anything in `packages/server/`.
+
+---
+
+## 1. what it does
+
+A long-running Node process that:
+
+1. **Accepts events** over `POST /api/events` (idempotent ingest, JSON body, UUIDv7 ids).
+2. **Persists them** to `storage/events.sqlite` (append-only, UUIDv7-keyed, lex-sortable as a sync cursor).
+3. **Streams them** via `GET /api/events?since=<id>` (Server-Sent Events: catch-up + live tail).
+4. **Folds them** through plugins (small declarative handlers in `<repo>/plugins/<name>/<name>.plugin.ts`) that read events and emit new ones.
+5. **Routes user messages** to a plugin handler in two tiers: a local Xenova MiniLM model decides when it is confident, and anything below that escalates to the DecisionModel (Jev or Gemini Decision), which answers a typed Choice over every intent with calibrated confidence. See [the two-tier router](#the-two-tier-router).
+
+The event log is the single source of truth. There is no other database for app state: projections (`projections/`) fold the log into in-memory snapshots, and the conversation gate (`gate/`) is a statechart rebuilt at boot by folding the log.
+
+The wire protocol is two endpoints and a health probe. The other files in `http/routes/` serve features (classification, assets, transcription, push, schedules, plugin routes):
+
+```
+POST /api/events              # ingest a batch
+GET  /api/events?since=<id>   # SSE: catch-up from <id> then live-tail
+GET  /api/health
+```
+
+---
+
+## 2. structure and stack
+
+There is no `src/`. TypeScript sources live directly at the package root, and every file is named `<domain>.<role>.ts` so a glance at the filename tells you what it is (enforced by `laika/filename-convention` in the root `eslint.config.mjs`).
+
+```
+packages/server/
+├── core.main.ts                    # entrypoint: composes the runtime, calls NodeRuntime.runMain
+├── env.ts                          # sources the repo-root .envrc when the shell has not
+├── tui.ts                          # terminal chat client (`npm run tui`)
+├── core/                           # Effect services that wrap external systems
+│   ├── language-model.service.ts   # LanguageModel: text + tool calls; LanguageModels aliases
+│   ├── language-model.<vendor>.ts  # adapters: anthropic, gemini, openai, fake (+ shared http helpers)
+│   ├── decision-model.service.ts   # DecisionModel: typed questions, calibrated answers
+│   ├── decision-model.<vendor>.ts  # adapters: jev (TypeSafe), gemini (Gemini Decision)
+│   ├── transcriber.service.ts      # speech to text (Whisper / Gemini)
+│   ├── agent.service.ts            # tool-using agent loop (the routing-miss fallback)
+│   ├── bash.service.ts             # safe `child_process.exec` for plugins
+│   ├── browser.service.ts          # browser automation (Stagehand over CDP)
+│   ├── classifier.service.ts       # Xenova MiniLM + cosine intent matching
+│   ├── router.service.ts           # two-tier routing: MiniLM, then the DecisionModel
+│   ├── memory.service.ts           # long-term memory: sqlite + MiniLM semantic recall
+│   ├── assets.service.ts           # on-disk attachment store (storage/assets)
+│   ├── push.service.ts             # web push (VAPID) + APNs
+│   ├── presence.service.ts         # which clients hold an open SSE stream
+│   └── …                           # mcp, http, entities, thinking, secret inbox, …
+├── events/                         # the event log + emit/subscribe service
+│   ├── events.log.ts               # EventLog service: append/read against storage/events.sqlite
+│   ├── events.schema.ts            # tagged Schemas for known events (+ events.schema.registry.ts)
+│   ├── events.service.ts           # Events service: emit, subscribe, publish via PubSub
+│   └── events.ingest.ts            # EventIngest service: validate + append POSTed events
+├── gate/                           # the conversation gate: a Statechart Quartet
+│   ├── gate.machine.ts             # pure StatechartSpec + createStatechartMachine
+│   ├── gate.types.ts / gate.actions.ts / gate.effects.ts
+│   └── gate.service.ts             # folds the log into the machine at boot
+├── http/
+│   ├── http.server.ts              # the HTTP server and router, scoped layer
+│   ├── http.mounts.ts              # the path table: / web · /api · /robot · /public
+│   ├── http.static.ts              # serves the built web client in prod
+│   ├── http.robot.ts               # serves packages/robot at /robot
+│   ├── web-app.dev.ts              # dev only: @laika/client-web as in-process Vite middleware
+│   └── routes/                     # one file per route (events, classify, assets, mcp, plugins, …)
+├── plugins/                        # plugin loader, registry, dispatcher
+│   ├── plugins.loader.ts           # discovers <dir>/<name>/<name>.plugin.ts in plugins/ + ~/.config/laika
+│   ├── plugins.registry.ts         # SkillRegistry service: parsed plugins + their triggers
+│   ├── plugins.dispatcher.ts       # subscribes to events, runs matched handlers
+│   ├── plugins.cron.ts             # runs onSchedule handlers
+│   ├── plugins.context.ts          # the handler context (reply, ai, bash, emit, logger, …)
+│   ├── plugin-docs.ts              # SKILL.md instruction skills
+│   ├── make-plugin.ts              # the `registerPlugin` factory exposed to plugin authors
+│   ├── *-subscriber.ts             # classifier, memory, push
+│   ├── schedules.service.ts        # the schedules behind /api/schedules
+│   ├── storage.service.ts          # the per-plugin key-value store
+│   ├── triggers/                   # onMessage / onCommand / onEvent / onSchedule
+│   └── index.ts                    # re-exports for the `laika/plugins` import alias
+├── threads/                        # agent threads: long tasks the main conversation hands off
+│   ├── threads.service.ts          # fold of the thread events + the runner (one fiber per thread)
+│   └── threads.tools.ts            # spawn_thread / thread_status / cancel_thread for the main thread
+├── projections/                    # event fold → in-memory snapshots
+│   ├── messages.projection.ts
+│   └── messages.read.ts
+├── runtime/
+│   ├── runtime.config.ts           # `Config.*` definitions (AppConfig)
+│   ├── runtime.causation.ts        # CausationRef (Context.Reference) + helpers
+│   ├── runtime.errors.ts           # tagged error classes
+│   └── runtime.layer.ts            # composes the MainLive layer
+├── tests/                          # the shared test runtime + the wire protocol test
+├── tools/                          # route-check, parse-check
+└── docs/                           # design notes (agent-threads.md)
+```
+
+Tests sit next to source as `<domain>.<role>.test.ts`.
+
+Plugins live one level up at `<repo-root>/plugins/<name>/<name>.plugin.ts`. See [authoring a plugin](#7-authoring-a-plugin).
+
+The stack, pinned in `package.json`:
+
+| what                                             | package                                                                                   |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| Effect (services, layers, errors, streams, HTTP) | `effect@4.1.0`, `@effect/platform-node@4.1.0`                                             |
+| State machines (the gate)                        | `xstate@6.0.0-beta.3`, `@xstate/effect@1.0.0-beta.2`                                      |
+| DecisionModel (Jev)                              | `@effect/ai-typesafe@4.1.0`                                                               |
+| Event log and memory (SQLite)                    | `libsql@^0.5.29`                                                                          |
+| MiniLM embeddings, run locally                   | `@huggingface/transformers@^4.3.2`                                                        |
+| Time expressions                                 | `compromise@^14.16.0`, `compromise-dates@^3.8.1`                                          |
+| Schedules                                        | `cron@^4.3.3`                                                                             |
+| MCP, browser, push                               | `@modelcontextprotocol/sdk@^1.29.0`, `@browserbasehq/stagehand@^3.4.0`, `web-push@^3.6.7` |
+| Run and build                                    | `tsx@^4.22.3`, `typescript@^5.9.3`                                                        |
+| Tests                                            | `vitest@^3.2.7`                                                                           |
+| Dev only: the web app as middleware              | `vite@^6.0.7`                                                                             |
+
+`dependencies` is the production set: `bin/build` copies it into the deploy bundle, so anything a plugin imports at runtime must be a dependency here, not a devDependency.
+
+---
+
+## 3. running
+
+```bash
+# from the repo root: one npm workspace, one hoisted node_modules
+npm install
+
+# dev: tsx watch; serves /api AND the web app (Vite middleware) on one port
+cd packages/server && npm run start:dev   # or `npm start` from the repo root (pm2 + portless, background)
+
+# prod-style: build then run dist
+npm run build
+npm run start:prod
+
+# tests (one file at a time, see "quirks")
+npx vitest run
+```
+
+The dev server listens on `PORT` (default 3000) and serves everything on it: in
+development it runs Vite in middleware mode (see `http/web-app.dev.ts`); in
+production it serves the built web bundle (`http/http.static.ts`). `AI_PROVIDER` picks the model vendor: `gemini` (the default, `GOOGLE_GENERATIVE_AI_API_KEY`), `openai` (`OPENAI_API_KEY`), `anthropic` (`ANTHROPIC_API_KEY`; or, keyless, `ANTHROPIC_CREDENTIALS=ant` for the `ant` CLI's signed-in profile, or `ANTHROPIC_CREDENTIALS=command` with `ANTHROPIC_TOKEN_COMMAND` printing a token) or `fake` (offline, no key). Without a key for the chosen provider, AI-dependent plugins get a `LanguageModelError` and the FallbackResponder answers with a graceful message.
+
+---
+
+## 4. effect: what you need to know to be productive
+
+This codebase uses [Effect](https://effect.website) v4 (`effect@4.1.0`). If you're new, the patterns below cover most of what's here. Deeper material (`Stream`, `STM`, `Schedule`) is rare in this code.
+
+### 4.1 `Effect<A, E, R>`: the three-channel descriptor
+
+Every Effect program is a _description_ of a computation that, when run, produces `A` (success), can fail with `E` (typed error), and needs `R` (services). Constructing an Effect does nothing: it has to be `runFork`/`runPromise`'d (we do this exactly once, in `core.main.ts`). Compose with `Effect.gen` or `pipe`, run at the edge.
+
+### 4.2 services: `Context.Service` + a `Default` layer
+
+Effect v4 has no `Effect.Service`. A service is a **key** (`Context.Service`) and a **layer** that builds it, written as two halves of one declaration:
+
+```typescript
+// 1. the constructor: an Effect returning the implementation
+const makeLanguageModel = Effect.gen(function* () {
+  const apiKey = yield* AppConfig.apiKey;
+  const generateText = (prompt: string): Effect.Effect<string, LanguageModelError> => /* ... */;
+  return { generateText };
+});
+
+// 2. the key, whose Shape is inferred from that Effect, plus its layer
+export class Ai extends Context.Service<Ai, Effect.Success<typeof makeAi>>()(
+  "Ai",
+) {
+  static readonly Default = Layer.effect(Ai)(makeAi);
+}
+```
+
+Notes, all of them things v3 did differently:
+
+- **`Effect.Success<typeof makeX>`** keeps the shape inferred rather than hand-written, which is what `Effect.Service` used to do for you.
+- **Dependencies** are `.pipe(Layer.provide(Other.Default))` on the layer, not a `dependencies:` field. Layers are memoised by identity, so naming the same layer in two places builds it once.
+- **`.Default` is a convention here, not a framework feature.** It is a plain static, kept because ~30 call sites already say `Foo.Default`.
+- **There are no `accessors`.** `Thinking.clear()` is now `Thinking.use((t) => t.clear())`.
+- **Scoped construction** needs no separate key: `Layer.effect` accepts an Effect that requires `Scope`.
+- **Subscribers** (layers that run a loop and provide nothing) use `Layer.effectDiscard`, which replaced `Layer.scopedDiscard`.
+
+`Ai.Default` is what `runtime/runtime.layer.ts` composes. Tests that want to swap a dependency build their own layer from the same constructor.
+
+Tag-string convention: `"<ServiceName>"` (kept short; collision-free across the app).
+
+When the service holds a resource that needs cleanup (DB handles, sockets), its constructor uses `Effect.acquireRelease` and `Layer.effect` scopes it (see `EventLog`). The finalizers run when the surrounding scope closes.
+
+### 4.3 generators vs pipe
+
+**Prefer `Effect.gen` for sequential / business logic.** Reads like async/await; supports `if`, `for`, `try/catch`. Use `pipe` for short transformations and combinator chains.
+
+```typescript
+// gen: preferred for business logic
+const handle = (msg: Message) =>
+  Effect.gen(function* () {
+    const user = yield* Users.find(msg.userId);
+    if (user.banned)
+      return yield* Effect.fail(new BannedError({ userId: user.id }));
+    const reply = yield* LanguageModel.generateText(msg.text);
+    yield* Events.emit({
+      type: "MessageCreatedEvent",
+      data: { role: "assistant", content: reply },
+    });
+  });
+
+// pipe: preferred for short transformations
+const upper = Effect.succeed("hi").pipe(
+  Effect.map((s) => s.toUpperCase()),
+  Effect.tap((s) => Effect.log(s)),
+);
+```
+
+### 4.4 layers: `merge`, `provide`, `provideMerge`
+
+- `Layer.merge(A, B)`: _parallel_ composition; both must be independent (Config + Logger).
+- `Layer.mergeAll(A, B, C, …)`: variadic merge.
+- `Layer.provide(inner, outer)`: _sequential_; `outer` satisfies `inner`'s `R`. Hides what `outer` provided.
+- `Layer.provideMerge(inner, outer)`: same as `provide`, but _also_ re-exposes `outer` downstream.
+
+Layers are **memoized by reference identity**: the same `Layer` instance is built once per runtime. Define them as module-level `const`s (which we do); don't return them from functions.
+
+`MainLive` in `runtime/runtime.layer.ts` is the single composed runtime; `core.main.ts` provides it once and runs `Effect.never` until SIGINT.
+
+### 4.5 errors: `Data.TaggedError` + `catchTag`
+
+All expected failures are tagged classes in `runtime/runtime.errors.ts`:
+
+```typescript
+export class LanguageModelError extends Data.TaggedError("LanguageModelError")<{
+  readonly message: string;
+  readonly cause?: unknown;
+}> {}
+```
+
+Recover by tag, not by `try/catch`:
+
+```typescript
+generateReply.pipe(
+  Effect.catchTag("LanguageModelError", (e) =>
+    Effect.succeed(`fallback: ${e.message}`),
+  ),
+  // catchTags({ NetworkError: ..., LanguageModelError: ... }) for multiple
+  // Effect.catch((e) => ...) only at outer boundaries
+);
+```
+
+Lift throwing JS with `Effect.try({ try, catch })` or `Effect.tryPromise({ try, catch })`. A raw `throw` becomes a _defect_: outside the typed error channel, only catchable via `Effect.catchCause`.
+
+### 4.6 resources: `acquireRelease` + `Scope`
+
+Anything that needs cleanup (DB handles, sockets, HTTP servers) is acquired via `Effect.acquireRelease` and released when the surrounding `Scope` closes. We tie long-lived resources (the SQLite log, the HTTP server) to **layers**, so they live as long as the app:
+
+```typescript
+const HttpServerLive = Layer.effect(HttpServer)(
+  Effect.acquireRelease(
+    Effect.sync(() => http.createServer(handler).listen(port)),
+    (server) =>
+      Effect.callback<void>((resume) =>
+        server.close(() => resume(Effect.void)),
+      ),
+  ),
+);
+```
+
+Finalizers fire **LIFO**, on success, failure, _and_ interruption (Ctrl+C). `Effect.scoped` closes a scope at a clear boundary if you don't want the layer route.
+
+### 4.7 concurrency: `forEach`, `Fiber`, `PubSub`
+
+```typescript
+yield * Effect.forEach(events, persist, { concurrency: 8 }); // fan-out cap
+yield * Effect.forEach(items, fn, { concurrency: "unbounded" });
+const fiber = yield * Effect.fork(longRunning); // background
+yield * Fiber.join(fiber);
+
+const hub = yield * PubSub.bounded<ServerEvent>(1024);
+const sub = yield * PubSub.subscribe(hub); // scoped → auto-unsub
+yield * PubSub.publish(hub, evt);
+```
+
+The event bus in `events/events.service.ts` is a `PubSub.bounded`. Each SSE connection scopes its own subscription. `Queue` is point-to-point (one consumer per value); `PubSub` is broadcast, and that's what we use.
+
+### 4.8 `Context.Reference`: fiber-local context (used for causation)
+
+v4 has no `FiberRef`. A value that flows down the fiber tree with a default is a **`Context.Reference`**: a service key that need not be provided. `CausationRef` (`runtime/runtime.causation.ts`) carries the current `causationId` through nested effects without threading a parameter.
+
+Reading is just yielding the key (a Reference _is_ an Effect); writing for a scope is `Effect.provideService`, which is what `Effect.locally` used to do:
+
+```typescript
+yield *
+  withCausation(
+    sourceEvent.id,
+    Effect.gen(function* () {
+      // Every Events.emit inside here picks up sourceEvent.id as causationId automatically
+      yield* pluginHandler();
+    }),
+  );
+// withCausation(id, effect) === Effect.provideService(effect, CausationRef, id)
+```
+
+The same shift retires `Effect.runtime` + `Runtime.runPromise`, the bridge plugins use to run Effects from plain async callbacks. Capture `Effect.context<never>()` and run with `Effect.provideContext(effect, ctx)`. A captured Context carries the References with it, so causation still propagates across the bridge.
+
+Plugins never pass `causationId` by hand. To **break** a chain explicitly, emit with `{ causationId: null }`.
+
+### 4.9 logging
+
+`Effect.log`, `Effect.logInfo/Warning/Error`. Add structured context with `Effect.annotateLogs({ key: value })` and measure spans with `Effect.withLogSpan("name")`. The default logger is fine; swap with `Logger.replace(Logger.defaultLogger, Logger.jsonLogger)` at the boundary if you want JSON output.
+
+### 4.10 config
+
+`runtime/runtime.config.ts` declares the server's env vars via `Config.*` (a few plugins also read `process.env` directly; `.envrc.example` at the repo root lists them all). Missing/invalid values fail at startup with a clear `ConfigError`, not at first use.
+
+```typescript
+const ServerConfig = Effect.all({
+  port: Config.number("PORT").pipe(Config.withDefault(3000)),
+  apiKey: Config.redacted("OPENAI_API_KEY").pipe(Config.option),
+});
+```
+
+`Config.redacted` prints as `<redacted>` and requires `Redacted.value(...)` to unwrap. Use it for any secret.
+
+### 4.11 schema
+
+`effect/Schema` is what we use for event shapes (`events/events.schema.ts`). Discriminated unions of `Schema.TaggedStruct`; decode unknown input with `Schema.decodeUnknown(schema)` returning an Effect with a `ParseError` channel.
+
+```typescript
+const MessageCreated = Schema.TaggedStruct("MessageCreatedEvent", {
+  content: Schema.String,
+  role: Schema.Literal("user", "assistant", "system"),
+});
+const Event = Schema.Union(MessageCreated, IntentionMatched /* ... */);
+const parseEvent = Schema.decodeUnknown(Event); // Effect<Event, ParseError>
+```
+
+### 4.12 testing: vitest
+
+Backend tests run under **vitest** (`packages/server/vitest.config.ts`, `npm run test:core`). Effect v4 is ESM-only, and jest resolves modules through its own CommonJS registry, so it can't load Effect at all. The repo-root `tests/` e2e suite runs under vitest too (`tests/vitest.config.ts`): it drives the stack over HTTP with puppeteer and imports no Effect.
+
+`@effect/vitest` (`it.effect(...)`, auto-injected `TestClock`) is **not** installed: its v4 release requires vitest 5 while the rest of the repo is on 3.x.
+
+### 4.13 don't
+
+- **Don't `throw`.** Use `Effect.fail` / `Effect.try` / `Effect.tryPromise`.
+- **Don't `Effect.runSync` outside `core.main.ts`.** It throws on async effects. Use `runFork` for long-running, `runPromise` if a caller needs a Promise.
+- **Don't write long `.flatMap` / `.andThen` chains.** Use `Effect.gen`.
+- **Don't share Layer factories.** Each call produces a new Layer instance → memoization is defeated → one DB pool per call.
+- **Don't forget `Effect.scoped`.** A scoped effect without a surrounding scope is a type error; if you force it, resources leak.
+- **Don't mix `Effect.runFork` deep in business code.** Run at the outermost boundary only.
+
+Full Effect docs: [effect.website](https://effect.website). The [Myths About Effect](https://effect.website/docs/additional-resources/myths/) page is a good 10-minute primer if you're skeptical.
+
+---
+
+## 5. architecture: the event flow
+
+```
+┌─────────────┐  POST /api/events              ┌──────────────────┐
+│  Client     │ ──────────────────────────────▶│  EventIngest     │
+└─────────────┘                                 │  (validate +     │
+       ▲                                        │   allowlist)     │
+       │ GET /api/events?since=<id>             └────────┬─────────┘
+       │ SSE stream                                      │
+       │                                                 ▼
+┌──────┴──────┐    PubSub.subscribe        ┌─────────────────────────┐
+│  HTTP /     │◀────────────────────────── │  Events service          │
+│  routes     │                            │   - append to EventLog   │
+└─────────────┘                            │   - publish on PubSub    │
+                                           │   - propagate causation  │
+                                           └──────┬───────────────────┘
+                                                  │
+              ┌───────────────────────────────────┼───────────────────────────┐
+              ▼                                   ▼                           ▼
+   ┌──────────────────┐               ┌──────────────────┐         ┌──────────────────┐
+   │ Classifier-      │               │ Plugin Dispatcher│         │  Projections     │
+   │ Subscriber       │               │  - match trigger │         │  - messages      │
+   │  - matches user  │ emits         │  - run handler   │         │                  │
+   │    messages      │ IntentionEvt  │  - reply / emit  │         │                  │
+   └──────────────────┘               └──────────────────┘         └──────────────────┘
+                                              │
+                                              ▼
+                                   ┌──────────────────────┐
+                                   │ FallbackResponder    │
+                                   │  if Unknown intent   │
+                                   └──────────────────────┘
+```
+
+Causation chains: the user's `MessageCreatedEvent` causes the `IntentionMatchedEvent`, which causes the assistant `MessageCreatedEvent`. Every event carries `causationId` (the id of the event that triggered it) and `null` for client-originated roots.
+
+### several servers
+
+Up to a few Laika servers can run side by side on a private network (a
+desktop, a laptop, a VM). Clients hold an ordered list of them and use the
+first that answers. Every server keeps the **whole** event log and replicates
+the others', so the conversation reads the same on each.
+
+- **origin and seq.** Every stored event has an `origin` (the `LAIKA_NODE`
+  that first wrote it) and a `seq` (this server's own arrival order: strictly
+  increasing, unique, not comparable across servers). Both travel on every
+  event `/api/events` and `/api/events/poll` send. An older log is migrated
+  in place at boot: origin = this node, seq in id order.
+- **The origin rule.** Only the origin reacts to an event. `Events` has two
+  channels: **local** (`subscribe`, `subscribeQueue`,
+  `subscribeWithCausation`), for everything that produces new events or side
+  effects (classifier, dispatchers, memory, push, threads); and **all**
+  (`subscribeAll`, `subscribeAllQueue`), local plus replicated, for readers
+  (the SSE route, the viz stream, the messages projection, the gate, the
+  schedule projection). `emit` and ingest publish on both; `absorb`, which
+  stores an event from a peer, on **all** only. A new subscriber is a
+  reaction unless it only reads.
+- **Late events.** A replicated event can be older (by id) than events
+  already applied. Readers must not depend on arrival order: the messages
+  projection is upsert-only and keeps selections in their own table; the gate
+  and the schedule projection re-fold from the log in id order when one
+  arrives late; the messages projection resumes at boot from the last `seq`
+  it applied, not from its newest id. The gate's "no response" timeout is
+  fired only by the server that asked the question.
+- **Replication** (`events/peers.service.ts`). For each `LAIKA_PEERS`
+  origin: read its node name from `/api/health`, then hold
+  `GET <peer>/api/events?origin=<its node>&since=<cursor>&peer=1` and
+  `absorb` each event. A peer serves only events it wrote, so nothing loops.
+  The cursor is this log's newest id from that origin, minus ten minutes of
+  slack (an event a client stamped before the peer's newest one can arrive
+  there later); `absorb` drops what is already here. Peer streams carry a
+  `: ping` every 30 s; 90 s of silence, a drop or a refused connection means
+  reconnecting with backoff (1 s doubling to 30 s). A peer being down is
+  normal: logged at debug level, and `/api/health` shows it `connected:
+  false`. Events of a type this server does not know (a newer peer) are
+  stored and forwarded untouched.
+- **Ingest is idempotent by id.** A client that POSTs one message to two
+  servers (failover, retry) gets `isNew: false` from the second once the id
+  is in its log, local or replicated, and nothing reacts to it.
+- **One message, one owner** (`events/peers.lookup.ts`). A client that lost
+  its server mid-send posts the same id to the next one, which may not have
+  it yet: the first stored it but has not replicated it, or the client never
+  saw the 2xx. So before ingest owns a client event it does not have, whose
+  UUIDv7 time is more than 2 s old (`RETRY_AGE_MS`: a fresh send is never
+  that old), it asks every connected peer `GET <peer>/api/events/has?id=…`
+  in parallel, 700 ms each, with the peer token when one is set. If one has
+  it, the POST gets `isNew: false`, nothing is stored or reacts, and the
+  event arrives through replication with its true origin. No answer in time,
+  an error or no connected peer means "no one has it": ingest goes on as
+  before. A fresh message asks no one, so the normal send path makes no
+  network call. Still possible: two replies when the two servers cannot
+  reach each other (a real network split, or the peer is not connected yet)
+  while both are reachable to the client, or when the client's clock and the
+  server's are more than 2 s apart (a client clock ahead makes a retry look
+  fresh; one behind only costs a fresh send a round trip to the peers). A message no one reacted to at all cannot happen this way: a peer
+  only counts if it already stored the message, and the one that stored it
+  reacted.
+- **Wire contract.** `GET /api/health` → `{ status, node, version,
+  nodeVersion, capabilities, runsSchedules, peers: [{ node, url, connected,
+  capabilities }] }`. `GET /api/servers` → `{ node, servers }` (from `LAIKA_SERVERS`). On
+  `/api/events` (SSE) and `/api/events/poll`: `node=<this node>&after=<seq>`
+  replays by arrival order (the cursor that never misses a late event);
+  `since=<uuidv7>` is the legacy id cursor and the fallback when `node`
+  names another server; with neither, a full replay. `GET
+  /api/events/has?id=<uuidv7>` → `{ has, origin }` for this server's log
+  (400 for a malformed id). `origin=<node>&peer=1`
+  is replication: that origin only, every type, no presence. A peer sends
+  `Authorization: Bearer <LAIKA_PEER_TOKEN>` when one is set; a server with
+  a token answers a `peer=1` stream without it with 401.
+- **Env.** `LAIKA_NODE` (default `local`), `LAIKA_PEERS`, `LAIKA_SERVERS`,
+  `LAIKA_CAPABILITIES`, `LAIKA_PEER_TOKEN` (secret), `LAIKA_RUNS_SCHEDULES` (default true; turn it off on
+  all but one server, or every schedule fires everywhere; the Cron page keeps
+  working), `HOST` (bind address, default every interface). Documented in
+  `.envrc.example`.
+- **State in the log.** Plugin key-value storage (`SkillStorage`), memory
+  (`Memory`) and push subscriptions (`Push`) replicate like everything else:
+  every write is an event (`StorageChangedEvent`, `MemoryChangedEvent`,
+  `PushSubscriptionChangedEvent`) and each store is a projection of them,
+  last write wins by event id, applied for local and replicated events
+  (`projections/state.follow.ts`) and caught up from the log at boot. Deletes
+  are tombstones, so an older write that arrives late cannot revive a key.
+  A local write reads back at once (`ctx.storage` serves it from an overlay
+  until its event lands, a few milliseconds later). Rows from before this
+  existed are emitted once at boot; the old `push-subscriptions.json` is
+  renamed `.migrated` after. Memory events carry the text only; each server
+  embeds it with its own MiniLM. Memory extraction and sending a push stay
+  reactions of the message's origin, so nothing runs twice.
+- **Sensitive events.** `StorageChangedEvent` (OAuth tokens) and
+  `PushSubscriptionChangedEvent` (device tokens) are in
+  `events/events.sensitive.ts`: they reach a peer only over a stream that
+  presented `LAIKA_PEER_TOKEN`, and never a client. **Without the token,
+  plugin storage and push subscriptions stay on the server that wrote them.**
+- **Assets** stay files. `GET /api/assets/:filename` (and `Assets.locate`)
+  asks each `LAIKA_PEERS` origin in order for a file this server lacks, saves
+  it, then serves it. The request carries `?peer=1`, which a server answers
+  from its own disk only, so a miss never fans out twice.
+- **Not replicated**: MCP OAuth state (files under `MCP_STORAGE_DIR`) and the
+  in-memory `SecretInbox`. Connect an MCP server on each server that needs it.
+
+#### capabilities
+
+Some servers can do what others cannot (the laptop drives its own apps).
+The user talks to whichever server answers first, so a plugin that needs
+such a thing runs where it can, or says plainly that it cannot right now.
+Implementation: `plugins/plugins.remote-dispatch.ts`.
+
+- **What a server has**: `LAIKA_CAPABILITIES` plus its platform, `macos` or
+  `linux`, added on its own. `/api/health` reports them; `Peers` reads each
+  peer's on every (re)connect and keeps them with whether it is connected
+  (`events/peers.directory.ts`).
+- **What a plugin needs**: `registerPlugin(name, triggers, { requires:
+  ["mac-apps"] })`, all of them. A SKILL.md says it with a top-level
+  `requires: [mac-apps]` or `cap:mac-apps` in `metadata.laika-requires`.
+  Every server still loads every plugin and trains the classifier on it, so
+  routing is the same everywhere. A SKILL.md this server lacks capabilities
+  for is unavailable to its own agent; its `/name` command still routes.
+  `SKILL_REMOTE_HOST` / `SKILL_REMOTE_SKILLS` work as before, separately.
+- **Addressed dispatch.** When a server is about to run a handler (message,
+  command, event or schedule) whose `requires` it does not meet:
+  - a connected peer meets them: it emits `PluginDispatchRequestedEvent {
+    target, skill, handler, trigger, eventId }` chained off the triggering
+    event, and runs nothing. The first qualifying peer in `LAIKA_SERVERS`
+    order wins (then `LAIKA_PEERS` order).
+  - a peer meets them but is not connected: it replies from here, naming
+    what is missing and the server that has it. No peer meets them: the
+    same, saying none offers it. Schedule and event triggers log instead
+    (an event handler's reply would be an event too).
+- **The one exception to the origin rule.** The target runs a request on
+  ABSORBING it, if it is addressed to its own node: the same handler its
+  own dispatcher would run, with the triggering event read from its own log
+  (it replicates first: same origin, lower id, and `Events.publish` hands an
+  event to readers before reactions), under causation = the request. Its
+  replies are its own events and replicate back. A request addressed to
+  another node is never run; a request runs at most once (only a new absorb
+  publishes it, so neither a restart nor a replay re-runs it); one more
+  than five minutes old when it arrives (a peer that was asleep) is dropped
+  with a logged reason.
+- **Thinking.** The asking server shows "Asking <node>…" and clears it when
+  the target's reply (or `SkillFailedEvent`) to the request replicates back;
+  if none comes, the existing `THINKING_TIMEOUT_MS` watchdog clears it and
+  says so. The target's own progress text is not relayed.
+
+---
+
+## 6. event vocabulary
+
+Two layers:
+
+- **Wire events** in `packages/shared/events.ts` (`@laika/shared/events`). These cross the network. `BaseEvent<D>` with `id`, `type`, `causationId`, `timestamp`, `source`, `data`. UUIDv7 ids double as the sync cursor.
+- **Plugin-defined events**, declared in each plugin file and registered into the runtime registry at load:
+
+  ```typescript
+  class DigestRequestedEvent extends BaseEvent<{ topic?: string }> {
+    static readonly type = "DigestRequestedEvent";
+  }
+  export default registerPlugin("digest", handlers, {
+    events: [DigestRequestedEvent],
+  });
+  ```
+
+The `CLIENT_EMITTABLE` allowlist rejects any client-posted event whose type isn't whitelisted. It defaults to `MessageCreatedEvent` + `AppStateResetRequestedEvent`; plugins add their own via `registerPlugin(name, handlers, { clientEmittable: [...] })`.
+
+---
+
+## 7. authoring a plugin
+
+A plugin is a single TS file at `<repo-root>/plugins/<name>/<name>.plugin.ts`:
+
+```typescript
+import {
+  registerPlugin,
+  onMessage,
+  onCommand,
+  onSchedule,
+} from "laika/plugins";
+
+export default registerPlugin("weather", {
+  current: onMessage(
+    ["What's the weather?", "How's the weather?", "Is it raining?"],
+    async ({ reply, ai, logger }) => {
+      const data = await fetchWeather();
+      await reply(await ai.generateText(`Summarize: ${JSON.stringify(data)}`));
+    },
+  ),
+
+  forecast: onCommand("forecast", async ({ args, reply }) => {
+    await reply(`Forecast for ${args}: ...`);
+  }),
+
+  morningDigest: onSchedule("0 7 * * *", async ({ emit }) => {
+    await emit({ type: "DigestRequestedEvent", data: {} });
+  }),
+});
+```
+
+A plugin that needs something only some servers have (a desktop's apps, a speaker) says so, and every server routes to it but only one that has it runs it (see "capabilities" in §5):
+
+```typescript
+export default registerPlugin("safari", handlers, { requires: ["mac-apps"] });
+```
+
+A plugin that needs its own npm packages ships a `package.json` in its folder (no `main` needed: the plugin is still `<name>.plugin.ts`). The root `npm install` installs it (`scripts/install-plugins.sh`, for `plugins/` and `~/.config/laika/`), and Node resolves the plugin's imports from its own folder first, then `NODE_PATH`, then the root tree.
+
+#### routes and request headers
+
+A plugin can serve HTTP: an OAuth callback, a webhook, an endpoint another service calls. Declare it in the options and the plugin owns it end to end, with nothing added to core:
+
+```typescript
+export default registerPlugin("myservice", handlers, {
+  routes: [
+    {
+      method: "POST",
+      path: "/public/myservice/webhook", // or /api/…, behind the auth proxy
+      handler: async (request, ctx) => {
+        const raw = await request.text(); // verify a signature over the raw body first
+        await ctx.emit({ type: MyEvent.type, data: { ... } });
+        return Response.json({ ok: true });
+      },
+    },
+  ],
+  // Sees the (lower-cased) headers of every request, e.g. a token an auth proxy forwards.
+  onRequest: (headers) => { /* … */ },
+});
+```
+
+- `path` must start with `/api/` or `/public/`, and is matched exactly. Core's own routes are static paths and always win; between plugins, the first to load keeps a path.
+- `handler` gets a web-standard `Request` and the usual handler context (`emit`, `reply`, `ai`, `storage`, `logger`, …) and returns a `Response`. Events it emits start a new causation chain. A throw becomes a 500.
+- `/public/*` is the carve-out the auth proxy leaves open, so a route there must authenticate its caller itself (a signature, a shared secret) before acting.
+- `onRequest` must be fast and must not throw; it runs before every handler (`http/routes/plugins.ts`).
+
+### your own plugins: `~/.config/laika`
+
+Plugins and skills that only make sense for you don't live in this repo. The loader reads `plugins/` first, then your folder: `~/.config/laika/` (`$XDG_CONFIG_HOME/laika` when that is set). Same layout as `plugins/`: `<name>/<name>.plugin.ts` for a code plugin, `<name>/SKILL.md` (and its `scripts/`) for an instruction skill. A symlink to a checkout of your own works, so the folder can be its own git repo.
+
+- To point Laika at another folder (a test, a second install), set `XDG_CONFIG_HOME`: the folder is then `$XDG_CONFIG_HOME/laika`. A missing folder is skipped.
+- **Reload on change.** Editing, adding or removing a plugin or skill there restarts Laika (`plugins/plugins.watcher.ts`): the main program ends, every layer shuts down, the process exits 75, and `dist/start.sh` starts it again, re-reading `.envrc`. Files directly in the folder (a README, notes), `node_modules` and dot-paths don't count. Under `npm start`, `tsx watch` watches the folder and restarts instead. `PLUGIN_RELOAD=false` turns it off.
+- The `laika/*` aliases resolve from any file, and `npm start` / `npm run start:dev` / `dist/start.sh` set `NODE_PATH` to Laika's `node_modules`, so a plugin's bare imports find the very copy core uses (one `effect`, not two).
+- The first directory to define a name keeps it, so a local plugin can't shadow a repo one.
+
+Triggers available (`plugins/triggers/`):
+
+- `onMessage(examples, handler)`: embeddings + cosine match against `examples`. The classifier trains on `examples` at boot. Two features keep a leading imperative from being diluted by trailing content (see `core/classifier.service.ts`): it also scores the message's first few words (a "head window", `CLASSIFIER_HEAD_WORDS`, default 6), and an example ending in `...` is a **prefix anchor**. `"create a note ..."` embeds only `"create a note"` and matches it against the input's leading words, so anything the user types after still routes here. Use `...` anchors for verb-led intents; keep the anchor specific enough not to steal other plugins (`"create a note ..."`, not `"create ..."`).
+- `onCommand(verb, handler, { slashOnly? })`: matches `"/<verb> <args>"` literally, and the bare verb too unless `slashOnly`.
+- `onEvent(EventClass, handler)`: runs on every event of that type.
+- `onSchedule(cron, handler)`: a cron expression.
+
+Handler context (`plugins/plugins.context.ts`):
+
+- `reply(text, opts?)`: emits a `MessageCreatedEvent` with role `"assistant"`, causation auto-propagated. `opts.attachments` sends files below the message (build descriptors with `assets`).
+- `emit(event)`: emits any event.
+- `ai.generateText(prompt)`: a completion from the configured `AI_PROVIDER`. Throws `LanguageModelError` on a missing key; handle it or let FallbackResponder cover.
+- `bash.run(cmd)`: safe shell execution; throws `BashError` on non-zero exit.
+- `memory.remember/recall/list/forget`: long-term memory (`core/memory.service.ts`). Short natural-language facts, embedded with MiniLM for semantic recall, deduped on write. Facts are also auto-extracted from user messages by `plugins/memory-subscriber.ts`, and the FallbackResponder injects relevant memories into general conversation.
+- `assets.store(bytes, {mimeType, filename})` / `assets.storeMarkdown(content, filename)`: persist an attachment under `storage/assets` and get its `Attachment` descriptor back (served by `GET /api/assets/:filename`); pass it to `reply(..., { attachments })`.
+- `logger.info/warn/error(...)`: structured log with plugin+handler annotated automatically.
+- `eventLog.getById(id)`: read one event back, e.g. to walk a reply's causation chain to the message that started it.
+- Also there: `http`, `browser`, `agent`, `mcp`, `secret`, `storage` (a per-plugin KV) and `thinking(text)`. Their shapes are in `plugins/plugins.context.ts`.
+
+### instruction skills: SKILL.md
+
+An instruction skill is a folder in the [agentskills.io](https://agentskills.io/specification)
+format: a `SKILL.md` (frontmatter `name` + `description`, then Markdown
+instructions) with optional `scripts/`, `references/` and `assets/`. Laika reads
+them from `plugins/`, then `~/.config/laika/`, then every directory in
+`USER_SKILL_DIRS`. The repo comes first, and the first directory to define a
+name keeps it. Code (`*.plugin.ts`) is imported from `plugins/` and
+`~/.config/laika/` only, never from `USER_SKILL_DIRS`. Implementation:
+`plugins/plugin-docs.ts`.
+
+- **The routing-miss agent.** When the router matches nothing,
+  `FallbackResponderLive` runs an agent instead of a plain reply. It sees the 5
+  skills whose descriptions are closest to the message (MiniLM cosine) and has
+  `find_skills`, `load_skill`, `read_skill_file` and `run_script`. If there are
+  no instruction skills, it falls back to the old plain reply.
+- **Scripts are the only thing a skill can run.** `run_script` executes a file
+  from the loaded skill's own `scripts/`, with argv and no shell, cwd set to the
+  skill folder, and a 60 s limit. There is no general shell, even when a skill
+  written for a coding agent asks for one. The agent is told it isn't one.
+- **`/<name>` commands.** A folder with no code becomes a slash-only command:
+  - `/name` shows the description and the scripts.
+  - `/name <script> args…` runs that script directly, with no model.
+  - `/name <request>` runs the agent with the skill already loaded.
+- **Remote skills.** The skills listed in `SKILL_REMOTE_SKILLS` run their
+  scripts on `SKILL_REMOTE_HOST`, an SSH alias, instead of on the server. This
+  is for skills that drive the apps of one specific machine, like a desktop
+  browser.
+  - The request goes as JSON on stdin (`{skill, args}`). The key on the far end
+    is pinned to a forced command, and that end decides what runs.
+  - A refusal comes back as an ordinary failed result, with the reason in
+    `stderr`.
+  - If the host is unreachable within 5 s, the result says so.
+- **Readiness.** `metadata.laika-requires: "env:FOO bin:jq"` marks the skill
+  unavailable, with the reason, when a variable or an executable is missing.
+  An unavailable skill never reaches the agent, and its command says why.
+- **Capabilities.** `requires: [mac-apps]` (or `cap:mac-apps` in
+  `laika-requires`) keeps the skill to servers that have it: elsewhere the
+  agent does not see it, and `/name` runs on a connected peer that has it
+  (see "capabilities" in §5).
+
+### push notifications stop at the app you are looking at
+
+`core/presence.service.ts` tracks which clients hold an open `/api/events` SSE
+stream, and `Push.sendToAll` skips those clients. The definition of "using the
+app" is that stream, which is a better signal than it sounds: while it is open
+the client is rendering every message as it arrives, so a notification would be
+announcing something already on screen.
+
+On iOS it tracks the app lifecycle for free. Backgrounding suspends the JS,
+the stream drops, the request scope closes, and push resumes; reopening the app
+reconnects and silences it again. No foreground/background reporting, no
+heartbeat, no native surface to keep in sync.
+
+Two properties worth preserving if you touch it:
+
+- **Per `clientId`, not global.** It is the same id the client registers its
+  push subscription under, so each device decides for itself: a browser tab
+  left open mutes that tab's web push and nothing else. Global presence would
+  let one forgotten tab silence every device you own.
+- **Refcounted, not a boolean.** Reconnects overlap on purpose (the client
+  opens the new stream before the old one closes), and a boolean would be
+  cleared by the departing connection, leaving a connected client marked
+  absent and quietly un-notifiable.
+
+`/api/events/poll` deliberately does _not_ mark presence: it is what the iOS
+background-refresh fallback polls, and a background poll is not someone
+reading.
+
+### the two-tier router
+
+`onMessage` routing is not the classifier alone any more. `core/router.service.ts`
+puts two tiers in front of the dispatcher:
+
+| tier              | what it is                                                                                                                         | when it decides                               |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| **MiniLM**        | the local embedder in `core/classifier.service.ts`                                                                                 | its top cosine is ≥ `ROUTER_FAST_PATH` (0.85) |
+| **DecisionModel** | a remote _decision_ model (Jev or Gemini Decision, `DECISION_MODEL`): typed questions, calibrated probabilities, no generated text | everything below that                         |
+
+The split is about what each tier can actually do. MiniLM compares sentence
+_shapes_. That is why "write me a haiku about rain" scored 0.56 against the
+weather examples, why a Portuguese sentence lands nowhere in particular, and
+why every workaround in the classifier (the `<DATE>` normaliser, the head
+window, the `...` anchors) exists to patch that from the outside. Jev reads the
+message and answers a **Choice** over every registered intent plus a `none`
+option, with a confidence that means what it says: 0.45 really is "I can't tell
+these two apart", which a cosine score never was.
+
+Measured with `npx tsx tools/route-check.ts`, which prints both tiers side
+by side over 49 cases (the original 26, plus paraphrases, messages that must
+_not_ route, and Portuguese):
+
+```
+MiniLM alone: 38/49   ·   router: 49/49
+```
+
+Four things worth knowing before changing any of it:
+
+- **The fast path is the common case and costs nothing.** Above 0.85 no request
+  is made at all, so a confident message is as fast and as offline as it always
+  was. Only the uncertain middle band pays ~280ms.
+- **Jev wins when confident, MiniLM wins when it is not.** Below
+  `ROUTER_MIN_CONFIDENCE` (0.5) the remote answer is discarded and the
+  classifier's own threshold decides, as before. Above it Jev's answer replaces
+  MiniLM's, _including_ when it answers `none` over a weak match. That override
+  is what stops the haiku reaching the weather plugin.
+- **Every tier degrades to the one below it.** No key, `TYPESAFE_ENABLED=false`,
+  `AI_PROVIDER=fake`, a timeout, a 429: all of them land on "MiniLM decides".
+  The e2e suite runs under `AI_PROVIDER=fake` and therefore never touches the
+  network.
+- **The intention chip still comes from MiniLM.** `POST /api/classify` answers
+  the composer as you type and needs the per-word occlusion in
+  `Classifier.attribute` (one embedding per word, which is only affordable
+  locally). The chip is a local judgement; routing the sent message is the
+  two-tier one, so the chip can differ from where the message ends up.
+
+**Questions are batched, so speculative ones are free.** Everything in one
+request is evaluated in parallel against the same state and in isolation, so
+adding a question barely moves the response time and cannot cause context rot.
+The escalation therefore also asks whether the message stands on its own. When
+the remote tier did not run, the keyword list in `plugins/resolve-references.ts`
+(`DEPENDENT_MARKERS`) still answers that.
+
+The same trick pays for `plugins/memory-subscriber.ts`: fact extraction used to
+run an LLM call on _every_ user message, and its own prompt says "most messages
+have nothing; be strict". A Noul now gates it at about a thousandth of the cost.
+The LLM still does the extraction itself: turning a message into a third-person
+statement is generation, and Jev cannot generate.
+
+**What must not go to Jev:** anything that generates text (replies, rewrites,
+summaries) and anything code can compute exactly. Arithmetic, date comparison
+and counting are documented failure modes of the model, not edge cases. The
+date parsing in `core/entities.ts` stays exactly where it is.
+
+`core/decision-model.service.ts` is the interface; each vendor is an adapter
+picked by `DECISION_MODEL`:
+
+- `jev` (default): `@effect/ai-typesafe`, used directly. `decision-model.jev.ts`
+  flattens its `AiError` reasons into `DecisionModelError`.
+- `gemini`: Gemini Decision (`gemini-decision-1`) over Google's Decisions API,
+  with the `GOOGLE_GENERATIVE_AI_API_KEY`. Same three question types and answer
+  shape; `decision-model.gemini.ts` renders the named state as labelled text
+  sections, since that API takes text input, not JSON.
+- `off`: routing and gating stay local.
+
+The notes above were measured with Jev; re-run `npx tsx tools/route-check.ts`
+before trusting the thresholds on another adapter.
+
+### time expressions are normalised before classification
+
+`core/entities.ts` replaces time expressions with placeholder tokens, on **both**
+the registered examples and the incoming message, before either is embedded:
+
+```
+"remind me to buy milk tomorrow"        ->  "remind me to buy milk <DATE>"
+"notify me to take medication at 8pm"   ->  "notify me … <TIME>"
+"set a reminder for tomorrow at 9am …"  ->  "set a reminder for <DATETIME> …"
+"remind me to drink water every hour"   ->  "remind me … <EVERY>"
+"add a task to buy milk"                ->  unchanged
+```
+
+The problem it solves: to a sentence embedder, _"remind me to buy milk
+tomorrow"_ and _"add a task to buy milk"_ are nearly the same sentence (short,
+imperative, about milk). They were separated by **0.02 of cosine, on the wrong
+side**, so a dated reminder routed to a task plugin. What actually
+distinguishes them is that one carries a time. Normalising makes that the most
+distinctive token in the sentence: the margin became **+0.054 the right way**,
+and `tools/route-check.ts` went from 1/26 mis-routed to 0.
+
+Three things to understand before changing it:
+
+- **MiniLM has no idea what `<DATE>` means.** It tokenises as a couple of rare
+  subwords with no learned meaning. This works because it makes the example
+  sets _lexically consistent_ (every reminder example carries a placeholder
+  and no task example does), not because the model understands the token. So
+  the normaliser must run over the examples and the message, through the same
+  function. **Normalise one side only and routing gets worse, not better.**
+- **`Classifier.attribute` deliberately does NOT normalise.** It returns
+  character offsets the composer marks up, and offsets into
+  `"remind me to buy milk <DATE>"` address nothing the user can see. The cost is
+  that it scores raw text against normalised examples, which makes a date look
+  uninformative. Arguably correct, since the date is not what routed the
+  message, `"remind me"` is.
+- **compromise, not a regex.** It replaced a hand-rolled `HAS_DATE` whose month
+  alternative `(jan|feb|mar|…)[a-z]*` has an unbounded tail, so `mar` matched
+  **"mark"** (also `may`→"maybe", `dec`→"decide", `jan`→"janitor",
+  `apr`→"apron"). Over 17 phrasings that regex gave **7 false positives** and
+  compromise gave none. Separating `.times()` from `.dates()` is also what makes
+  `<TIME>` distinguishable from `<DATE>` instead of one blunt flag.
+
+The same grammar backs three parsers exported from `laika/plugins` for plugins
+that need the **value** rather than a placeholder: `parseClockTime`,
+`extractWhenPhrase`, `parseIsoDate`. They are **English-only**, so every caller
+uses one as a first pass with its own parser behind it:
+`parseClockTime(t) ?? parseTimeLoosely(t)`. A first-number regex reads
+_"alarm at 7 in the evening"_ as 07:00; `parseClockTime` reads 19:00, and the
+loose scan behind it still answers in Portuguese.
+
+`tools/parse-check.ts` covers them, and asserts that Portuguese returns
+**null**. The fallbacks are only correct while the parser declines instead of
+guessing, so that property is the one worth pinning.
+
+`plugins/resolve-references.ts` shares the same parse through
+`hasTimeExpression`, so slot-filling and classification cannot disagree about
+whether a message carries a time. That matters most in the direction the old
+regex got wrong: a false positive there meant a reminder with **no** date was
+handed to the handler as though it had one, and the user got a reminder for a
+day they never named.
+
+A failed parser load is reported at ERROR with 🚨 rather than degrading
+quietly. A silent no-op here reverts routing to the bug this fixes while every
+test that does not assert on a date keeps passing.
+
+### the intention chip is drawn on the composer
+
+`POST /api/classify` answers a draft with its ranked candidates, and the winner
+also carries **`match`** (the character offsets, into the trimmed text, of the
+words that actually carried the routing) plus the plugin's optional `emoji`:
+
+```typescript
+export default registerPlugin("weather", handlers, { emoji: "🌦️" });
+//  composer shows:  what's the [weather 🌦️] in my town?
+```
+
+`emoji` defaults to none, and a plugin without one still gets the highlight:
+the emoji is decoration on a finding, not the finding.
+
+`match` comes from `Classifier.attribute`, which answers "why this plugin?" two
+ways depending on how the intent was matched:
+
+- A **`...` prefix anchor** is not a question. `"create a note ..."` matched on
+  those three words alone, by construction, so the anchor's own width _is_ the
+  span.
+- Anything else is **occlusion**: drop one word, re-embed, see how far the score
+  falls. The word whose absence costs most is the one doing the work, and the
+  contiguous run of words that cost nearly as much is the phrase. "weather"
+  scores against the weather examples and "my town" barely moves, so only the
+  first is underlined.
+
+Occlusion costs one embedding per word, so it runs **only for a winner above
+the threshold** (80 to 150 ms for a 2 to 15 word draft, inside the 300 ms
+debounce) and is skipped past `ATTRIBUTION_MAX_WORDS`: removing one word from
+thirty changes nothing, and a long message has no crisp trigger phrase anyway.
+When it declines, the client falls back to the old rail of `plugin · handler`
+chips.
+
+### agent threads
+
+When the fallback agent (the **main thread**) meets a task that needs many
+steps, it calls `spawn_thread` instead of doing it inline. The thread runs its
+own agent loop on its own fiber, with its own model (`default`, `fast` or
+`smart`, see `LanguageModels`), a subset of the main thread's tools, and a
+bigger budget (`THREAD_MAX_STEPS`, `THREAD_TIMEOUT_MS`). Its lifecycle is in
+the log (`ThreadStartedEvent` → `ThreadStepEvent`s → completed | failed |
+cancelled | interrupted); when it ends, the main thread runs again with the
+result and tells the user. A thread the log shows running at boot is marked
+interrupted and announced, never resumed. Spec and decisions:
+[`docs/agent-threads.md`](./docs/agent-threads.md).
+
+---
+
+## 8. quirks worth knowing
+
+- **Server tests run one file at a time.** `classifier.service.test.ts` loads `@huggingface/transformers`, and parallel workers get OOM-killed, so `vitest.config.ts` sets `fileParallelism: false`.
+- **`tsconfig.json` has no `rootDir`.** Build emits at `dist/core.main.js`, which is what `start:prod` runs; don't add `rootDir` without updating the start script.
+- **The SQLite event log is append-only.** Don't add `UPDATE` or `DELETE`; refactor by emitting a corrective event.
+
+---
+
+## 9. code style
+
+- **Effect:** named imports from `"effect"` (`import { Effect, Layer } from "effect"`). `Effect.gen` for business logic; `pipe` for transforms.
+- **No DI framework.** Services are plain Effect `Layer`s.
+- **Service injection naming:** when introducing a service into a generator, drop the `Service` suffix: `const llm = yield* LanguageModel` (not `languageModelService`).
+- **Template strings** that span lines: start on a new line, indent contents to match surrounding code. See [`AGENTS.md`](./AGENTS.md) (this dir) for the canonical example.
+- **Always `npm`** to add/remove packages (not yarn/pnpm).
+
+---
+
+## 10. pointers
+
+- Root [`AGENTS.md`](../../AGENTS.md): workflow, git conventions, the architecture rules.
+- [`../shared/README.md`](../shared/README.md): the wire events and the statechart runtime.
+- [`../client/README.md`](../client/README.md): the client side of the wire protocol.
+
+External:
+
+- [Effect official docs](https://effect.website/)
+- [Effect API reference](https://effect-ts.github.io/effect/)

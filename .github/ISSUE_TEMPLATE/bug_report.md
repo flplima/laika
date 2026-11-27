@@ -45,9 +45,11 @@ Steps to reproduce the behavior:
 
 <!--
  Add information about your environment
- - OS: [e.g. iOS, Ubuntu]
- - Browser [e.g. Chrome (69.0.3472.3), Firefox (62.0.3)]
- - Node [e.g 8.9.1]
+ - Client: [e.g. web app, iOS app, macOS app]
+ - OS: [e.g. macOS 26, iOS 26, Ubuntu 24.04]
+ - Browser [e.g. Chrome 142, Safari 26]
+ - Node [e.g. 24.11.0]
+ - AI_PROVIDER [e.g. gemini, openai, anthropic, fake]
  - Etc
 -->
 

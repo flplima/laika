@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+#
+# Drive the running Laika macOS app from a shell: send a message, tap a
+# button by its label, read what is on screen, pin its window, tail its logs.
+#
+# The app listens only when launched with LAIKA_DEBUG_CONTROL=1, which
+# `macos-ctl start` and `bin/macos-app --run` (`npm run macos`) do. Commands
+# go over a macOS distributed notification
+# (packages/client-macos/Sources/DebugControl.swift); the app writes each
+# answer to ~/Library/Caches/laika/debug/<id>.json.
+#
+# Usage:
+#   bin/macos-ctl start [--build] [--local | --url URL]
+#                             (re)launch the app with control on; --build
+#                             rebuilds first, --local targets the local pm2 stack
+#   bin/macos-ctl stop        quit the app
+#   bin/macos-ctl ping        is the app listening?
+#   bin/macos-ctl send TEXT   submit TEXT from the composer, as if typed
+#   bin/macos-ctl tap LABEL   tap a button by its label ("Send", "+2 more", …)
+#   bin/macos-ctl state       the screen as text
+#   bin/macos-ctl state --json  connection, screen text and the full model
+#   bin/macos-ctl pin [on|off|toggle|status]
+#                             keep the window on top (default: toggle)
+#   bin/macos-ctl window      window size, its minimum, and the smallest
+#                             size the content's layout allows
+#   bin/macos-ctl logs [N]    the last N lines (default 40) of this run's log
+#
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+APP="$ROOT_DIR/packages/client-macos/build/Laika.app"
+REPLY_DIR="$HOME/Library/Caches/laika/debug"
+LOG_FILE="$HOME/Documents/laika_app_logs.txt"
+
+usage() { sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p;}' "$0"; }
+
+# Post one command and print the app's JSON answer.
+call() {
+  local command="$1" argument="${2:-}" id reply timeout_s="${MACOS_CTL_TIMEOUT:-10}"
+  id="$(date +%s)-$$-$RANDOM"
+  reply="$REPLY_DIR/$id.json"
+  pgrep -x Laika >/dev/null || { echo "macos-ctl: Laika is not running (bin/macos-ctl start)" >&2; return 1; }
+  osascript -l JavaScript - "$command" "$argument" "$id" >/dev/null <<'JXA'
+ObjC.import("Foundation");
+function run(argv) {
+  const info = $.NSDictionary.dictionaryWithObjectsForKeys(
+    [argv[0], argv[1], argv[2]],
+    ["command", "argument", "id"],
+  );
+  $.NSDistributedNotificationCenter.defaultCenter
+    .postNotificationNameObjectUserInfoDeliverImmediately(
+      "app.laika.debug.command", "macos-ctl", info, true);
+}
+JXA
+  local waited=0
+  while [ ! -s "$reply" ]; do
+    sleep 0.1
+    waited=$((waited + 1))
+    if [ "$waited" -ge $((timeout_s * 10)) ]; then
+      echo "macos-ctl: no answer in ${timeout_s}s (was the app started with npm run macos or bin/macos-ctl start?)" >&2
+      return 1
+    fi
+  done
+  cat "$reply"
+  rm -f "$reply"
+}
+
+# The local pm2 stack's URL, as bin/macos-app --local finds it.
+local_url() {
+  local port
+  port="$(npx --no-install pm2 jlist 2>/dev/null | node -e '
+    let s=""; process.stdin.on("data",d=>s+=d).on("end",()=>{
+      try{const l=JSON.parse(s||"[]");
+        const p=l.filter(x=>/^laika($|_)/.test(x.name))
+                 .map(x=>x.pm2_env&&x.pm2_env.PORT).filter(Boolean);
+        process.stdout.write(String(p[0]||""))}catch{}
+    })' 2>/dev/null || true)"
+  printf 'http://localhost:%s' "${port:-3000}"
+}
+
+cmd="${1:-}"; [ $# -gt 0 ] && shift
+
+case "$cmd" in
+  start)
+    build=0 url=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --build) build=1 ;;
+        --local) url="$(local_url)" ;;
+        --url) shift; url="${1:?--url needs a URL}" ;;
+        *) echo "macos-ctl: unknown flag $1" >&2; exit 2 ;;
+      esac
+      shift
+    done
+    if [ "$build" = 1 ] || [ ! -d "$APP" ]; then "$ROOT_DIR/bin/macos-app"; fi
+    pkill -x Laika 2>/dev/null || true
+    for _ in $(seq 1 50); do pgrep -x Laika >/dev/null || break; sleep 0.1; done
+    mkdir -p "$REPLY_DIR" && chmod 700 "$REPLY_DIR"
+    env_args=(--env LAIKA_DEBUG_CONTROL=1)
+    [ -n "$url" ] && env_args+=(--env "LAIKA_MACOS_URL=$url")
+    open -n "$APP" "${env_args[@]}"
+    for _ in $(seq 1 100); do
+      if pgrep -x Laika >/dev/null && MACOS_CTL_TIMEOUT=1 call ping >/dev/null 2>&1; then
+        echo "✓ Laika running with debug control${url:+ against $url}"
+        exit 0
+      fi
+      sleep 0.2
+    done
+    echo "macos-ctl: Laika started but does not answer ping" >&2
+    exit 1 ;;
+  stop)
+    pkill -x Laika && echo "✓ Laika stopped" || echo "Laika was not running" ;;
+  ping)
+    call ping; echo ;;
+  send)
+    [ $# -gt 0 ] || { echo "usage: macos-ctl send TEXT" >&2; exit 2; }
+    call send "$*"; echo ;;
+  tap)
+    [ $# -gt 0 ] || { echo "usage: macos-ctl tap LABEL" >&2; exit 2; }
+    call tap "$*"; echo ;;
+  state)
+    if [ "${1:-}" = "--json" ]; then
+      call state; echo
+    else
+      call state | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{
+        const j=JSON.parse(s);
+        if(j.screenText===undefined){console.log(s);return}
+        console.log(`[${j.connection}]`);console.log(j.screenText)})'
+    fi ;;
+  pin)
+    call pin "${1:-}"; echo ;;
+  window)
+    call window; echo ;;
+  logs)
+    n="${1:-40}"
+    [ -f "$LOG_FILE" ] || { echo "macos-ctl: no log at $LOG_FILE" >&2; exit 1; }
+    awk '/^=== APP LAUNCH/{buf=""} {buf=buf $0 "\n"} END{printf "%s", buf}' "$LOG_FILE" | tail -n "$n" ;;
+  ""|-h|--help|help) usage ;;
+  *) echo "macos-ctl: unknown command '$cmd'" >&2; usage >&2; exit 2 ;;
+esac

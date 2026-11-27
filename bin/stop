@@ -1,0 +1,50 @@
+#!/bin/bash
+# Stop the local Laika PM2 process started by bin/start.
+#
+# Usage:
+#   bin/stop [name]     # default matches bin/start (laika or laika-<branch>)
+#   bin/stop --all      # stop every laika* process
+set -e
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PM2="$ROOT_DIR/node_modules/.bin/pm2"
+
+if [ ! -x "$PM2" ]; then
+  echo "pm2 not installed; nothing to stop."
+  exit 0
+fi
+
+if [ "$1" = "--all" ]; then
+  NAMES=$("$PM2" jlist 2>/dev/null | node -e '
+    const list = JSON.parse(require("fs").readFileSync(0, "utf8") || "[]");
+    for (const p of list) if (p.name && p.name.startsWith("laika")) console.log(p.name);
+  ')
+  if [ -z "$NAMES" ]; then
+    echo "No laika processes running."
+  else
+    for n in $NAMES; do
+      "$PM2" delete "$n" >/dev/null 2>&1 && echo "✓ stopped $n" || true
+    done
+  fi
+  exit 0
+fi
+
+if [ -n "$1" ]; then
+  NAME="$1"
+else
+  GIT_COMMON="$(cd "$ROOT_DIR" && git rev-parse --git-common-dir 2>/dev/null || echo ".git")"
+  GIT_DIR="$(cd "$ROOT_DIR" && git rev-parse --git-dir 2>/dev/null || echo ".git")"
+  if [ "$GIT_DIR" != "$GIT_COMMON" ]; then
+    BRANCH="$(cd "$ROOT_DIR" && git rev-parse --abbrev-ref HEAD 2>/dev/null | tr '/_' '-' | tr '[:upper:]' '[:lower:]')"
+    NAME="laika-${BRANCH}"
+  else
+    NAME="laika"
+  fi
+fi
+
+if "$PM2" describe "$NAME" >/dev/null 2>&1; then
+  "$PM2" delete "$NAME" >/dev/null
+  echo "✓ stopped $NAME"
+else
+  echo "  $NAME was not running"
+fi

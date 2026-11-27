@@ -1,0 +1,32 @@
+#!/usr/bin/env sh
+# Pre-commit hook: bump version, format, lint (ESLint v9 architecture & filename safeguards).
+# Tests are NOT run here; CI gates them and the devcontainer's root node_modules
+# volume isn't always writable so running jest from the hook is unreliable.
+
+echo "🔍 Running pre-commit checks..."
+
+echo "📦 Bumping version..."
+node -e "
+const fs = require('fs');
+const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+const parts = pkg.version.split('.');
+parts[2] = parseInt(parts[2]) + 1;
+pkg.version = parts.join('.');
+fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n');
+console.log('   Version bumped to ' + pkg.version);
+"
+git add package.json
+
+echo "📝 Formatting project..."
+if ! npm run format; then
+  echo "❌ Format failed!"
+  exit 1
+fi
+
+echo "🔎 Linting project (ESLint XState/React/Effect & <domain>.<role>.ts safeguards)..."
+if ! npm run lint; then
+  echo "❌ Lint failed!"
+  exit 1
+fi
+
+echo "✅ All pre-commit checks passed!"

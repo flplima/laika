@@ -1,0 +1,98 @@
+# XcodeGen spec for the LaikaIOS native shell.
+# brew install xcodegen && xcodegen
+name: LaikaIOS
+# Bundle ids, team and server come from Laika.xcconfig, which includes your
+# gitignored Laika.local.xcconfig.
+configFiles:
+  Debug: Laika.xcconfig
+  Release: Laika.xcconfig
+options:
+  deploymentTarget:
+    iOS: '15.0'
+    watchOS: '10.0'
+targets:
+  LaikaIOS:
+    type: application
+    platform: iOS
+    sources:
+      # LaikaIOS/ globs in the Swift shell (LaikaIOS/Generated/ included, which
+      # `npm run gen:swift` writes), bundled Paper Mono fonts, and gitignored
+      # dev-only signing-seed.txt (auto-classified as resources).
+      - path: LaikaIOS
+        excludes:
+          - laika.ios.bundle.js
+      # The app loads this embedded JS bundle (NativeChatViewController). Written
+      # ONLY by bin/ios-bundle — run below as a pre-build phase — gitignored + optional
+      # so generation still works before it's built.
+      - path: LaikaIOS/laika.ios.bundle.js
+        type: file
+        buildPhase: resources
+        optional: true
+    # Refresh the embedded JS bundle on EVERY build, so ⌘R can never ship a
+    # stale laika.ios.bundle.js (the phone has no OTA path — see bin/ios-bundle).
+    # Rebuilds only when sources changed; SKIP_BUILD=1 in the scheme env skips it.
+    preBuildScripts:
+      - name: Embed fresh JS bundle (bin/ios-bundle)
+        shell: /bin/bash
+        script: |
+          "$SRCROOT/../../../bin/ios-bundle"
+        outputFiles:
+          - $(SRCROOT)/LaikaIOS/laika.ios.bundle.js
+    settings:
+      base:
+        # The pre-build script above writes into $SRCROOT; Xcode 15's script
+        # sandbox would reject that.
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        INFOPLIST_FILE: LaikaIOS/Info.plist
+        PRODUCT_BUNDLE_IDENTIFIER: $(LAIKA_BUNDLE_ID)
+        SWIFT_VERSION: '5.0'
+        # Include the iPad family so the app is eligible to run natively on
+        # Apple Silicon via "Designed for iPad".
+        TARGETED_DEVICE_FAMILY: '1,2'
+        # App icon from the PWA icon (LaikaIOS/Assets.xcassets/AppIcon).
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # Push notifications (APNs) — requires a paid team whose app id has
+        # the Push Notifications capability. If you must build with a free
+        # Personal Team, comment this out; the app then falls back to
+        # local notifications via background refresh (BackgroundRefresh).
+        CODE_SIGN_ENTITLEMENTS: LaikaIOS/LaikaIOS.entitlements
+        DEVELOPMENT_TEAM: $(LAIKA_TEAM_ID)
+        CODE_SIGN_STYLE: Automatic
+    # The watch app ships inside the iPhone app (Watch/ in the bundle).
+    dependencies:
+      - target: WatchApp
+
+  # Apple Watch companion. Native SwiftUI: its API calls go through the iPhone
+  # (LaikaIOS/WatchBridge.swift), or straight to the server when the iPhone is
+  # out of reach (WatchApp/ChatClient.swift). A single-target watch app
+  # (WKApplication).
+  WatchApp:
+    type: application
+    platform: watchOS
+    sources:
+      - path: WatchApp
+      # Same SSH-key request signing as the iPhone, and the bridge to it: it
+      # relays the watch's API calls and hands over the iPhone's registered key.
+      - path: LaikaIOS/Signer.swift
+      - path: LaikaIOS/LaikaConfig.swift
+      - path: LaikaIOS/WatchBridge.swift
+    info:
+      path: WatchApp/Info.plist
+      properties:
+        CFBundleDisplayName: Laika
+        WKApplication: true
+        WKCompanionAppBundleIdentifier: $(LAIKA_BUNDLE_ID)
+        LaikaAPIHosts: $(LAIKA_API_HOSTS)
+        LaikaAPIHost: $(LAIKA_API_HOST)
+        LaikaAuthDomain: $(LAIKA_AUTH_DOMAIN)
+        NSAppTransportSecurity:
+          # Dev only: allow http:// to the local dev server, like the iPhone.
+          NSAllowsArbitraryLoads: true
+    settings:
+      base:
+        PRODUCT_NAME: Laika
+        PRODUCT_BUNDLE_IDENTIFIER: $(LAIKA_BUNDLE_ID).watchkitapp
+        SWIFT_VERSION: '5.0'
+        DEVELOPMENT_TEAM: $(LAIKA_TEAM_ID)
+        CODE_SIGN_STYLE: Automatic
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

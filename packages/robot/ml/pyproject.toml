@@ -1,0 +1,13 @@
+[project]
+name = "laika-robot-ml"
+version = "0.1.0"
+description = "Train a balance-and-drive policy for Laika's two-wheel-leg body: the URDF in MuJoCo MJX, PPO in JAX, Modal GPUs by default"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+  "mujoco==3.15.0",
+  "mujoco-mjx==3.15.0",
+  "jax>=0.10.2",
+  "optax>=0.2.8",
+  "numpy>=1.26,<2.3",
+  "modal>=1.6.2",
+]

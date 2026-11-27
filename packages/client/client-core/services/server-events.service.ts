@@ -1,0 +1,198 @@
+/**
+ * The server as an Effect service: the `/api/events` SSE stream in, the
+ * client-emittable events out, plus the two request/response helpers
+ * (draft classification and attachment documents). A client supplies its
+ * transport and cursor as `ServerEventsDeps`; `ServerEvents.layer(deps)`
+ * turns them into the service.
+ *
+ * The stream carries the domain events `ServerEventsConnection` produces,
+ * not any renderer's messages: each UI layer maps them itself.
+ */
+
+import { Context, Effect, Layer, Queue, Stream } from "effect";
+
+import type { Attachment } from "@laika/shared/events";
+import { classifyDraft as fetchClassifyDraft } from "../classify";
+import {
+  CancelPendingQuestionEvent,
+  CancelThreadEvent,
+  NewUserMessageEvent,
+  type AiThinkingEvent,
+  type ConfirmOptionSelectedEvent,
+  type ConfirmTimeoutEvent,
+  type MessageActionSelectedLocalEvent,
+  type MessageReceivedFromServerEvent,
+  type ServerConnectionEstablishedEvent,
+  type ServerConnectionLostEvent,
+  type ServerInitializedClientEvent,
+  type ServerReplayStartedEvent,
+  type ThreadEventReceivedEvent,
+} from "../local-events";
+import {
+  postLocalEvent,
+  ServerEventsConnection,
+  type ConnectionMemory,
+  type ServerEventsDeps,
+} from "../server-events";
+import type { ClassifyResult, QueuedMessage } from "./chat-data.schema";
+
+/** An event as `ServerEventsConnection` hands it out: plain data, no methods. */
+type Plain<E extends ServerEventFields> = Pick<E, keyof ServerEventFields>;
+interface ServerEventFields {
+  readonly type: string;
+  readonly id: string;
+  readonly causationId: string | null;
+  readonly timestamp: number;
+  readonly data: unknown;
+}
+
+/** Every event the SSE connection emits. */
+export type ServerEvent =
+  | Plain<ServerConnectionEstablishedEvent>
+  | Plain<ServerConnectionLostEvent>
+  | Plain<ServerReplayStartedEvent>
+  | Plain<ServerInitializedClientEvent>
+  | Plain<MessageReceivedFromServerEvent>
+  | Plain<MessageActionSelectedLocalEvent>
+  | Plain<AiThinkingEvent>
+  | Plain<ConfirmOptionSelectedEvent>
+  | Plain<ConfirmTimeoutEvent>
+  | Plain<ThreadEventReceivedEvent>;
+
+/** What `postMessage` sends: a queued user message, with optional attachments. */
+export type OutgoingMessage = Pick<
+  QueuedMessage,
+  "messageId" | "content" | "causationId" | "secret" | "intent"
+> & { readonly attachments?: ReadonlyArray<Attachment> };
+
+/** Attachment documents are cut at this many characters. */
+const MAX_DOCUMENT_CHARS = 20000;
+
+const toError = (e: unknown): Error => new Error(e instanceof Error ? e.message : String(e));
+
+export class ServerEvents extends Context.Service<
+  ServerEvents,
+  {
+    /** One SSE connection as a stream of events. Closing the stream closes it. */
+    readonly events: (
+      lastMessageId: string | null,
+    ) => Stream.Stream<ServerEvent>;
+    readonly postMessage: (message: OutgoingMessage) => Effect.Effect<void, Error>;
+    /** Dismiss the pending question on `messageId` (posted as selected: null). */
+    readonly postCancellation: (messageId: string) => Effect.Effect<void, Error>;
+    /** Ask the server to stop an agent thread (the ✕ on its card). */
+    readonly postThreadCancel: (threadId: string) => Effect.Effect<void, Error>;
+    readonly classifyDraft: (text: string) => Effect.Effect<ClassifyResult>;
+    /** The text of an attachment document, resolved against the api origin. */
+    readonly fetchDocument: (url: string) => Effect.Effect<string, Error>;
+  }
+>()("@laika/client/ServerEvents") {
+  static layer(deps: ServerEventsDeps): Layer.Layer<ServerEvents> {
+    return Layer.sync(ServerEvents, () => {
+      // Every (re)connect opens a fresh connection, so the resume point must
+      // outlive any one of them. Remember it here as well as in the platform
+      // cursor: on web that cursor is deliberately a no-op (full replay on
+      // reload), but a reconnect within one session should still resume.
+      let lastSeen: string | null = null;
+      // The same for the per-server seq cursor, and for which server the last
+      // connection used and what it delivered (a switch drops repeats).
+      const seqs = new Map<string, number>();
+      const memory: ConnectionMemory = { lastBaseUrl: null, seenIds: new Set() };
+      const live: ServerEventsDeps = {
+        get apiBaseUrl() {
+          return deps.apiBaseUrl;
+        },
+        getClientId: () => deps.getClientId(),
+        cursor: {
+          get: () => lastSeen ?? deps.cursor.get(),
+          set: (id) => {
+            lastSeen = id;
+            deps.cursor.set(id);
+          },
+        },
+        currentNode: () => deps.currentNode?.() ?? null,
+        seqCursor: {
+          get: (node) => seqs.get(node) ?? deps.seqCursor?.get(node) ?? null,
+          set: (node, seq) => {
+            seqs.set(node, seq);
+            deps.seqCursor?.set(node, seq);
+          },
+        },
+        logEvent: deps.logEvent,
+        openStream: deps.openStream,
+      };
+
+      const post = (event: Parameters<typeof postLocalEvent>[0]) =>
+        Effect.tryPromise({
+          try: () => postLocalEvent(event, live),
+          catch: toError,
+        });
+
+      return {
+        events: (lastMessageId) =>
+          Stream.callback<ServerEvent>((queue) =>
+            Effect.acquireRelease(
+              Effect.sync(() => {
+                const connection = new ServerEventsConnection(
+                  (event: ServerEvent) => Queue.offerUnsafe(queue, event),
+                  live,
+                  memory,
+                );
+                connection.connect(lastMessageId);
+                return connection;
+              }),
+              (connection) => Effect.sync(() => connection.disconnect()),
+            ),
+          ),
+
+        postMessage: (message) =>
+          post(
+            new NewUserMessageEvent(
+              {
+                messageId: message.messageId,
+                content: message.content,
+                ...(message.attachments
+                  ? { attachments: [...message.attachments] }
+                  : {}),
+                secret: message.secret,
+                intent: message.intent,
+              },
+              { causationId: message.causationId },
+            ),
+          ),
+
+        postCancellation: (messageId) =>
+          post(new CancelPendingQuestionEvent({ messageId })),
+
+        postThreadCancel: (threadId) =>
+          post(new CancelThreadEvent({ threadId })),
+
+        classifyDraft: (text) =>
+          Effect.promise(() => fetchClassifyDraft(live.apiBaseUrl, text)),
+
+        fetchDocument: (url) =>
+          Effect.tryPromise({
+            try: async () => {
+              const res = await fetch(resolveDocumentUrl(url, live.apiBaseUrl));
+              if (!res.ok) {
+                throw new Error(`HTTP ${res.status}`);
+              }
+              const text = await res.text();
+              return text.length > MAX_DOCUMENT_CHARS
+                ? `${text.slice(0, MAX_DOCUMENT_CHARS)}\n\n---\n\n_Truncated at ${MAX_DOCUMENT_CHARS.toLocaleString()} of ${text.length.toLocaleString()} characters._`
+                : text;
+            },
+            catch: toError,
+          }),
+      };
+    });
+  }
+}
+
+/** An absolute URL stays; a relative one hangs off the api's origin. */
+const resolveDocumentUrl = (url: string, apiBaseUrl: string): string => {
+  if (/^https?:\/\//.test(url)) return url;
+  if (!/^https?:\/\//.test(apiBaseUrl)) return url;
+  const origin = apiBaseUrl.replace(/\/api\/?$/, "");
+  return url.startsWith("/") ? `${origin}${url}` : `${origin}/${url}`;
+};

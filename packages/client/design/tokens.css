@@ -1,0 +1,91 @@
+/**
+ * The Laika design tokens — the single source of truth for the Gruvbox Dark
+ * palette and Paper Mono typography shared by Web and iOS clients.
+ *
+ * ── How it is consumed ───────────────────────────────────────────────────────
+ * Imported directly by the web app's stylesheet:
+ *
+ *   packages/client-web/src/index.css   @import "@laika/client/design/tokens.css";
+ *
+ * And generated into Swift for `LaikaIOS` and the macOS app by
+ * `npm run gen:swift` (`ios/LaikaIOS/Generated/DesignTokens.swift`: the
+ * `Gruvbox` palette and the bundled `PaperMono-*.ttf` face names).
+ *
+ * ── Palette ──────────────────────────────────────────────────────────────────
+ * Gruvbox dark (morhetz/gruvbox, colors/gruvbox.vim). The chrome is built from
+ * the warm grey ramp; bright_orange is an ACCENT only (send glyph, links, the
+ * single primary button) and must never carry a surface.
+ */
+
+@font-face {
+  font-family: "Paper Mono";
+  src: url("/fonts/PaperMono-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Paper Mono";
+  src: url("/fonts/PaperMono-Medium.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Paper Mono";
+  src: url("/fonts/PaperMono-SemiBold.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Paper Mono";
+  src: url("/fonts/PaperMono-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* Warm grey ramp — the chrome. */
+  --laika-background: #141617; /* darker canvas */
+  --laika-statusline: #141617; /* statusline top gradient base (100% -> 75% -> 0%) */
+  --laika-composer: rgba(80, 73, 69, 0.55); /* semi-transparent composer input glass base (#504945 @ 55%) */
+  --laika-surface: #3c3836; /* dark1 — composer card / menus / sheets */
+  --laika-bubble: #504945; /* dark2 — user bubble (raised) */
+  --laika-bubble-dim: #242627; /* dark0 — assistant bubble (recessed) */
+  --laika-line: #665c54; /* dark3 — hairline borders */
+  --laika-muted: #928374; /* gray_245 — secondary text */
+  --laika-foreground: #ebdbb2; /* light1 — body text */
+
+  /* Type. Everything is monospaced using Paper Mono (https://paper.design/mono). */
+  --laika-font-mono:
+    "Paper Mono", Menlo, Consolas, "Apple Color Emoji", monospace;
+
+  /* Accents. */
+  --laika-primary: #fe8019; /* bright_orange — accent only, never a surface */
+  --laika-positive: #b8bb26; /* bright_green */
+  --laika-negative: #fb4934; /* bright_red */
+
+  /* ── Visualizer ────────────────────────────────────────────────────────────
+     One hue per node kind in @laika/client-web's service graph, plus the colour an
+     edge/node takes while it is lit by a passing event.
+
+     Kept inside the gruvbox ramp so the graph reads as the same app as the
+     chat beside it, and chosen to stay distinguishable side by side. */
+  --laika-kind-client: #83a598; /* bright_blue */
+  --laika-kind-transport: #8ec07c; /* bright_aqua */
+  --laika-kind-store: #fabd2f; /* bright_yellow */
+  --laika-kind-bus: #d3869b; /* bright_purple */
+  --laika-kind-subscriber: #b8bb26; /* bright_green */
+  --laika-kind-projection: #689d6a; /* neutral_aqua */
+  --laika-kind-skill: #fb4934; /* bright_red */
+  --laika-kind-service: #928374; /* gray_245 */
+
+  /* Activation. Shares the accent hue — it is a stroke and a glow, never a
+     surface, so it stays within the rule above. */
+  --laika-pulse: #fe8019; /* bright_orange */
+}

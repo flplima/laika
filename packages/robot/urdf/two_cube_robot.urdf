@@ -1,0 +1,492 @@
+<?xml version="1.0"?>
+<!-- TWO CUBES: the robot as two modules and one joint. The wheel module
+     below carries everything heavy — the power bank, both steppers, the
+     ESP32-S3 controller, the IMU, the converter; the head above carries the phone and
+     the mini PC. The neck between them is one of three servos; the other
+     two drive Vector-style arms with elbows, which reach over the head. Both are drawn as
+     close to cubes as their contents allow: the wheel module is a
+     160 x 160 x 175 mm box; the head is 120 x 176 x 120 mm, as deep as it
+     is tall, and wider only because the phone lies across its face. The
+     bank is the 222 Wh "Powerkit"-style station (155 x 98 x 87 mm,
+     1.345 kg) the build will actually use, standing at the BACK of the
+     module so that, with nothing driving the wheels, the robot sits down
+     backward onto the module's rear edge. Load it in the sandbox with
+     ?model=cubes. See ../docs/07-no-legs.md. -->
+<robot name="two_cube_robot">
+
+  <material name="aluminium"><color rgba="0.72 0.74 0.76 1"/></material>
+  <material name="dark"><color rgba="0.15 0.16 0.18 1"/></material>
+  <material name="shell"><color rgba="0.29 0.31 0.34 1"/></material>
+  <material name="accent"><color rgba="0.82 0.38 0.23 1"/></material>
+
+  <!-- ground reference; base_link sits at the centre of the wheel module,
+       0.105 m up. The axle is one wheel radius (0.0625 m: 125 mm monster-
+       truck wheels) above the floor, 42.5 mm below base_link, at the
+       module's centre fore and aft (the rear ballast keeps the CoM ~5 mm
+       behind it); the module's bottom is 17.5 mm off the ground. -->
+  <link name="base_footprint"/>
+  <joint name="base_to_footprint" type="fixed">
+    <parent link="base_footprint"/>
+    <child link="base_link"/>
+    <origin xyz="0 0 0.105" rpy="0 0 0"/>
+  </joint>
+
+  <!-- ================= WHEEL MODULE ================= -->
+  <!-- A 160 x 160 x 175 mm box, 20 to 195 mm off the ground.
+       - The power bank stands upright at the BACK, its back against the rear
+         wall, its face (the round lamp) toward the front: the lamp shines
+         forward over the motors and out of a round window in the front
+         wall (a 70 mm hole, a 78 mm disc of 3 mm frosted opal acrylic glued
+         behind it), and is switched on by hand from its top. That top (the small
+         torch, the display and its buttons, the five ports) is open: the
+         module has no lid. 20 mm of wall above it hides right-angle plugs.
+         The carry strap comes off.
+       - In front of it (67 mm of depth), both steppers lie across the
+         floor, shafts out toward the side walls; each drives a stub axle
+         through its wall with a 20T -> 60T belt, 37 mm centres, a 160 mm
+         GT2 loop. The controller board lies above them, under the lamp's beam;
+         the 6 V converter and the PD trigger stand on edge against the
+         front wall below the window; the IMU is on the floor between the
+         motors; the neck servo stands at the FRONT of the open top on a
+         bracket from the front wall; the arm servos sit under the arms'
+         axis, each on a short belt. No crossbar: the front and back walls
+         keep the box square.
+       - The axle is at the module's centre, and the bank and two lead
+         blocks in the rear corners keep the centre of mass ~5 mm BEHIND it:
+         switched off (or with the steppers de-energised) the robot falls
+         backward, every time, and sits on the rear bottom edge. Balancing,
+         it carries that offset as a few degrees of forward lean — the neck
+         can take it out of the face.
+       175 mm tall is the bank (155) plus the floor and the plugs; 160 deep
+       is the bank (87) and a stepper (42) and walls; 160 wide was the bank
+       with its strap (98) plus the belts beside it — without the strap
+       (80 mm) the module could narrow to ~145. Stops: the front bottom edge is
+       80 mm ahead of the axle and the rear one 80 mm behind, 14 deg each
+       way. The controller holds the lean under the smaller.
+       Mass: panels of 3 mm smoked grey acrylic, laser-cut (0.48 kg: side walls
+       160 x 175, front, back and floor between them, the floor 1 mm up so
+       its top stays 4 mm over the walls' bottom edges), screwed together
+       through steel L brackets, the axles on flanged F625ZZ under acrylic
+       rings and in acrylic pillow blocks (sim/js/acrylic.js has the layout and
+       tools/acrylic-panels.mjs makes the cut files) — the converter, the wiring, the neck servo and the two arm servos
+       with their belts, shaft and tube; an estimate. Inertia
+       as a uniform box,
+       which the checker holds every link to. -->
+  <link name="base_link">
+    <visual>
+      <geometry><box size="0.160 0.160 0.175"/></geometry>
+      <material name="aluminium"/>
+    </visual>
+    <collision>
+      <geometry><box size="0.160 0.160 0.175"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="0 0 0"/>
+      <mass value="0.947"/>
+      <inertia ixx="4.437e-3" iyy="4.437e-3" izz="4.041e-3" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+  </link>
+
+  <!-- power bank: a 60 000 mAh / 222 Wh station like the Powerkit PD100W,
+       155 tall x 80 wide x 87 deep, 1.345 kg. The vendor's 98 mm of width
+       includes the leather carry strap and the two round buttons it hangs
+       from, one high on each side face (~20 mm across, ~9 mm proud with the
+       strap); the strap comes off, the buttons stay, and 80 mm is the body
+       estimated from the product photos — measure it.
+       standing upright on the floor against the rear wall, lamp face
+       forward. The top carries the torch, the display with its buttons
+       (front half) and 3 x USB-A + 2 x USB-C (back half). It is 36 % of the
+       robot, and where it stands decides which way the robot falls. -->
+  <link name="powerbank_link">
+    <visual><geometry><box size="0.087 0.080 0.155"/></geometry><material name="shell"/></visual>
+    <inertial><mass value="1.345"/>
+      <inertia ixx="3.410e-3" iyy="3.541e-3" izz="1.566e-3" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <joint name="powerbank_mount" type="fixed">
+    <parent link="base_link"/><child link="powerbank_link"/>
+    <origin xyz="-0.0325 0 -0.006" rpy="0 0 0"/>
+  </joint>
+
+  <!-- ballast: two stacks of steel washers (or M10 nuts on an M6 bolt) on
+       the module's floor in its rear corners, beside the bank (where
+       nothing else fits), 24 mm across and 75 mm tall, 0.265 kg each —
+       steel needs 1.45x the volume of lead, and the corners have the
+       height. They are what lets the wheels sit at the module's centre:
+       the arms and the motors are ahead of it, and without them the centre
+       of mass would be ~5 mm AHEAD of the axle — the robot would fall on
+       its face when the power goes. With them it is ~5 mm behind. -->
+  <link name="ballast_left_link">
+    <visual><geometry><cylinder radius="0.012" length="0.075"/></geometry><material name="aluminium"/></visual>
+    <inertial><mass value="0.265"/>
+      <inertia ixx="1.338e-4" iyy="1.338e-4" izz="1.908e-5" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <joint name="ballast_left_mount" type="fixed">
+    <parent link="base_link"/><child link="ballast_left_link"/>
+    <origin xyz="-0.065 0.060 -0.046" rpy="0 0 0"/>
+  </joint>
+  <link name="ballast_right_link">
+    <visual><geometry><cylinder radius="0.012" length="0.075"/></geometry><material name="aluminium"/></visual>
+    <inertial><mass value="0.265"/>
+      <inertia ixx="1.338e-4" iyy="1.338e-4" izz="1.908e-5" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <joint name="ballast_right_mount" type="fixed">
+    <parent link="base_link"/><child link="ballast_right_link"/>
+    <origin xyz="-0.065 -0.060 -0.046" rpy="0 0 0"/>
+  </joint>
+
+  <!-- the controller: one 80 x 60 mm perfboard carrying an ESP32-S3
+       DevKitC-1 N16R8 (63 x 28 mm; the balance loop, the step pulses in
+       hardware, the four servos' PWM in hardware, Wi-Fi to the mini PC),
+       two TMC2208 v1.2 stepper drivers on the 20 V bus, an MP1584 buck
+       (22 x 17 mm) making the ESP32's 5 V, and the servo headers. It replaced an Arduino UNO, a CNC Shield with two
+       A4988s, and a PCA9685. Flat on a shelf above the steppers in front of
+       the bank, turned so its long side runs across; low enough to stay
+       under the lamp's beam. -->
+  <link name="mcu_link">
+    <visual><geometry><box size="0.080 0.060 0.020"/></geometry><material name="dark"/></visual>
+    <inertial><mass value="0.045"/>
+      <inertia ixx="1.500e-5" iyy="2.550e-5" izz="3.750e-5" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <joint name="mcu_mount" type="fixed">
+    <parent link="base_link"/><child link="mcu_link"/>
+    <origin xyz="0.046 0 -0.0235" rpy="0 0 1.5708"/>
+  </joint>
+
+  <!-- IMU: an MPU-6050 on a GY-521 breakout, on standoffs on the floor
+       between the two steppers, 35 mm below the axle: in the module that
+       carries the wheels, as close to the axle as anything gets. I2C to the
+       ESP32. -->
+  <link name="imu_link">
+    <visual><geometry><box size="0.021 0.016 0.003"/></geometry><material name="accent"/></visual>
+    <inertial><mass value="0.003"/>
+      <inertia ixx="6.625e-8" iyy="1.125e-7" izz="1.7425e-7" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <joint name="imu_mount" type="fixed">
+    <parent link="base_link"/><child link="imu_link"/>
+    <origin xyz="0.035 0 -0.0775" rpy="0 0 0"/>
+  </joint>
+
+  <!-- ================= HEAD MODULE ================= -->
+  <!-- the neck: a servo on a bracket at the FRONT of the
+       wheel module's open top (the bank fills the back up to the top),
+       shaft 8 mm above the top edge,
+       42 mm ahead of centre. A bracket rises from the horn to the head's
+       floor, 34 mm above the pivot; the head sits 20 mm behind the pivot, so
+       its face is flush with the module's front and most of it is over the
+       module. Looking up (negative) its rear bottom corner, 80 mm behind the
+       pivot, swings down: 25 deg brings it within 4 mm of the top edge. Looking
+       down, the front corner is only 40 mm ahead and 30 deg is free. The
+       42 mm gap under the head is the visible neck. -->
+  <joint name="neck_tilt" type="revolute">
+    <parent link="base_link"/><child link="head_link"/>
+    <origin xyz="0.042 0 0.0955" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <!-- an MG996R: ~1.0 N.m at 6 V. The head and its contents (0.62 kg,
+         ~85 mm from the pivot) need 0.5 N.m at worst. -->
+    <limit lower="-0.44" upper="0.52" effort="1.0" velocity="6.0"/>
+    <dynamics damping="0.05" friction="0.02"/>
+  </joint>
+
+  <!-- head: a box of 3 mm smoked acrylic, laser-cut, 120 x 176 x 120 mm (x, y, z), its floor 34 mm
+       above the pivot and its centre 20 mm behind it, the mini PC flat on
+       its floor. Its face is 2 mm smoked acrylic, bent R20 into the top,
+       black-masked inside except over the phone's screen, the phone glued
+       behind it. Plastic and acrylic all round, so the mini PC's Wi-Fi is
+       not inside aluminium. Behind the face's curved lip, a lid with
+       vent slots over the mini PC; two grommeted cable exits in the back
+       wall. Shell-only mass, a uniform box about its centre. -->
+  <link name="head_link">
+    <visual>
+      <origin xyz="-0.020 0 0.094"/>
+      <geometry><box size="0.120 0.176 0.120"/></geometry>
+      <material name="dark"/>
+    </visual>
+    <collision>
+      <origin xyz="-0.020 0 0.094"/>
+      <geometry><box size="0.120 0.176 0.120"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="-0.020 0 0.094"/>
+      <mass value="0.225"/>
+      <inertia ixx="8.508e-4" iyy="5.400e-4" izz="8.508e-4" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+  </link>
+
+  <!-- mini PC stick, 100 x 50 x 20 mm, lying flat on the head's floor
+       behind the phone, long side across, its ports 13 mm in front of the
+       head's back wall — room for the plugs, whose lead leaves through a
+       grommeted hole in that wall (the second hole is spare). One cable
+       crosses the neck: USB-C power from the bank up; the mini PC talks to
+       the ESP32 over Wi-Fi. The phone plugs into the PC, so it needs no lead
+       of its own. Mass is an ESTIMATE —
+       weigh it. -->
+  <link name="mini_pc_link">
+    <visual><geometry><box size="0.050 0.100 0.020"/></geometry><material name="shell"/></visual>
+    <inertial><mass value="0.200"/>
+      <inertia ixx="1.733e-4" iyy="4.833e-5" izz="2.083e-4" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <joint name="mini_pc_mount" type="fixed">
+    <parent link="head_link"/><child link="mini_pc_link"/>
+    <origin xyz="-0.035 0 0.047" rpy="0 0 0"/>
+  </joint>
+
+  <!-- Redmi Note 9, landscape, across the head's face -->
+  <link name="phone_link">
+    <visual><geometry><box size="0.0089 0.1625 0.0771"/></geometry><material name="shell"/></visual>
+    <inertial><mass value="0.199"/>
+      <inertia ixx="5.4e-4" iyy="1.0e-4" izz="4.4e-4" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <joint name="phone_mount" type="fixed">
+    <parent link="head_link"/><child link="phone_link"/>
+    <origin xyz="0.0335 0.0035 0.094" rpy="0 0 0"/>
+  </joint>
+
+  <link name="camera_link"/>
+  <joint name="camera_mount" type="fixed">
+    <parent link="phone_link"/><child link="camera_link"/>
+    <origin xyz="0.005 0.068 0" rpy="0 0 0"/>
+  </joint>
+  <link name="camera_optical_frame"/>
+  <joint name="camera_optical_mount" type="fixed">
+    <parent link="camera_link"/><child link="camera_optical_frame"/>
+    <origin xyz="0 0 0" rpy="-1.5708 0 -1.5708"/>
+  </joint>
+
+  <!-- ================= ARMS ================= -->
+  <!-- Vector's forks, given an elbow. Two arms, one on each side OUTSIDE the
+       head (+-96 mm, on spacers off the side walls), each an upper arm and a
+       forearm of 130 mm, joined at their ends by a slim crossbar with two
+       small hooks at its centre. Straight, 260 mm, they swing over the head and put the plate on
+       the floor behind (parking); folded, the hooks sit close to the body in
+       front like Vector's; between them they can put the hooks anywhere in
+       reach, wave, and push the robot back up after a fall forward.
+       The arms are cut from 3/4" x 1/8" aluminium flat bar (19 x 3.2 mm)
+       from a hardware store. Both arm motors are in the module, both
+       DS3218MG, 20 kg.cm 180-degree metal-gear servos (~2 N.m; the
+       worst case asks 0.5) — no 270-degree servo of that size is sold
+       locally:
+       - the shoulder servo turns a 1/2" aluminium tube (12.7 x 1.6 mm)
+         through both side walls in printed bushings; a printed hub clamps
+         each upper arm to the tube's end. The tube is in two pieces, joined
+         by a printed yoke over the gap between them;
+       - the elbow servo turns the 8 mm steel shaft running inside the tube
+         (9.5 mm bore), carried at each end by a 608 in the arm's hub, with
+         a 20T GT2 pulley (8 mm bore) outboard of the tube; a 300 mm GT2 belt
+         up each upper arm drives a 20T pulley on the 8 mm elbow pin. 1:1,
+         so the elbow servo sets the forearm's angle to the ground directly
+         (each servo sits under the axis and drives its joint 1:1 through a
+         160 mm GT2 belt between 30T pulleys — aluminium on the servos'
+         horns (6.35 mm bore, so the horn's screw passes) and on the
+         shaft, printed on the tube — the elbow's on the
+         shaft in the tube's gap),
+         and both elbows move as one. (The first design had it the other way
+         round, but a 20T pulley cannot take a 12 mm bore.)
+       The crossbar is kept level by its own micro servo (an MG90S on the
+       bar, ~0.2 N.m, plenty for 38 g), commanded to minus the forearm's
+       absolute angle — it replaced four levelling belts and six pulleys.
+       Here the bar's joint is driven exactly so.
+       Angles are zeroed straight UP (a revolute joint reads back +-180 deg
+       only), positive swings forward and down; the elbow is relative to the
+       upper arm. -->
+  <joint name="lift" type="revolute">
+    <parent link="base_link"/><child link="lift_arm_link"/>
+    <origin xyz="0.022 0 0.078" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <!-- a 180-degree servo (DS3218MG, 20 kg.cm, the 180-degree version): from 83 deg behind
+         straight up to 97 deg forward — reach and pick, not the park behind
+         or the reach over the head, which needed 213 degrees. -->
+    <limit lower="-1.45" upper="1.69" effort="2.0" velocity="1.5"/>
+    <dynamics damping="0.05" friction="0.02"/>
+  </joint>
+  <!-- upper arms (3.2 mm aluminium flat bar, 130 mm between pivots), their
+       hubs, the tube, belts and the shaft, as one body; its z runs along the
+       arm -->
+  <link name="lift_arm_link">
+    <visual>
+      <origin xyz="0 0 0.065"/>
+      <geometry><box size="0.012 0.202 0.130"/></geometry>
+      <material name="aluminium"/>
+    </visual>
+    <!-- the two upper-arm bars, each its own solid. The shaft and tube run inside the module, through holes in its walls:
+         drawn, but not a collider — as one they would sit inside the
+         module's box, and the two bodies could not be made solid to each
+         other. Outside the walls only the bars and hubs are in the way. -->
+    <collision>
+      <origin xyz="0 0.101 0.065"/>
+      <geometry><box size="0.019 0.0032 0.150"/></geometry>
+    </collision>
+    <collision>
+      <origin xyz="0 -0.101 0.065"/>
+      <geometry><box size="0.019 0.0032 0.150"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="0 0 0.040"/>
+      <mass value="0.105"/>
+      <inertia ixx="5.049e-4" iyy="1.491e-4" izz="3.583e-4" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+  </link>
+  <joint name="lift_elbow" type="revolute">
+    <parent link="lift_arm_link"/><child link="lift_forearm_link"/>
+    <origin xyz="0 0 0.130" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <!-- driven from the module by the elbow servo through the tube and belts;
+         a 180-degree DS3218MG too, its horn set so the range runs from the
+         wave (-42 deg) to the fold (+129 deg) with a few degrees spare -->
+    <limit lower="-0.80" upper="2.34" effort="2.0" velocity="1.5"/>
+    <dynamics damping="0.04" friction="0.02"/>
+  </joint>
+  <!-- forearms (130 mm), the elbow's pulley, the crossbar's servo lead -->
+  <link name="lift_forearm_link">
+    <visual>
+      <origin xyz="0 0 0.065"/>
+      <geometry><box size="0.012 0.202 0.130"/></geometry>
+      <material name="aluminium"/>
+    </visual>
+    <!-- the two forearm bars: nothing runs between the elbows -->
+    <collision>
+      <origin xyz="0 0.106 0.065"/>
+      <geometry><box size="0.019 0.0032 0.148"/></geometry>
+    </collision>
+    <collision>
+      <origin xyz="0 -0.106 0.065"/>
+      <geometry><box size="0.019 0.0032 0.148"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="0 0 0.065"/>
+      <mass value="0.045"/>
+      <inertia ixx="2.164e-4" iyy="6.392e-5" izz="1.536e-4" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+  </link>
+  <joint name="lift_plate" type="revolute">
+    <parent link="lift_forearm_link"/><child link="lift_plate_link"/>
+    <origin xyz="0 0 0.130" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <!-- the MG90S: held at minus the forearm's absolute angle, plus the
+         0.58 its geometry is turned -->
+    <limit lower="-3.00" upper="3.00" effort="0.2" velocity="8.0"/>
+    <dynamics damping="0.02" friction="0.01"/>
+  </joint>
+  <!-- the crossbar: a slim printed bar, 200 x 6 x 12 mm, joining the
+       forearm ends, with two small hooks at its centre hanging 28 mm below
+       the pivot, for a cube with grooves. Its geometry is drawn turned
+       -0.58 rad in the link frame: kept level, the bar's joint then spans
+       -2.6..2.6 rad over every pose from parked (forearm pointing back-down)
+       to carrying (forearm pointing down) — the ~300 deg it turns relative
+       to the forearm would not fit in a revolute joint's +-180 deg read-back
+       otherwise. -->
+  <link name="lift_plate_link">
+    <visual>
+      <origin xyz="0.0058 0 -0.0034" rpy="0 -0.58 0"/>
+      <geometry><box size="0.006 0.210 0.012"/></geometry>
+      <material name="dark"/>
+    </visual>
+    <!-- 4 mm short of the bar at each end: the bar's ends sit in the
+         forearms, and a collider reaching into them would make the two
+         bodies overlap at the pin, so they could not be solid to each other -->
+    <collision>
+      <origin xyz="0.0058 0 -0.0034" rpy="0 -0.58 0"/>
+      <geometry><box size="0.006 0.202 0.012"/></geometry>
+    </collision>
+    <!-- the hooks: what touches the floor when it parks, and what a cube hangs on -->
+    <collision>
+      <origin xyz="0.0179 0 -0.0110" rpy="0 -0.58 0"/>
+      <geometry><box size="0.014 0.030 0.018"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="0.0058 0 -0.0034" rpy="0 -0.58 0"/>
+      <!-- the bar (25 g) and its MG90S (13 g) -->
+      <mass value="0.038"/>
+      <inertia ixx="1.401e-4" iyy="5.700e-7" izz="1.398e-4" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+  </link>
+
+  <!-- ================= DRIVE ================= -->
+  <!-- Each NEMA 17 lies across the floor in front of the bank, shaft out
+       toward its side wall; the 20T on the shaft and the 60T on a stub axle
+       through the wall sit beside the wall, a 160 mm GT2 belt on 37.7 mm
+       centres. Each motor's face bolts to a bent steel L bracket (2.5 mm),
+       its foot under the motor, so the motor stands 2.5 mm off the floor
+       and 19.5 mm in from the wall: the bracket's upright, then the 20T
+       pulley's 7 mm hub, then its teeth in line with the 60T. A stub axle
+       per side, not a through axle: the bank's corner stands where one
+       would run.
+       The motors are 17HS4401S: 40 mm, 0.29 kg, 0.42 N.m holding at
+       1.5 A. The TMC2208 v1.2 drives at most 1.2 A RMS, so they hold ~0.34
+       N.m; through the 3:1 belt, and keeping a margin for the torque a
+       stepper loses with speed, 0.77 N.m at each wheel. -->
+  <link name="motor_left_link">
+    <visual><geometry><box size="0.042 0.040 0.042"/></geometry><material name="dark"/></visual>
+    <collision><geometry><box size="0.042 0.040 0.042"/></geometry></collision>
+    <inertial><mass value="0.290"/>
+      <inertia ixx="8.1297e-5" iyy="8.5260e-5" izz="8.1297e-5" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <joint name="motor_left_mount" type="fixed">
+    <parent link="base_link"/><child link="motor_left_link"/>
+    <origin xyz="0.0334 0.0365 -0.060" rpy="0 0 0"/>
+  </joint>
+  <!-- the wheels: a set of four 1/10 monster-truck wheels, 125 mm across,
+       67 mm wide, nylon rims, 12 mm hex hub. The axle turns, so each
+       wheel is driven through an aluminium 12 mm hex adapter (5 mm bore,
+       a set screw on the axle's flat) and held by an M5 nylock on the
+       axle's end, threaded with a die. Mass ESTIMATED (~0.13 kg each with
+       the foam insert); weigh one. Two spares. -->
+  <link name="wheel_left_link">
+    <visual>
+      <origin rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.0625" length="0.067"/></geometry>
+      <material name="dark"/>
+    </visual>
+    <collision>
+      <origin rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.0625" length="0.067"/></geometry>
+    </collision>
+    <inertial><mass value="0.130"/>
+      <inertia ixx="1.7560e-4" iyy="2.5391e-4" izz="1.7560e-4" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <joint name="wheel_left" type="continuous">
+    <parent link="base_link"/><child link="wheel_left_link"/>
+    <origin xyz="0 0.118 -0.0425" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit effort="0.77" velocity="20"/>
+    <dynamics damping="0.02" friction="0.01"/>
+  </joint>
+
+  <link name="motor_right_link">
+    <visual><geometry><box size="0.042 0.040 0.042"/></geometry><material name="dark"/></visual>
+    <collision><geometry><box size="0.042 0.040 0.042"/></geometry></collision>
+    <inertial><mass value="0.290"/>
+      <inertia ixx="8.1297e-5" iyy="8.5260e-5" izz="8.1297e-5" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <joint name="motor_right_mount" type="fixed">
+    <parent link="base_link"/><child link="motor_right_link"/>
+    <origin xyz="0.0334 -0.0365 -0.060" rpy="0 0 0"/>
+  </joint>
+  <link name="wheel_right_link">
+    <visual>
+      <origin rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.0625" length="0.067"/></geometry>
+      <material name="dark"/>
+    </visual>
+    <collision>
+      <origin rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.0625" length="0.067"/></geometry>
+    </collision>
+    <inertial><mass value="0.130"/>
+      <inertia ixx="1.7560e-4" iyy="2.5391e-4" izz="1.7560e-4" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <joint name="wheel_right" type="continuous">
+    <parent link="base_link"/><child link="wheel_right_link"/>
+    <origin xyz="0 -0.118 -0.0425" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit effort="0.77" velocity="20"/>
+    <dynamics damping="0.02" friction="0.01"/>
+  </joint>
+
+  <gazebo reference="wheel_left_link">
+    <mu1>1.2</mu1><mu2>1.0</mu2>
+  </gazebo>
+  <gazebo reference="wheel_right_link">
+    <mu1>1.2</mu1><mu2>1.0</mu2>
+  </gazebo>
+
+</robot>

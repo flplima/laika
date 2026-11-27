@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>Laika</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.1.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSRequiresIPhoneOS</key>
+	<true/>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER).refresh</string>
+	</array>
+	<!-- The servers (an ordered host[:port] list) and the optional auth
+	     domain, from Laika.xcconfig (see LaikaConfig.swift). LaikaAPIHost is
+	     the old single LAIKA_API_HOST, honoured while an old local xcconfig
+	     still sets it. Debug builds can override the server with the
+	     LAIKA_API_BASE scheme env var. -->
+	<key>LaikaAPIHosts</key>
+	<string>$(LAIKA_API_HOSTS)</string>
+	<key>LaikaAPIHost</key>
+	<string>$(LAIKA_API_HOST)</string>
+	<key>LaikaAuthDomain</key>
+	<string>$(LAIKA_AUTH_DOMAIN)</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<!-- Dev only: allow http:// to the local dev server. Tighten for release. -->
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+	</dict>
+	<key>UILaunchStoryboardName</key>
+	<string></string>
+	<key>UIRequiredDeviceCapabilities</key>
+	<array>
+		<string>armv7</string>
+	</array>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+	</array>
+	<key>UIUserInterfaceStyle</key>
+	<string>Dark</string>
+	<key>UIAppFonts</key>
+	<array>
+		<string>PaperMono-Regular.ttf</string>
+		<string>PaperMono-Medium.ttf</string>
+		<string>PaperMono-SemiBold.ttf</string>
+		<string>PaperMono-Bold.ttf</string>
+	</array>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+		<key>UISceneConfigurations</key>
+		<dict>
+			<key>UIWindowSceneSessionRoleApplication</key>
+			<array>
+				<dict>
+					<key>UISceneConfigurationName</key>
+					<string>Default Configuration</string>
+					<key>UISceneDelegateClassName</key>
+					<string>$(PRODUCT_MODULE_NAME).SceneDelegate</string>
+				</dict>
+			</array>
+		</dict>
+	</dict>
+	<key>UIApplicationShortcutItems</key>
+	<array>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER).copylastrunlogs</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Copy last run logs</string>
+			<key>UIApplicationShortcutItemSubtitle</key>
+			<string>Copy session logs to clipboard</string>
+			<key>UIApplicationShortcutItemIconType</key>
+			<string>UIApplicationShortcutIconTypeCompose</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER).copyalllogs</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Copy all logs</string>
+			<key>UIApplicationShortcutItemSubtitle</key>
+			<string>Copy up to 5000 lines of history</string>
+			<key>UIApplicationShortcutItemIconType</key>
+			<string>UIApplicationShortcutIconTypeTaskCompleted</string>
+		</dict>
+	</array>
+</dict>
+</plist>

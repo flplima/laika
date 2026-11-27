@@ -1,0 +1,29 @@
+// The app's identity and server, for the iPhone and Watch apps (XcodeGen
+// applies this file to every configuration; bin/macos-app reads it too).
+//
+// Don't edit these defaults for your own build: put your values in
+// Laika.local.xcconfig next to this file (gitignored, a symlink works), which
+// overrides any line here. Note that `//` starts a comment in an xcconfig,
+// which is why a server is a host and not a URL.
+
+// Bundle id of the iPhone app. The Watch app is <this>.watchkitapp, the
+// macOS app <this>.macos. Your server's APNS_TOPIC must match it.
+LAIKA_BUNDLE_ID = com.example.laika
+
+// Your Apple Developer Team ID (Membership page). Empty: Simulator builds
+// only, until you pick a team in Xcode.
+LAIKA_TEAM_ID =
+
+// The servers, as an ordered, comma-separated list of host[:port] (at most
+// three; priority first). The apps use the highest-priority one that
+// answers: https://<host>/api, or http:// for localhost and 127.0.0.1. The
+// default is a local server (`cd packages/server && npm run start:dev`).
+// The old single LAIKA_API_HOST still works, and wins, while set.
+LAIKA_API_HOSTS = localhost:3000
+
+// Optional. Sign requests to this domain (and its subdomains) with the
+// device's SSH key, for an auth proxy that accepts SSH signatures in this
+// namespace (see LaikaIOS/Signer.swift). Empty: nothing is signed.
+LAIKA_AUTH_DOMAIN =
+
+#include? "Laika.local.xcconfig"

@@ -1,0 +1,189 @@
+/**
+ * The types ./app.machine.ts is checked against: `Events` has the exact events
+ * the statechart handles and `Context` has the exact keys its `contextKeys`
+ * declares.
+ *
+ * The context is the chat's state: every field of `ChatModel`
+ * (../services/chat-data.schema.ts, the same fields the view's `Model` has)
+ * except `connection`, which is the machine's state value.
+ * `./app.selectors.ts` turns a snapshot back into a `ChatModel`.
+ *
+ * Every view `Message` has one event here, with the Message's fields as its
+ * `data` (see `MESSAGE_EVENT_TYPES` in ./app.selectors.ts).
+ */
+
+import type {
+  ChatMessage,
+  ChatModel,
+  ClassifyResult,
+  IntentCandidate,
+} from "../services/chat-data.schema";
+
+export type {
+  ChatMessage,
+  ChatModel,
+  QueuedMessage,
+} from "../services/chat-data.schema";
+
+export type Context = Omit<ChatModel, "connection">;
+
+/**
+ * One machine event: a serializable `type` and `data`. Events that come from
+ * the server stream also carry the wire event's `id` and `causationId`.
+ */
+export interface AppEventOf<T extends string, D = Record<string, never>> {
+  readonly type: T;
+  readonly data: D;
+  readonly id?: string;
+  readonly causationId?: string | null;
+}
+
+/** Every event the machine accepts from outside, keyed by its `type`. */
+export interface Events {
+  // Local database
+  MESSAGES_LOADED: AppEventOf<
+    "MESSAGES_LOADED",
+    {
+      readonly messages: ReadonlyArray<ChatMessage>;
+      readonly maxMessageId: string | null;
+    }
+  >;
+  MESSAGES_LOAD_FAILED: AppEventOf<
+    "MESSAGES_LOAD_FAILED",
+    { readonly error: string }
+  >;
+  MESSAGE_SAVED_ON_DATABASE: AppEventOf<
+    "MESSAGE_SAVED_ON_DATABASE",
+    { readonly message: ChatMessage }
+  >;
+  OLDER_MESSAGES_REQUESTED: AppEventOf<"OLDER_MESSAGES_REQUESTED">;
+  OLDER_MESSAGES_LOADED: AppEventOf<
+    "OLDER_MESSAGES_LOADED",
+    { readonly messages: ReadonlyArray<ChatMessage> }
+  >;
+  RESET_DATABASE: AppEventOf<"RESET_DATABASE">;
+  DATABASE_RESET_COMPLETED: AppEventOf<"DATABASE_RESET_COMPLETED">;
+
+  // Connection
+  SERVER_CONNECTION_ESTABLISHED: AppEventOf<"SERVER_CONNECTION_ESTABLISHED">;
+  SERVER_CONNECTION_LOST: AppEventOf<
+    "SERVER_CONNECTION_LOST",
+    { readonly reason: string }
+  >;
+  /**
+   * The server directory changed its choice (`ServerDirectory.watch`):
+   * `moved` means another server, so the stream reconnects to it.
+   */
+  SERVER_CHANGED: AppEventOf<
+    "SERVER_CHANGED",
+    {
+      readonly baseUrl: string;
+      readonly node: string | null;
+      readonly multiple: boolean;
+      readonly moved: boolean;
+    }
+  >;
+  /** The app came back to the foreground (iPhone: ChatViewController). */
+  APP_FOREGROUNDED: AppEventOf<"APP_FOREGROUNDED">;
+  ERROR_OCCURRED: AppEventOf<"ERROR_OCCURRED", { readonly error: string }>;
+
+  // Server protocol
+  SERVER_REPLAY_STARTED: AppEventOf<
+    "SERVER_REPLAY_STARTED",
+    { readonly total: number }
+  >;
+  SERVER_INITIALIZED_CLIENT: AppEventOf<
+    "SERVER_INITIALIZED_CLIENT",
+    { readonly serverTimestamp: number }
+  >;
+  MESSAGE_RECEIVED_FROM_SERVER: AppEventOf<
+    "MESSAGE_RECEIVED_FROM_SERVER",
+    { readonly message: ChatMessage; readonly causationId: string }
+  >;
+  AI_THINKING: AppEventOf<"AI_THINKING", { readonly thinking: string | null }>;
+  THREAD_EVENT_RECEIVED: AppEventOf<
+    "THREAD_EVENT_RECEIVED",
+    {
+      readonly eventId: string;
+      readonly eventType: string;
+      readonly timestamp: number;
+      readonly data: unknown;
+    }
+  >;
+  CONFIRM_OPTION_SELECTED: AppEventOf<
+    "CONFIRM_OPTION_SELECTED",
+    { readonly confirmId: string; readonly selectedOption: string }
+  >;
+  CONFIRM_TIMEOUT: AppEventOf<
+    "CONFIRM_TIMEOUT",
+    { readonly confirmId: string }
+  >;
+  MESSAGE_ACTION_SELECTED: AppEventOf<
+    "MESSAGE_ACTION_SELECTED",
+    { readonly messageId: string; readonly selected: string | null }
+  >;
+
+  // Posts the server acknowledged
+  MESSAGE_POSTED: AppEventOf<"MESSAGE_POSTED", { readonly messageId: string }>;
+  CANCELLATION_POSTED: AppEventOf<
+    "CANCELLATION_POSTED",
+    { readonly messageId: string }
+  >;
+  THREAD_CANCEL_POSTED: AppEventOf<
+    "THREAD_CANCEL_POSTED",
+    { readonly threadId: string }
+  >;
+
+  // Composer and UI
+  DRAFT_CHANGED: AppEventOf<"DRAFT_CHANGED", { readonly value: string }>;
+  DRAFT_CLASSIFIED: AppEventOf<
+    "DRAFT_CLASSIFIED",
+    { readonly result: ClassifyResult }
+  >;
+  INTENT_CANDIDATE_SELECTED: AppEventOf<
+    "INTENT_CANDIDATE_SELECTED",
+    { readonly candidate: IntentCandidate }
+  >;
+  INTENT_RAIL_TOGGLED: AppEventOf<"INTENT_RAIL_TOGGLED">;
+  DRAFT_SUBMITTED: AppEventOf<"DRAFT_SUBMITTED">;
+  QUESTION_OPTION_TAPPED: AppEventOf<
+    "QUESTION_OPTION_TAPPED",
+    { readonly messageId: string; readonly option: string }
+  >;
+  /** The options bar's "×": answer the question with nothing. */
+  CANCEL_PENDING_QUESTION: AppEventOf<
+    "CANCEL_PENDING_QUESTION",
+    { readonly messageId: string }
+  >;
+  /** The ✕ on a thread card. */
+  CANCEL_THREAD: AppEventOf<"CANCEL_THREAD", { readonly threadId: string }>;
+  THREAD_CARD_TOGGLED: AppEventOf<
+    "THREAD_CARD_TOGGLED",
+    { readonly threadId: string }
+  >;
+  THREAD_STACK_TOGGLED: AppEventOf<"THREAD_STACK_TOGGLED">;
+  ATTACHMENT_SHEET_OPENED: AppEventOf<
+    "ATTACHMENT_SHEET_OPENED",
+    { readonly url: string; readonly title: string }
+  >;
+  ATTACHMENT_SHEET_CLOSED: AppEventOf<"ATTACHMENT_SHEET_CLOSED">;
+  ATTACHMENT_FETCHED: AppEventOf<
+    "ATTACHMENT_FETCHED",
+    { readonly url: string; readonly content: string }
+  >;
+  ATTACHMENT_FETCH_FAILED: AppEventOf<
+    "ATTACHMENT_FETCH_FAILED",
+    { readonly url: string; readonly error: string }
+  >;
+}
+
+/**
+ * The machine's own timers (delayed sends in ./app.machine.ts): the old MVU runtime's
+ * `TimedOutServerConnect` and `TickedReconnect`, and the classify debounce.
+ */
+export interface InternalEvents {
+  CONNECT_TIMEOUT: AppEventOf<"CONNECT_TIMEOUT">;
+  RECONNECT: AppEventOf<"RECONNECT">;
+  /** Typing paused for `CLASSIFY_DEBOUNCE_MS`: classify the draft. */
+  DRAFT_PAUSED: AppEventOf<"DRAFT_PAUSED">;
+}

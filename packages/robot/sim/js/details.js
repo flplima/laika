@@ -1,0 +1,1238 @@
+// The two cubes (urdf/two_cube_robot.urdf) as parts, not boxes. Every piece
+// here is built from the numbers in the URDF and in docs/03-hardware.md — plate sizes, servo bodies, the
+// NEMA 17, pulleys and belt, the boards, the bank, the phone — placed in the
+// link frames the URDF defines, so the parts ride the physics bodies exactly
+// as the primitives did. Cables are the exception: they span links, so they
+// are rebuilt every frame in world space from anchor points on the parts.
+//
+// Nothing is loaded: no meshes, no textures. A servo is a box with a horn, a
+// stepper a chamfered block with a boss and a shaft, a board a slab with its
+// headers. That is enough to read the assembly, and it stays honest about
+// what is and is not known about the build.
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { quatFromRPY } from './urdf.js';
+import { moduleLayout, WALL, FLOOR_TOP, PILLOW_LAYERS, PLACES, ANGLE, BEARING, NEMA_L } from './acrylic.js';
+import { boardTexture, perfTexture, chipTexture, shieldTexture, socketTexture, faceMaterials } from './textures.js';
+
+const std = (o) => new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0.1, ...o });
+export const MATS = {
+  // Cases: the opacity control works on these — see RobotView.setCaseOpacity.
+  plate: std({ color: 0xb9bec4, roughness: 0.38, metalness: 0.75, side: THREE.DoubleSide }),
+  lid: std({ color: 0x1e2024, roughness: 0.55, metalness: 0.05, side: THREE.DoubleSide }),    // black PETG
+  // The wheel module's shell: 3 mm smoked grey acrylic ("fumê"), the inside
+  // seen dimly through it, and its edges, which catch the light.
+  clear: std({ color: 0x3b4047, roughness: 0.06, metalness: 0.1, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide }),
+  clearEdge: new THREE.LineBasicMaterial({ color: 0x8a939e, transparent: true, opacity: 0.6 }),
+  holder: std({ color: 0x2b2e33, roughness: 0.7, metalness: 0.05, side: THREE.DoubleSide }),
+  // The face: 2 mm smoked acrylic (~20 % transmission), glossy, and the
+  // matt black mask painted on its inside everywhere but over the screen.
+  acrylic: new THREE.MeshPhysicalMaterial({ color: 0x07080a, roughness: 0.06, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.04,
+    transparent: true, opacity: 0.86, side: THREE.DoubleSide, depthWrite: false }),
+  mask: std({ color: 0x050506, roughness: 0.95, side: THREE.DoubleSide }),
+  // Parts.
+  servo: std({ color: 0x1a1c20, roughness: 0.55 }),
+  horn: std({ color: 0xc9cdd2, roughness: 0.35, metalness: 0.8 }),
+  bracket: std({ color: 0x9ea4ab, roughness: 0.4, metalness: 0.7 }),
+  blackSteel: std({ color: 0x2a2c30, roughness: 0.45, metalness: 0.6 }),        // the NEMA brackets, powder-coated
+  zinc: std({ color: 0xc8b97a, roughness: 0.35, metalness: 0.8 }),               // the L brackets, bichromated
+  stepper: std({ color: 0x24262b, roughness: 0.6 }),
+  steel: std({ color: 0xd6d9dd, roughness: 0.25, metalness: 0.9 }),
+  pulley: std({ color: 0xb7bcc3, roughness: 0.4, metalness: 0.8 }),
+  belt: std({ color: 0x111214, roughness: 0.9 }),
+  tyre: std({ color: 0x17181b, roughness: 0.95 }),
+  rim: std({ color: 0x3a3d43, roughness: 0.5, metalness: 0.4 }),
+  hub: std({ color: 0xb04a2e, roughness: 0.45, metalness: 0.6 }),
+  pcbGreen: std({ color: 0x1b6b3e, roughness: 0.6 }),
+  pcbBlue: std({ color: 0x1d4f8c, roughness: 0.6 }),
+  pcbRed: std({ color: 0x8c2222, roughness: 0.6 }),
+  chip: std({ color: 0x151618, roughness: 0.5 }),
+  pins: std({ color: 0xd8b84a, roughness: 0.4, metalness: 0.8 }),
+  header: std({ color: 0x0f0f10, roughness: 0.7 }),
+  port: std({ color: 0x9aa0a6, roughness: 0.4, metalness: 0.8 }),
+  heatsink: std({ color: 0x3f6fb5, roughness: 0.5, metalness: 0.6 }),
+  // Connectors: a plug's metal shell, its moulded body, a pin's gold, the
+  // cream nylon of a JST and the black of a servo plug.
+  shell: std({ color: 0xc9cdd2, roughness: 0.28, metalness: 0.9 }),
+  overmold: std({ color: 0x141517, roughness: 0.6 }),
+  gold: std({ color: 0xd4b15a, roughness: 0.3, metalness: 0.9 }),
+  nylon: std({ color: 0xece5d2, roughness: 0.65 }),
+  pinHole: std({ color: 0x050505, roughness: 0.9 }),
+  aluminium: std({ color: 0xb7bcc2, roughness: 0.35, metalness: 0.85 }),
+  bank: std({ color: 0x33363c, roughness: 0.6, metalness: 0.2 }),
+  pc: std({ color: 0x2a2c30, roughness: 0.55, metalness: 0.3 }),
+  phone: std({ color: 0x1e2024, roughness: 0.4, metalness: 0.5 }),
+  screen: new THREE.MeshStandardMaterial({ color: 0x0c1a2a, emissive: 0x2f7fd8, emissiveIntensity: 0.55, roughness: 0.2 }),
+  lens: std({ color: 0x0a0a0c, roughness: 0.2, metalness: 0.3 }),
+  led: new THREE.MeshStandardMaterial({ color: 0xfff4d6, emissive: 0xffe9b0, emissiveIntensity: 0.9, roughness: 0.3 }),
+  cableRed: std({ color: 0xc8322b, roughness: 0.7 }),
+  cableBlack: std({ color: 0x1a1a1d, roughness: 0.7 }),
+  cableYellow: std({ color: 0xd9b23a, roughness: 0.7 }),
+  cableWhite: std({ color: 0xe6e6e0, roughness: 0.7 }),
+  cableBlue: std({ color: 0x2f62b8, roughness: 0.7 }),
+  cableGreen: std({ color: 0x2f9a4c, roughness: 0.7 }),
+  cableBrown: std({ color: 0x6b3f22, roughness: 0.7 }),
+  cableOrange: std({ color: 0xe0782a, roughness: 0.7 }),
+  cap: std({ color: 0x23356b, roughness: 0.5, metalness: 0.2 }),
+  capTop: std({ color: 0xc7ccd2, roughness: 0.3, metalness: 0.8 }),
+  rocker: std({ color: 0xb8231d, roughness: 0.5 }),
+  fuse: new THREE.MeshStandardMaterial({ color: 0xe8e2c8, roughness: 0.2, transparent: true, opacity: 0.6 }),
+  grommet: std({ color: 0x111113, roughness: 0.9 }),
+  // The bank's lamp and its beam through the smoked front: what the lamp
+  // switch (setLamp) turns on and off.
+  lamp: new THREE.MeshStandardMaterial({ color: 0xe9e4d6, emissive: 0xffe9b0, emissiveIntensity: 0, roughness: 0.3 }),
+  beam: new THREE.MeshBasicMaterial({ color: 0xffe9b0, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }),
+};
+
+// The lamp switch. In the build it is the bank's own button, by hand; here it
+// lights the lamp and the beam, and the spotlight the module
+// carries (see cubeModule).
+const lampLights = [];
+export function setLamp(on) {
+  MATS.lamp.emissiveIntensity = on ? 1.6 : 0;
+  MATS.beam.opacity = on ? 0.10 : 0;
+  for (const l of lampLights) l.visible = on;
+}
+MATS.acrylic.userData.baseOpacity = 0.86;
+MATS.clear.userData.baseOpacity = 0.5;
+export const CASE_MATS = [MATS.plate, MATS.clear, MATS.holder, MATS.acrylic, MATS.mask];
+
+// What the phone shows: two light eyes on black. The same picture is drawn on
+// the phone's screen and, as the light that gets through, on the face.
+let eyesTexture = null;
+function eyes() {
+  if (eyesTexture) return eyesTexture;
+  const cv = document.createElement('canvas');
+  cv.width = 512; cv.height = 240;
+  const x = cv.getContext('2d');
+  x.fillStyle = '#000'; x.fillRect(0, 0, cv.width, cv.height);
+  x.shadowColor = '#9fe3ff'; x.shadowBlur = 28; x.fillStyle = '#d8f4ff';
+  for (const cx of [170, 342]) { x.beginPath(); x.roundRect(cx - 42, 62, 84, 116, 36); x.fill(); }
+  eyesTexture = new THREE.CanvasTexture(cv);
+  eyesTexture.colorSpace = THREE.SRGBColorSpace;
+  return eyesTexture;
+}
+// A rounded rectangle as a THREE.Shape, centred, with per-corner radii
+// [bottom-left, bottom-right, top-right, top-left].
+function roundRect(w, h, [bl, br, tr, tl], shape = new THREE.Shape()) {
+  shape.moveTo(-w / 2 + bl, -h / 2);
+  shape.lineTo(w / 2 - br, -h / 2); if (br) shape.quadraticCurveTo(w / 2, -h / 2, w / 2, -h / 2 + br);
+  shape.lineTo(w / 2, h / 2 - tr); if (tr) shape.quadraticCurveTo(w / 2, h / 2, w / 2 - tr, h / 2);
+  shape.lineTo(-w / 2 + tl, h / 2); if (tl) shape.quadraticCurveTo(-w / 2, h / 2, -w / 2, h / 2 - tl);
+  shape.lineTo(-w / 2, -h / 2 + bl); if (bl) shape.quadraticCurveTo(-w / 2, -h / 2, -w / 2 + bl, -h / 2);
+  return shape;
+}
+
+// --------------------------------------------------------------- helpers
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const AX = { x: new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), -Math.PI / 2), y: new THREE.Quaternion(), z: new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), Math.PI / 2) };
+
+// The build step a mesh belongs to (see build.js): each builder starts with
+// its link's name and switches with part() where one link holds several
+// steps' worth of parts — the wheel module above all. Within a part, item()
+// names the physical thing (the ESP32, the TMC2208s): what the step's parts
+// list shows, one line each, and lights when hovered. Untagged, a mesh's
+// item is its part.
+let PART = null, ITEM = null;
+const part = (id) => { PART = id; ITEM = null; };
+const item = (id) => { ITEM = id; };
+// Links that are one item in two places.
+const LINK_ITEMS = {
+  motor_left_link: 'steppers', motor_right_link: 'steppers', wheel_left_link: 'wheels', wheel_right_link: 'wheels',
+  ballast_left_link: 'ballast', ballast_right_link: 'ballast', lift_arm_link: 'upper-arms', lift_forearm_link: 'forearms',
+  lift_plate_link: 'crossbar', imu_link: 'mpu6050', mcu_link: 'perfboard',
+};
+
+function add(parent, geo, mat, pos, quat) {
+  const m = new THREE.Mesh(geo, mat);
+  m.userData.part = PART;
+  m.userData.item = ITEM;
+  m.castShadow = true; m.receiveShadow = true;
+  if (pos) m.position.copy(pos);
+  if (quat) m.quaternion.copy(quat);
+  parent.add(m);
+  return m;
+}
+const box = (parent, size, mat, pos, quat) => add(parent, new THREE.BoxGeometry(...size), mat, pos, quat);
+const rbox = (parent, size, r, mat, pos, quat) => add(parent, new RoundedBoxGeometry(size[0], size[1], size[2], 3, r), mat, pos, quat);
+// A cylinder along a link axis.
+const cyl = (parent, r, len, axis, mat, pos, seg = 32, r2 = r) => add(parent, new THREE.CylinderGeometry(r2, r, len, seg), mat, pos, AX[axis]);
+const ring = (parent, r, tube, axis, mat, pos) => add(parent, new THREE.TorusGeometry(r, tube, 8, 32), mat, pos, axis === 'y' ? AX.z : axis === 'x' ? AX.x.clone().multiply(AX.z) : new THREE.Quaternion());
+
+// A transform group for a part drawn in a rotated sub-frame (the leg plates).
+function frame(parent, pos, rpy) {
+  const g = new THREE.Group();
+  g.position.copy(pos);
+  g.quaternion.copy(quatFromRPY(rpy));
+  parent.add(g);
+  return g;
+}
+
+// A standard-size servo (DS3235 / MG996R class): 40 x 20 x 40.5 mm body, ears, a 25T horn disc on the
+// output. Drawn with the output shaft along the local +y of `g`.
+function servo(g, pos, { shaftDir = 1, horn = true } = {}) {
+  const s = new THREE.Group(); s.position.copy(pos); g.add(s);
+  rbox(s, [0.040, 0.020, 0.0405], 0.0015, MATS.servo);
+  box(s, [0.054, 0.003, 0.010], MATS.servo, V(0, 0, 0.012));            // mounting ears
+  const y = shaftDir * 0.010;
+  cyl(s, 0.0065, 0.004, 'y', MATS.servo, V(0.010, y + shaftDir * 0.002, 0.012));   // output boss
+  cyl(s, 0.003, 0.006, 'y', MATS.steel, V(0.010, y + shaftDir * 0.006, 0.012));    // spline
+  if (horn) cyl(s, 0.012, 0.0025, 'y', MATS.horn, V(0.010, y + shaftDir * 0.0095, 0.012));
+  return s;
+}
+
+// NEMA 17: 42 x 42 x 40 mm, chamfered, round boss and 5 mm shaft along +y
+// (the URDF's motor_*_link is axis-aligned with the shin, shaft toward the
+// pulley plane between the plates).
+function stepper(g, shaftDir = 1) {
+  rbox(g, [0.042, 0.040, 0.042], 0.004, MATS.stepper);
+  const y = shaftDir * 0.020;
+  cyl(g, 0.011, 0.002, 'y', MATS.steel, V(0, y + shaftDir * 0.001, 0));
+  cyl(g, 0.0025, 0.018, 'y', MATS.steel, V(0, y + shaftDir * 0.009, 0));           // the shaft, cut from 24 to 18 mm to clear the wall
+  for (const [x, z] of [[-0.0155, -0.0155], [0.0155, -0.0155], [-0.0155, 0.0155], [0.0155, 0.0155]]) {
+    cyl(g, 0.0017, 0.002, 'y', MATS.chip, V(x, y + shaftDir * 0.0005, z), 12);
+  }
+  box(g, [0.014, 0.006, 0.010], MATS.cableWhite, V(0, -shaftDir * 0.021, 0.012));    // connector, turned to the top: the IMU is below it
+}
+
+// A GT2 belt between two pulleys lying in a plane of constant y: a flat loop
+// around the two circles, extruded 6 mm and centred on y. Returns the mesh.
+function belt(g, c1, r1, c2, r2, y, width = 0.006) {
+  const d = Math.hypot(c2.x - c1.x, c2.z - c1.z);
+  const ang = Math.atan2(c2.z - c1.z, c2.x - c1.x);
+  const off = Math.asin((r2 - r1) / d);
+  const pts = [];
+  const arc = (c, r, a0, a1, n) => { for (let i = 0; i <= n; i++) { const a = a0 + (a1 - a0) * i / n; pts.push(new THREE.Vector2(c.x + r * Math.cos(a), c.z + r * Math.sin(a))); } };
+  // tangent points: the belt leaves pulley 1 at ang + π/2 + off and arrives on pulley 2 at the same angle.
+  const t1 = ang + Math.PI / 2 + off, t2 = ang - Math.PI / 2 - off;
+  arc(c1, r1 + 0.0016, t1, t2 + 2 * Math.PI, 18);
+  arc(c2, r2 + 0.0016, t2, t1, 18);
+  const outer = new THREE.Shape(pts);
+  const inner = [];
+  const arcIn = (c, r, a0, a1, n) => { for (let i = 0; i <= n; i++) { const a = a0 + (a1 - a0) * i / n; inner.push(new THREE.Vector2(c.x + r * Math.cos(a), c.z + r * Math.sin(a))); } };
+  arcIn(c1, r1 + 0.0004, t1, t2 + 2 * Math.PI, 18);
+  arcIn(c2, r2 + 0.0004, t2, t1, 18);
+  outer.holes.push(new THREE.Path(inner));
+  const geo = new THREE.ExtrudeGeometry(outer, { depth: width, bevelEnabled: false });
+  // The shape lives in (x, z) drawn as (x, y); rotate so its y becomes link z and its extrusion runs along link y.
+  const m = add(g, geo, MATS.belt, V(0, y + width / 2, 0), new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), Math.PI / 2));
+  m.scale.set(1, 1, 1);
+  return m;
+}
+
+// A pulley with flanges, axis y.
+function pulley(g, pos, r, w) {
+  cyl(g, r, w, 'y', MATS.pulley, pos);
+  cyl(g, r + 0.0015, 0.0008, 'y', MATS.pulley, V(pos.x, pos.y - w / 2, pos.z));
+  cyl(g, r + 0.0015, 0.0008, 'y', MATS.pulley, V(pos.x, pos.y + w / 2, pos.z));
+}
+
+// A board: its top textured (traces, pads, vias, silkscreen, label — or a
+// perfboard's grid), its edges the FR4. Headers are real strips of pins;
+// chips carry their marking: [x, y, w, d, label].
+function pcb(g, size, mat, pos, { headers = [], chips = [], usb = null, label = '', perf = false, headerEdge = 'none' } = {}) {
+  const color = mat.color.getHex();
+  const map = perf ? perfTexture(color, size) : boardTexture(color, size, label, { headerEdge });
+  box(g, [size[0], size[1], 0.0016], faceMaterials(mat, map), pos);
+  for (const [x, y, n, along] of headers) header(g, V(pos.x + x, pos.y + y, pos.z + 0.0008), n, along);
+  for (const [x, y, w, d, text = ''] of chips) chip(g, [w, d, 0.0015], V(pos.x + x, pos.y + y, pos.z + 0.0016), text);
+  if (usb) box(g, [0.012, 0.016, 0.011], MATS.port, V(pos.x + usb[0], pos.y + usb[1], pos.z + 0.0063));
+}
+
+// A chip: black epoxy, its part number on top.
+function chip(g, size, pos, label = '', face = 'z') {
+  return box(g, size, label ? faceMaterials(MATS.chip, chipTexture(label, size.filter((_, i) => i !== { x: 0, y: 1, z: 2 }[face])), face) : MATS.chip, pos);
+}
+
+// A strip of n pin headers along x or y, standing on z: the black plastic
+// base and a gold pin through each.
+function header(g, pos, n, along = 'x', { pin = 0.006 } = {}) {
+  const len = n * 0.00254, ax = along === 'x';
+  box(g, ax ? [len, 0.0025, 0.0025] : [0.0025, len, 0.0025], MATS.header, V(pos.x, pos.y, pos.z + 0.00125));
+  for (let i = 0; i < n; i++) {
+    const o = (i - (n - 1) / 2) * 0.00254;
+    box(g, [0.00064, 0.00064, pin], MATS.gold, V(pos.x + (ax ? o : 0), pos.y + (ax ? 0 : o), pos.z + 0.0025 + pin / 2 - 0.0005));
+  }
+}
+
+// A board that plugs in: a female header of n pins soldered to the board
+// below (top at pos.z + 8.5 mm, a square entry per pin), and on it the
+// plugged board's own male strip, its 2.5 mm plastic spacer. The plugged
+// board's underside sits at pos.z + SOCKET_H + SPACER.
+const SOCKET_H = 0.0085, SPACER = 0.0025;
+function socket(g, pos, n, along = 'x') {
+  const len = n * 0.00254, ax = along === 'x';
+  const size = ax ? [len, 0.0025, SOCKET_H] : [0.0025, len, SOCKET_H];
+  const map = ax ? socketTexture(n) : socketTexture(n).clone();   // a turned copy: the cached one is shared
+  if (!ax) { map.center.set(0.5, 0.5); map.rotation = Math.PI / 2; }
+  box(g, size, faceMaterials(MATS.header, map, 'z', { roughness: 0.7 }), V(pos.x, pos.y, pos.z + SOCKET_H / 2));
+  box(g, ax ? [len, 0.0025, SPACER] : [0.0025, len, SPACER], MATS.header, V(pos.x, pos.y, pos.z + SOCKET_H + SPACER / 2));
+}
+
+// A screw terminal block of n ways along y, the wire entries facing -x:
+// its body, a slotted screw on top and an opening for each way.
+function terminal(g, pos, n, mat = MATS.cableBlue) {
+  const len = n * 0.005;
+  box(g, [0.007, len, 0.010], mat, pos);
+  for (let i = 0; i < n; i++) {
+    const y = pos.y + (i - (n - 1) / 2) * 0.005;
+    cyl(g, 0.0015, 0.0008, 'z', MATS.steel, V(pos.x, y, pos.z + 0.0052), 12);
+    box(g, [0.0024, 0.0004, 0.0003], MATS.pinHole, V(pos.x, y, pos.z + 0.0057));
+    box(g, [0.0006, 0.0028, 0.0028], MATS.pinHole, V(pos.x - 0.0035, y, pos.z - 0.001));
+  }
+}
+
+// A finned heatsink: a base and fins along y.
+function finnedHeatsink(g, size, pos, mat = MATS.heatsink, fins = 5) {
+  const [w, d, h] = size, base = 0.0012, ft = Math.min(0.0009, w / (fins * 2.2));
+  box(g, [w, d, base], mat, V(pos.x, pos.y, pos.z - h / 2 + base / 2));
+  for (let i = 0; i < fins; i++) box(g, [ft, d, h - base], mat, V(pos.x - w / 2 + ft / 2 + i * (w - ft) / (fins - 1), pos.y, pos.z + base / 2));
+}
+
+// ------------------------------------------------------------ the parts
+// Each builder fills a group expressed in that link's frame
+// (urdf/two_cube_robot.urdf).
+const PARTS = {
+  base_link: cubeModule,
+  powerbank_link(g, link) {
+    // A Powerkit-style station standing up: the round lamp on the face, the
+    // top split into the torch, display and buttons (front) and the ports
+    // (back). Ports in the bank's frame — the cables plug into the same spots.
+    const s = link.visuals[0].geometry.size, top = s[2] / 2;
+    rbox(g, s, 0.008, MATS.bank);
+    cyl(g, 0.022, 0.002, 'x', MATS.lamp, V(s[0] / 2 + 0.001, 0, s[2] * 0.15), 40);      // the lamp
+    cyl(g, 0.024, 0.0015, 'x', MATS.steel, V(s[0] / 2 + 0.0003, 0, s[2] * 0.15), 40);
+    box(g, [0.034, s[1] - 0.008, 0.0015], MATS.chip, V(s[0] / 2 - 0.022, 0, top + 0.0005));   // the front panel
+    cyl(g, 0.008, 0.002, 'z', MATS.lens, V(0.024, 0.024, top + 0.001), 24);             // torch
+    box(g, [0.020, 0.026, 0.001], MATS.screen, V(0.022, -0.006, top + 0.0015));         // display
+    for (const y of [-0.024, -0.033]) cyl(g, 0.0035, 0.002, 'z', MATS.port, V(0.022, y, top + 0.001), 16);   // buttons
+    // The round buttons the leather strap hangs from, high on each side face:
+    // the strap comes off for the robot, these stay.
+    for (const sy of [1, -1]) {
+      cyl(g, 0.011, 0.005, 'y', MATS.chip, V(0, sy * (s[1] / 2 + 0.0025), top - 0.036), 32);
+      cyl(g, 0.007, 0.0015, 'y', MATS.port, V(0, sy * (s[1] / 2 + 0.0052), top - 0.036), 24);
+    }
+    for (const y of BANK_PORTS.usbA) box(g, [0.006, 0.013, 0.002], MATS.port, V(BANK_PORTS.x, y, top + 0.0005));
+    for (const y of BANK_PORTS.usbC) box(g, [0.004, 0.009, 0.002], MATS.port, V(BANK_PORTS.x, y, top + 0.0005));
+  },
+  mcu_link(g) {
+    // One 80 x 60 mm perfboard: the ESP32-S3 DevKitC-1 (63 x 28 mm) on its
+    // headers, two TMC2208 v1.2 (15 x 20 mm) under heatsinks, an MP1584
+    // (22 x 17 mm) making the ESP32's 5 V from the 20 V bus, the 20 V and
+    // 6 V screw terminals, the IMU's header, and the four servos' 3-pin
+    // headers (neck, shoulder, elbow, crossbar).
+    pcb(g, [0.080, 0.060], MATS.pcbGreen, V(0, 0, PERF_TOP - 0.0008), { perf: true });    // perfboard
+    // The DevKitC and both drivers plug in: female headers soldered to the
+    // perfboard, each board's male pins in them, so a dead one swaps out.
+    const seated = PERF_TOP + SOCKET_H + SPACER + 0.0008;                                  // a plugged board's centre
+    item('esp32');
+    {
+      // the DevKitC: its black board on two rows of 22 pins; the WROOM module
+      // across it, antenna end flush with the board's end and the rest under
+      // a shield can; two USB-Cs at the other end; BOOT and RESET; the regulator
+      const bp = V(-0.004, -0.014, seated);
+      for (const sy of [-1, 1]) socket(g, V(bp.x, bp.y + sy * 0.01273, PERF_TOP), 22, 'x');
+      pcb(g, [0.063, 0.028], MATS.pcbBlack ??= std({ color: 0x1a1c20, roughness: 0.6 }), bp, { label: 'ESP32-S3-DevKitC-1', headerEdge: 'topbottom' });
+      const mx = bp.x + 0.0315 - 0.01275;                                                  // the module's centre
+      box(g, [0.0255, 0.018, 0.0008], faceMaterials(MATS.pcbBlack, boardTexture(0x1c2a4a, [0.0255, 0.018], '')), V(mx, bp.y, bp.z + 0.0012));
+      box(g, [0.0175, 0.0172, 0.0024], faceMaterials(MATS.aluminium, shieldTexture('ESP32-S3-WROOM-1\nN16R8\nESPRESSIF', [0.0175, 0.0172])), V(mx - 0.004, bp.y, bp.z + 0.0028));
+      for (const y of [-0.006, 0.006]) box(g, [0.007, 0.009, 0.0032], MATS.shell, V(bp.x - 0.0295, bp.y + y, bp.z + 0.0024));   // its two USB-Cs
+      for (const y of [-0.008, 0.008]) { box(g, [0.004, 0.003, 0.0014], MATS.chip, V(bp.x - 0.020, bp.y + y, bp.z + 0.0015)); cyl(g, 0.0008, 0.0006, 'z', MATS.steel, V(bp.x - 0.020, bp.y + y, bp.z + 0.0025), 10); }
+      chip(g, [0.004, 0.0035, 0.0012], V(bp.x - 0.012, bp.y + 0.004, bp.z + 0.0014), 'AMS\n1117');
+    }
+    item('tmc2208');
+    for (const x of DRIVERS) {
+      // a StepStick: two rows of 8 pins down its long sides, the heatsink on
+      // the thermal pad over the chip, the current-setting trimpot
+      for (const sx of [-1, 1]) socket(g, V(x + sx * 0.00635, 0.017, PERF_TOP), 8, 'y');
+      pcb(g, [0.0152, 0.0203], MATS.pcbPurple ??= std({ color: 0x4b2a7a, roughness: 0.6 }), V(x, 0.017, seated), { label: 'TMC2208', headerEdge: 'leftright' });
+      finnedHeatsink(g, [0.009, 0.009, 0.006], V(x, 0.0155, seated + 0.0008 + 0.003));
+      box(g, [0.003, 0.003, 0.0015], MATS.nylon, V(x + 0.002, 0.0245, seated + 0.0016));       // trimpot
+      box(g, [0.0018, 0.0004, 0.0002], MATS.pinHole, V(x + 0.002, 0.0245, seated + 0.0024));
+      header(g, V(x, 0.029, PERF_TOP), 4, 'x');                                             // motor header
+    }
+    item('mp1584');
+    pcb(g, [0.022, 0.017], MATS.pcbBlue, V(0.022, 0.018, -0.007), { chips: [[0.004, -0.003, 0.004, 0.003, 'MP1584']], label: 'MINI-360' });
+    box(g, [0.006, 0.006, 0.003], MATS.chip, V(0.017, 0.022, -0.0047));                    // its inductor
+    item('terminals');
+    terminal(g, V(-0.036, 0.017, PERF_TOP + 0.005), 2);                                     // 20 V
+    terminal(g, V(0.036, 0.004, PERF_TOP + 0.005), 2);                                      // 6 V
+    item('headers');
+    for (const y of SERVO_HEADERS) header(g, V(0.035, y, PERF_TOP), 3, 'x');
+    header(g, V(-0.038, IMU_HEADER_Y, PERF_TOP), 4, 'y');                                    // IMU (3.3 V, GND, SDA, SCL)
+  },
+  imu_link(g, link) {
+    const s = link.visuals[0].geometry.size;
+    pcb(g, [s[0], s[1]], MATS.pcbBlue, V(0, 0, 0), { chips: [[0.002, 0, 0.004, 0.004, 'MPU\n6050']], headers: [[-0.008, 0, 8, 'y']], label: 'GY-521' });
+    item('imu-standoffs');
+    for (const [x, y] of [[0.008, 0.006], [0.008, -0.006], [-0.008, 0.006], [-0.008, -0.006]]) cyl(g, 0.0015, 0.010, 'z', MATS.steel, V(x, y, -0.006), 8);   // standoffs
+  },
+  mini_pc_link(g, link) {
+    // Flat on the head's floor, ports on its back end: USB-C power, two
+    // USB-A, HDMI. A vent grille on top, under the head's slots.
+    const s = link.visuals[0].geometry.size;
+    rbox(g, s, 0.003, MATS.pc);
+    const x = -s[0] / 2 - 0.0005;
+    box(g, [0.002, 0.009, 0.0035], MATS.port, V(x, PC_PORTS.usbC, 0));
+    for (const y of PC_PORTS.usbA) box(g, [0.002, 0.013, 0.006], MATS.port, V(x, y, 0));
+    box(g, [0.002, 0.015, 0.006], MATS.port, V(x, -0.040, 0));                          // HDMI
+    for (let i = 0; i < 6; i++) box(g, [0.002, 0.060, 0.0006], MATS.chip, V(-0.015 + i * 0.006, 0, s[2] / 2 + 0.0002));
+  },
+  head_link: cubeHead,
+  phone_link(g, link, m) {
+    const s = link.visuals[0].geometry.size;
+    rbox(g, s, 0.004, MATS.phone);
+    box(g, [0.0004, s[1] * 0.93, s[2] * 0.9], MATS.chip, V(s[0] / 2 + 0.0001, 0, 0));
+    // The active area, 150 x 69 mm, showing the eyes.
+    const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.150, 0.069), new THREE.MeshBasicMaterial({ map: eyes() }));
+    scr.position.set(s[0] / 2 + 0.0004, 0, 0); scr.quaternion.copy(FACING_X); g.add(scr);
+    const cam = m.joints.camera_mount.origin.xyz;
+    cyl(g, 0.003, 0.001, 'x', MATS.lens, V(s[0] / 2 + 0.0003, cam[1], cam[2] + 0.012), 16);
+    box(g, [0.0035, 0.002, 0.009], MATS.port, V(0, -s[1] / 2 - 0.0005, 0));             // USB-C, on its short side
+  },
+  lift_arm_link(g, link, m) {
+    // Upper arms outside the head, cut from 3/4" x 1/8" aluminium flat bar
+    // (19 x 3.2 mm), each held to the end of the 1/2" tube by a printed hub
+    // that straddles the elbow's pulley: the 8 mm shaft runs on inside the
+    // tube, on a 608 in the hub, out to its 20T pulley, and the hub's two
+    // straps leave the belt's path free along the arm. Drawn in the arm's
+    // frame (z along the arm): pulleys are round, so the belt looks the same
+    // at any angle. Inside the module the tube is in two pieces, joined by a
+    // printed yoke where the elbow servo's horn grips the shaft.
+    const L = m.joints.lift_elbow.origin.xyz[2], y = LIFT_GEO.armY;
+    for (const sy of [1, -1]) {
+      rbox(g, [0.019, 0.0032, L + 0.020], 0.0016, MATS.bracket, V(0, sy * y, L / 2));
+      part('arm-drive'); item('arm-hubs');
+      cyl(g, 0.014, 0.005, 'y', MATS.lid, V(0, sy * (y - 0.0135), 0), 24);              // the hub, round the tube
+      for (const x of [-0.0115, 0.0115]) box(g, [0.004, 0.011, 0.012], MATS.lid, V(x, sy * (y - 0.0055), 0));   // its straps to the bar
+      item('tube');
+      cyl(g, 0.00635, y - LIFT_GEO.wall - 0.016, 'y', MATS.rim, V(0, sy * (LIFT_GEO.wall + 0.0035 + (y - LIFT_GEO.wall - 0.016) / 2), 0), 16);   // the 1/2" tube
+      part('lift_arm_link'); item('arm-pulleys');
+      const yb = sy * (y - 0.007);
+      pulley(g, V(0, yb, 0), 0.0064, 0.005);
+      item('belts-300');
+      belt(g, { x: 0, z: 0 }, 0.0064, { x: 0, z: L }, 0.0064, yb, 0.005);
+      item('elbow-pins');
+      cyl(g, 0.0045, 0.0165, 'y', MATS.steel, V(0, sy * (y - 0.00125), L), 12);
+      item('upper-arms');        // elbow pin: through the pulley, the bar and the forearm, clear of the head
+    }
+    part('arm-drive'); item('shaft-8');
+    cyl(g, 0.004, 2 * y - 0.010, 'y', MATS.steel, V(0, 0, 0), 16);                     // the 8 mm shaft (the elbow's)
+    // Inside the module: the tube's two pieces, the shoulder's pulley on one,
+    // the elbow's on the shaft in the gap between them, and the yoke that
+    // joins the pieces arching over the gap on the arms' side — so it sweeps
+    // the upper half, never through the belts that run down to the servos.
+    const W = LIFT_GEO.wall, D = ARM_DRIVE, gap = D.gap, yr = D.r + 0.0065;
+    item('tube');
+    for (const [a, b] of [[-W, gap[0]], [gap[1], W]]) cyl(g, 0.00635, b - a, 'y', MATS.rim, V(0, (a + b) / 2, 0), 16);
+    item('drive-pulleys');
+    pulley(g, V(0, D.shoulderY, 0), D.r, 0.008);
+    pulley(g, V(0, D.elbowY, 0), D.r, 0.008);
+    item('yoke');
+    box(g, [0.006, gap[1] - gap[0] + 0.012, 0.006], MATS.lid, V(0, (gap[0] + gap[1]) / 2, yr));
+    for (const yy of gap) box(g, [0.006, 0.006, yr - 0.006], MATS.lid, V(0, yy + (yy === gap[0] ? -0.003 : 0.003), (yr + 0.006) / 2));
+  },
+  lift_forearm_link(g, link, m) {
+    // Forearms on the elbow pins, outside the upper arms, flat bar like them;
+    // the elbow's driven pulley at the pin. At the far end of the left one,
+    // the MG90S that keeps the crossbar level.
+    const L = m.joints.lift_plate.origin.xyz[2], y = LIFT_GEO.armY + 0.005;
+    for (const sy of [1, -1]) {
+      rbox(g, [0.019, 0.0032, L + 0.018], 0.0016, MATS.bracket, V(0, sy * y, L / 2));
+      cyl(g, 0.008, 0.005, 'y', MATS.steel, V(0, sy * (y + 0.003), 0), 16);            // elbow boss
+      item('forearm-pulleys');
+      pulley(g, V(0, sy * (y - 0.012), 0), 0.0064, 0.005);                             // driven by the belt
+      item('plate-pins');
+      cyl(g, 0.004, 0.012, 'y', MATS.steel, V(0, sy * (y + 0.004), L), 12);           // pin to the bar
+      item('forearms');
+    }
+    // outboard of the forearm and clear of the bar's end, so it neither meets
+    // the head's side nor the bar
+    item('mg90s');
+    rbox(g, [0.023, 0.0122, 0.029], 0.0015, MATS.servo, V(0, y + 0.0077, L - 0.032));   // MG90S
+    box(g, [0.032, 0.0122, 0.0025], MATS.servo, V(0, y + 0.0077, L - 0.028));           // its ears
+  },
+  lift_plate_link(g, link) {
+    // The crossbar between the forearm ends, and two small hooks at its centre
+    // that drop and turn up at the tips. Drawn level, in a frame turned back by
+    // the geometry's turn (see the URDF).
+    const v = link.visuals[0], s = v.geometry.size;
+    g = frame(g, V(0, 0, 0), v.origin.rpy);
+    rbox(g, s, 0.002, MATS.holder, V(0.003, 0, -0.006));
+    for (const sy of [1, -1]) {
+      cyl(g, 0.0045, 0.008, 'y', MATS.steel, V(0, sy * (LIFT_GEO.armY + 0.005), 0), 12);   // pin through the forearm
+      box(g, [0.008, 0.008, 0.012], MATS.holder, V(0, sy * (s[1] / 2 - 0.004), -0.002));    // end boss
+      const hy = sy * LIFT_GEO.hookY;
+      box(g, [0.004, 0.006, 0.018], MATS.holder, V(0.004, hy, -0.019));                    // drop
+      box(g, [0.012, 0.006, 0.004], MATS.holder, V(0.009, hy, -0.026));                    // foot
+      box(g, [0.003, 0.006, 0.006], MATS.holder, V(0.0145, hy, -0.023));                   // tip, turned up
+    }
+  },
+  ballast_left_link: ballast,
+  ballast_right_link: ballast,
+  motor_left_link(g) { stepper(g, 1); },
+  motor_right_link(g) { stepper(g, -1); },
+  wheel_left_link(g, link) { wheel(g, link, 1); },
+  wheel_right_link(g, link) { wheel(g, link, -1); },
+};
+
+// Where the connectors are, shared by the parts that draw them and the
+// cables that plug into them.
+const BANK_PORTS = { x: -0.024, usbA: [-0.030, -0.014, 0.002], usbC: [0.018, 0.030] };   // bank frame, on its top
+const PC_PORTS = { usbC: 0.032, usbA: [0.014, -0.004] };                                 // mini PC frame, on its back end
+const DRIVERS = [-0.020, 0.000];                                                         // TMC2208 x on the controller board (X, Y)
+const SERVO_HEADERS = [-0.026, -0.020, -0.014, -0.008];                                  // y of the neck, shoulder, elbow, crossbar headers
+const IMU_HEADER_Y = 0.004;                                                               // its 4 pins, along y at x -0.038, clear of the USB-Cs
+const PERF_TOP = -0.0082;                                                                 // the perfboard's top face, in mcu_link
+// A housing pushed onto a header's pins: its top, where the wires leave it
+// (2.5 mm header plastic, then the 14 mm housing).
+const PLUG_TOP = PERF_TOP + 0.0025 + 0.014;
+// Plugged onto upright pins: the housing stands along +z, as wide as the pin row.
+const ON_PINS = (kind, across) => ({ kind, dir: [0, 0, 1], across });
+
+// In the wheel module's frame: the boards and parts that are not links.
+const MOD = {
+  pd: [-0.065, -0.072, 0.028],       // PD trigger, flat against the right wall behind the bank's side, its USB-C facing up
+  fuse: [-0.020, -0.070, 0.062],     // inline fuse holder on the 20 V line, clear of the rocker's body
+  rocker: PLACES.rocker,             // the main switch, through the right wall
+  buck: PLACES.buck,                 // the XL4016 (20 V -> 6 V for the servos), on edge against the front wall under the shelf
+  capsV: [[0.026, -0.053], [0.042, -0.053]],   // 2 x 2200 uF on the 20 V bus, by the controller's 20 V terminal
+  capsS: [[0.026, 0.053], [0.042, 0.053]],     // 2 x 2200 uF on the servo rail, by its 6 V terminal
+  shelfZ: PLACES.shelfZ,
+};
+
+// The lift: arm length between pivots, the arms' lateral offset (outside the
+// head, on spacers off the side walls), the walls' outer face, the hooks' spacing.
+const LIFT_GEO = { length: 0.250, armY: 0.101, wall: 0.080, hookY: 0.012 };
+// The arms' drive: each servo sits 50 mm below the shoulder axis and turns
+// it 1:1 through a 160 mm closed GT2 belt between two 30T pulleys — on the
+// servo, an aluminium one (6.35 mm bore, so the horn's screw passes through
+// it) screwed to an aluminium 25T disc horn; the shoulder's printed and
+// clamped on the tube (none is sold with a 12.7 mm bore), the elbow's
+// aluminium on the 8 mm shaft in the gap between the tube's two pieces. Gears 1:1 would have to be 40 mm across
+// to reach a servo below the tube and would meet the bank, 12 mm behind the
+// axis; a 30T pulley (21 mm over its flanges) clears it by 1 mm. y of each
+// pulley pair; the gap; the pulleys' pitch radius; the centre distance.
+// The servos sit 8 mm ahead of the axis (the belts run slightly slanted), so
+// their ears clear the bank's face and its lamp.
+const ARM_DRIVE = { shoulderY: 0.034, elbowY: 0.062, gap: [0.052, 0.072], r: 0.0095, drop: 0.050, ahead: 0.008 };
+
+// The face (head frame): bend radius, corner radius, where the acrylic's top
+// ends and the vents begin, and the window in the mask — the Redmi Note 9's
+// active area.
+const FACE = { bend: 0.020, corner: 0.016, topBack: -0.014, window: [0.150, 0.069] };
+// The head's two cable exits in its back wall, (y, z) in the head frame:
+// power from the bank in; the other spare (a USB lead to flash the ESP32).
+const HEAD_EXITS = [[0.040, 0.050], [-0.020, 0.050]];
+// A flat shape (x, y) turned to face +x: its x along the link's y, its y up.
+const FACING_X = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(V(0, 1, 0), V(0, 0, 1), V(1, 0, 0)));
+
+// The wheel module: a 160 x 160 x 175 mm box of smoked acrylic panels (the
+// side walls carry the stub axles), no lid: the top is open, the neck servo
+// stands at the front on a bracket. The bank stands at the back, its lamp
+// shining through the front; the steppers lie on the floor in front of it, the
+// controller board on a shelf above them, the buck and the 20 V capacitors
+// beside them, the PD trigger, fuse and main switch by the right wall, the
+// arm servos under the arms' axis, each on a short belt.
+function cubeModule(g, link, m) {
+  const [X, Y, Z] = link.visuals[0].geometry.size, t = 0.003;
+  const bank = m.joints.powerbank_mount.origin.xyz, B = m.links.powerbank_link.visuals[0].geometry.size;
+  const b0 = bank[0] - B[0] / 2, b1 = bank[0] + B[0] / 2;        // the bank's back and face
+  // The shell: laser-cut panels of 3 mm smoked grey acrylic (acrylic.js has the
+  // layout, and the cut files come from it). Side walls full size; front,
+  // back and floor between them. Steel L brackets at the corners, a screw
+  // head outside at every hole; the rocker sits in its cut-out in the right
+  // wall. No window: the bank's lamp shines through the smoked front.
+  const w = WALL, xi = X / 2 - w, yi = Y / 2 - w, zf = -Z / 2 + FLOOR_TOP;
+  const L = moduleLayout({
+    X, Y, Z, bank, B, axle: m.joints.wheel_left.origin.xyz, lift: m.joints.lift?.origin.xyz ?? [0.022, 0, 0.078],
+    neck: m.joints.neck_tilt.origin.xyz, motor: m.joints.motor_left_mount.origin.xyz, imu: m.joints.imu_mount.origin.xyz,
+    ballast: ['ballast_left_mount', 'ballast_right_mount'].map((j) => m.joints[j].origin.xyz.slice(0, 2)),
+    rocker: MOD.rocker, buck: MOD.buck, shelfZ: MOD.shelfZ,
+  });
+  part('module-box'); item('acrylic-panels');
+  const panel = (size, pos) => {
+    const mesh = box(g, size, MATS.clear, pos);
+    mesh.castShadow = false;
+    mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), MATS.clearEdge));
+    return mesh;
+  };
+  for (const sy of [1, -1]) panel([X, w, Z], V(0, sy * (Y / 2 - w / 2), 0));
+  for (const sx of [1, -1]) panel([w, Y - 2 * w, Z], V(sx * (X / 2 - w / 2), 0, 0));
+  panel([X - 2 * w, Y - 2 * w, w], V(0, 0, zf - w / 2));          // 1 mm up between the walls
+  // Screw heads (and the ballast's bolt heads) outside each panel.
+  item('m3-screws');
+  const faceOut = { left: [0, 1, 0], right: [0, -1, 0], front: [1, 0, 0], back: [-1, 0, 0], floor: [0, 0, -1] };
+  for (const [name, list] of Object.entries(L.holes)) {
+    const [nx, ny, nz] = faceOut[name], axis = nx ? 'x' : ny ? 'y' : 'z';
+    for (const h of list) {
+      if (h.kind === 'sleeve' || h.kind === 'flange') continue;     // under the sleeves' flanges
+      const r = h.kind === 'bolt' ? 0.005 : 0.0028, d = 0.0008;
+      cyl(g, r, 0.0016, axis, MATS.steel, V(h.p[0] + nx * d, h.p[1] + ny * d, h.p[2] + nz * d), h.kind === 'bolt' ? 6 : 12);
+    }
+  }
+  // The brackets: steel L brackets from a furniture kit, two 20 mm legs.
+  item('l-brackets');
+  for (const b of L.brackets) {
+    const [x, y, z] = b.at, { leg: a, width: wd, t: th } = ANGLE;
+    if (b.kind === 'corner') {
+      box(g, [a, th, wd], MATS.zinc, V(x - b.sx * a / 2, y - b.sy * th / 2, z));
+      box(g, [th, a, wd], MATS.zinc, V(x - b.sx * th / 2, y - b.sy * a / 2, z));
+    } else if (b.kind === 'floorSide') {
+      box(g, [wd, a, th], MATS.zinc, V(x, y - b.sy * a / 2, z + th / 2));
+      box(g, [wd, th, a], MATS.zinc, V(x, y - b.sy * th / 2, z + a / 2));
+    } else {
+      box(g, [a, wd, th], MATS.zinc, V(x - a / 2, y, z + th / 2));
+      box(g, [th, wd, a], MATS.zinc, V(x - th / 2, y, z + a / 2));
+    }
+  }
+  const neck = m.joints.neck_tilt.origin.xyz, servoX = neck[0] + 0.012;
+  // The bank's lamp shines through the smoked front: the light it throws
+  // ahead, for the scene, a spotlight at its height.
+  const lz = bank[2] + B[2] * 0.15;
+  {
+    const spot = new THREE.SpotLight(0xffe9c4, 6, 3.5, 0.6, 0.6, 1.6);
+    spot.position.set(X / 2 + 0.002, 0, lz);
+    spot.target.position.set(X / 2 + 1, 0, lz - 0.15);
+    spot.visible = false; g.add(spot, spot.target); lampLights.push(spot);
+  }
+  part('bank-cradle');
+  // The bank's cradle: a printed hook from each side wall onto the round
+  // button its strap used to hang from, and one angle bracket at its foot,
+  // between the motors. Nothing crosses its top, where its ports and display are.
+  const bankTop = bank[2] + B[2] / 2;
+  item('bank-hooks');
+  for (const sy of [1, -1]) {
+    box(g, [0.012, yi - B[1] / 2 - 0.006, 0.010], MATS.lid, V(bank[0], sy * (yi + B[1] / 2 + 0.006) / 2, bankTop - 0.036 + 0.012));
+    box(g, [0.012, 0.004, 0.012], MATS.lid, V(bank[0], sy * (B[1] / 2 + 0.008), bankTop - 0.036 + 0.004));
+  }
+  item('bank-foot');
+  box(g, [0.004, 0.030, 0.020], MATS.lid, V(b1 + 0.002, 0, zf + 0.010));          // its upright, against the bank's face
+  box(g, [0.012, 0.030, 0.003], MATS.lid, V(b1 + 0.008, 0, zf + 0.0015));         // and its foot, screwed to the floor
+  // The shelf over the motors, with standoffs.
+  part('shelf');
+  // It stops short of the belt planes (the 60T pulleys reach up past it),
+  // stands on three standoffs between the motors and in front of the left
+  // one, and its front edge rests on a rail on the front wall, over the XL4016.
+  // Its back edge stops 6.5 mm short of the bank's face: the stepper and IMU
+  // leads drop through that gap from the board above.
+  const shelfX0 = b1 + 0.0065, shelfX1 = xi;
+  // 3 mm smoked acrylic, laser-cut with the head.
+  item('shelf-plate');
+  panel([shelfX1 - shelfX0, 0.128, t], V((shelfX0 + shelfX1) / 2, 0, MOD.shelfZ));
+  const sTop = MOD.shelfZ - t / 2, sBot = zf;                         // the shelf's underside, the floor's top
+  item('shelf-standoffs');
+  for (const [x, y] of [[0.054, 0.010], [0.054, -0.010], [0.062, 0.035]]) cyl(g, 0.0025, sTop - sBot, 'z', MATS.steel, V(x, y, (sTop + sBot) / 2), 8);
+  item('shelf-rail');
+  panel([0.004, 0.060, 0.004], V(xi - 0.002, 0.038, MOD.shelfZ - t / 2 - 0.002));
+  // Drive: stub axles, bearings, pulleys, belts, motor brackets. Each axle
+  // runs in two flanged F625ZZ — one through the wall under an acrylic ring,
+  // one in an acrylic pillow block on the floor beside the bank — with the
+  // 60T between them, against the wall. The axle runs on through the wall
+  // and the wheel to an M5 nylock on its threaded end.
+  const axle = m.joints.wheel_left.origin.xyz, motor = m.joints.motor_left_mount.origin.xyz;
+  for (const sy of [1, -1]) {
+    const yb = sy * (Y / 2 - (BEARING.w - BEARING.ft) - 0.001 - 0.0045);   // the belt plane: the 60T 1 mm off the wall bearing's inner end
+    part('axles');
+    const pb = L.pillows.find((q) => q.sy === sy), y0 = pb.at[1] - sy * 0.006, y1 = sy * (axle[1] + WHEEL_HUB.nut + 0.004);
+    item('stub-axles');
+    cyl(g, 0.0025, Math.abs(y1 - y0), 'y', MATS.steel, V(axle[0], (y0 + y1) / 2, axle[2]));                 // stub axle
+    item('pillow-blocks');
+    for (let k = 0; k < PILLOW_LAYERS; k++) panel([pb.size[0], pb.size[1] / PILLOW_LAYERS, pb.top - zf], V(pb.at[0], pb.at[1] + (k + 0.5 - PILLOW_LAYERS / 2) * pb.size[1] / PILLOW_LAYERS, (pb.top + zf) / 2));
+    item('f625zz');
+    const pf = pb.at[1] + sy * pb.size[1] / 2;                                                           // its outer face, toward the pulley
+    ring(g, BEARING.od / 2, BEARING.w / 2, 'y', MATS.steel, V(axle[0], pf - sy * BEARING.w / 2, axle[2]));
+    ring(g, BEARING.flange / 2, BEARING.ft / 2, 'y', MATS.steel, V(axle[0], pf + sy * BEARING.ft / 2, axle[2]));
+    item('60t');
+    pulley(g, V(axle[0], yb, axle[2]), 0.0191, 0.009);                                     // 60T
+    part('motor-mounts'); item('20t');
+    pulley(g, V(motor[0], yb, motor[2]), 0.0064, 0.009);                                   // 20T
+    const hub0 = sy * (motor[1] + 0.020 + NEMA_L.t), hub1 = yb - sy * 0.0045;              // its hub, from the bracket to the teeth
+    cyl(g, 0.0063, Math.abs(hub1 - hub0), 'y', MATS.pulley, V(motor[0], (hub0 + hub1) / 2, motor[2]), 24);
+    item('belts-160');
+    belt(g, { x: motor[0], z: motor[2] }, 0.0064, { x: axle[0], z: axle[2] }, 0.0191, yb);
+    // The motor's face bolts to a bent steel L bracket: the upright between
+    // the motor and its pulley (a hole for the boss and the shaft, four M3),
+    // the foot under the motor, screwed to the floor through its slots so
+    // the motor slides fore and aft to tension the belt.
+    item('motor-brackets');
+    const N = NEMA_L, mf = sy * (motor[1] + 0.020);                 // the motor's face
+    {
+      const up = new THREE.Shape();
+      up.moveTo(-N.width / 2, 0); up.lineTo(N.width / 2, 0); up.lineTo(N.width / 2, N.up); up.lineTo(-N.width / 2, N.up); up.lineTo(-N.width / 2, 0);
+      up.holes.push(new THREE.Path().absarc(0, motor[2] - zf, 0.0115, 0, Math.PI * 2, true));
+      const geo = new THREE.ExtrudeGeometry(up, { depth: N.t, bevelEnabled: false, curveSegments: 24 });
+      add(g, geo, MATS.blackSteel, V(motor[0], sy > 0 ? mf + N.t : mf, zf), new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), Math.PI / 2));
+    }
+    box(g, [N.width, N.foot, N.t], MATS.blackSteel, V(motor[0], mf - sy * N.foot / 2, zf + N.t / 2));
+    for (const dx of [-0.0155, 0.0155]) for (const dz of [-0.0155, 0.0155]) {
+      cyl(g, 0.0028, 0.0016, 'y', MATS.steel, V(motor[0] + dx, mf + sy * (N.t + 0.0008), motor[2] + dz), 12);   // its four M3
+    }
+  }
+  // Power: PD trigger, fuse, rocker switch.
+  part('power-switch');
+  {
+    // Standing flat against the right wall, parts facing in: its USB-C on
+    // the top edge, open upward to the cable from the bank's top; the screw
+    // terminal for the 20 V out at the bottom.
+    const [px, py, pz] = MOD.pd;
+    item('pd-trigger');
+    box(g, [0.020, 0.0016, 0.030], faceMaterials(MATS.pcbBlue, boardTexture(MATS.pcbBlue.color.getHex(), [0.020, 0.030], 'ZY12PDN'), 'y'), V(px, py, pz));
+    chip(g, [0.006, 0.0015, 0.006], V(px, py + 0.0015, pz), 'CH224K', 'y');
+    box(g, [0.009, 0.0035, 0.007], MATS.shell, V(px, py + 0.0026, pz + 0.0155));           // its USB-C input
+    box(g, [0.010, 0.008, 0.008], MATS.cableBlue, V(px, py + 0.0048, pz - 0.011));         // screw terminal out
+    item('fuse');
+    cyl(g, 0.0045, 0.030, 'x', MATS.fuse, V(...MOD.fuse), 16);
+    cyl(g, 0.0025, 0.020, 'x', MATS.steel, V(...MOD.fuse), 12);                             // the 5 A fuse inside
+    item('rocker');
+    box(g, [0.021, 0.006, 0.015], MATS.chip, V(MOD.rocker[0], MOD.rocker[1] - 0.001, MOD.rocker[2]));
+    box(g, [0.017, 0.004, 0.011], MATS.rocker, V(MOD.rocker[0], MOD.rocker[1] - 0.004, MOD.rocker[2]),
+      new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), 0.15));
+    box(g, [0.018, 0.014, 0.013], MATS.chip, V(MOD.rocker[0], MOD.rocker[1] + 0.009, MOD.rocker[2]));   // its body inside
+  }
+  // Bulk capacitors: two on the 20 V bus at the controller, two on the servo rail.
+  part('caps');
+  for (const [x, y, it] of [...MOD.capsV.map((c) => [...c, 'caps-20v']), ...MOD.capsS.map((c) => [...c, 'caps-6v'])]) {
+    item(it);
+    cyl(g, 0.008, 0.030, 'z', MATS.cap, V(x, y, MOD.shelfZ + 0.0165), 20);
+    cyl(g, 0.0075, 0.001, 'z', MATS.capTop, V(x, y, MOD.shelfZ + 0.032), 20);
+  }
+  // The XL4016 (66 x 47 x 25 mm, 8 A): on edge against the front wall
+  // under the shelf, between the motors' faces and the wall, its parts
+  // facing in; its terminals at the top edge, 20 V in and 6 V out.
+  part('buck');
+  {
+    const f = frame(g, V(...MOD.buck), [0, -Math.PI / 2, 0]);
+    pcb(f, [0.047, 0.066], MATS.pcbBlue, V(0, 0, 0), { label: 'XL4016 DC-DC 8A' });
+    finnedHeatsink(f, [0.022, 0.022, 0.018], V(0.004, -0.014, 0.010), MATS.aluminium, 7);   // heatsink over the XL4016
+    ring(f, 0.0075, 0.0035, 'z', MATS.copper ??= std({ color: 0xb0662e, roughness: 0.35, metalness: 0.8 }), V(-0.008, 0.014, 0.0045));   // the toroid inductor, wound
+    cyl(f, 0.0045, 0.006, 'z', MATS.nylon, V(-0.008, 0.014, 0.004), 16);
+    for (const y of [0.004, 0.026]) cyl(f, 0.005, 0.016, 'z', MATS.cap, V(-0.012, y, 0.009), 16);
+    for (const y of [-0.026, 0.026]) box(f, [0.008, 0.010, 0.010], MATS.cableBlue, V(0.018, y, 0.006));   // terminals
+    for (const y of [-0.002, 0.008]) box(f, [0.004, 0.010, 0.010], MATS.cableBlue, V(0.012, y, 0.005));  // trimpots
+  }
+  // The neck servo, standing, its shaft along y at the neck joint. Its ears
+  // are perpendicular to the shaft, so they bolt to a vertical acrylic
+  // bracket beside it, screwed to the front wall, on two standoffs — not to
+  // anything horizontal.
+  part('neck-servo'); item('mg996r');
+  const sz = neck[2] - 0.010;
+  item('mg996r');
+  servo(frame(g, V(servoX, -0.010, sz), [0, -Math.PI / 2, 0]), V(0, 0, 0), { shaftDir: 1 });
+  {
+    item('neck-servo-bracket');
+    const bx0 = servoX - 0.023, bx1 = xi, by = -0.010 - 0.010 - 0.0035;   // beside the body, away from the horn
+    panel([bx1 - bx0, 0.003, 0.062], V((bx0 + bx1) / 2, by, sz - 0.004));                 // 3 mm acrylic, laser-cut
+    panel([0.003, 0.012, 0.040], V(xi - 0.0015, by - 0.0075, 0.070));   // its flange on the front wall, glued on
+    for (const dz of [-0.024, 0.024]) cyl(g, 0.0022, 0.012, 'y', MATS.steel, V(servoX - 0.012, by + 0.0075, sz + dz), 8);   // standoffs to its ears
+  }
+  // The arms: both servos lying in the top between the bank and the neck
+  // servo, the shoulder's horn on the tube, the elbow's on the shaft in the
+  // tube's gap; a printed bushing for the tube in each side wall.
+  if (m.joints.lift) {
+    part('arm-servos');
+    const lp = m.joints.lift.origin.xyz, D = ARM_DRIVE;
+    for (const gy of [D.shoulderY, D.elbowY]) {
+      // the servo's spline under the axis, a pulley on its horn, the belt up
+      const sx = lp[0] + D.ahead;
+      item('ds3218mg');
+      servo(frame(g, V(sx + 0.010, gy - 0.0225, lp[2] - D.drop + 0.012), [0, Math.PI, 0]), V(0, 0, 0), { shaftDir: 1 });
+      item('servo-pulleys');
+      pulley(g, V(sx, gy, lp[2] - D.drop), D.r, 0.008);
+      item('servo-belts');
+      belt(g, { x: sx, z: lp[2] - D.drop }, D.r, { x: lp[0], z: lp[2] }, D.r, gy);
+    }
+    part('arm-drive');
+  }
+  // Through the side walls: each axle's outer F625ZZ, its flange outside
+  // under a ring of the same acrylic on three screws; and the arms' tube in
+  // a printed bushing, flanged both sides.
+  for (const sl of L.sleeves) {
+    const [x, y, z] = sl.at, sy = sl.sy, out = sy * Y / 2;          // the wall's outer face
+    let top = out + sy * 0.002;                                     // where the screw heads sit
+    if (sl.what === 'tube') {
+      part('arm-drive'); item('tube-sleeves');
+      cyl(g, sl.flange, 0.002, 'y', MATS.lid, V(x, out + sy * 0.001, z), 32);
+      cyl(g, 0.0089, w, 'y', MATS.lid, V(x, sy * (Y / 2 - w / 2), z), 24);
+      cyl(g, sl.flange, 0.002, 'y', MATS.lid, V(x, sy * (yi - 0.001), z), 32);
+    } else {
+      part('axles'); item('f625zz');
+      ring(g, BEARING.od / 2, BEARING.w / 2, 'y', MATS.steel, V(x, out - sy * (BEARING.w / 2 - BEARING.ft), z));
+      ring(g, BEARING.flange / 2, BEARING.ft / 2, 'y', MATS.steel, V(x, out + sy * BEARING.ft / 2, z));
+      item('axle-rings');
+      const rg = new THREE.Shape().absarc(0, 0, sl.flange, 0, Math.PI * 2, false);
+      rg.holes.push(new THREE.Path().absarc(0, 0, 0.0055, 0, Math.PI * 2, true));
+      const mesh = add(g, new THREE.ExtrudeGeometry(rg, { depth: w, bevelEnabled: false, curveSegments: 32 }), MATS.clear,
+        V(x, sy > 0 ? out + BEARING.ft + w : out - BEARING.ft - w, z), new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), sy > 0 ? Math.PI / 2 : -Math.PI / 2));
+      mesh.castShadow = false;
+      top = out + sy * (BEARING.ft + w + 0.0008);
+    }
+    for (const a of sl.screws) {
+      const r = (a * Math.PI) / 180, R = sl.flange - 0.0035;
+      cyl(g, 0.0028, 0.0016, 'y', MATS.steel, V(x + R * Math.cos(r), top, z + R * Math.sin(r)), 12);
+    }
+  }
+  // The lamp's beam, faint, from the bank's face through the smoked front.
+  {
+    const len = xi - b1, beam = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.034, len, 32, 1, true), MATS.beam);
+    beam.position.set(b1 + len / 2, 0, lz); beam.quaternion.copy(AX.x); beam.userData.part = 'powerbank_link'; g.add(beam);
+  }
+}
+
+// The head: a box of 3 mm smoked acrylic, laser-cut, with the phone across its face, the mini PC on its
+// floor, slots in the top, two grommets in its floor for the cables that
+// cross the neck; a U-bracket drops through its floor to the horn.
+function cubeHead(g, link, m) {
+  const v = link.visuals[0], s = v.geometry.size, c = V(...v.origin.xyz);
+  const t = 0.003, R = FACE.bend;
+  const front = c.x + s[0] / 2, top = c.z + s[2] / 2, bot = c.z - s[2] / 2;
+  part('head-shell');
+  // Back wall, with the two cable exits: grommeted holes behind the mini PC's
+  // ports: the bank's lead comes in through one, the other is spare.
+  {
+    const back = roundRect(s[1], s[2], [0, 0, 0, 0]);
+    for (const [y, z] of HEAD_EXITS) back.holes.push(new THREE.Path().absarc(y, z - c.z, 0.0055, 0, Math.PI * 2, true));
+    add(g, new THREE.ExtrudeGeometry(back, { depth: t, bevelEnabled: false, curveSegments: 20 }), MATS.clear, V(c.x - s[0] / 2, c.y, c.z), FACING_X);
+    for (const [y, z] of HEAD_EXITS) ring(g, 0.0062, 0.0016, 'x', MATS.grommet, V(c.x - s[0] / 2 + t / 2, y, z));
+  }
+  box(g, [s[0], s[1], t], MATS.clear, V(c.x, c.y, bot + t / 2));
+  // Side walls, their top front corner rounded to follow the face's bend.
+  {
+    const prof = new THREE.Shape();
+    prof.moveTo(c.x - s[0] / 2, bot); prof.lineTo(front, bot); prof.lineTo(front, top - R);
+    prof.quadraticCurveTo(front, top, front - R, top); prof.lineTo(c.x - s[0] / 2, top); prof.lineTo(c.x - s[0] / 2, bot);
+    const geo = new THREE.ExtrudeGeometry(prof, { depth: t, bevelEnabled: false });
+    for (const sy of [1, -1]) {
+      add(g, geo, MATS.clear, V(0, sy > 0 ? s[1] / 2 : -s[1] / 2 + t, 0), new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), Math.PI / 2));
+    }
+  }
+  // Top behind the face: a lid with vent slots over the mini PC.
+  const ventEnd = FACE.topBack, back = c.x - s[0] / 2;
+  for (const sy of [1, -1]) box(g, [ventEnd - back, 0.020, t], MATS.clear, V((ventEnd + back) / 2, sy * (s[1] / 2 - 0.010), top - t / 2));
+  box(g, [0.008, s[1] - 0.040, t], MATS.clear, V(back + 0.004, c.y, top - t / 2));
+  for (let i = 0; i < 7; i++) box(g, [0.0035, s[1] - 0.040, t], MATS.clear, V(back + 0.0135 + i * 0.008, c.y, top - t / 2));
+  {
+    // and the strip between the last slot and the face, up to the acrylic
+    const x0 = back + 0.0135 + 6 * 0.008 + 0.00175;
+    if (ventEnd - x0 > 0.0002) box(g, [ventEnd - x0, s[1] - 0.040, t], MATS.clear, V((x0 + ventEnd) / 2, c.y, top - t / 2));
+  }
+  // The face: one piece of smoked acrylic, flat over the phone, bent through
+  // a 20 mm radius into the top of the head, corners rounded; the mask on its
+  // inside with a window exactly over the screen's active area.
+  const faceBot = bot + t + 0.0005;                    // standing on the floor's front edge, not in it
+  const W = s[1] - 2 * t, flatH = top - R - faceBot, topD = front - R - ventEnd;
+  const phone = m.joints.phone_mount.origin.xyz;
+  part('face');
+  {
+    const yz = FACING_X;
+    const flat = new THREE.ShapeGeometry(roundRect(W, flatH, [FACE.corner, FACE.corner, 0, 0]), 24);
+    const zc = faceBot + flatH / 2;
+    add(g, flat, MATS.acrylic, V(front, c.y, zc), yz);
+    // mask: same outline, a hole over the active area
+    const maskShape = roundRect(W, flatH, [FACE.corner, FACE.corner, 0, 0]);
+    maskShape.holes.push(roundRect(FACE.window[0], FACE.window[1], [0.004, 0.004, 0.004, 0.004], new THREE.Path()));
+    const hole = maskShape.holes[0];
+    hole.curves.forEach((cv) => { for (const k of ['v0', 'v1', 'v2']) if (cv[k]) { cv[k].x += phone[1] - c.y; cv[k].y += phone[2] - zc; } });
+    add(g, new THREE.ShapeGeometry(maskShape, 24), MATS.mask, V(front - 0.0016, c.y, zc), yz);
+    // the bend
+    const bend = new THREE.CylinderGeometry(R, R, W, 32, 1, true, 0, Math.PI / 2);
+    add(g, bend, MATS.acrylic, V(front - R, c.y, top - R));
+    add(g, new THREE.CylinderGeometry(R - 0.0016, R - 0.0016, W, 32, 1, true, 0, Math.PI / 2), MATS.mask, V(front - R, c.y, top - R));
+    // the top, back to the vents, its back corners rounded
+    const topShape = new THREE.ShapeGeometry(roundRect(topD, W, [FACE.corner, 0, 0, FACE.corner]), 24);
+    add(g, topShape, MATS.acrylic, V(ventEnd + topD / 2, c.y, top));
+    add(g, topShape, MATS.mask, V(ventEnd + topD / 2, c.y, top - 0.0016));
+    // The light that gets through: the eyes, on the face's surface.
+    const glow = new THREE.Mesh(new THREE.PlaneGeometry(0.150, 0.069),
+      new THREE.MeshBasicMaterial({ map: eyes(), transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
+    glow.position.set(front + 0.0004, phone[1], phone[2]); glow.quaternion.copy(yz); glow.userData.part = 'face'; glow.userData.item = 'face-acrylic'; g.add(glow);
+  }
+  // Neck: the horn at the pivot, a U-bracket up to the floor.
+  part('neck-bracket');
+  // (The horn itself is the neck servo's, drawn with it.)
+  for (const y of [0.0135, -0.0335]) box(g, [0.024, 0.004, bot - 0.004], MATS.bracket, V(0, y, (bot - 0.004) / 2));
+  box(g, [0.030, 0.052, 0.004], MATS.bracket, V(0, -0.010, bot - 0.002));
+  for (const [x, y] of [[0.010, 0.014], [-0.010, 0.014], [0.010, -0.034], [-0.010, -0.034]]) cyl(g, 0.0025, 0.002, 'z', MATS.steel, V(x, y, bot - 0.005), 10);   // nuts under the plate: the mini PC lies on the floor above
+}
+
+// The ballast: a stack of steel washers on a bolt, on the module's floor.
+function ballast(g, link) {
+  const { radius: r, length: l } = link.visuals[0].geometry, n = Math.round(l / 0.0025);
+  for (let i = 0; i < n; i++) cyl(g, r, 0.0022, 'z', MATS.steel, V(0, 0, -l / 2 + 0.00125 + i * 0.0025), 24);
+  cyl(g, 0.003, l + 0.008, 'z', MATS.chip, V(0, 0, 0.002), 12);                          // the bolt
+  cyl(g, 0.0065, 0.004, 'z', MATS.chip, V(0, 0, l / 2 + 0.004), 6);                      // its nut
+}
+
+// Along the axle from the wheel's centre: the hex adapter's middle, the nut's.
+const WHEEL_HUB = { adapter: 0.0075, nut: 0.0242 };
+
+// RC monster-truck wheel: a treaded tyre, a spoked rim, a hex hub.
+function wheel(g, link, sy) {
+  const c = link.collisions[0].geometry, R = c.radius, W = c.length;
+  const prof = [];
+  for (let i = 0; i <= 10; i++) { const t = i / 10; prof.push(new THREE.Vector2(R * (0.985 + 0.015 * Math.sin(t * Math.PI)), -W / 2 + t * W)); }
+  prof.unshift(new THREE.Vector2(R * 0.72, -W / 2)); prof.push(new THREE.Vector2(R * 0.72, W / 2));
+  add(g, new THREE.LatheGeometry(prof, 48), MATS.tyre);
+  for (let i = 0; i < 24; i++) {
+    const a = i / 24 * Math.PI * 2;
+    box(g, [0.006, W * 0.9, 0.004], MATS.tyre, V(Math.cos(a) * (R + 0.001), 0, Math.sin(a) * (R + 0.001)),
+      new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), -a));
+  }
+  cyl(g, R * 0.72, W * 0.5, 'y', MATS.rim, V(0, 0, 0), 48, R * 0.72);
+  cyl(g, R * 0.68, W * 0.52, 'y', MATS.chip, V(0, 0, 0), 48, R * 0.68);
+  for (let i = 0; i < 6; i++) {
+    const a = i / 6 * Math.PI * 2;
+    box(g, [R * 0.6, W * 0.3, 0.010], MATS.rim, V(Math.cos(a) * R * 0.36, sy * W * 0.12, Math.sin(a) * R * 0.36),
+      new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), -a));
+  }
+  cyl(g, 0.012, 0.014, 'y', MATS.hub, V(0, sy * W * 0.22, 0), 6);
+  // What drives it: an aluminium 12 mm hex adapter in the hub's inner end,
+  // set-screwed to the axle's flat; what holds it on: an M5 nylock on the
+  // axle's threaded end.
+  item('hex-adapters');
+  cyl(g, 0.0069, 0.007, 'y', MATS.pulley, V(0, sy * WHEEL_HUB.adapter, 0), 6);
+  cyl(g, 0.0046, 0.005, 'y', MATS.steel, V(0, sy * WHEEL_HUB.nut, 0), 6);
+}
+
+// Build the detail group for one link, or null if the link is a pure frame.
+export function buildDetails(link, model) {
+  const fn = PARTS[link.name];
+  if (!fn) return null;
+  const g = new THREE.Group();
+  part(link.name);
+  ITEM = LINK_ITEMS[link.name] ?? null;
+  fn(g, link, model);
+  part(null);
+  const meshes = [];
+  const byMaterial = new Map([[MATS.acrylic, 'face-acrylic'], [MATS.mask, 'face-mask'], [MATS.grommet, 'grommets']]);
+  g.traverse((o) => {
+    if (!o.isMesh) return;
+    o.userData.link = link.name; o.userData.base = o.material; o.userData.part ??= link.name;
+    o.userData.item = byMaterial.get(o.material) ?? o.userData.item ?? o.userData.part;
+    meshes.push(o);
+  });
+  return { group: g, meshes };
+}
+
+// ---------------------------------------------------------------- cables
+// Each cable is a list of anchors in link frames, one or more wires laid side
+// by side along it, and optionally a plug at either end. The tubes are rebuilt
+// every frame in world space, so they follow the neck. The wiring is
+// docs/03-hardware.md's, for the two cubes:
+//
+//   bank C1 ─USB-C─▶ PD trigger 20 V ─▶ fuse 5 A ─▶ switch ─┬▶ shield VMOT (+2 × 2200 µF) ─▶ 2 steppers
+//                                                           └▶ 6 V buck (+2 × 2200 µF) ─▶ controller 6 V ─▶ 4 servos
+//   bank C2 ─USB-C─▶ mini PC (head) ··Wi-Fi··▶ ESP32-S3 ─I²C─▶ MPU-6050
+//   phone ─USB-C─▶ mini PC
+const P = MOD.pd, F = MOD.fuse, R = MOD.rocker, Bk = MOD.buck;
+const servoPin = (i, z = PLUG_TOP) => ['mcu_link', 0.035, SERVO_HEADERS[i], z];
+const J = [0.044, -0.067, 0.002];       // where the 20 V splits: to the controller, and to the XL4016
+export const CABLES = [
+  // Routed around every part, not through it (checked with an exact
+  // triangle test against the drawn parts, at rest and in the arm poses):
+  // over the bank, along the right wall under the bank's hook, past the
+  // shelf's edges and through the gap behind it, up the inner side of the
+  // left arm. Points are in the frame of the link named first.
+  //
+  // bank C1 -> PD trigger: right-angle at the bank, over its top and down
+  // the right wall into the trigger's USB-C, which faces up.
+  { wires: ['cableBlack'], r: 0.0018, ends: ['usbc', 'usbc'], pts: [
+    ['powerbank_link', BANK_PORTS.x, BANK_PORTS.usbC[0], 0.079], ['powerbank_link', BANK_PORTS.x, BANK_PORTS.usbC[0], 0.105],
+    ['base_link', -0.058, -0.030, 0.098], ['base_link', -0.064, -0.062, 0.090], ['base_link', P[0], P[1] + 0.0026, P[2] + 0.045],
+    ['base_link', P[0], P[1] + 0.0026, P[2] + 0.019]] },
+  // 20 V: PD trigger's terminal -> along the wall under the bank's hook -> the fuse's far end ...
+  { wires: ['cableRed', 'cableBlack'], r: 0.0011, pts: [
+    ['base_link', P[0], P[1] + 0.009, P[2] - 0.011], ['base_link', P[0] + 0.012, -0.063, P[2] - 0.016], ['base_link', -0.030, -0.063, 0.012],
+    ['base_link', -0.006, -0.064, 0.022], ['base_link', 0.004, -0.066, 0.045], ['base_link', 0.003, -0.070, 0.062], ['base_link', F[0] + 0.0155, F[1], F[2]]] },
+  // ... the fuse's near end -> the rocker switch ...
+  { wires: ['cableRed'], r: 0.0011, pts: [
+    ['base_link', F[0] - 0.0155, F[1], F[2]], ['base_link', -0.040, -0.066, 0.066], ['base_link', -0.047, -0.060, 0.062], ['base_link', R[0], R[1] + 0.017, R[2]]] },
+  // ... the switch -> under the hook, along the wall past the capacitors -> the split (J).
+  { wires: ['cableRed', 'cableBlack'], r: 0.0011, pts: [
+    ['base_link', R[0] + 0.004, R[1] + 0.017, R[2] - 0.005], ['base_link', -0.043, -0.061, 0.030], ['base_link', -0.010, -0.064, 0.014],
+    ['base_link', 0.020, -0.066, 0.006], ['base_link', ...J]] },
+  // J -> over the 20 V capacitors -> the controller's 20 V terminal.
+  { wires: ['cableRed', 'cableBlack'], r: 0.0011, pts: [
+    ['base_link', ...J], ['base_link', 0.036, -0.060, 0.006], ['base_link', 0.030, -0.042, 0.004], ['base_link', 0.029, -0.040, -0.006],
+    ['mcu_link', -0.036, 0.017, 0.003]] },
+  { wires: ['cableRed', 'cableBlack'], r: 0.0009, pts: [['base_link', ...MOD.capsV[0], MOD.shelfZ + 0.034], ['base_link', (MOD.capsV[0][0] + MOD.capsV[1][0]) / 2, -0.058, MOD.shelfZ + 0.040], ['base_link', ...MOD.capsV[1], MOD.shelfZ + 0.034]] },
+  // J -> beside the shelf's right edge -> down to the XL4016's input under it.
+  { wires: ['cableRed', 'cableBlack'], r: 0.0011, pts: [
+    ['base_link', ...J], ['base_link', 0.060, -0.068, -0.004], ['base_link', 0.069, -0.068, -0.030], ['base_link', 0.069, -0.066, -0.044],
+    ['base_link', 0.068, -0.060, -0.043], ['base_link', Bk[0] - 0.007, Bk[1] - 0.0265, Bk[2] + 0.019]] },
+  // 6 V: the XL4016's output -> under the shelf to its left edge -> up past
+  // it -> over the servo-rail capacitors -> the controller's 6 V terminal.
+  { wires: ['cableYellow', 'cableBlack'], r: 0.0011, pts: [
+    ['base_link', Bk[0] - 0.007, Bk[1] + 0.026, Bk[2] + 0.019], ['base_link', 0.068, 0.004, -0.043], ['base_link', 0.068, 0.040, -0.043],
+    ['base_link', 0.068, 0.068, -0.040], ['base_link', 0.066, 0.068, -0.015], ['base_link', 0.058, 0.064, 0.002], ['base_link', 0.050, 0.052, 0.004],
+    ['base_link', 0.044, 0.040, -0.006], ['mcu_link', 0.036, 0.004, 0.003]] },
+  // The neck servo's header -> up the front, clear of the arm servos -> under the neck servo.
+  { wires: ['cableBrown', 'cableRed', 'cableOrange'], r: 0.0007, ends: [ON_PINS('servo', [1, 0, 0]), null], pts: [
+    servoPin(0), servoPin(0, 0.016), ['base_link', 0.071, 0.026, 0.020], ['base_link', 0.068, 0.010, 0.045],
+    ['base_link', 0.058, -0.004, 0.058], ['base_link', 0.052, -0.004, 0.0625]] },
+  // Each TMC2208 -> over the board's back edge, down through the gap behind
+  // the shelf, over the motors -> down between them -> its stepper's
+  // connector, on the motor's inner face.
+  ...[['motor_left_link', 1, DRIVERS[1]], ['motor_right_link', -1, DRIVERS[0]]].map(([m, sy, dx]) => (
+    { wires: ['cableRed', 'cableBlue', 'cableGreen', 'cableBlack'], r: 0.0006, ends: [ON_PINS('dupont', [1, 0, 0]), 'jst'], pts: [
+      ['mcu_link', dx, 0.029, PLUG_TOP], ['mcu_link', dx, 0.031, PLUG_TOP + 0.004], ['mcu_link', dx, 0.033, -0.002],
+      ['base_link', 0.0135, dx, -0.030], ['base_link', 0.0138, dx, -0.034], ['base_link', 0.0155, sy * 0.005, -0.041],
+      ['base_link', 0.026, sy * 0.004, -0.046], [m, 0, -sy * 0.034, 0.012], [m, 0, -sy * 0.024, 0.012]] })),
+  // I2C: a 4-pin Dupont housing on the controller's IMU header -> off the
+  // board's edge, along it to the back, down the gap behind the shelf, just
+  // above the right motor -> a 4-pin Dupont on the GY-521's first four pins
+  // (VCC, GND, SCL, SDA).
+  { wires: ['cableRed', 'cableBlack', 'cableBlue', 'cableYellow'], r: 0.0006, ends: [ON_PINS('dupont', [0, 1, 0]), ON_PINS('dupont', [0, 1, 0])], pts: [
+    ['mcu_link', -0.038, IMU_HEADER_Y, PLUG_TOP], ['mcu_link', -0.039, IMU_HEADER_Y + 0.002, PLUG_TOP + 0.004], ['mcu_link', -0.041, 0.008, 0.006],
+    ['base_link', 0.030, -0.041, -0.012], ['base_link', 0.015, -0.040, -0.016],
+    ['base_link', 0.0135, -0.034, -0.032], ['base_link', 0.0135, -0.010, -0.040], ['base_link', 0.020, -0.004, -0.050], ['imu_link', -0.008, -0.00381, 0.0213],
+    ['imu_link', -0.008, -0.00381, 0.0173]] },
+  // The shoulder and elbow headers -> to the undersides of their servos.
+  ...[[1, ARM_DRIVE.shoulderY - 0.0225], [2, ARM_DRIVE.elbowY - 0.0225]].map(([i, y]) => ({ wires: ['cableBrown', 'cableRed', 'cableOrange'], r: 0.0007, ends: [ON_PINS('servo', [1, 0, 0]), null], pts: [
+    servoPin(i), servoPin(i, 0.016), ['base_link', 0.058, y, 0.004], ['base_link', 0.050, y, 0.0185]] })),
+  // The crossbar's header -> up the gap by the left wall, over its top edge
+  // and down outside it -> across the upper arm's plane 24 mm BELOW the
+  // shoulder pivot: the arm only sweeps the upper half (83° back to 97°
+  // forward), so nothing ever passes there -> up the OUTER side of the
+  // upper arm, outboard of the forearm too -> round the elbow outboard of
+  // its boss -> the forearm's outer side -> its MG90S.
+  { wires: ['cableBrown', 'cableRed', 'cableOrange'], r: 0.0006, ends: [ON_PINS('servo', [1, 0, 0]), null], pts: [
+    servoPin(3), servoPin(3, 0.016), ['base_link', 0.056, 0.056, -0.005], ['base_link', 0.058, 0.066, 0.015], ['base_link', 0.056, 0.067, 0.060],
+    ['base_link', 0.052, 0.072, 0.084], ['base_link', 0.048, 0.084, 0.092], ['base_link', 0.046, 0.088, 0.062],
+    ['base_link', 0.034, 0.093, 0.058], ['base_link', 0.022, 0.104, 0.054], ['base_link', 0.020, 0.112, 0.060],
+    ['lift_arm_link', 0, 0.112, 0.022], ['lift_arm_link', 0, 0.112, 0.070], ['lift_arm_link', 0, 0.112, 0.110], ['lift_arm_link', 0, 0.115, 0.130],
+    ['lift_forearm_link', 0, 0.112, 0.020], ['lift_forearm_link', 0, 0.112, 0.060], ['lift_forearm_link', 0, 0.1137, 0.0825]] },
+  // The one cable that crosses the neck: bank C2 -> out of the module's open
+  // top, up behind the neck, in through the head's back grommet -> a
+  // right-angle plug in the mini PC's USB-C (there are 17 mm behind it).
+  { wires: ['cableBlack'], r: 0.0022, ends: ['usbc', 'usbcL'], pts: [
+    ['powerbank_link', BANK_PORTS.x, BANK_PORTS.usbC[1], 0.079], ['powerbank_link', BANK_PORTS.x - 0.006, 0.040, 0.100],
+    ['base_link', -0.052, 0.042, 0.125], ['head_link', -0.092, 0.040, 0.050], ['head_link', -0.080, 0.040, 0.050],
+    ['head_link', -0.072, 0.036, 0.050], ['mini_pc_link', -0.036, PC_PORTS.usbC, 0], ['mini_pc_link', -0.0265, PC_PORTS.usbC, 0]] },
+  // phone -> mini PC, inside the head: slim right-angle plugs both ends —
+  // the phone's port has 7 mm to the head's wall, the PC's 17 mm.
+  { wires: ['cableBlack'], r: 0.0016, ends: ['usbcL', 'usbaL'], pts: [
+    ['phone_link', 0, -0.0835, 0], ['phone_link', -0.012, -0.0835, 0], ['head_link', 0.008, -0.074, 0.050],
+    ['head_link', -0.050, -0.062, 0.052], ['head_link', -0.070, -0.040, 0.062], ['head_link', -0.071, 0.000, 0.062],
+    ['head_link', -0.068, PC_PORTS.usbA[0], 0.060], ['mini_pc_link', -0.036, PC_PORTS.usbA[0], 0], ['mini_pc_link', -0.0265, PC_PORTS.usbA[0], 0]] },
+];
+
+// Each cable's build step, in the order above (build.js shows a cable from
+// the step that lays it).
+// ... and what each one is, for the parts lists (build.js names them).
+const CABLE_ITEMS = [
+  'cable-usb-pd', 'wire-pd-fuse', 'wire-fuse-switch', 'wire-switch-split', 'wire-split-controller', 'wire-caps-20v', 'wire-split-xl4016',
+  'wire-6v', 'lead-neck', 'lead-stepper-left', 'lead-stepper-right', 'lead-imu', 'lead-shoulder', 'lead-elbow', 'lead-mg90s',
+  'cable-usb-pc', 'cable-usb-phone',
+];
+const CABLE_PARTS = [
+  'usb-pd', 'wire-20v', 'wire-20v', 'wire-20v', 'wire-20v', 'wire-20v', 'wire-20v', 'wire-6v', 'lead-neck',
+  'lead-steppers', 'lead-steppers', 'lead-imu', 'lead-arms', 'lead-arms', 'lead-mg90s', 'usb-pc', 'usb-phone',
+];
+if (CABLE_PARTS.length !== CABLES.length) throw new Error(`details.js: ${CABLES.length} cables, ${CABLE_PARTS.length} build parts`);
+if (CABLE_ITEMS.length !== CABLES.length) throw new Error(`details.js: ${CABLES.length} cables, ${CABLE_ITEMS.length} items`);
+CABLES.forEach((c, i) => { c.part = CABLE_PARTS[i]; c.item = CABLE_ITEMS[i]; });
+
+// Plug bodies, length along the cable.
+const PLUGS = {
+  usbc: [0.0085, 0.0035, 0.020], usba: [0.016, 0.0075, 0.030], usbb: [0.016, 0.014, 0.030],
+  // right-angle plugs, short along the cable: where there is no room for a straight one
+  usbcL: [0.004, 0.004, 0.008], usbaL: [0.016, 0.008, 0.010],
+  servo: [0.008, 0.0035, 0.014], dupont: [0.0102, 0.0025, 0.014], jst: [0.010, 0.0045, 0.008],
+};
+
+// Side vectors along a curve's seg+1 spaced points, parallel-transported
+// (no twist) from a given start side (sides[0]) or end side (sides[1]), or
+// from the curve's own normal at the start.
+function ribbonSides(curve, seg, sides) {
+  const t = Array.from({ length: seg + 1 }, (_, k) => curve.getTangentAt(k / seg));
+  const out = new Array(seg + 1);
+  const fromEnd = !sides[0] && sides[1];
+  const order = fromEnd ? [...t.keys()].reverse() : [...t.keys()];
+  let s = (sides[0] ?? sides[1] ?? curve.computeFrenetFrames(1, false).normals[0]).clone();
+  for (const k of order) {
+    const next = s.clone().addScaledVector(t[k], -s.dot(t[k]));
+    if (next.lengthSq() > 1e-8) s = next.normalize();
+    out[k] = s.clone();
+  }
+  return out;
+}
+
+// A plug, its length along local +y, the port end at -y: the mesh is its
+// body (what the audits test), the rest are children.
+function plugMesh(kind) {
+  const [w, h, l] = PLUGS[kind];
+  const kid = (parent, size, mat, y, x = 0, z = 0, r = 0) => {
+    const m = new THREE.Mesh(r ? new RoundedBoxGeometry(size[0], size[1], size[2], 2, r) : new THREE.BoxGeometry(...size), mat);
+    m.position.set(x, y, z); m.castShadow = true; parent.add(m);
+    return m;
+  };
+  if (kind === 'usbc' || kind === 'usba' || kind === 'usbcL' || kind === 'usbaL' || kind === 'usbb') {
+    // metal shell at the port end, moulded body behind it, a strain relief
+    const a = kind.startsWith('usba') || kind === 'usbb', L = kind.endsWith('L');
+    const tip = a ? [0.012, 0.012, 0.0045] : [0.0083, 0.0065, 0.0025];
+    const tipLen = L ? Math.min(tip[1], l * 0.45) : tip[1];
+    const bodyLen = l - tipLen, bw = a ? w : w + 0.002, bh = a ? h : h + 0.002;
+    const body = new THREE.Mesh(new RoundedBoxGeometry(bw, bodyLen, bh, 3, Math.min(bh, bw) * 0.3), MATS.overmold);
+    body.castShadow = true;
+    const shift = tipLen / 2;                                // body sits behind the tip
+    body.geometry.translate(0, shift, 0);
+    kid(body, [tip[0], tipLen, tip[2]], MATS.shell, -l / 2 + tipLen / 2, 0, 0, a ? 0 : tip[2] * 0.45);
+    if (!L) kid(body, [bw * 0.55, 0.004, bh * 0.6], MATS.overmold, l / 2 + 0.0015, 0, 0, bh * 0.25);   // strain relief
+    if (a) for (const x of [-0.0035, 0.0035]) kid(body, [0.002, 0.0005, 0.0008], MATS.pinHole, -l / 2 + 0.002, x, tip[2] / 2 + 0.0002);
+    return body;
+  }
+  if (kind === 'servo' || kind === 'dupont') {
+    // A black housing on the header pins, a cell per pin. On its face the
+    // window where each contact's latch shows; a servo's (JR) has its
+    // polarising ridge down one side and its back end stepped. The wires
+    // enter at the back, one per cell.
+    const n = Math.round(w / 0.00254), x = (i) => (i - (n - 1) / 2) * 0.00254;
+    const body = new THREE.Mesh(new RoundedBoxGeometry(w, l, h, 2, 0.0003), MATS.overmold);
+    body.castShadow = true;
+    for (let i = 0; i < n; i++) {
+      kid(body, [0.0011, 0.0002, 0.0011], MATS.pinHole, -l / 2 - 0.00005, x(i), 0);                    // pin entry
+      kid(body, [0.0012, 0.0030, 0.0002], MATS.pinHole, -l / 2 + 0.0045, x(i), h / 2 + 0.00005);       // contact window
+      kid(body, [0.0011, 0.0002, 0.0011], MATS.gold, l / 2 + 0.00005, x(i), 0);                         // crimp, at the back
+    }
+    if (kind === 'servo') {
+      kid(body, [w * 0.92, 0.0050, 0.0007], MATS.overmold, -l / 2 + 0.0035, 0, -h / 2 - 0.00035);      // the ridge
+      kid(body, [w, 0.0035, h * 0.15], MATS.overmold, l / 2 - 0.00175, 0, h / 2 + h * 0.075);          // stepped back end
+    }
+    return body;
+  }
+  // JST-XH: cream nylon, ribbed, its latch on top
+  const body = new THREE.Mesh(new THREE.BoxGeometry(w, l, h), MATS.nylon);
+  body.castShadow = true;
+  kid(body, [w * 0.35, l * 0.45, 0.0009], MATS.nylon, -l * 0.1, 0, h / 2 + 0.00045);
+  for (let i = 0; i < 4; i++) kid(body, [0.0004, l * 0.9, h + 0.0004], MATS.nylon, 0, -w / 2 + (i + 0.5) * w / 4, 0);
+  return body;
+}
+
+export class Cables {
+  constructor(scene) {
+    this.items = CABLES.map((c) => {
+      if (c.rod) {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(c.rod[0], 1, c.rod[1]), MATS[c.mat]);
+        mesh.castShadow = true; scene.add(mesh);
+        return { def: c, rod: mesh, meshes: [], plugs: [], world: c.pts.map(() => new THREE.Vector3()) };
+      }
+      const meshes = c.wires.map((mat) => {
+        const mesh = new THREE.Mesh(new THREE.BufferGeometry(), MATS[mat]);
+        mesh.castShadow = true; mesh.frustumCulled = false; scene.add(mesh);
+        return mesh;
+      });
+      // An end is a plug kind, laid along the cable; or { kind, dir, across }
+      // in its anchor link's frame: dir from the port out along the wires,
+      // across the way its pin row runs. Either way the cable leaves the
+      // plug's back, at the end's point.
+      const plugs = (c.ends ?? []).map((end) => {
+        if (!end) return null;
+        const spec = typeof end === 'string' ? { kind: end } : end;
+        const [, , l] = PLUGS[spec.kind];
+        const mesh = plugMesh(spec.kind);
+        scene.add(mesh);
+        return { mesh, l, dir: spec.dir && new THREE.Vector3(...spec.dir), across: spec.across && new THREE.Vector3(...spec.across), port: new THREE.Vector3() };
+      });
+      return { def: c, meshes, plugs, world: c.pts.map(() => new THREE.Vector3()) };
+    });
+    this.up = new THREE.Vector3(0, 1, 0);
+    this.side = new THREE.Vector3();
+    this.on = true;
+    this.shown = null;             // build parts on the robot so far; null is all of them
+    this.current = null;           // the parts the current build step adds, lit
+    this.hiMats = new Map();
+  }
+  // linkGroups: link name -> Object3D with a current world matrix.
+  update(linkGroups) {
+    for (const it of this.items) {
+      if (!this.#isShown(it)) continue;
+      let ok = true;
+      it.def.pts.forEach(([link, x, y, z], i) => {
+        const g = linkGroups.get(link);
+        if (!g) { ok = false; return; }
+        it.world[i].set(x, y, z).applyMatrix4(g.matrixWorld);
+      });
+      if (!ok) continue;
+      if (it.rod) { this.#placeRod(it, linkGroups); continue; }
+      const curve = new THREE.CatmullRomCurve3(it.world, false, 'catmullrom', 0.6);
+      const n = it.meshes.length, seg = 18 + 4 * it.world.length;
+      const base = curve.getSpacedPoints(seg);
+      const sides = [null, null];                        // a set plug's pin row, in world: where a ribbon starts flat
+      it.plugs.forEach((pl, i) => {
+        if (!pl) return;
+        const u = i === 0 ? 0 : 1, p = curve.getPointAt(u);
+        if (pl.dir) {
+          // Set by the port: the plug runs from the port to the cable's end.
+          const m = linkGroups.get(it.def.pts[i === 0 ? 0 : it.def.pts.length - 1][0]).matrixWorld;
+          const dir = pl.dir.clone().transformDirection(m), x = pl.across.clone().transformDirection(m);
+          x.addScaledVector(dir, -x.dot(dir)).normalize();
+          pl.mesh.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, dir, new THREE.Vector3().crossVectors(x, dir)));
+          pl.mesh.position.copy(p).addScaledVector(dir, -pl.l / 2);
+          pl.port.copy(p).addScaledVector(dir, -pl.l);
+          sides[i] = x;
+        } else {
+          const dir = curve.getTangentAt(u);
+          if (i === 1) dir.negate();                      // pointing away from the port, along the cable
+          pl.mesh.position.copy(p).addScaledVector(dir, pl.l / 2);
+          pl.mesh.quaternion.setFromUnitVectors(this.up, dir);
+          pl.port.copy(p);
+        }
+      });
+      // Several wires lie side by side, a flat ribbon: the side vector is
+      // carried along the curve without twisting, from a set plug's pin row
+      // when there is one, so the wires leave the housing in its row.
+      const offs = n > 1 ? ribbonSides(curve, seg, sides) : null;
+      it.meshes.forEach((mesh, i) => {
+        let pts = base;
+        if (offs) {
+          const off = (i - (n - 1) / 2) * it.def.r * 2.1;
+          pts = base.map((p, k) => p.clone().addScaledVector(offs[k], off));
+        }
+        mesh.geometry.dispose();
+        mesh.geometry = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), seg, it.def.r, 6, false);
+      });
+    }
+  }
+  // A straight bar between its two anchors, its flat face to the robot's side.
+  #placeRod(it, linkGroups) {
+    const [a, b] = it.world, dir = b.clone().sub(a), len = dir.length();
+    dir.divideScalar(len);
+    const side = new THREE.Vector3().setFromMatrixColumn(linkGroups.get('base_link').matrixWorld, 1).normalize();
+    const x = side.addScaledVector(dir, -side.dot(dir)).normalize(), z = new THREE.Vector3().crossVectors(x, dir);
+    it.rod.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, dir, z));
+    it.rod.position.copy(a).add(b).multiplyScalar(0.5);
+    it.rod.scale.set(1, len + 0.010, 1);
+  }
+  setVisible(on) { this.on = on; this.#apply(); }
+  // World box around the cables of the given build parts, as last laid.
+  boxOf(parts, box) {
+    for (const it of this.items) if (parts.has(it.def.part) && this.#isShown(it)) for (const p of it.world) box.expandByPoint(p);
+    return box;
+  }
+  // The build tutorial: which cables are in yet, and which to light.
+  setBuild(shown, current) { this.shown = shown; this.current = current; this.#apply(); }
+  setHover(id) { this.hovered = id; this.#apply(); }
+  #isShown(it) { return this.on && (!this.shown || this.shown.has(it.def.part)); }
+  #apply() {
+    for (const it of this.items) {
+      const on = this.#isShown(it), lit = !!this.current?.has(it.def.part), hover = !!this.hovered && it.def.item === this.hovered;
+      const objs = [it.rod, ...it.meshes, ...it.plugs.flatMap((pl) => (pl ? [pl.mesh, ...pl.mesh.children] : []))].filter(Boolean);
+      for (const o of objs) {
+        o.visible = on;
+        o.userData.base ??= o.material;
+        o.material = hover ? this.#lit(o.userData.base, 0x4fd0ff, 0.9) : lit ? this.#lit(o.userData.base) : o.userData.base;
+      }
+    }
+  }
+  #lit(base, color = 0xd2603a, intensity = 0.55) {
+    const key = `${base.uuid}:${color}`;
+    let m = this.hiMats.get(key);
+    if (!m) {
+      m = base.clone();
+      m.emissive = new THREE.Color(color); m.emissiveIntensity = intensity;
+      this.hiMats.set(key, m);
+    }
+    return m;
+  }
+}

@@ -1,0 +1,183 @@
+/**
+ * App-internal events. These exist to type XState transitions and inter-actor
+ * messaging. They never cross the wire — the wire vocabulary lives in
+ * `@laika/shared/events` (BaseEvent + the 6 core types). Only `MessageCreatedEvent`
+ * gets posted to the api by the server-events client.
+ */
+import { BaseEvent } from "@laika/shared/events";
+import type { Attachment } from "@laika/shared/events";
+
+export class ConfirmOptionSelectedEvent extends BaseEvent<{
+  confirmId: string;
+  selectedOption: string;
+}> {
+  static readonly type = "CONFIRM_OPTION_SELECTED";
+  declare readonly type: typeof ConfirmOptionSelectedEvent.type;
+}
+
+export class ConfirmTimeoutEvent extends BaseEvent<{ confirmId: string }> {
+  static readonly type = "CONFIRM_TIMEOUT";
+  declare readonly type: typeof ConfirmTimeoutEvent.type;
+}
+
+/**
+ * The server matched a user reply to an assistant message's action buttons.
+ * `selected` is the chosen label, or null for 'unknown'. Translated from the
+ * wire `MessageActionSelectedEvent`; the machine folds it to disable the
+ * buttons and highlight the selection.
+ */
+export class MessageActionSelectedLocalEvent extends BaseEvent<{
+  messageId: string;
+  selected: string | null;
+}> {
+  static readonly type = "MESSAGE_ACTION_SELECTED";
+  declare readonly type: typeof MessageActionSelectedLocalEvent.type;
+}
+
+/**
+ * User dismissed an action-button question via the options-bar "×" — cancel it
+ * without answering. The machine folds it locally (marks the message answered
+ * with `selected: null` so the composer returns immediately) and forwards it to
+ * `postCancellation` effect (app/effects.ts), which POSTs a wire `MessageActionSelectedEvent` so the
+ * server clears its pending question and the skill can handle the no-response.
+ */
+export class CancelPendingQuestionEvent extends BaseEvent<{
+  messageId: string;
+}> {
+  static readonly type = "CANCEL_PENDING_QUESTION";
+  declare readonly type: typeof CancelPendingQuestionEvent.type;
+}
+
+export class NewUserMessageEvent extends BaseEvent<{
+  /** UUIDv7 — used as both pending id and wire event id. */
+  messageId: string;
+  content: string;
+  /** Attachments to post on the wire alongside the message. */
+  attachments?: Attachment[];
+  /**
+   * When true, this is a secret reply (e.g. a pasted OAuth code). The real
+   * `content` is sent on the wire (type "secret") but never stored locally —
+   * the pending bubble + IndexedDB hold "******" instead.
+   */
+  secret?: boolean;
+  /** User-chosen routing from the composer's intention chip (skips server classify). */
+  intent?: { skill: string; handler: string };
+}> {
+  static readonly type = "NEW_USER_MESSAGE";
+  declare readonly type: typeof NewUserMessageEvent.type;
+}
+
+export class UserMessageSubmittedEvent extends BaseEvent<{
+  content: string;
+  role: string;
+  /**
+   * Idempotency key, minted by the composer when the draft starts and reused
+   * for every submit of that draft. It becomes the pending id AND the wire
+   * event id, so a handler that fires twice for one tap posts the same event
+   * twice and the id-idempotent log (server + local store) absorbs it. Omit
+   * and the machine mints one per submit.
+   */
+  messageId?: string;
+  messageType?: string;
+  /** Images / markdown docs / URLs attached to this outgoing message. */
+  attachments?: Attachment[];
+  /** Submit as a masked secret (see {@link NewUserMessageEvent.secret}). */
+  secret?: boolean;
+  /** User-chosen routing from the composer's intention chip. */
+  intent?: { skill: string; handler: string };
+}> {
+  static readonly type = "USER_MESSAGE_SUBMITTED";
+  declare readonly type: typeof UserMessageSubmittedEvent.type;
+}
+
+export class ResetDatabaseEvent extends BaseEvent {
+  static readonly type = "RESET_DATABASE";
+  declare readonly type: typeof ResetDatabaseEvent.type;
+}
+
+export class ServerConnectionEstablishedEvent extends BaseEvent {
+  static readonly type = "SERVER_CONNECTION_ESTABLISHED";
+  declare readonly type: typeof ServerConnectionEstablishedEvent.type;
+}
+
+export class ServerConnectionLostEvent extends BaseEvent {
+  static readonly type = "SERVER_CONNECTION_LOST";
+  declare readonly type: typeof ServerConnectionLostEvent.type;
+}
+
+export class MessageReceivedFromServerEvent extends BaseEvent<{
+  message: any;
+}> {
+  static readonly type = "MESSAGE_RECEIVED_FROM_SERVER";
+  declare readonly type: typeof MessageReceivedFromServerEvent.type;
+}
+
+export class AiThinkingEvent extends BaseEvent<{ thinking: string | null }> {
+  static readonly type = "AI_THINKING";
+  declare readonly type: typeof AiThinkingEvent.type;
+}
+
+/**
+ * Any agent-thread wire event (`Thread*Event`, see ../events.ts), passed
+ * through as-is: `thread-cards.ts` folds it into the thread cards.
+ */
+export class ThreadEventReceivedEvent extends BaseEvent<{
+  eventId: string;
+  eventType: string;
+  timestamp: number;
+  data: unknown;
+}> {
+  static readonly type = "THREAD_EVENT_RECEIVED";
+  declare readonly type: typeof ThreadEventReceivedEvent.type;
+}
+
+/** The ✕ on a thread card. Posted as a wire `ThreadCancelRequestedEvent`. */
+export class CancelThreadEvent extends BaseEvent<{ threadId: string }> {
+  static readonly type = "CANCEL_THREAD";
+  declare readonly type: typeof CancelThreadEvent.type;
+}
+
+
+export class MessageSavedOnDatabaseEvent extends BaseEvent<{
+  message: any;
+}> {
+  static readonly type = "MESSAGE_SAVED_ON_DATABASE";
+  declare readonly type: typeof MessageSavedOnDatabaseEvent.type;
+}
+
+/**
+ * The server is about to replay `total` historical events before going live.
+ * Sent as the first SSE frame (see packages/core/http/routes/events.ts).
+ *
+ * Without it a cold start has no idea how much is coming, so it paints each
+ * message as it lands — hundreds of re-renders, and the app looks like it's
+ * hanging. Knowing the size lets the UI hold the list back and show progress.
+ */
+export class ServerReplayStartedEvent extends BaseEvent<{
+  total: number;
+}> {
+  static readonly type = "SERVER_REPLAY_STARTED";
+  declare readonly type: typeof ServerReplayStartedEvent.type;
+}
+
+export class ServerInitializedClientEvent extends BaseEvent<{
+  serverTimestamp: number;
+}> {
+  static readonly type = "SERVER_INITIALIZED_CLIENT";
+  declare readonly type: typeof ServerInitializedClientEvent.type;
+}
+
+export class DatabaseResetCompletedEvent extends BaseEvent {
+  static readonly type = "DATABASE_RESET_COMPLETED";
+  declare readonly type: typeof DatabaseResetCompletedEvent.type;
+}
+
+export class ErrorOccurredEvent extends BaseEvent<{ error: string }> {
+  static readonly type = "ERROR_OCCURRED";
+  declare readonly type: typeof ErrorOccurredEvent.type;
+}
+
+
+
+
+export { BaseEvent };

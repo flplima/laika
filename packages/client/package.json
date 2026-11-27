@@ -1,0 +1,36 @@
+{
+  "name": "@laika/client",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The client half of Laika: the app state machine and /api/events client, the shared chat view and the design tokens, shared by the web and iOS/macOS clients.",
+  "license": "MIT",
+  "author": "Felipe Lima",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/flplima/laika.git",
+    "directory": "packages/client"
+  },
+  "//": "Source-exported internal package: `exports` points at raw .ts, so there is no build step and no dist/ to keep in sync. Each consumer's own toolchain compiles it — Vite for @laika/client-web and @laika/client-mobile (ESM), tsx/vitest for the tests. That sidesteps needing dual CJS+ESM output. Deliberately has no `type` field: the nearest-package.json lookup then leaves these files CommonJS for tsx, while the bundlers treat the .ts source as ESM regardless.",
+  "//exports": "The explicit design/ entry must come BEFORE the `./*` pattern: that pattern maps every subpath to a `.ts` file, and tokens.css is a stylesheet, not TypeScript. Node prefers an exact key over a pattern, but keeping it first makes the intent obvious.",
+  "exports": {
+    "./design/tokens.css": "./design/tokens.css",
+    "./*": "./*.ts"
+  },
+  "//sideEffects": "Only stylesheets have import side effects, letting bundlers tree-shake unused modules cleanly.",
+  "sideEffects": [
+    "*.css",
+    "**/*.css"
+  ],
+  "dependencies": {
+    "@laika/shared": "*",
+    "@xstate/effect": "1.0.0-beta.2",
+    "effect": "4.1.0",
+    "react": "19.3.1",
+    "xstate": "6.0.0-beta.3"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.0",
+    "@xstate/test": "2.0.0-beta.1",
+    "fast-check": "4.9.0"
+  }
+}

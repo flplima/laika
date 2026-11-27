@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# bin/ios-xcode — from a clean checkout to "press ⌘R" on a Mac, in one command:
+#   1. embed a fresh JS bundle                (bin/ios-bundle)
+#   2. regenerate the Xcode project           (xcodegen — picks up new native files)
+#   3. open the project
+# Xcode re-runs step 1 itself on every build (pre-build phase in project.yml),
+# so once the project is open you only ever need ⌘R.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+IOS="$ROOT/packages/client-mobile/ios"
+
+[ "$(uname)" = "Darwin" ] || { echo "✗ needs macOS + Xcode" >&2; exit 1; }
+command -v xcodegen >/dev/null 2>&1 || { echo "✗ xcodegen not found — brew install xcodegen" >&2; exit 1; }
+
+"$ROOT/bin/ios-bundle"
+echo "▶ xcodegen…"; (cd "$IOS" && xcodegen)
+if [ "${NO_OPEN:-0}" != "1" ]; then
+  open "$IOS/LaikaIOS.xcodeproj"
+  echo "✓ project open — pick your iPhone as the destination and ⌘R"
+fi

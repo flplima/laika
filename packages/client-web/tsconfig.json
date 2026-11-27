@@ -1,0 +1,37 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "useDefineForClassFields": true,
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "skipLibCheck": true,
+
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "isolatedModules": true,
+    "moduleDetection": "force",
+    "noEmit": true,
+
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+
+    "baseUrl": ".",
+    "paths": { "@/*": ["./src/*"] }
+  },
+  // `verbatimModuleSyntax` is deliberately OFF (viz has it on): @laika/shared
+  // ships raw .ts consumed through `exports`, and the client-core modules mix
+  // type and value exports in ways that rule would force us to split at every
+  // call site for no benefit here.
+  "include": [
+    "src/web.main.ts",
+    "src/web.app.ts",
+    "src/pwa.ts",
+    "src/chat/web-chat.platform.ts",
+    "src/testing/mount-scenario.ts",
+    "src/__tests__/**/*.ts",
+    "src/__tests__/**/*.tsx",
+    "vite.config.ts"
+  ]
+}

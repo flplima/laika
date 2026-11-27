@@ -1,3 +1,146 @@
-data
-node_modules
-yarn-error.log
+# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+
+# dependencies
+/node_modules
+/.pnp
+.pnp.js
+*/node_modules/*
+# npm workspaces nests a node_modules under a package when its dep versions
+# conflict with the hoisted ones (e.g. mobile-app's React 18 / Vitest 3).
+packages/*/node_modules/
+
+# testing
+/coverage
+
+# next.js
+/.next/
+/out/
+
+# production
+/build
+/dist
+
+# Storybook static builds (core serves mobile-app's at /storybook; bin/build
+# rebuilds it).
+/packages/client-mobile/storybook-static
+/packages/client-mobile/dist
+
+# Vite output (bin/build moves it into dist/web, but a bare `npm run build:web`
+# leaves it here). `tsc -b` drops its incremental state beside it.
+/packages/client-web/dist
+/packages/client-web/tsconfig.tsbuildinfo
+
+# misc
+.DS_Store
+*.pem
+
+# debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# the environment comes from /.envrc (untracked), with machine-specific
+# settings in /.envrc.local; /.envrc.example is the tracked half
+.envrc
+.envrc.local
+
+# legacy local env files (per-package .env files
+# are symlinks to it)
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+/packages/core/.env
+/packages/legacy-web/.env
+
+# vercel
+.vercel
+
+# typescript
+*.tsbuildinfo
+
+# editor
+.nvim.lua
+.nvimrc
+
+# AI models
+/models/
+
+# API server storage (databases, logs, etc.)
+packages/server/storage/*
+!packages/server/storage/.gitkeep
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.db
+*.db-shm
+*.db-wal
+
+# Claude harness state
+.claude/scheduled_tasks.lock
+.claude/worktrees/
+
+# Dev worktrees (if you keep them inside the repo dir)
+/.worktrees/
+
+# Generated research files
+packages/server/test-*.md
+.bdg/
+
+# Root-level untracked storage for integration secrets (MCP OAuth state, plugins' tokens)
+/storage/
+
+# Where your own plugins used to go; they now live in ~/.config/laika (see
+# packages/server/README.md). Still ignored so an old checkout's copy stays out.
+/local-plugins/
+
+# The checkout owner's own agent instructions, imported by AGENTS.md
+/CLAUDE.private.md
+
+# Simulator scratch
+.sim-tmp/
+
+# macOS app build output — bin/macos-app assembles Laika.app from source, so
+# nothing under here is worth committing (it also contains a Mach-O binary and
+# a generated .icns).
+packages/client-macos/build/
+
+# LaikaIOS native iOS build artifacts
+packages/client-mobile/ios/LaikaIOS.xcodeproj/
+packages/client-mobile/ios/LaikaIOS.xcworkspace/
+packages/client-mobile/ios/Pods/
+packages/client-mobile/ios/Podfile.lock
+packages/client-mobile/ios/build/
+packages/client-mobile/ios/build-device/
+packages/client-mobile/ios/build.log
+packages/client-mobile/ios/DerivedData/
+test/sim/
+*.png
+
+# …but @laika/client-web's PWA icons are shipped source, not an artifact: the manifest
+# names them, and an icon that never got committed costs installability with no
+# error anywhere — the install option simply stops being offered.
+!packages/client-web/public/icons/*.png
+!packages/client-mobile/ios/LaikaIOS/Assets.xcassets/**/*.png
+!packages/client-mobile/ios/WatchApp/Assets.xcassets/**/*.png
+
+# Agent→human handoff scripts (run on the Mac; see chat)
+.handoff/
+
+# Secrets embedded into local iOS dev builds (never commit)
+packages/client-mobile/ios/LaikaIOS/laika-signing-seed.txt
+packages/client-mobile/ios/LaikaIOS/signing-seed.txt
+packages/client-mobile/ios/LaikaIOS/laika.ios.bundle.js
+# Your own bundle id, team and server (see ios/Laika.xcconfig)
+packages/client-mobile/ios/Laika.local.xcconfig
+
+# Legacy top-level directories (superseded by packages/*)
+/api/
+/web/
+
+# Simulator test artifacts
+test/sim/artifacts/
+
+

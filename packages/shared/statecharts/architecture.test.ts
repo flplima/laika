@@ -1,0 +1,107 @@
+/**
+ * Tests for the root ESLint v9 deterministic architecture & filename safeguard
+ * (`eslint.config.mjs`):
+ *
+ * 1. Verifies the live repository passes ESLint (`eslint.config.mjs`) with zero
+ *    errors across `packages/`.
+ * 2. Verifies the ESLint AST rules catch:
+ *    - Impure state actions (`fetch(...)` or UI imports in `*.actions.ts` / `*.machine.ts`)
+ *    - Inline functions inside `*MachineSpec` (`laika/pure-statechart-spec`)
+ *    - Side effects (`Effect.runFork(...)` or `fetch(...)`) and React imports in the view's `*.ui.ts`
+ *    - UI imports (`react`) in Effect `*.commands.ts` / `*.effects.ts`
+ *    - Ambiguous generic filenames (`model.ts`, `machine.ts`) and `.machine.gen.ts` files (`laika/filename-convention`)
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import * as path from "node:path";
+import { ESLint, Linter } from "eslint";
+import eslintConfig, { CANONICAL_VERSIONS } from "../../../eslint.config.mjs";
+
+const repoRoot = path.resolve(__dirname, "../../..");
+
+test("live repository passes all ESLint XState / React / Effect & filename rules", async () => {
+  const eslint = new ESLint({
+    cwd: repoRoot,
+    overrideConfigFile: path.join(repoRoot, "eslint.config.mjs"),
+  });
+  const results = await eslint.lintFiles(["packages/"]);
+  const errors = results.flatMap((r) =>
+    r.messages
+      .filter((m) => m.severity === 2)
+      .map((m) => `${path.relative(repoRoot, r.filePath)}:${m.line} [${m.ruleId}] ${m.message}`),
+  );
+  assert.deepEqual(
+    errors,
+    [],
+    `ESLint architecture violations:\n${errors.join("\n")}`,
+  );
+});
+
+test("ESLint rules catch impure state actions, inline functions in *MachineSpec, side effects in the view, UI imports in Effect modules, and ambiguous filenames", () => {
+  const linter = new Linter({ configType: "flat" });
+
+  // 1. Pure state (`app.actions.ts`) calling `fetch()` or importing React
+  const stateMessages = linter.verify(
+    `import React from "react";\nexport const bad = () => fetch("/api/events");\n`,
+    eslintConfig as any,
+    { filename: path.join(repoRoot, "packages/client/client-core/app/app.actions.ts") },
+  );
+  const stateRules = new Set(stateMessages.map((m) => m.ruleId));
+  assert.ok(stateRules.has("no-restricted-imports"), "must catch react import in pure state");
+  assert.ok(stateRules.has("no-restricted-syntax"), "must catch fetch() call in pure state");
+
+  // 2. Inline function inside `*MachineSpec` in `app.machine.ts`
+  const specMessages = linter.verify(
+    `export const appMachineSpec = { id: "app", on: { GO: () => {} } };\n`,
+    eslintConfig as any,
+    { filename: path.join(repoRoot, "packages/client/client-core/app/app.machine.ts") },
+  );
+  assert.ok(
+    specMessages.some((m) => m.ruleId === "laika/pure-statechart-spec"),
+    "must catch inline function inside *MachineSpec",
+  );
+
+  // 3. The view (`chat.ui.ts`) running `Effect.runFork` or importing React
+  const uiMessages = linter.verify(
+    `import React from "react";\nexport const view = () => Effect.runFork(null as any);\n`,
+    eslintConfig as any,
+    { filename: path.join(repoRoot, "packages/client/view/chat.ui.ts") },
+  );
+  const uiRules = new Set(uiMessages.map((m) => m.ruleId));
+  assert.ok(uiRules.has("no-restricted-imports"), "must catch react import in the view");
+  assert.ok(uiRules.has("no-restricted-syntax"), "must catch Effect.runFork in the view");
+
+  // 4. Effect I/O (`app.effects.ts`) importing React or missing `"effect"` import
+  const effectMessages = linter.verify(
+    `import React from "react";\nexport const cmd = 1;\n`,
+    eslintConfig as any,
+    { filename: path.join(repoRoot, "packages/client/client-core/app/app.effects.ts") },
+  );
+  const effectRules = new Set(effectMessages.map((m) => m.ruleId));
+  assert.ok(effectRules.has("no-restricted-imports"), "must catch react import in Effect module");
+  assert.ok(effectRules.has("laika/effect-io-requires-effect"), "must require importing from effect");
+
+  // 5. Ambiguous generic filename (`packages/client/view/chat-bad/model.ts`) and `.machine.gen.ts`
+  const filenameMessages = linter.verify(
+    `export const x = 1;\n`,
+    eslintConfig as any,
+    { filename: path.join(repoRoot, "packages/client/view/chat-bad/model.ts") },
+  );
+  assert.ok(
+    filenameMessages.some((m) => m.ruleId === "laika/filename-convention"),
+    "must catch ambiguous generic filename model.ts",
+  );
+
+  const codegenMessages = linter.verify(
+    `export const x = 1;\n`,
+    eslintConfig as any,
+    { filename: path.join(repoRoot, "packages/client/client-core/app/foo.machine.gen.ts") },
+  );
+  assert.ok(
+    codegenMessages.some((m) => m.ruleId === "laika/filename-convention"),
+    "must catch banned .machine.gen.ts file",
+  );
+
+  assert.equal(CANONICAL_VERSIONS.xstate, "6.0.0-beta.3");
+  assert.equal(CANONICAL_VERSIONS["@xstate/effect"], "1.0.0-beta.2");
+});

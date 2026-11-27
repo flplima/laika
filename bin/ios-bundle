@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# bin/ios-bundle — build a fresh JS bundle and embed it into the iOS app.
+# First regenerates the Swift files generated from TS/CSS (`npm run gen:swift`).
+#
+#   packages/client-mobile/dist/laika.ios.bundle.js  →  packages/client-mobile/ios/LaikaIOS/laika.ios.bundle.js
+#
+# Usage:
+#   bin/ios-bundle                 # rebuild if sources changed, then embed
+#   FORCE_BUILD=1 bin/ios-bundle   # always rebuild
+#   SKIP_BUILD=1  bin/ios-bundle   # embed whatever is in dist/ (no rebuild)
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+APP="$ROOT/packages/client-mobile"
+SRC="$APP/dist/laika.ios.bundle.js"
+DEST="$APP/ios/LaikaIOS/laika.ios.bundle.js"
+
+export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
+if ! command -v npm >/dev/null 2>&1; then
+  for nvm in "$HOME/.nvm/nvm.sh" "/opt/homebrew/opt/nvm/nvm.sh" "/usr/local/opt/nvm/nvm.sh"; do
+    # shellcheck disable=SC1090
+    [ -s "$nvm" ] && { set +u; . "$nvm" >/dev/null; set -u; break; }
+  done
+fi
+command -v npm >/dev/null 2>&1 || { echo "✗ npm not found on PATH (install node, or fix PATH in bin/ios-bundle)" >&2; exit 1; }
+
+# Some of the app's Swift is generated from TS and CSS sources
+# (`npm run gen:swift`, see packages/client-mobile/AGENTS.md). Xcode runs this
+# script before it compiles, so the Swift it builds always matches the JS.
+echo "▶ regenerating the Swift sources (npm run gen:swift)…"
+(cd "$ROOT" && npm run --silent gen:swift)
+
+STAMP="$APP/dist/.build-id"
+build_id() { (cd "$ROOT" && git describe --always --dirty 2>/dev/null || echo unknown); }
+
+needs_build() {
+  [ "${FORCE_BUILD:-0}" = "1" ] && return 0
+  [ -f "$SRC" ] || return 0
+  [ -f "$STAMP" ] || return 0
+  [ "$(cat "$STAMP")" = "$(build_id)" ] || return 0
+  [ "$SRC" -nt "$STAMP" ] && return 0
+  local newer
+  newer="$(find "$APP/src" "$ROOT/packages/shared" "$ROOT/packages/client" "$APP/package.json" \
+    -newer "$SRC" -type f -not -path '*/node_modules/*' -print -quit 2>/dev/null)"
+  [ -n "$newer" ]
+}
+
+if [ "${SKIP_BUILD:-0}" = "1" ]; then
+  echo "▶ SKIP_BUILD=1 — embedding the existing dist bundle"
+elif needs_build; then
+  echo "▶ building the iOS JS bundle (sources or build id changed since last build)…"
+  (cd "$APP" && npm run build)
+  build_id > "$STAMP"
+  DID_BUILD=1
+else
+  echo "▶ dist bundle is up to date with sources — not rebuilding (FORCE_BUILD=1 to override)"
+fi
+
+[ -f "$SRC" ] || { echo "✗ bundle not found: $SRC" >&2; exit 1; }
+
+mkdir -p "$(dirname "$DEST")"
+cp -f "$SRC" "$DEST.tmp" && mv -f "$DEST.tmp" "$DEST"
+
+if command -v shasum >/dev/null 2>&1; then HASH="$(shasum -a 256 "$DEST" | cut -c1-12)"; else HASH="$(sha256sum "$DEST" | cut -c1-12)"; fi
+echo "✓ embedded the iOS JS bundle"
+if [ "${DID_BUILD:-0}" = "1" ]; then
+  BUILD_ID="$(cd "$ROOT" && git describe --always --dirty 2>/dev/null || echo unknown)"
+  echo "  build     ${BUILD_ID}"
+else
+  echo "  build     $(cat "$STAMP" 2>/dev/null || echo 'unknown (no dist/.build-id — FORCE_BUILD=1 to restamp)')   (from an earlier run)"
+fi
+echo "  sha256    ${HASH}..."
+echo "  size      $(wc -c < "$DEST" | tr -d ' ') bytes"
+echo "  dest      $DEST"

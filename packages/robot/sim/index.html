@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Laika · Robot Body Sandbox</title>
+<link rel="stylesheet" href="css/style.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+    "rapier": "https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.14.0/+esm"
+  }
+}
+</script>
+</head>
+<body>
+
+<div id="stage"></div>
+
+<div id="boot">
+  <div class="boot-inner">
+    <div class="spinner"></div>
+    <p id="boot-msg">Loading physics engine…</p>
+    <pre id="boot-err" hidden></pre>
+  </div>
+</div>
+
+<div id="hud">
+  <div class="hud-title" id="hud-title">two_cube_robot</div>
+  <table>
+    <tr><th>pitch</th><td id="t-pitch">—</td><th>roll</th><td id="t-roll">—</td></tr>
+    <tr><th>speed</th><td id="t-speed">—</td><th>yaw rate</th><td id="t-yaw">—</td></tr>
+    <tr><th>body z</th><td id="t-height">—</td><th>neck</th><td id="t-neck">—</td></tr>
+    <tr><th>lean tgt</th><td id="t-lean">—</td><th>speed trim</th><td id="t-trim">—</td></tr>
+    <tr><th>wheel L</th><td id="t-wl">—</td><th>wheel R</th><td id="t-wr">—</td></tr>
+    <tr><th>mass</th><td id="t-mass">—</td><th>fps</th><td id="t-fps">—</td></tr>
+    <tr><th>stepper stall</th><td id="t-stall">—</td><th>balance trim</th><td id="t-posture">—</td></tr>
+  </table>
+  <div id="t-state" class="state ok">upright</div>
+</div>
+
+<div id="tags"></div>
+
+<aside id="element-card" hidden></aside>
+
+<button id="panel-toggle" title="Toggle controls">☰</button>
+
+<aside id="panel">
+  <header>
+    <h1>Robot Body Sandbox</h1>
+    <p class="sub">Two cubes on two wheels · driven straight from <code id="urdf-name">two_cube_robot.urdf</code></p>
+  </header>
+
+  <section id="build">
+    <h2>Build it</h2>
+    <div class="build-nav">
+      <button id="b-prev" title="Previous step ([)">&lsaquo; Prev</button>
+      <select id="c-step" aria-label="Build step"></select>
+      <button id="b-next" title="Next step (])">Next &rsaquo;</button>
+    </div>
+    <div id="build-step"></div>
+  </section>
+
+  <section id="case">
+    <div class="row"><label>Case opacity<span id="v-case">100 %</span></label>
+      <input id="c-case" type="range" min="0" max="1" step="0.05" value="1"></div>
+    <p class="hint">The module's walls, the head's shell and the face. Turn it down to see
+    the boards, the bank, the servos and the cables inside.</p>
+  </section>
+
+  <section id="control">
+    <h2>Control</h2>
+    <div class="btns state-btns">
+      <button id="b-stand" class="active">Stand <kbd>P</kbd></button>
+      <button id="b-park">Park <kbd>P</kbd></button>
+      <button id="b-getup">Get up <kbd>G</kbd></button>
+      <button id="b-reset">Reset <kbd>R</kbd></button>
+    </div>
+    <p class="hint" id="ctl-state">Balancing.</p>
+    <input id="c-balance" type="checkbox" checked hidden>
+
+    <h3>Drive</h3>
+    <div class="row"><label>Speed<span id="v-drive">0.00 m/s</span></label>
+      <input id="c-drive" type="range" min="-1.2" max="1.2" step="0.01" value="0"></div>
+    <div class="row"><label>Turn<span id="v-turn">0.0 rad/s</span></label>
+      <input id="c-turn" type="range" min="-2.5" max="2.5" step="0.05" value="0"></div>
+
+    <h3>Head</h3>
+    <div class="row"><label>Neck tilt<span id="v-neck">0°</span></label>
+      <input id="c-neck" type="range" min="-0.44" max="0.52" step="0.01" value="0"></div>
+    <div class="row switch"><label for="c-level">Keep the face level <kbd>F</kbd></label>
+      <input id="c-level" type="checkbox"></div>
+    <div class="row switch"><label for="c-lamp">Lamp (the power bank's) <kbd>L</kbd></label>
+      <input id="c-lamp" type="checkbox"></div>
+
+    <h3>Arms</h3>
+    <div class="row"><label>Shoulder<span id="v-shoulder">—</span></label>
+      <input id="c-shoulder" type="range" min="-2.30" max="2.30" step="0.01" value="0"></div>
+    <div class="row"><label>Elbow<span id="v-elbow">—</span></label>
+      <input id="c-elbow" type="range" min="-2.60" max="2.60" step="0.01" value="0"></div>
+    <p class="hint" id="v-hooks">—</p>
+    <div class="btns poses">
+      <button data-pose="fold">Fold <kbd>1</kbd></button>
+      <button data-pose="carry">Carry <kbd>2</kbd></button>
+      <button data-pose="pick">Pick up <kbd>3</kbd></button>
+      <button data-pose="reach">Reach <kbd>4</kbd></button>
+      <button data-pose="up">Over the head <kbd>5</kbd></button>
+      <button id="b-wave">Wave <kbd>6</kbd></button>
+    </div>
+
+    <h3>Test</h3>
+    <div class="btns">
+      <button id="b-nudge">Shove it</button>
+      <button id="b-knock">Knock it over</button>
+    </div>
+    <p class="hint"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrows drive (momentary; the sliders hold a
+    setpoint) · <kbd>Q</kbd>/<kbd>E</kbd> shoulder · <kbd>Z</kbd>/<kbd>X</kbd> elbow. The lamp
+    is the bank's own, shining out through the module's smoked front; on the robot it is switched by its button, by hand. Balancing, the
+    arms go no further back than straight up and the hooks no lower than
+    carrying height until it has settled, and the head looks up only as far as
+    the body can still balance; <b>Park</b> folds the arms and lets the robot
+    sit back on its rear edge, unpowered; <b>Get up</b>, after a fall forward,
+    tries to lever it back up with the arms — it needs ~8 N·m at each arm
+    joint, and the servos have 2, so it does not make it.</p>
+  </section>
+
+  <section id="anatomy">
+    <h2>Anatomy</h2>
+    <p class="hint">Click a part to fly to it and light it up &mdash; in this list or in the scene.
+    <kbd>Esc</kbd> to let go.</p>
+    <div id="element-list"></div>
+    <div class="row switch"><label for="c-wiring">Show how they connect</label>
+      <input id="c-wiring" type="checkbox" checked></div>
+    <div id="legend"></div>
+  </section>
+
+  <section>
+    <h2>Balance loop</h2>
+    <p class="hint">Inner loop: pitch PD &rarr; wheel speed. Outer loop: speed PI &rarr; pitch setpoint.</p>
+    <div class="row"><label>K<sub>p</sub> — pitch &rarr; wheel<span id="v-kp">90</span></label>
+      <input id="c-kp" type="range" min="0" max="300" step="1" value="90"></div>
+    <div class="row"><label>K<sub>d</sub> — pitch rate<span id="v-kd">4.00</span></label>
+      <input id="c-kd" type="range" min="0" max="30" step="0.1" value="4"></div>
+    <div class="row"><label>K<sub>v</sub> — speed &rarr; lean<span id="v-kv">0.80</span></label>
+      <input id="c-kv" type="range" min="0" max="2.5" step="0.05" value="0.8"></div>
+    <div class="row"><label>K<sub>i</sub> — lean trim<span id="v-ki">0.80</span></label>
+      <input id="c-ki" type="range" min="0" max="8" step="0.05" value="0.8"></div>
+    <div class="row"><label>Max lean<span id="v-lean">16°</span></label>
+      <input id="c-lean" type="range" min="0.02" max="0.6" step="0.01" value="0.28"></div>
+    <div class="row"><label>Step-rate chase<span id="v-torque">1.0</span></label>
+      <input id="c-torque" type="range" min="0.2" max="8" step="0.1" value="1"></div>
+    <p class="hint">N·m per rad/s of speed error: how hard the firmware's step-rate
+    generator chases the commanded wheel speed. The torque ceiling is the URDF's
+    <code>effort</code> at the wheel, falling off above the stepper's corner
+    speed; step rate is clamped to its <code>velocity</code> limit. Stiff (8)
+    bangs against the ceiling and falls off a 2 N·s shove.</p>
+    <div class="row"><label>Servo stiffness<span id="v-servo">40</span></label>
+      <input id="c-servo" type="range" min="5" max="200" step="1" value="40"></div>
+    <div class="row"><label>Command latency<span id="v-latency">10 ms</span></label>
+      <input id="c-latency" type="range" min="0" max="0.08" step="0.005" value="0.01"></div>
+    <p class="hint">Delay between a decision and the joints seeing it. 10 ms is
+    the IMU's sample interval with the loop on the Arduino; 20–40 ms is a policy
+    on the mini PC over serial.</p>
+  </section>
+
+  <section>
+    <h2>Controller</h2>
+    <div class="row"><label>Mode</label>
+      <select id="c-mode">
+        <option value="pid">Cascade (the firmware's loops)</option>
+        <option value="policy">Trained policy</option>
+      </select></div>
+    <p class="hint" id="policy-status">A policy is a network trained in
+    <code>ml/</code> and exported to <code>sim/policy/</code>; it sees only what
+    the robot can measure and emits leg, wheel and neck targets at 100 Hz.</p>
+  </section>
+
+  <section>
+    <h2>World</h2>
+    <div class="btns">
+      <button id="b-crate">Drop a crate</button>
+      <button id="b-pause">Pause <kbd>Space</kbd></button>
+    </div>
+    <div class="row"><label>Time scale<span id="v-slow">1.00×</span></label>
+      <input id="c-slow" type="range" min="0.1" max="1" step="0.05" value="1"></div>
+  </section>
+
+  <section>
+    <h2>View</h2>
+    <div class="row"><label>Camera</label>
+      <select id="c-cam">
+        <option value="orbit">Orbit</option>
+        <option value="chase">Chase</option>
+        <option value="onboard">Onboard (phone camera)</option>
+      </select></div>
+    <div class="row switch"><label for="c-cables">Show cables</label><input id="c-cables" type="checkbox" checked></div>
+    <div class="row switch"><label for="c-primitives">URDF boxes instead of parts</label><input id="c-primitives" type="checkbox"></div>
+    <div class="row switch"><label for="c-collision">Show collision shapes</label><input id="c-collision" type="checkbox"></div>
+    <div class="row switch"><label for="c-frames">Show link frames</label><input id="c-frames" type="checkbox"></div>
+    <div class="row switch"><label for="c-com">Show centre of mass</label><input id="c-com" type="checkbox"></div>
+  </section>
+
+  <section id="model-info">
+    <h2>Model</h2>
+    <div id="info-body" class="info">—</div>
+  </section>
+</aside>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
