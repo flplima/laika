@@ -138,7 +138,7 @@ describe("full-app scenarios", () => {
       ).toBe(true),
     );
     // Stopping shows at once; the ✕ is gone so it can't be pressed twice.
-    expect(await screen.findByText("stopping… · find_skills")).toBeVisible();
+    expect(await screen.findByText("stopping…")).toBeVisible();
     expect(
       screen.queryByRole("button", { name: 'Stop "Compare NAS options"' }),
     ).toBeNull();
@@ -167,44 +167,45 @@ describe("full-app scenarios", () => {
     );
   });
 
-  test("threads-stacked: cards pile up with the newest in front, and the pill fans them out", async () => {
-    const user = userEvent.setup();
-    const container = await boot("threads-stacked");
+  test("thread-running: the card sits between the request and the reply", async () => {
+    const container = await boot("thread-running");
 
-    const more = await screen.findByRole("button", { name: "+2 more" });
-    // Piled up: only the newest card is reachable; the two behind it peek out.
+    await screen.findByText("On it, I'll compare them in the background.");
+    const rows = container.querySelectorAll(".chat__transcript > *");
     expect(
-      screen.getByRole("button", { name: /^🧵 Plan the robot BOM/ }),
-    ).toBeVisible();
-    expect(
-      screen.queryByRole("button", { name: /^🧵 Compare NAS options/ }),
-    ).toBeNull();
-    const items = container.querySelectorAll(".thread-stack__item");
-    expect([...items].map((i) => i.className)).toEqual([
-      "thread-stack__item thread-stack__item--depth-0",
-      "thread-stack__item thread-stack__item--depth-1",
-      "thread-stack__item thread-stack__item--depth-2",
-    ]);
-    // Pinned outside the scroller, so scrolling the transcript doesn't move it.
-    expect(container.querySelector(".chat__scroll .thread-stack")).toBeNull();
-
-    await user.click(more);
-    expect(
-      await screen.findByRole("button", { name: /^🧵 Compare NAS options/ }),
-    ).toBeVisible();
-    expect(
-      screen.getByRole("button", { name: /^🧵 Read my Ágora notes/ }),
-    ).toBeVisible();
-    expect(screen.getByRole("button", { name: "Show less" })).toBeVisible();
-
-    await user.click(screen.getByRole("button", { name: "Show less" }));
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("button", { name: /^🧵 Compare NAS options/ }),
-      ).toBeNull(),
-    );
+      [...rows].map((row) =>
+        row.classList.contains("thread-card")
+          ? "card"
+          : row.classList.contains("bubble-row--mine")
+            ? "user"
+            : "assistant",
+      ),
+    ).toEqual(["user", "card", "assistant"]);
   });
 
+  test("threads-parallel: every card stays in the transcript, an ended one with how it ended", async () => {
+    const user = userEvent.setup();
+    const container = await boot("threads-parallel");
+
+    expect(await screen.findByText("✓ done · 0 steps")).toBeVisible();
+    expect(
+      [
+        ...container.querySelectorAll(".chat__transcript .thread-card__title"),
+      ].map((title) => title.textContent),
+    ).toEqual([
+      "🧵 Compare NAS options",
+      "🧵 Read my Ágora notes",
+      "🧵 Plan the robot BOM",
+    ]);
+    // Only a running thread can be stopped.
+    expect(screen.getAllByRole("button", { name: /^Stop / })).toHaveLength(2);
+
+    // An ended card still opens.
+    await user.click(
+      screen.getByRole("button", { name: /^🧵 Compare NAS options/ }),
+    );
+    expect(await screen.findByText("No steps yet.")).toBeVisible();
+  });
   test("round-trip: typing in the composer POSTs the wire event and the reply lands", async () => {
     const user = userEvent.setup();
     const container = await boot("round-trip");

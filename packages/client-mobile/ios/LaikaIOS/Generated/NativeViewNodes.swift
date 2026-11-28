@@ -131,15 +131,11 @@ public indirect enum IosNativeNode: Decodable, Equatable {
         modalSheet: IosNativeNode?,
         serverLabel: String?
     )
-    /// - `threadCards`: Newest first; pinned over the top of the transcript.
+    /// - `items`: Bubbles and thread cards, oldest first, in time order.
     case transcript(
         replayNotice: IosNativeNode?,
         emptyNotice: IosNativeNode?,
-        bubbles: [IosNativeNode],
-        threadCards: [IosNativeNode],
-        threadStackExpanded: Bool,
-        onToggleThreadStackHandlerId: Int?,
-        threadStackToggleLabel: String?,
+        items: [IosNativeNode],
         thinkingIndicator: IosNativeNode?
     )
     case replayNotice(
@@ -172,9 +168,9 @@ public indirect enum IosNativeNode: Decodable, Equatable {
         onCloseHandlerId: Int
     )
     case thinkingIndicator(text: String)
-    /// A running agent thread (packages/server/docs/agent-threads.md).
-    /// - `meta`: `3 steps · find_skills`, or `stopping… · …` after ✕.
-    /// - `onCancelHandlerId`: Null once ✕ was pressed ("stopping…").
+    /// An agent thread, running or ended (packages/server/docs/agent-threads.md).
+    /// - `meta`: `3 steps · find_skills`, `stopping…` after ✕, or how it ended.
+    /// - `onCancelHandlerId`: Only while running: no ✕ once pressed or ended.
     /// - `stepLines`: Shown when expanded, oldest first.
     case threadCard(
         id: String,
@@ -212,15 +208,14 @@ public indirect enum IosNativeNode: Decodable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case _tag, connectionStatus, isReplaying, transcript, footer, modalSheet, serverLabel
-        case replayNotice, emptyNotice, bubbles, threadCards, threadStackExpanded
-        case onToggleThreadStackHandlerId, threadStackToggleLabel, thinkingIndicator, loaded, total
-        case remaining, label, fractionCompleted, text, id, role, content, displayText
-        case markdownBlocks, isPending, isSecret, groupedWithPrev, groupedWithNext, attachments
-        case title, status, error, onCloseHandlerId, meta, isStopping, onCancelHandlerId, isExpanded
-        case stepLines, onToggleHandlerId, messageId, prompt, options, onDismissHandlerId
-        case candidates, draft, placeholder, highlightSpans, predictedIntentSkill
-        case predictedIntentLabel, predictedIntentScorePercent, predictedIntentIsPicked, intentRail
-        case showRailToggle, onToggleRailHandlerId, onInputHandlerId, onSubmitHandlerId, canSubmit
+        case replayNotice, emptyNotice, items, thinkingIndicator, loaded, total, remaining, label
+        case fractionCompleted, text, id, role, content, displayText, markdownBlocks, isPending
+        case isSecret, groupedWithPrev, groupedWithNext, attachments, title, status, error
+        case onCloseHandlerId, meta, isStopping, onCancelHandlerId, isExpanded, stepLines
+        case onToggleHandlerId, messageId, prompt, options, onDismissHandlerId, candidates, draft
+        case placeholder, highlightSpans, predictedIntentSkill, predictedIntentLabel
+        case predictedIntentScorePercent, predictedIntentIsPicked, intentRail, showRailToggle
+        case onToggleRailHandlerId, onInputHandlerId, onSubmitHandlerId, canSubmit
     }
 
     public init(from decoder: Decoder) throws {
@@ -245,20 +240,12 @@ public indirect enum IosNativeNode: Decodable, Equatable {
         case "Transcript":
             let replayNotice = try c.decodeIfPresent(IosNativeNode.self, forKey: .replayNotice)
             let emptyNotice = try c.decodeIfPresent(IosNativeNode.self, forKey: .emptyNotice)
-            let bubbles = try c.decode([IosNativeNode].self, forKey: .bubbles)
-            let threadCards = (try c.decodeIfPresent([IosNativeNode].self, forKey: .threadCards)) ?? []
-            let threadStackExpanded = (try? c.decode(Bool.self, forKey: .threadStackExpanded)) ?? true
-            let onToggleThreadStackHandlerId = try c.decodeIfPresent(Int.self, forKey: .onToggleThreadStackHandlerId)
-            let threadStackToggleLabel = try c.decodeIfPresent(String.self, forKey: .threadStackToggleLabel)
+            let items = try c.decode([IosNativeNode].self, forKey: .items)
             let thinkingIndicator = try c.decodeIfPresent(IosNativeNode.self, forKey: .thinkingIndicator)
             self = .transcript(
                 replayNotice: replayNotice,
                 emptyNotice: emptyNotice,
-                bubbles: bubbles,
-                threadCards: threadCards,
-                threadStackExpanded: threadStackExpanded,
-                onToggleThreadStackHandlerId: onToggleThreadStackHandlerId,
-                threadStackToggleLabel: threadStackToggleLabel,
+                items: items,
                 thinkingIndicator: thinkingIndicator
             )
         case "ReplayNotice":

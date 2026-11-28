@@ -378,7 +378,6 @@ const clearedOptionalFields: Partial<Context> = {
   activeSheet: undefined,
   threads: undefined,
   expandedThreadIds: undefined,
-  threadStackOpen: undefined,
 };
 
 /** The invoked actors, as types — so inputs are exact. */
@@ -526,10 +525,6 @@ export const actions: AppActions = {
 
   markThreadCancelling: ({ context, event }) => ({
     threads: markCancelling(context.threads ?? [], event.data.threadId),
-  }),
-
-  toggleThreadStack: ({ context }) => ({
-    threadStackOpen: !context.threadStackOpen,
   }),
 
   toggleThreadCard: ({ context, event }) => {

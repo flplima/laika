@@ -132,9 +132,10 @@ const INTERACTIONS: Record<
     expect(app.tapByLabel('Stop Compare NAS options')).toBe(true);
     await vi.waitFor(() => expect(app.getScreenText()).toContain('stopping…'));
   },
-  'threads-stacked': async (app) => {
-    await vi.waitFor(() => expect(app.tapByLabel('+2 more')).toBe(true));
-    await vi.waitFor(() => expect(app.getScreenText()).toContain('Show less'));
+  'threads-parallel': async (app) => {
+    await vi.waitFor(() =>
+      expect(app.getScreenText()).toContain('✓ done · 0 steps'),
+    );
   },
   'round-trip': async (app) => {
     app.submitText('what is the weather in rio?');

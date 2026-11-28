@@ -214,110 +214,11 @@ p {
   color: var(--laika-muted);
 }
 
-/* ── Agent threads: a pile of cards pinned under the statusline ──────────
-   Outside the scroller, so it stays put however far up you read. One card
-   sits alone; two or more pile up like stacked snackbars — the newest in
-   front, two peeking out below it — until the "+N more" pill fans them out. */
-.thread-stack {
-  position: absolute;
-  top: calc(var(--chat-statusline-height) - 0.75rem);
-  right: 0;
-  left: 0;
-  z-index: 6;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.375rem;
-  padding: 0 1rem;
-  pointer-events: none;
-}
-
-.thread-stack__pile {
-  display: grid;
+/* ── Agent threads: a card in the transcript, where its thread started ──── */
+.thread-card {
+  align-self: flex-start;
   width: 100%;
   max-width: 26rem;
-  isolation: isolate;
-}
-
-.thread-stack__item {
-  grid-area: 1 / 1;
-  pointer-events: auto;
-  transform-origin: top center;
-  transition:
-    transform 180ms ease,
-    opacity 180ms ease;
-}
-
-.thread-stack__item--depth-0 {
-  z-index: 3;
-}
-
-/* Peeking cards: shifted down and narrowed, their text hidden so only a
-   clean edge shows under the front card. */
-.thread-stack__item--depth-1 {
-  z-index: 2;
-  transform: translateY(0.75rem) scale(0.95);
-  pointer-events: none;
-}
-
-.thread-stack__item--depth-2 {
-  z-index: 1;
-  transform: translateY(1.5rem) scale(0.9);
-  pointer-events: none;
-}
-
-.thread-stack__item--depth-1 .thread-card {
-  background: var(--laika-bubble);
-}
-
-.thread-stack__item--depth-2 .thread-card {
-  background: var(--laika-surface);
-}
-
-.thread-stack__item--depth-1 .thread-card > *,
-.thread-stack__item--depth-2 .thread-card > * {
-  visibility: hidden;
-}
-
-.thread-stack__item--depth-3 {
-  display: none;
-}
-
-/* Fanned out: one card per row, no overlap. */
-.thread-stack--expanded .thread-stack__pile {
-  display: flex;
-  flex-direction: column;
-  gap: 0.375rem;
-}
-
-/* Room under a pile for the cards peeking out of it. */
-.thread-stack--collapsed:has(.thread-stack__item--depth-1) .thread-stack__pile {
-  padding-bottom: 0.75rem;
-}
-
-.thread-stack--collapsed:has(.thread-stack__item--depth-2) .thread-stack__pile {
-  padding-bottom: 1.5rem;
-}
-
-.thread-stack__toggle {
-  padding: 0.1875rem 0.75rem;
-  border: 1px solid var(--laika-line);
-  border-radius: 999px;
-  background: var(--laika-background);
-  box-shadow: 0 4px 12px
-    color-mix(in srgb, var(--laika-background) 80%, transparent);
-  font: inherit;
-  font-size: 11px;
-  color: var(--laika-muted);
-  cursor: pointer;
-  pointer-events: auto;
-}
-
-.thread-stack__toggle:hover {
-  color: var(--laika-foreground);
-}
-
-.thread-card {
   display: flex;
   flex-direction: column;
   gap: 0.375rem;
@@ -325,12 +226,14 @@ p {
   border: 1px solid var(--laika-line);
   border-radius: 0.75rem;
   background: var(--laika-bubble-dim);
-  box-shadow: 0 6px 18px
-    color-mix(in srgb, var(--laika-background) 70%, transparent);
 }
 
-.thread-card--stopping {
+.thread-card--cancelling {
   opacity: 0.6;
+}
+
+.thread-card--failed .thread-card__meta {
+  color: var(--laika-negative);
 }
 
 .thread-card__head {

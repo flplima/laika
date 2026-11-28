@@ -275,7 +275,6 @@ test("every view Message has an event the machine handles, and the context has e
         "activeSheet",
         "threads",
         "expandedThreadIds",
-        "threadStackOpen",
         "serverNode",
       ])
       .sort(),
@@ -306,12 +305,10 @@ const interactions = (
         msg(Message.ClickedCancelThread({ threadId })),
       ];
     }
-    case "threads-stacked":
+    case "threads-parallel":
       return [
-        msg(Message.ToggledThreadStack()),
         msg(Message.ToggledThreadCard({ threadId: scenarioId(12) })),
         msg(Message.ClickedCancelThread({ threadId: scenarioId(11) })),
-        msg(Message.ToggledThreadStack()),
       ];
     case "pending-question": {
       const question = pushes[0]!.id;
@@ -694,7 +691,6 @@ test("flow: resetting the database starts the chat over (and a failed reset disc
     [
       { kind: "open" },
       goneLive,
-      msg(Message.ToggledThreadStack()),
       ...type("half a draft"),
       msg(Message.RequestedResetDatabase()),
       { kind: "open" },
@@ -813,7 +809,6 @@ const stepArb: fc.Arbitrary<Step> = fc.oneof(
   fc.constant(msg(Message.DismissedQuestion({ messageId: question.id }))),
   fc.constant(msg(Message.ClickedCancelThread({ threadId: threadStarted.id }))),
   fc.constant(msg(Message.ToggledThreadCard({ threadId: threadStarted.id }))),
-  fc.constant(msg(Message.ToggledThreadStack())),
   fc
     .constantFrom("/api/assets/doc.md", "/api/assets/missing.md")
     .map((url) => msg(Message.OpenedAttachmentSheet({ url, title: url }))),

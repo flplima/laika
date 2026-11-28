@@ -49,7 +49,6 @@ export const MESSAGE_EVENT_TYPES = {
   DismissedQuestion: "CANCEL_PENDING_QUESTION",
   ClickedCancelThread: "CANCEL_THREAD",
   ToggledThreadCard: "THREAD_CARD_TOGGLED",
-  ToggledThreadStack: "THREAD_STACK_TOGGLED",
   OpenedAttachmentSheet: "ATTACHMENT_SHEET_OPENED",
   ClosedAttachmentSheet: "ATTACHMENT_SHEET_CLOSED",
   SucceededFetchAttachment: "ATTACHMENT_FETCHED",

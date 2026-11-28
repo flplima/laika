@@ -290,14 +290,9 @@ const Transcript = Schema.Struct({
   _tag: Schema.tag("Transcript"),
   replayNotice: Schema.NullOr(node),
   emptyNotice: Schema.NullOr(node),
-  bubbles: Schema.Array(node),
-  threadCards: Schema.Array(node).annotate({
-    ...swiftOrIfMissing("[]"),
-    description: "Newest first; pinned over the top of the transcript.",
+  items: Schema.Array(node).annotate({
+    description: "Bubbles and thread cards, oldest first, in time order.",
   }),
-  threadStackExpanded: Schema.Boolean.annotate(swiftOr("true")),
-  onToggleThreadStackHandlerId: Schema.NullOr(Schema.Int),
-  threadStackToggleLabel: Schema.NullOr(Schema.String),
   thinkingIndicator: Schema.NullOr(node),
 });
 
@@ -353,11 +348,12 @@ const ThreadCard = Schema.Struct({
   title: Schema.String,
   meta: Schema.String.annotate({
     ...swiftOr('""'),
-    description: "`3 steps · find_skills`, or `stopping… · …` after ✕.",
+    description:
+      "`3 steps · find_skills`, `stopping…` after ✕, or how it ended.",
   }),
   isStopping: Schema.Boolean.annotate(swiftOr("false")),
   onCancelHandlerId: Schema.NullOr(Schema.Int).annotate({
-    description: 'Null once ✕ was pressed ("stopping…").',
+    description: "Only while running: no ✕ once pressed or ended.",
   }),
   isExpanded: Schema.Boolean.annotate(swiftOr("false")),
   stepLines: Schema.Array(Schema.String).annotate({
@@ -367,7 +363,7 @@ const ThreadCard = Schema.Struct({
   onToggleHandlerId: Schema.Int,
 }).annotate({
   description:
-    "A running agent thread (packages/server/docs/agent-threads.md).",
+    "An agent thread, running or ended (packages/server/docs/agent-threads.md).",
 });
 
 const QuestionOptionsBar = Schema.Struct({

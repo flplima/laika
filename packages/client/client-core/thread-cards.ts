@@ -3,9 +3,9 @@
  * (packages/server/docs/agent-threads.md).
  *
  * A pure fold over the `Thread*Event`s the SSE stream carries, shared by the
- * web and iOS clients. The card shows while a thread runs and goes away when
- * it ends: by then the main conversation is replying with the result, so the
- * message carries it and a finished card would only repeat it.
+ * web and iOS clients. A card is an item of the transcript, placed among the
+ * messages by the time its thread started, and it stays there after the
+ * thread ends, showing how it ended: the record that the thread ran.
  */
 
 import {
@@ -135,11 +135,6 @@ export const applyThreadEvent = (
   }
 };
 
-/** The cards to show: threads still running, oldest first. */
-export const visibleThreadCards = (
-  cards: ReadonlyArray<ThreadCard>,
-): ReadonlyArray<ThreadCard> => cards.filter((c) => isOpen(c.state));
-
 /** Mark a card as cancelling at once, before the server confirms. */
 export const markCancelling = (
   cards: ReadonlyArray<ThreadCard>,
@@ -151,27 +146,77 @@ export const markCancelling = (
       : c,
   );
 
+const stepCount = (steps: number): string =>
+  steps === 1 ? "1 step" : `${steps} steps`;
+
 /**
- * One line for a card, for surfaces that render text only (the iOS thinking
- * row, a screen reader): `🧵 Compare NAS options · 3 steps · find_skills`.
+ * What a card says under its title: `3 steps · find_skills` while running,
+ * then how the thread ended.
+ */
+export const threadCardMeta = (card: ThreadCard): string => {
+  switch (card.state) {
+    case "running":
+      return [stepCount(card.steps), card.progress].filter(Boolean).join(" · ");
+    case "cancelling":
+      return "stopping…";
+    case "completed":
+      return `✓ done · ${stepCount(card.steps)}`;
+    case "failed":
+      return "✗ failed";
+    case "cancelled":
+      return "stopped";
+    case "interrupted":
+      return "interrupted";
+  }
+};
+
+/**
+ * One line for a card, for surfaces that render text only (a screen reader):
+ * `🧵 Compare NAS options · 3 steps · find_skills`.
  */
 export const threadCardLine = (card: ThreadCard): string =>
-  [
-    `🧵 ${card.title}`,
-    card.state === "cancelling"
-      ? "stopping"
-      : card.steps === 1
-        ? "1 step"
-        : `${card.steps} steps`,
-    card.progress,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  `🧵 ${card.title} · ${threadCardMeta(card)}`;
+
+export type TranscriptEntry<M> =
+  | { readonly kind: "message"; readonly message: M }
+  | { readonly kind: "thread"; readonly card: ThreadCard };
+
+/**
+ * The transcript in time order: `messages` (oldest first) with each card
+ * before the first message newer than its thread's start, so after the
+ * message that set it off. With `hasOlder`, `messages` is only the newest
+ * part of the history, and a card older than all of it waits until the user
+ * scrolls up to its time rather than piling up at the top.
+ */
+export const interleaveThreadCards = <M extends { readonly createdAt: string }>(
+  messages: ReadonlyArray<M>,
+  cards: ReadonlyArray<ThreadCard>,
+  hasOlder: boolean,
+): ReadonlyArray<TranscriptEntry<M>> => {
+  const first = messages[0];
+  const from = hasOlder && first ? Date.parse(first.createdAt) : -Infinity;
+  const queue = cards
+    .filter((card) => card.startedAt >= from)
+    .sort((a, b) => a.startedAt - b.startedAt);
+  const entries: TranscriptEntry<M>[] = [];
+  let next = 0;
+  const placeBefore = (time: number): void => {
+    while (next < queue.length && queue[next]!.startedAt < time) {
+      entries.push({ kind: "thread", card: queue[next++]! });
+    }
+  };
+  for (const message of messages) {
+    placeBefore(Date.parse(message.createdAt));
+    entries.push({ kind: "message", message });
+  }
+  placeBefore(Infinity);
+  return entries;
+};
 
 /** Drop finished cards so a long session doesn't keep every thread forever. */
 export const pruneThreadCards = (
   cards: ReadonlyArray<ThreadCard>,
-  keepFinished = 20,
+  keepFinished = 200,
 ): ReadonlyArray<ThreadCard> => {
   const finished = cards.filter((c) => !isOpen(c.state));
   if (finished.length <= keepFinished) return cards;
