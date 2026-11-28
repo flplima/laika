@@ -71,6 +71,18 @@ test("a replayed start doesn't duplicate the card", () => {
   assert.equal(fold([started, started]).length, 1);
 });
 
+test("a step sent again counts once", () => {
+  const step = (index: number) =>
+    wire(`s${index}`, "ThreadStepEvent", {
+      threadId: "t1",
+      index,
+      toolCalls: [],
+    });
+  const cards = fold([started, step(0), step(1), step(0), step(1)]);
+  assert.equal(cards[0]!.steps, 2);
+  assert.equal(cards[0]!.stepLines.length, 2);
+});
+
 test("each step becomes a line for the expanded card", () => {
   const cards = fold([
     started,

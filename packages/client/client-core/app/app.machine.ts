@@ -124,7 +124,10 @@ export const appMachineSpec: StatechartSpec<
     // while connected (`connected` handles them); a message is saved anyway.
     MESSAGE_RECEIVED_FROM_SERVER: { effects: ["saveIncomingMessage"] },
     AI_THINKING: { actions: ["setThinking"] },
-    THREAD_EVENT_RECEIVED: { actions: ["applyThreadEvent"] },
+    THREAD_EVENT_RECEIVED: {
+      actions: ["applyThreadEvent"],
+      effects: ["saveThreadCards"],
+    },
     CONFIRM_OPTION_SELECTED: { actions: ["markConfirmSelected"] },
     CONFIRM_TIMEOUT: { actions: ["markConfirmTimedOut"] },
     MESSAGE_ACTION_SELECTED: {
@@ -497,6 +500,7 @@ export type AppEffects = {
   readonly postInFlightMessage: Fx<AppAnyEvent>;
   readonly postCancellation: Fx<Events["CANCEL_PENDING_QUESTION"]>;
   readonly postThreadCancel: Fx<Events["CANCEL_THREAD"]>;
+  readonly saveThreadCards: Fx<Events["THREAD_EVENT_RECEIVED"]>;
   readonly resetDatabase: Fx<Events["RESET_DATABASE"]>;
   readonly classifyDraft: Fx<AppAnyEvent>;
   readonly fetchAttachment: Fx<Events["ATTACHMENT_SHEET_OPENED"]>;

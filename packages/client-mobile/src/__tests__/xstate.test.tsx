@@ -18,6 +18,8 @@ test('iOS Native runtime drives IosNativeNode re-renders and native tap/input di
       load: Effect.succeed({ messages: [], maxMessageId: null }),
       loadOlder: () => Effect.succeed([]),
       save: (msg) => Effect.succeed(msg),
+      loadThreads: Effect.succeed([]),
+      saveThreads: () => Effect.void,
       reset: Effect.void,
     }),
     Layer.succeed(ServerEvents, {

@@ -114,8 +114,12 @@ export const applyThreadEvent = (
   switch (event.eventType) {
     case ThreadStepEvent.type: {
       const step = event.data as ThreadStepData;
+      // A client that kept its cards across a restart can be sent a step
+      // again (another server's replay): count each round once.
+      const index = step.index ?? card.steps;
+      if (index < card.steps) return cards;
       return patch({
-        steps: card.steps + 1,
+        steps: index + 1,
         progress: progressOf(step) ?? card.progress,
         stepLines: [...card.stepLines, stepLine(step)].slice(-MAX_STEP_LINES),
       });

@@ -9,6 +9,7 @@ import { uuidv7 } from '@laika/shared/uuid-v7';
 import type { KvStore } from './ios.kv.js';
 
 const MSG_PREFIX = 'msg:';
+const THREAD_CARDS_KEY = 'laika.threadCards';
 
 /** Well-formed UUIDv7 check — legacy/junk ids must never become the SSE cursor. */
 const isUuidV7 = (id: string): boolean =>
@@ -97,8 +98,18 @@ export class KvDatabaseAdapter implements ILocalDatabaseAdapter {
     return max;
   }
 
+  async getThreadCards(): Promise<string | null> {
+    return this.kv.getItem(THREAD_CARDS_KEY);
+  }
+
+  async saveThreadCards(json: string): Promise<void> {
+    await this.kv.setItem(THREAD_CARDS_KEY, json);
+  }
+
   async resetDatabase(): Promise<void> {
     const keys = await this.kv.getKeys(MSG_PREFIX);
-    await Promise.all(keys.map((k) => this.kv.removeItem(k)));
+    await Promise.all(
+      [...keys, THREAD_CARDS_KEY].map((k) => this.kv.removeItem(k)),
+    );
   }
 }

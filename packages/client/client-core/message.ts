@@ -38,5 +38,13 @@ export interface ILocalDatabaseAdapter {
   /** UUIDv7 cursor of the most recent stored message, or null when empty. */
   getMaxMessageId(): Promise<string | null>;
 
+  /**
+   * The thread cards as last saved (JSON). A store that keeps no cursor
+   * across restarts (the web's) leaves both out: replay rebuilds the cards.
+   * `resetDatabase` clears them with the messages.
+   */
+  getThreadCards?(): Promise<string | null>;
+  saveThreadCards?(json: string): Promise<void>;
+
   resetDatabase(): Promise<void>;
 }
