@@ -415,10 +415,15 @@ export const actions: AppActions = {
 
   syncComposerMode: ({ context }) => synced(context, {}),
 
+  // Saved thread cards seed a chat that has none yet (a boot); on a
+  // reconnect the ones in memory are at least as new.
   storeLoadedMessages: ({ context, event }) =>
     synced(context, {
       messages: event.data.messages,
       lastMessageId: event.data.maxMessageId,
+      ...(!context.threads && event.data.threads
+        ? { threads: event.data.threads }
+        : {}),
     }),
 
   // The connection is open: a message queued while offline is now in flight.

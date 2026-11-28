@@ -253,10 +253,13 @@ still needs the loop to expose its message history.
   `NativeViewBridge.swift`), ✕ included.
 - Tapping a card opens its last 20 steps, one line each (`stepLine`: tools
   with ✓/✗, then what the model said). Tool results are not shown.
-- Cards are not stored on the client: they come back from the replayed events.
-  The web replays the whole log, so a reload restores them; the iOS and macOS
-  apps ask only for what is newer than their cursor, so after a restart older
-  cards are gone.
+- The web stores no cards: it replays the whole log, so a reload restores
+  them.
+- The iOS and macOS apps ask only for what is newer than their cursor, so they
+  save the cards beside the cached messages (`LocalDatabase.saveThreads`, on
+  every thread event) and load them at boot. A reset clears them; a stored
+  value that no longer matches `ThreadCardSchema` is dropped. A step sent
+  again is counted once (`ThreadStepData.index`).
 
 ## 11. Not in v1
 

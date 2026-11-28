@@ -164,6 +164,8 @@ describe('IosNativeNode schema', () => {
         load: Effect.succeed({ messages: [], maxMessageId: null }),
         loadOlder: () => Effect.succeed([]),
         save: (msg) => Effect.succeed(msg),
+        loadThreads: Effect.succeed([]),
+        saveThreads: () => Effect.void,
         reset: Effect.void,
       }),
       Layer.succeed(ServerEvents, {

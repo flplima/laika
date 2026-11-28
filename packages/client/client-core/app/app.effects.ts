@@ -136,11 +136,17 @@ const withDirectory = <A>(
 
 export const effects = {
   loadMessages: ({ self }) =>
-    LocalDatabase.use((db) => db.load).pipe(
-      Effect.flatMap(({ messages, maxMessageId }) =>
+    LocalDatabase.use((db) =>
+      Effect.all([db.load, db.loadThreads], { concurrency: "unbounded" }),
+    ).pipe(
+      Effect.flatMap(([{ messages, maxMessageId }, threads]) =>
         send(self, {
           type: "MESSAGES_LOADED",
-          data: { messages: [...messages], maxMessageId },
+          data: {
+            messages: [...messages],
+            maxMessageId,
+            ...(threads.length > 0 ? { threads } : {}),
+          },
         }),
       ),
       Effect.catch((e) =>
@@ -165,6 +171,16 @@ export const effects = {
 
   saveIncomingMessage: ({ event, self }) =>
     saveAndAnnounce(self, event.data.message),
+
+  // The cards the preceding action folded, so a restart that replays only
+  // newer events still shows them. A cache: a failed write is not a lost
+  // connection.
+  saveThreadCards: ({ context }) => {
+    const threads = context.threads;
+    return threads
+      ? LocalDatabase.use((db) => db.saveThreads(threads)).pipe(Effect.ignore)
+      : Effect.void;
+  },
 
   // Persist the message the preceding action just updated, so a resolved
   // question stays resolved across reloads (the save upserts).

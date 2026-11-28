@@ -47,7 +47,7 @@ The app machine (`client-core/app/`) is the only state runtime the web and iOS a
 - Every side effect is an effect in `app/app.effects.ts`. The timers are delayed sends in the spec (10 s connect timeout, 3 s reconnect, the 300 ms classify debounce), and foregrounding is a platform event (`APP_FOREGROUNDED`).
 - Only the latest answer lands: a classify result counts only for the draft on screen (so a late one never brings the chip back after a send), and an attachment only for the newest fetch of the open sheet.
 
-The services in `client-core/services/` carry no UI: `LocalDatabase` (`load`, `loadOlder`, `save`, `reset`), `ServerEvents` (the SSE stream as domain events, the posts, draft classification, attachment documents), and `clientLayer({ database, serverEvents })` that builds both.
+The services in `client-core/services/` carry no UI: `LocalDatabase` (`load`, `loadOlder`, `save`, `loadThreads`, `saveThreads`, `reset`; thread cards are stored through `ThreadCardSchema`, only by an adapter that keeps a cursor across restarts, so iOS and macOS but not the web), `ServerEvents` (the SSE stream as domain events, the posts, draft classification, attachment documents), and `clientLayer({ database, serverEvents })` that builds both.
 
 ## several servers
 

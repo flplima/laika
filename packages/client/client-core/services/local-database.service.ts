@@ -5,10 +5,11 @@
  * service, normalising every row it hands out to a `ChatMessage`.
  */
 
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Layer, Option, Schema } from "effect";
 
 import type { ILocalDatabaseAdapter, Message } from "../message";
-import type { ChatMessage } from "./chat-data.schema";
+import type { ThreadCard } from "../thread-cards";
+import { ThreadCardSchema, type ChatMessage } from "./chat-data.schema";
 
 /** How many of the most recent messages `load` returns. */
 export const INITIAL_MESSAGE_PAGE_SIZE = 25;
@@ -40,6 +41,12 @@ export const toChatMessage = (m: Message): ChatMessage => {
   };
 };
 
+const StoredThreadCards = Schema.fromJsonString(
+  Schema.Array(ThreadCardSchema),
+);
+const decodeThreadCards = Schema.decodeUnknownOption(StoredThreadCards);
+const encodeThreadCards = Schema.encodeSync(StoredThreadCards);
+
 export class LocalDatabase extends Context.Service<
   LocalDatabase,
   {
@@ -58,6 +65,15 @@ export class LocalDatabase extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<ChatMessage>, Error>;
     /** Upsert a message by id; returns the stored row. */
     readonly save: (message: ChatMessage) => Effect.Effect<ChatMessage, Error>;
+    /**
+     * The saved thread cards; none when the store keeps none, can't be read,
+     * or holds another shape (an older or newer build).
+     */
+    readonly loadThreads: Effect.Effect<ReadonlyArray<ThreadCard>>;
+    /** Replace the saved thread cards. */
+    readonly saveThreads: (
+      cards: ReadonlyArray<ThreadCard>,
+    ) => Effect.Effect<void, Error>;
     readonly reset: Effect.Effect<void, Error>;
   }
 >()("@laika/client/LocalDatabase") {
@@ -101,6 +117,14 @@ export class LocalDatabase extends Context.Service<
             m.metadata ?? undefined,
           );
           return toChatMessage(saved);
+        }),
+      loadThreads: run(async () => (await adapter.getThreadCards?.()) ?? null).pipe(
+        Effect.map((json) => Option.getOrElse(decodeThreadCards(json), () => [])),
+        Effect.orElseSucceed(() => []),
+      ),
+      saveThreads: (cards) =>
+        run(async () => {
+          await adapter.saveThreadCards?.(encodeThreadCards(cards));
         }),
       reset: run(() => adapter.resetDatabase()),
     });

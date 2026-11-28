@@ -18,6 +18,7 @@ import type {
   ClassifyResult,
   IntentCandidate,
 } from "../services/chat-data.schema";
+import type { ThreadCard } from "../thread-cards";
 
 export type {
   ChatMessage,
@@ -46,6 +47,8 @@ export interface Events {
     {
       readonly messages: ReadonlyArray<ChatMessage>;
       readonly maxMessageId: string | null;
+      /** The saved thread cards, when the store keeps any. */
+      readonly threads?: ReadonlyArray<ThreadCard>;
     }
   >;
   MESSAGES_LOAD_FAILED: AppEventOf<
