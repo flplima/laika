@@ -82,7 +82,6 @@ export const appMachineSpec: StatechartSpec<
     "activeSheet",
     "threads",
     "expandedThreadIds",
-    "threadStackOpen",
     "serverNode",
   ],
   initial: "connectingToLocalDatabase",
@@ -183,7 +182,6 @@ export const appMachineSpec: StatechartSpec<
       effects: ["postThreadCancel"],
     },
     THREAD_CARD_TOGGLED: { actions: ["toggleThreadCard"] },
-    THREAD_STACK_TOGGLED: { actions: ["toggleThreadStack"] },
     ATTACHMENT_SHEET_OPENED: {
       actions: ["openAttachmentSheet"],
       effects: ["fetchAttachment"],
@@ -458,7 +456,6 @@ export type AppActions = {
   readonly postAnswerOnline: On<"QUESTION_OPTION_TAPPED">;
   readonly markThreadCancelling: On<"CANCEL_THREAD">;
   readonly toggleThreadCard: On<"THREAD_CARD_TOGGLED">;
-  readonly toggleThreadStack: On<"THREAD_STACK_TOGGLED">;
   readonly openAttachmentSheet: On<"ATTACHMENT_SHEET_OPENED">;
   readonly closeAttachmentSheet: On<"ATTACHMENT_SHEET_CLOSED">;
   readonly storeAttachment: On<"ATTACHMENT_FETCHED">;

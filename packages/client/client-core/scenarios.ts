@@ -266,10 +266,9 @@ export const SCENARIOS: Scenario[] = [
     id: "thread-running",
     title: "Agent thread running",
     description:
-      "The main conversation handed a long task to an agent thread, which has taken one step. Its card shows under the conversation, with a ✕ that posts a ThreadCancelRequestedEvent.",
+      "The main conversation handed a long task to an agent thread, which has taken one step. Its card sits in the transcript between the request and the reply, with a ✕ that posts a ThreadCancelRequestedEvent.",
     seed: [
       { content: "compare the 3 best NAS options for me", role: "user" },
-      { content: "On it, I'll compare them in the background.", role: "assistant" },
     ],
     push: [
       wireThread(10, "ThreadStartedEvent", {
@@ -285,14 +284,18 @@ export const SCENARIOS: Scenario[] = [
         index: 0,
         toolCalls: [{ name: "find_skills", args: { query: "nas" } }],
       }),
+      wireMessage(12, {
+        content: "On it, I'll compare them in the background.",
+        role: "assistant",
+      }),
     ],
   },
 
   {
-    id: "threads-stacked",
+    id: "threads-parallel",
     title: "Three agent threads",
     description:
-      "Three threads run at once. Their cards pile up at the top like stacked snackbars: the newest in front, the other two peeking out behind it, and a \"+2 more\" pill that fans the pile out.",
+      "Three threads start at once and one has already finished. Each keeps its own card in the transcript, in the order they started; only the running ones carry a ✕.",
     seed: [
       { content: "compare NAS options, read my Ágora notes, and plan the robot BOM", role: "user" },
       { content: "On it: three threads.", role: "assistant" },
@@ -327,6 +330,7 @@ export const SCENARIOS: Scenario[] = [
         index: 0,
         toolCalls: [{ name: "load_skill", args: {} }],
       }),
+      wireThread(14, "ThreadCompletedEvent", { threadId: scenarioId(10) }),
     ],
   },
 

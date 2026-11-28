@@ -161,7 +161,6 @@ export interface Events {
     "THREAD_CARD_TOGGLED",
     { readonly threadId: string }
   >;
-  THREAD_STACK_TOGGLED: AppEventOf<"THREAD_STACK_TOGGLED">;
   ATTACHMENT_SHEET_OPENED: AppEventOf<
     "ATTACHMENT_SHEET_OPENED",
     { readonly url: string; readonly title: string }

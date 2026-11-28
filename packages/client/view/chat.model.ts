@@ -142,12 +142,10 @@ export const Model = Schema.Struct({
   exhaustedOlderMessages: Schema.optional(Schema.Boolean),
   /** Currently open modal sheet (e.g. markdown document attachment viewer). */
   activeSheet: Schema.optional(Schema.NullOr(ActiveSheetSchema)),
-  /** Agent threads the server is running (cards above the composer). */
+  /** Agent threads, running and ended (cards in the transcript). */
   threads: Schema.optional(Schema.Array(ThreadCardSchema)),
   /** Thread cards the user opened to see their steps. */
   expandedThreadIds: Schema.optional(Schema.Array(Schema.String)),
-  /** The pile of thread cards is fanned out (only matters with 2 or more). */
-  threadStackOpen: Schema.optional(Schema.Boolean),
   /**
    * The node name of the server in use, set only while the client holds
    * two or more servers (the chat shows it); absent with one.
@@ -279,7 +277,6 @@ export const Message = taggedUnion({
   ToggledThreadCard: {
     threadId: Schema.String,
   },
-  ToggledThreadStack: {},
   OpenedAttachmentSheet: {
     url: Schema.String,
     title: Schema.String,

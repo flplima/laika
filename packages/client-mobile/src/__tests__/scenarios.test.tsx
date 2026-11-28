@@ -93,7 +93,7 @@ describe('full-app iOS Native scenarios', () => {
       ).toBe(true),
     );
     await vi.waitFor(() => {
-      expect(app.getScreenText()).toContain('stopping… · find_skills');
+      expect(app.getScreenText()).toContain('stopping…');
       // The ✕ is gone, so it can't be pressed twice.
       expect(app.tapByLabel('Stop Compare NAS options')).toBe(false);
     });
@@ -118,26 +118,33 @@ describe('full-app iOS Native scenarios', () => {
     );
   });
 
-  test('threads-stacked: cards pile up with the newest in front, and the pill fans them out', async () => {
-    const app = await boot('threads-stacked');
+  test('thread-running: the card sits between the request and the reply', async () => {
+    const app = await boot('thread-running');
 
     await vi.waitFor(() => {
-      expect(app.getScreenText()).toContain('🧵 Plan the robot BOM');
-      expect(app.getScreenText()).toContain('+2 more');
+      const text = app.getScreenText();
+      const request = text.indexOf('compare the 3 best NAS options');
+      const card = text.indexOf('🧵 Compare NAS options');
+      const reply = text.indexOf('On it, I');
+      expect(request).toBeGreaterThanOrEqual(0);
+      expect(card).toBeGreaterThan(request);
+      expect(reply).toBeGreaterThan(card);
     });
-    // Piled up: the cards behind the front one are not readable or tappable.
-    expect(app.getScreenText()).not.toContain('🧵 Compare NAS options');
-    expect(app.tapByLabel('Stop Compare NAS options')).toBe(false);
-
-    expect(app.tapByLabel('+2 more')).toBe(true);
-    await vi.waitFor(() => {
-      expect(app.getScreenText()).toContain('🧵 Compare NAS options');
-      expect(app.getScreenText()).toContain('🧵 Read my Ágora notes');
-      expect(app.getScreenText()).toContain('Show less');
-    });
-    expect(app.tapByLabel('Stop Compare NAS options')).toBe(true);
   });
 
+  test('threads-parallel: every card stays in the transcript, an ended one with how it ended', async () => {
+    const app = await boot('threads-parallel');
+
+    await vi.waitFor(() => {
+      expect(app.getScreenText()).toContain('✓ done · 0 steps');
+      expect(app.getScreenText()).toContain('🧵 Read my Ágora notes');
+      expect(app.getScreenText()).toContain('🧵 Plan the robot BOM');
+    });
+    // Only a running thread can be stopped; an ended card still opens.
+    expect(app.tapByLabel('Stop Compare NAS options')).toBe(false);
+    expect(app.tapByLabel('Stop Read my Ágora notes')).toBe(true);
+    expect(app.tapByLabel('🧵 Compare NAS options')).toBe(true);
+  });
   test('pending-question: action buttons render and the composer yields to them', async () => {
     const app = await boot('pending-question');
 
@@ -325,7 +332,7 @@ describe('full-app iOS Native scenarios', () => {
     const root = app.getRoot();
     expect(root._tag).toBe('Screen');
     if (root._tag === 'Screen' && root.transcript._tag === 'Transcript') {
-      const bubbles = root.transcript.bubbles.filter(
+      const bubbles = root.transcript.items.filter(
         (b): b is Extract<typeof b, { _tag: 'Bubble' }> => b._tag === 'Bubble',
       );
       expect(bubbles).toHaveLength(5);

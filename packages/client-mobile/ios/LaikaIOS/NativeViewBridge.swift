@@ -2078,17 +2078,21 @@ public struct NativeChatView: View {
         }
     }
 
-    private struct IndexedBubble: Identifiable {
+    private struct IndexedItem: Identifiable {
         let id: String
         let index: Int
         let node: IosNativeNode
     }
 
-    private func bubbleIdentity(_ node: IosNativeNode, fallbackIndex: Int) -> String {
-        if case let .bubble(id, _, _, _, _, _, _, _, _, _) = node {
+    private func itemIdentity(_ node: IosNativeNode, fallbackIndex: Int) -> String {
+        switch node {
+        case let .bubble(id, _, _, _, _, _, _, _, _, _):
             return id
+        case let .threadCard(id, _, _, _, _, _, _, _):
+            return "thread-\(id)"
+        default:
+            return "idx-\(fallbackIndex)"
         }
-        return "idx-\(fallbackIndex)"
     }
 
     @ViewBuilder
@@ -2098,81 +2102,71 @@ public struct NativeChatView: View {
         bottomInset: CGFloat,
         viewportHeight: CGFloat
     ) -> some View {
-        if case let .transcript(replayNotice, emptyNotice, bubbles, threadCards, stackExpanded, onToggleStackId, stackToggleLabel, thinkingIndicator) = node {
-            let indexedBubbles = bubbles.enumerated().reversed().map { idx, b in
-                IndexedBubble(
-                    id: bubbleIdentity(b, fallbackIndex: idx),
+        if case let .transcript(replayNotice, emptyNotice, items, thinkingIndicator) = node {
+            let indexedItems = items.enumerated().reversed().map { idx, item in
+                IndexedItem(
+                    id: itemIdentity(item, fallbackIndex: idx),
                     index: idx,
-                    node: b
+                    node: item
                 )
             }
-            // Thread cards are pinned over the transcript, under the status
-            // bar, so they stay in view however far up the user scrolls.
-            ZStack(alignment: .top) {
-                ScrollView(showsIndicators: false) {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        if let thinking = thinkingIndicator {
-                            renderNode(thinking)
-                                .padding(.top, 12)
-                                .scaleEffect(x: 1, y: -1)
-                        }
-                        ForEach(indexedBubbles) { item in
-                            Group {
-                                if case let .bubble(id, role, _, displayText, markdownBlocks, isPending, _, groupedWithPrev, groupedWithNext, attachments) = item.node {
-                                    BubbleRowView(
-                                        id: id,
-                                        role: role,
-                                        displayText: displayText,
-                                        markdownBlocks: markdownBlocks,
-                                        isPending: isPending,
-                                        groupedWithPrev: groupedWithPrev,
-                                        groupedWithNext: groupedWithNext,
-                                        attachments: attachments,
-                                        onTapAttachment: { handlerId in
-                                            runtime.composerTextView?.dismissKeyboardByGesture()
-                                            runtime.dispatchTap(handlerId)
-                                        }
-                                    )
-                                    .equatable()
-                                } else {
-                                    renderNode(item.node)
-                                }
-                            }
+            ScrollView(showsIndicators: false) {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    if let thinking = thinkingIndicator {
+                        renderNode(thinking)
+                            .padding(.top, 12)
                             .scaleEffect(x: 1, y: -1)
-                            .onAppear {
-                                if item.index <= 8 && bubbles.count >= 25 {
-                                    runtime.loadOlder()
-                                }
+                    }
+                    ForEach(indexedItems) { item in
+                        Group {
+                            if case let .bubble(id, role, _, displayText, markdownBlocks, isPending, _, groupedWithPrev, groupedWithNext, attachments) = item.node {
+                                BubbleRowView(
+                                    id: id,
+                                    role: role,
+                                    displayText: displayText,
+                                    markdownBlocks: markdownBlocks,
+                                    isPending: isPending,
+                                    groupedWithPrev: groupedWithPrev,
+                                    groupedWithNext: groupedWithNext,
+                                    attachments: attachments,
+                                    onTapAttachment: { handlerId in
+                                        runtime.composerTextView?.dismissKeyboardByGesture()
+                                        runtime.dispatchTap(handlerId)
+                                    }
+                                )
+                                .equatable()
+                            } else if case .threadCard = item.node {
+                                renderNode(item.node)
+                                    .padding(.top, 12)
+                            } else {
+                                renderNode(item.node)
                             }
                         }
-                        if let empty = emptyNotice {
-                            renderNode(empty)
-                                .scaleEffect(x: 1, y: -1)
-                        }
-                        if let replay = replayNotice {
-                            renderNode(replay)
-                                .scaleEffect(x: 1, y: -1)
+                        .scaleEffect(x: 1, y: -1)
+                        .onAppear {
+                            if item.index <= 8 && items.count >= 25 {
+                                runtime.loadOlder()
+                            }
                         }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16)
-                    .padding(.top, runtime.keyboardHeight > 0
-                        ? runtime.keyboardHeight + (runtime.isComposerFocused ? 108 : 90)
-                        : bottomInset + (runtime.isComposerFocused ? 108 : 90))
-                    .padding(.bottom, topInset + 20)
+                    if let empty = emptyNotice {
+                        renderNode(empty)
+                            .scaleEffect(x: 1, y: -1)
+                    }
+                    if let replay = replayNotice {
+                        renderNode(replay)
+                            .scaleEffect(x: 1, y: -1)
+                    }
                 }
-                .scaleEffect(x: 1, y: -1)
-                .mask(transcriptEdgeFade(topInset: topInset))
-                if !threadCards.isEmpty {
-                    renderThreadStack(
-                        threadCards,
-                        expanded: stackExpanded,
-                        onToggleId: onToggleStackId,
-                        toggleLabel: stackToggleLabel
-                    )
-                    .padding(.top, topInset + 8)
-                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.top, runtime.keyboardHeight > 0
+                    ? runtime.keyboardHeight + (runtime.isComposerFocused ? 108 : 90)
+                    : bottomInset + (runtime.isComposerFocused ? 108 : 90))
+                .padding(.bottom, topInset + 20)
             }
+            .scaleEffect(x: 1, y: -1)
+            .mask(transcriptEdgeFade(topInset: topInset))
         } else {
             renderNode(node)
         }
@@ -2222,69 +2216,6 @@ public struct NativeChatView: View {
         }
     }
 
-    /// Running thread cards, newest first. One sits alone; two or more pile
-    /// up like stacked snackbars: the newest in front and up to two peeking
-    /// out below it, until the "+N more" pill fans them out into a column.
-    @ViewBuilder
-    private func renderThreadStack(
-        _ cards: [IosNativeNode],
-        expanded: Bool,
-        onToggleId: Int?,
-        toggleLabel: String?
-    ) -> some View {
-        VStack(spacing: 6) {
-            if expanded || cards.count < 2 {
-                ForEach(Array(cards.enumerated()), id: \.offset) { _, card in
-                    renderNode(card)
-                }
-            } else {
-                let pile = Array(cards.prefix(3).enumerated())
-                ZStack(alignment: .top) {
-                    ForEach(pile, id: \.offset) { depth, card in
-                        // Behind the front card only a clean edge shows: the
-                        // card is shifted down, narrowed, and its text hidden.
-                        renderNode(card)
-                            .opacity(depth == 0 ? 1 : 0)
-                            .background(
-                                depth == 0
-                                    ? AnyView(EmptyView())
-                                    : AnyView(
-                                        RoundedRectangle(cornerRadius: 12)
-                                            .fill(depth == 1 ? Gruvbox.bubble : Gruvbox.surface)
-                                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Gruvbox.line, lineWidth: 1))
-                                    )
-                            )
-                            .scaleEffect(1 - CGFloat(depth) * 0.05, anchor: .top)
-                            .offset(y: CGFloat(depth) * 12)
-                            .allowsHitTesting(depth == 0)
-                            .accessibilityHidden(depth > 0)
-                            .zIndex(Double(3 - depth))
-                    }
-                }
-                .padding(.bottom, CGFloat(pile.count - 1) * 12)
-            }
-            if let toggleId = onToggleId, let label = toggleLabel {
-                Button {
-                    runtime.dispatchTap(toggleId)
-                } label: {
-                    Text(label)
-                        .font(Gruvbox.font(size: 11))
-                        .foregroundColor(Gruvbox.muted)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 3)
-                        .background(Gruvbox.background)
-                        .clipShape(Capsule())
-                        .overlay(Capsule().stroke(Gruvbox.line, lineWidth: 1))
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .frame(maxWidth: 360)
-        .padding(.horizontal, 16)
-        .shadow(color: Gruvbox.background.opacity(0.7), radius: 9, x: 0, y: 6)
-        .animation(.easeOut(duration: 0.18), value: expanded)
-    }
-
     private func renderNode(_ node: IosNativeNode) -> AnyView {
         AnyView(renderNodeContent(node))
     }
@@ -2301,34 +2232,23 @@ public struct NativeChatView: View {
             }
             .background(Gruvbox.background.ignoresSafeArea())
 
-        case let .transcript(replayNotice, emptyNotice, bubbles, threadCards, stackExpanded, onToggleStackId, stackToggleLabel, thinkingIndicator):
-            ZStack(alignment: .top) {
-                ScrollView(showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        if let replay = replayNotice { renderNode(replay) }
-                        if let empty = emptyNotice { renderNode(empty) }
-                        ForEach(Array(bubbles.enumerated()), id: \.offset) { _, b in
-                            renderNode(b)
-                        }
-                        if let thinking = thinkingIndicator { renderNode(thinking) }
+        case let .transcript(replayNotice, emptyNotice, items, thinkingIndicator):
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 12) {
+                    if let replay = replayNotice { renderNode(replay) }
+                    if let empty = emptyNotice { renderNode(empty) }
+                    ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                        renderNode(item)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 20)
-                    .padding(.bottom, 96)
-                    .scaleEffect(x: 1, y: -1)
+                    if let thinking = thinkingIndicator { renderNode(thinking) }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.top, 20)
+                .padding(.bottom, 96)
                 .scaleEffect(x: 1, y: -1)
-                if !threadCards.isEmpty {
-                    renderThreadStack(
-                        threadCards,
-                        expanded: stackExpanded,
-                        onToggleId: onToggleStackId,
-                        toggleLabel: stackToggleLabel
-                    )
-                    .padding(.top, 8)
-                }
             }
+            .scaleEffect(x: 1, y: -1)
 
         case let .replayNotice(loaded, total, _, _, _):
             Text("catching up — \(loaded)/\(total)")

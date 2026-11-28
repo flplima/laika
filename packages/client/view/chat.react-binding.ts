@@ -116,51 +116,6 @@ const renderAssistantMarkdown = (content: string): ReactNode => {
   }
 };
 
-/**
- * Thread cards pinned over the top of the chat. Fanned out they stack in a
- * column; piled up, the newest stays in front and up to two peek out behind
- * it (`--depth-1`, `--depth-2`; deeper ones hide), with a pill to fan out.
- * Cards behind the front one are hidden from assistive tech until fanned out.
- */
-const threadStack = (
-  cards: ReadonlyArray<ReactNode>,
-  expanded: boolean,
-  onToggle: (() => void) | null,
-  toggleLabel: string | null,
-): ReactNode =>
-  el(
-    "div",
-    {
-      className: `thread-stack thread-stack--${expanded ? "expanded" : "collapsed"}`,
-    },
-    el(
-      "div",
-      { className: "thread-stack__pile" },
-      ...cards.map((card, depth) =>
-        el(
-          "div",
-          {
-            className: `thread-stack__item thread-stack__item--depth-${expanded ? 0 : Math.min(depth, 3)}`,
-            ...(!expanded && depth > 0 ? { "aria-hidden": true } : {}),
-          },
-          card,
-        ),
-      ),
-    ),
-    onToggle && toggleLabel
-      ? el(
-          "button",
-          {
-            className: "thread-stack__toggle",
-            type: "button",
-            "aria-expanded": expanded,
-            onClick: onToggle,
-          },
-          toggleLabel,
-        )
-      : null,
-  );
-
 const fileLink = (label: string): ReadonlyArray<ReactNode> => [
   el("span", { className: "msg-file-label" }, label),
   el("span", { className: "msg-file-chevron", "aria-hidden": true }, "▸"),
@@ -194,11 +149,7 @@ export const makeReactUiBuilder = (
     transcript: ({
       replayNotice,
       emptyNotice,
-      bubbles,
-      threadCards,
-      threadStackExpanded,
-      onToggleThreadStack,
-      threadStackToggleLabel,
+      items,
       thinkingIndicator,
     }) =>
       el(
@@ -212,7 +163,7 @@ export const makeReactUiBuilder = (
             { className: "chat__transcript", role: "log" },
             replayNotice,
             emptyNotice,
-            ...bubbles,
+            ...items,
             thinkingIndicator,
           ),
         ),
@@ -224,14 +175,6 @@ export const makeReactUiBuilder = (
           className: "chat__fade chat__fade--bottom",
           "aria-hidden": true,
         }),
-        threadCards.length > 0
-          ? threadStack(
-              threadCards,
-              threadStackExpanded,
-              onToggleThreadStack ? on(onToggleThreadStack) : null,
-              threadStackToggleLabel,
-            )
-          : null,
       ),
 
     replayNotice: ({ loaded, total }) =>
@@ -372,8 +315,7 @@ export const makeReactUiBuilder = (
       id,
       title,
       status,
-      steps,
-      progress,
+      meta,
       line,
       onCancel,
       expanded,
@@ -383,9 +325,9 @@ export const makeReactUiBuilder = (
       el(
         "div",
         {
+          key: id,
           className: `thread-card thread-card--${status}${expanded ? " thread-card--expanded" : ""}`,
           "data-thread-id": id,
-          role: "status",
         },
         el(
           "div",
@@ -400,20 +342,7 @@ export const makeReactUiBuilder = (
               onClick: on(onToggle),
             },
             el("div", { className: "thread-card__title" }, `🧵 ${title}`),
-            el(
-              "div",
-              { className: "thread-card__meta" },
-              [
-                status === "stopping"
-                  ? "stopping…"
-                  : steps === 1
-                    ? "1 step"
-                    : `${steps} steps`,
-                progress,
-              ]
-                .filter(Boolean)
-                .join(" · "),
-            ),
+            el("div", { className: "thread-card__meta" }, meta),
           ),
           onCancel
             ? el(

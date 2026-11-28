@@ -238,15 +238,14 @@ still needs the loop to expose its message history.
 
 ## 10. UI
 
-- A running thread shows as a **card pinned at the top of the chat**, under
-  the status line and outside the scroller, so it stays in view however far
-  up the user reads: title, step count, latest progress, ✕ to cancel. It goes
-  away when the thread ends, because the main thread's reply carries the
-  result.
-- Two or more **pile up like stacked snackbars**: the newest in front, up to
-  two peeking out below it as plain edges, and a `+N more` pill that fans the
-  pile into a column (`Show less` folds it back). Only the front card can be
-  tapped while piled; the ones behind are hidden from screen readers.
+- A thread shows as a **card in the transcript**, among the message bubbles at
+  the time it started (after the message that set it off), and scrolls with the
+  history: title, then a status line, and ✕ to cancel.
+- It **stays after the thread ends**, saying how: `✓ done · N steps`,
+  `✗ failed`, `stopped` (cancelled) or `interrupted`. While running it reads
+  `N steps · <latest progress>`; only then is there a ✕.
+- A card older than the messages on screen shows once the user scrolls up to
+  its time. The app keeps the last 200 finished cards.
 - The fold is `client-core/thread-cards.ts`, shared by web and iOS. The ✕ goes
   `ClickedCancelThread` → `PostThreadCancel` → wire
   `ThreadCancelRequestedEvent`, and the card says "stopping…" at once.
@@ -254,8 +253,10 @@ still needs the loop to expose its message history.
   `NativeViewBridge.swift`), ✕ included.
 - Tapping a card opens its last 20 steps, one line each (`stepLine`: tools
   with ✓/✗, then what the model said). Tool results are not shown.
-- Cards for threads from before a reload stay hidden: a reload replays them
-  all, already ended.
+- Cards are not stored on the client: they come back from the replayed events.
+  The web replays the whole log, so a reload restores them; the iOS and macOS
+  apps ask only for what is newer than their cursor, so after a restart older
+  cards are gone.
 
 ## 11. Not in v1
 

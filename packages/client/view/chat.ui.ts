@@ -25,8 +25,10 @@ import {
 } from "../client-core/classify";
 import { orderMessagesForDisplay } from "../client-core/order-messages";
 import {
+  interleaveThreadCards,
   threadCardLine,
-  visibleThreadCards,
+  threadCardMeta,
+  type ThreadCardState,
 } from "../client-core/thread-cards";
 import type { Message as LegacyMessage } from "../client-core/message";
 import {
@@ -56,23 +58,14 @@ export interface ScreenProps<Node> {
   readonly serverLabel?: string | null;
 }
 
-export interface TranscriptProps<Node, Msg = Message> {
+export interface TranscriptProps<Node> {
   readonly replayNotice: Node | null;
   readonly emptyNotice: Node | null;
-  readonly bubbles: ReadonlyArray<Node>;
   /**
-   * Running agent threads, NEWEST first; empty when none. They are pinned
-   * at the top of the chat, over the transcript, so they stay in view while
-   * scrolling. Two or more pile up like stacked snackbars: the newest in
-   * front, the rest peeking out behind, until the pile is fanned out.
+   * Message bubbles and agent-thread cards, oldest first, in time order
+   * (a card sits where its thread started).
    */
-  readonly threadCards: ReadonlyArray<Node>;
-  /** The pile is fanned out. Always true-ish for a single card. */
-  readonly threadStackExpanded: boolean;
-  /** Fans the pile out or back; null with fewer than two cards. */
-  readonly onToggleThreadStack: Msg | null;
-  /** The pile's toggle label: `+2 more` or `Show less`. */
-  readonly threadStackToggleLabel: string | null;
+  readonly items: ReadonlyArray<Node>;
   readonly thinkingIndicator: Node | null;
 }
 
@@ -119,13 +112,13 @@ export interface ThinkingIndicatorProps {
 export interface ThreadCardProps<Msg> {
   readonly id: string;
   readonly title: string;
-  /** `stopping` after ✕, until the server confirms. */
-  readonly status: "running" | "stopping";
-  readonly steps: number;
-  readonly progress: string | null;
-  /** One line with all of the above, for text-only surfaces. */
+  /** `cancelling` after ✕, until the server confirms. */
+  readonly status: ThreadCardState;
+  /** Under the title: `3 steps · find_skills`, `✓ done · 3 steps`, … */
+  readonly meta: string;
+  /** Title and meta in one line, for screen readers. */
   readonly line: string;
-  /** Null while stopping: the ✕ was already pressed. */
+  /** Only while running: null once ✕ was pressed or the thread ended. */
   readonly onCancel: Msg | null;
   /** Open: the card lists its steps. */
   readonly expanded: boolean;
@@ -190,7 +183,7 @@ export interface ComposerProps<Node, Msg> {
 
 export interface UiBuilder<Node, Msg> {
   readonly screen: (props: ScreenProps<Node>) => Node;
-  readonly transcript: (props: TranscriptProps<Node, Msg>) => Node;
+  readonly transcript: (props: TranscriptProps<Node>) => Node;
   readonly replayNotice: (props: ReplayNoticeProps) => Node;
   readonly emptyNotice: (props: EmptyNoticeProps) => Node;
   readonly bubble: (props: BubbleProps<Msg>) => Node;
@@ -203,24 +196,6 @@ export interface UiBuilder<Node, Msg> {
 }
 
 // ── Shared View Helpers ───────────────────────────────────────────────────
-
-/** The thread pile's state: fanned out or not, and its toggle. */
-const threadStackProps = (model: Model) => {
-  const count = visibleThreadCards(model.threads ?? []).length;
-  if (count < 2) {
-    return {
-      threadStackExpanded: true,
-      onToggleThreadStack: null,
-      threadStackToggleLabel: null,
-    };
-  }
-  const open = Boolean(model.threadStackOpen);
-  return {
-    threadStackExpanded: open,
-    onToggleThreadStack: Message.ToggledThreadStack(),
-    threadStackToggleLabel: open ? "Show less" : `+${count - 1} more`,
-  };
-};
 
 interface ActiveQuestion {
   readonly messageId: string;
@@ -446,43 +421,19 @@ export const viewChat = <Node>(
         canSubmit: model.draft.trim().length > 0,
       });
 
-  const transcriptNode = ui.transcript({
-    replayNotice: model.replay
-      ? ui.replayNotice({
-          loaded: model.replay.loaded,
-          total: model.replay.total,
-        })
-      : null,
-    emptyNotice:
-      ordered.length === 0 && !model.replay
-        ? ui.emptyNotice({ text: "Nothing here yet. Say something." })
-        : null,
-    bubbles: visibleOrdered.map((m, idx) => {
-      const prev = idx > 0 ? visibleOrdered[idx - 1] : undefined;
-      const next =
-        idx < visibleOrdered.length - 1 ? visibleOrdered[idx + 1] : undefined;
-      const groupedWithPrev = prev !== undefined && prev.role === m.role;
-      const groupedWithNext = next !== undefined && next.role === m.role;
-      const attachments = parseBubbleAttachments(m.metadata);
-      return ui.bubble({
-        id: m.id,
-        role: m.role,
-        content: m.content,
-        isPending: Boolean(m.pending),
-        isSecret: m.type === "secret",
-        groupedWithPrev,
-        groupedWithNext,
-        ...(attachments.length > 0 ? { attachments } : {}),
-      });
-    }),
-    ...threadStackProps(model),
-    threadCards: [...visibleThreadCards(model.threads ?? [])].reverse().map((card) =>
-      ui.threadCard({
+  const entries = interleaveThreadCards(
+    visibleOrdered,
+    model.threads ?? [],
+    ordered.length > visibleOrdered.length,
+  );
+  const items = entries.map((entry, idx) => {
+    if (entry.kind === "thread") {
+      const { card } = entry;
+      return ui.threadCard({
         id: card.id,
         title: card.title,
-        status: card.state === "cancelling" ? "stopping" : "running",
-        steps: card.steps,
-        progress: card.progress,
+        status: card.state,
+        meta: threadCardMeta(card),
         line: threadCardLine(card),
         onCancel:
           card.state === "running"
@@ -491,8 +442,40 @@ export const viewChat = <Node>(
         expanded: (model.expandedThreadIds ?? []).includes(card.id),
         stepLines: card.stepLines,
         onToggle: Message.ToggledThreadCard({ threadId: card.id }),
-      }),
-    ),
+      });
+    }
+    // Bubbles group only with an adjacent bubble: a card between two breaks
+    // the run.
+    const m = entry.message;
+    const prev = entries[idx - 1];
+    const next = entries[idx + 1];
+    const attachments = parseBubbleAttachments(m.metadata);
+    return ui.bubble({
+      id: m.id,
+      role: m.role,
+      content: m.content,
+      isPending: Boolean(m.pending),
+      isSecret: m.type === "secret",
+      groupedWithPrev:
+        prev?.kind === "message" && prev.message.role === m.role,
+      groupedWithNext:
+        next?.kind === "message" && next.message.role === m.role,
+      ...(attachments.length > 0 ? { attachments } : {}),
+    });
+  });
+
+  const transcriptNode = ui.transcript({
+    replayNotice: model.replay
+      ? ui.replayNotice({
+          loaded: model.replay.loaded,
+          total: model.replay.total,
+        })
+      : null,
+    emptyNotice:
+      ordered.length === 0 && entries.length === 0 && !model.replay
+        ? ui.emptyNotice({ text: "Nothing here yet. Say something." })
+        : null,
+    items,
     thinkingIndicator: model.thinking
       ? ui.thinkingIndicator({ text: model.thinking })
       : null,

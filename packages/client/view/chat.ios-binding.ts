@@ -166,11 +166,7 @@ export const renderIosNativeTree = (model: Model): IosNativeRenderSnapshot => {
     transcript: ({
       replayNotice,
       emptyNotice,
-      bubbles,
-      threadCards,
-      threadStackExpanded,
-      onToggleThreadStack,
-      threadStackToggleLabel,
+      items,
       thinkingIndicator,
     }) => ({
       _tag: "Transcript",
@@ -178,13 +174,7 @@ export const renderIosNativeTree = (model: Model): IosNativeRenderSnapshot => {
       emptyNotice: replayNotice ? null : emptyNotice,
       // iOS holds back the message list while replaying a large backlog so
       // cold start shows the progress screen rather than painting row-by-row.
-      bubbles: replayNotice ? [] : bubbles,
-      threadCards: replayNotice ? [] : threadCards,
-      threadStackExpanded,
-      onToggleThreadStackHandlerId: onToggleThreadStack
-        ? registerTap(onToggleThreadStack)
-        : null,
-      threadStackToggleLabel,
+      items: replayNotice ? [] : items,
       thinkingIndicator: replayNotice ? null : thinkingIndicator,
     }),
 
@@ -314,8 +304,7 @@ export const renderIosNativeTree = (model: Model): IosNativeRenderSnapshot => {
       id,
       title,
       status,
-      steps,
-      progress,
+      meta,
       onCancel,
       expanded,
       stepLines,
@@ -324,17 +313,8 @@ export const renderIosNativeTree = (model: Model): IosNativeRenderSnapshot => {
       _tag: "ThreadCard",
       id,
       title,
-      meta: [
-        status === "stopping"
-          ? "stopping…"
-          : steps === 1
-            ? "1 step"
-            : `${steps} steps`,
-        progress,
-      ]
-        .filter(Boolean)
-        .join(" · "),
-      isStopping: status === "stopping",
+      meta,
+      isStopping: status === "cancelling",
       onCancelHandlerId: onCancel ? registerTap(onCancel) : null,
       isExpanded: expanded,
       stepLines,
@@ -459,29 +439,19 @@ export const extractIosScreenText = (
     if (root.transcript.emptyNotice?._tag === "EmptyNotice") {
       parts.push(root.transcript.emptyNotice.text);
     }
-    const bubbles = options?.invertedTranscript
-      ? [...root.transcript.bubbles].reverse()
-      : root.transcript.bubbles;
-    for (const b of bubbles) {
-      if (b._tag === "Bubble") {
-        parts.push(b.displayText);
-        for (const att of b.attachments) {
+    const items = options?.invertedTranscript
+      ? [...root.transcript.items].reverse()
+      : root.transcript.items;
+    for (const item of items) {
+      if (item._tag === "Bubble") {
+        parts.push(item.displayText);
+        for (const att of item.attachments) {
           parts.push(att.label);
         }
+      } else if (item._tag === "ThreadCard") {
+        parts.push(`🧵 ${item.title}`, item.meta);
+        if (item.isExpanded) parts.push(...item.stepLines);
       }
-    }
-    // A piled-up stack shows only its front card (the rest peek out).
-    const shownCards = root.transcript.threadStackExpanded
-      ? root.transcript.threadCards
-      : root.transcript.threadCards.slice(0, 1);
-    for (const card of shownCards) {
-      if (card._tag === "ThreadCard") {
-        parts.push(`🧵 ${card.title}`, card.meta);
-        if (card.isExpanded) parts.push(...card.stepLines);
-      }
-    }
-    if (root.transcript.threadStackToggleLabel) {
-      parts.push(root.transcript.threadStackToggleLabel);
     }
     if (root.transcript.thinkingIndicator?._tag === "ThinkingIndicator") {
       parts.push(root.transcript.thinkingIndicator.text);
@@ -526,9 +496,9 @@ export const findIosTapHandlerByLabel = (
     }
   }
   if (root.transcript._tag === "Transcript") {
-    for (const b of root.transcript.bubbles) {
-      if (b._tag === "Bubble") {
-        for (const att of b.attachments) {
+    for (const item of root.transcript.items) {
+      if (item._tag === "Bubble") {
+        for (const att of item.attachments) {
           if (
             att.onOpenHandlerId !== null &&
             (att.label === label ||
@@ -538,26 +508,14 @@ export const findIosTapHandlerByLabel = (
             return att.onOpenHandlerId;
           }
         }
+      } else if (item._tag === "ThreadCard") {
+        // A thread card: its ✕ by the label VoiceOver reads (`Stop <title>`),
+        // and the card itself by its title (opens or closes its steps).
+        if (item.onCancelHandlerId !== null && label === `Stop ${item.title}`) {
+          return item.onCancelHandlerId;
+        }
+        if (label === `🧵 ${item.title}`) return item.onToggleHandlerId;
       }
-    }
-    if (
-      root.transcript.onToggleThreadStackHandlerId !== null &&
-      label === root.transcript.threadStackToggleLabel
-    ) {
-      return root.transcript.onToggleThreadStackHandlerId;
-    }
-    // A thread card: its ✕ by the label VoiceOver reads (`Stop <title>`),
-    // and the card itself by its title (opens or closes its steps). Only the
-    // front card of a pile can be tapped.
-    const tappable = root.transcript.threadStackExpanded
-      ? root.transcript.threadCards
-      : root.transcript.threadCards.slice(0, 1);
-    for (const card of tappable) {
-      if (card._tag !== "ThreadCard") continue;
-      if (card.onCancelHandlerId !== null && label === `Stop ${card.title}`) {
-        return card.onCancelHandlerId;
-      }
-      if (label === `🧵 ${card.title}`) return card.onToggleHandlerId;
     }
   }
   if (root.footer._tag === "QuestionOptionsBar") {
