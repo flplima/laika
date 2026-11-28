@@ -13,6 +13,7 @@ import {
   MAX_CONVERSATION_ENTRIES,
   MAX_CONVERSATIONS,
   MAX_TOOL_TEXT_CHARS,
+  nameThreadCards,
   pruneThreadCards,
   threadCardLine,
   threadCardMeta,
@@ -45,7 +46,7 @@ test("a started thread shows, and its steps count up", () => {
   assert.equal(cards.length, 1);
   assert.equal(
     threadCardLine(cards[0]!),
-    "🧵 Compare NAS options · 1 step · find_skills",
+    "🧵 #compare-nas-options Compare NAS options · 1 step · find_skills",
   );
 });
 
@@ -381,5 +382,118 @@ test("pruning drops the oldest finished cards, never a running one", () => {
   assert.deepEqual(
     kept.slice(0, 2).map((c) => c.id),
     ["t1", "f2"],
+  );
+});
+
+// ── Names, descriptions and hand-offs ─────────────────────────────────────
+
+const start = (id: string, data: Record<string, unknown>): ThreadWireEvent =>
+  wire(id, "ThreadStartedEvent", data);
+
+test("a card takes its start's name and description", () => {
+  const [card] = fold([
+    start("a", {
+      title: "Compare NAS options",
+      name: "nas",
+      description: "Which NAS to buy",
+    }),
+  ]);
+  assert.equal(card!.name, "nas");
+  assert.equal(card!.derivedName, undefined);
+  assert.equal(card!.description, "Which NAS to buy");
+});
+
+test("legacy threads are named from their titles, in log order, as the server does", () => {
+  const cards = fold([
+    start("a", { title: "Trip plan" }),
+    start("b", { title: "Trip plan" }),
+    start("c", {}),
+    start("d", { title: "Trip plan", name: "trip-plan-3" }),
+    start("e", { title: "Trip plan" }),
+  ]);
+  assert.deepEqual(
+    cards.map((c) => c.name),
+    ["trip-plan", "trip-plan-2", "thread", "trip-plan-3", "trip-plan-4"],
+  );
+});
+
+test("a made-up name gives way to a thread that was given it, and pruning renames nothing", () => {
+  const cards = fold([
+    start("a", { title: "Trip plan" }),
+    start("b", { title: "Other", name: "trip-plan" }),
+  ]);
+  assert.deepEqual(
+    cards.map((c) => c.name),
+    ["trip-plan-2", "trip-plan"],
+  );
+  const two = fold([
+    start("a", { title: "Trip" }),
+    start("b", { title: "Trip" }),
+  ]);
+  const kept = nameThreadCards(two.slice(1));
+  assert.equal(kept[0]!.name, "trip-2");
+});
+
+test("cards stored before names decode, and get named", () => {
+  const stored = {
+    id: "a",
+    title: "Trip plan",
+    state: "completed",
+    steps: 1,
+    progress: null,
+    startedAt: 1,
+  };
+  const card = Schema.decodeUnknownSync(ThreadCardSchema)(stored);
+  assert.equal(card.name, undefined);
+  const named = nameThreadCards([card as ThreadCard]);
+  assert.equal(named[0]!.name, "trip-plan");
+  assert.deepEqual(
+    Schema.decodeUnknownSync(ThreadCardSchema)(named[0]),
+    named[0],
+  );
+});
+
+test("a described event updates the description; an older one doesn't", () => {
+  const described = (id: string, timestamp: number, description: string) => ({
+    ...wire(id, "ThreadDescribedEvent", { threadId: "t1", description }),
+    timestamp,
+  });
+  const cards = fold([
+    started,
+    described("d2", 20, "Backups too"),
+    described("d1", 10, "Only the NAS"),
+    described("d3", 30, "  "),
+  ]);
+  assert.equal(cards[0]!.description, "Backups too");
+  assert.equal(applyThreadEvent(cards, described("d2", 20, "Backups too")), cards);
+});
+
+test("Laika's hand-off is marked, and is not counted as a reply", () => {
+  const [card] = fold([
+    started,
+    wire("m1", "ThreadMessageSentEvent", {
+      threadId: "t1",
+      content: "check backups",
+      from: "main",
+    }),
+    wire("m2", "ThreadMessageSentEvent", {
+      threadId: "t1",
+      content: "and noise?",
+      from: "user",
+    }),
+  ]);
+  assert.equal(card!.replies, 1);
+  assert.deepEqual(
+    threadSheetEntries(card!).flatMap((e) =>
+      e.kind === "message" ? [[e.text, e.from]] : [],
+    ),
+    [
+      ["check backups", "main"],
+      ["and noise?", undefined],
+    ],
+  );
+  assert.deepEqual(
+    Schema.decodeUnknownSync(ThreadCardSchema)(card),
+    card,
   );
 });

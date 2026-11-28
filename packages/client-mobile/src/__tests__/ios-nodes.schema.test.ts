@@ -146,6 +146,15 @@ const INTERACTIONS: Record<
     expect(app.tapByLabel('read_page ✗')).toBe(true);
     await vi.waitFor(() => expect(app.getScreenText()).toContain('HTTP 404'));
   },
+  'thread-hashtags': async (app) => {
+    await vi.waitFor(() =>
+      expect(app.tapByLabel('#nas-options')).toBe(true),
+    );
+    await vi.waitFor(() =>
+      expect(app.getScreenText()).toContain('Home NAS and backup options'),
+    );
+    expect(app.tapByLabel('Close thread')).toBe(true);
+  },
   'threads-parallel': async (app) => {
     await vi.waitFor(() =>
       expect(app.getScreenText()).toContain('✓ done · 0 steps'),

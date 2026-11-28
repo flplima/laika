@@ -122,7 +122,7 @@ describe("full-app scenarios", () => {
     const user = userEvent.setup();
     await boot("thread-running");
 
-    expect(await screen.findByText("🧵 Compare NAS options")).toBeVisible();
+    expect(await screen.findByText("🧵 #compare-nas-options")).toBeVisible();
     expect(screen.getByText("1 step · find_skills")).toBeVisible();
 
     await user.click(
@@ -149,7 +149,7 @@ describe("full-app scenarios", () => {
     await boot("thread-running");
 
     const card = await screen.findByRole("button", {
-      name: "🧵 Compare NAS options · 1 step · find_skills",
+      name: "🧵 #compare-nas-options Compare NAS options · 1 step · find_skills",
     });
     expect(screen.queryByTestId("thread-sheet")).toBeNull();
     await user.click(card);
@@ -183,7 +183,7 @@ describe("full-app scenarios", () => {
     const user = userEvent.setup();
     await boot("thread-running");
     await user.click(
-      await screen.findByRole("button", { name: /^🧵 Compare NAS options/ }),
+      await screen.findByRole("button", { name: /^🧵 #compare-nas-options / }),
     );
     const sheet = within(await screen.findByTestId("thread-sheet"));
 
@@ -215,7 +215,9 @@ describe("full-app scenarios", () => {
     await boot("thread-running");
     const open = async () => {
       await user.click(
-        await screen.findByRole("button", { name: /^🧵 Compare NAS options/ }),
+        await screen.findByRole("button", {
+          name: /^🧵 #compare-nas-options /,
+        }),
       );
       return screen.findByTestId("thread-sheet");
     };
@@ -267,7 +269,7 @@ describe("full-app scenarios", () => {
     const user = userEvent.setup();
     await boot("thread-follow-up");
     const card = await screen.findByRole("button", {
-      name: /^🧵 Compare NAS options · 2 steps · web_search · 2 replies/,
+      name: /^🧵 #compare-nas-options Compare NAS options · 2 steps · web_search · 2 replies/,
     });
     await user.click(card);
     const sheet = await screen.findByTestId("thread-sheet");
@@ -313,6 +315,55 @@ describe("full-app scenarios", () => {
     ).toEqual(["user", "card", "assistant"]);
   });
 
+  test("thread-hashtags: a known #name in a bubble opens its thread's sheet", async () => {
+    const user = userEvent.setup();
+    const container = await boot("thread-hashtags");
+    await screen.findByText(/^Handed to/);
+
+    // One chip per bubble: the user's and the reply's. Not the unknown name,
+    // the code spans or the URL.
+    const chips = [...container.querySelectorAll(".md-thread")];
+    expect(chips.map((c) => c.textContent)).toEqual([
+      "#NAS-Options",
+      "#nas-options",
+    ]);
+    // The user's text keeps every character around the chip.
+    expect(
+      [...container.querySelectorAll(".bubble--mine")].at(-1)!.textContent,
+    ).toBe("ask #NAS-Options about backups, not #unknown or `#nas-options`");
+    expect(
+      screen.getByRole("link", { name: "https://example.com/#nas-options" }),
+    ).toBeVisible();
+
+    for (const chip of chips) {
+      await user.click(chip);
+      const sheet = within(await screen.findByTestId("thread-sheet"));
+      expect(sheet.getByText("🧵 #nas-options")).toBeVisible();
+      expect(sheet.getByText("Compare NAS options")).toBeVisible();
+      expect(sheet.getByText("Home NAS and backup options")).toBeVisible();
+      expect(sheet.getByText("Laika: Compare backup tools too")).toBeVisible();
+      await user.click(sheet.getByRole("button", { name: "Close thread" }));
+      await waitFor(() =>
+        expect(screen.queryByTestId("thread-sheet")).toBeNull(),
+      );
+    }
+  });
+
+  test("thread-hashtags: typing # offers the thread's name", async () => {
+    const user = userEvent.setup();
+    await boot("thread-hashtags");
+    await screen.findByText(/^Handed to/);
+
+    await user.click(composer());
+    await user.keyboard("more on #na");
+    const offered = within(
+      await screen.findByRole("group", { name: "Threads" }),
+    );
+    await user.click(offered.getByRole("button", { name: "#nas-options" }));
+    expect(composer()).toHaveValue("more on #nas-options ");
+    expect(screen.queryByRole("group", { name: "Threads" })).toBeNull();
+  });
+
   test("threads-parallel: every card stays in the transcript, an ended one with how it ended", async () => {
     const user = userEvent.setup();
     const container = await boot("threads-parallel");
@@ -323,16 +374,16 @@ describe("full-app scenarios", () => {
         ...container.querySelectorAll(".chat__transcript .thread-card__title"),
       ].map((title) => title.textContent),
     ).toEqual([
-      "🧵 Compare NAS options",
-      "🧵 Read my travel notes",
-      "🧵 Plan the robot BOM",
+      "🧵 #compare-nas-optionsCompare NAS options",
+      "🧵 #read-my-travel-notesRead my travel notes",
+      "🧵 #plan-the-robot-bomPlan the robot BOM",
     ]);
     // Only a running thread can be stopped.
     expect(screen.getAllByRole("button", { name: /^Stop / })).toHaveLength(2);
 
     // An ended card still opens, with no ✕ stop, and can still be written to.
     await user.click(
-      screen.getByRole("button", { name: /^🧵 Compare NAS options/ }),
+      screen.getByRole("button", { name: /^🧵 #compare-nas-options / }),
     );
     const sheet = within(await screen.findByTestId("thread-sheet"));
     expect(sheet.getByText("✓ done · 0 steps")).toBeVisible();

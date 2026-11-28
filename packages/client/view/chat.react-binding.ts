@@ -29,6 +29,10 @@ import {
   type BlockNode,
   type InlineNode,
 } from "../client-core/markdown";
+import {
+  linkPlainThreadHashtags,
+  linkThreadHashtags,
+} from "../client-core/thread-hashtags";
 import type { Message, Model } from "./chat.model";
 import { viewChat, type UiBuilder } from "./chat.ui";
 
@@ -40,19 +44,23 @@ const el = (
   ...children: ReadonlyArray<ReactNode>
 ): ReactNode => createElement(tag, props, ...children);
 
+/** Opens the sheet of the thread a tapped `#name` points at. */
+type OpenThread = (name: string) => void;
+
 const renderInlineNodes = (
   nodes: ReadonlyArray<InlineNode>,
+  openThread?: OpenThread,
 ): ReadonlyArray<ReactNode> =>
   nodes.map((node): ReactNode => {
     switch (node.type) {
       case "text":
         return node.value;
       case "strong":
-        return el("strong", null, ...renderInlineNodes(node.children));
+        return el("strong", null, ...renderInlineNodes(node.children, openThread));
       case "emphasis":
-        return el("em", null, ...renderInlineNodes(node.children));
+        return el("em", null, ...renderInlineNodes(node.children, openThread));
       case "delete":
-        return el("del", null, ...renderInlineNodes(node.children));
+        return el("del", null, ...renderInlineNodes(node.children, openThread));
       case "inlineCode":
         return el("code", { className: "md-inline-code" }, node.value);
       case "link":
@@ -64,27 +72,42 @@ const renderInlineNodes = (
             target: "_blank",
             rel: "noreferrer noopener",
           },
-          ...renderInlineNodes(node.children),
+          ...renderInlineNodes(node.children, openThread),
+        );
+      case "thread":
+        return el(
+          "button",
+          {
+            type: "button",
+            className: "md-thread",
+            title: "Open thread",
+            "aria-haspopup": "dialog",
+            onClick: () => openThread?.(node.name),
+          },
+          node.value,
         );
       case "break":
         return el("br", null);
     }
   });
 
-const renderBlockNode = (node: BlockNode): ReactNode => {
+const renderBlockNode = (
+  node: BlockNode,
+  openThread?: OpenThread,
+): ReactNode => {
   switch (node.type) {
     case "paragraph":
       return el(
         "p",
         { className: "md-para" },
-        ...renderInlineNodes(node.children),
+        ...renderInlineNodes(node.children, openThread),
       );
     case "heading": {
       const level = Math.min(Math.max(node.depth, 1), 6);
       return el(
         `h${level}`,
         { className: `md-heading md-heading--h${level}` },
-        ...renderInlineNodes(node.children),
+        ...renderInlineNodes(node.children, openThread),
       );
     }
     case "code":
@@ -93,11 +116,15 @@ const renderBlockNode = (node: BlockNode): ReactNode => {
       return el(
         "blockquote",
         { className: "md-quote" },
-        ...node.children.map(renderBlockNode),
+        ...node.children.map((c) => renderBlockNode(c, openThread)),
       );
     case "list": {
       const items = node.items.map((item) =>
-        el("li", { className: "md-list-item" }, ...item.map(renderBlockNode)),
+        el(
+          "li",
+          { className: "md-list-item" },
+          ...item.map((c) => renderBlockNode(c, openThread)),
+        ),
       );
       return node.ordered
         ? el("ol", { className: "md-list", start: node.start }, ...items)
@@ -108,10 +135,20 @@ const renderBlockNode = (node: BlockNode): ReactNode => {
   }
 };
 
-const renderAssistantMarkdown = (content: string): ReactNode => {
+const renderAssistantMarkdown = (
+  content: string,
+  threads?: { readonly names: ReadonlySet<string>; readonly open: OpenThread },
+): ReactNode => {
   try {
-    const blocks = parseMarkdown(content ?? "");
-    return el("div", { className: "md" }, ...blocks.map(renderBlockNode));
+    const parsed = parseMarkdown(content ?? "");
+    const blocks = threads
+      ? linkThreadHashtags(parsed, threads.names)
+      : parsed;
+    return el(
+      "div",
+      { className: "md" },
+      ...blocks.map((b) => renderBlockNode(b, threads?.open)),
+    );
   } catch {
     return el("span", null, content);
   }
@@ -254,8 +291,25 @@ export const makeReactUiBuilder = (
       groupedWithPrev,
       groupedWithNext,
       attachments,
+      threadLinks,
     }) => {
       const mine = role === "user";
+      const threads = threadLinks
+        ? {
+            names: new Set(threadLinks.map((l) => l.name)),
+            open: (name: string) => {
+              const link = threadLinks.find((l) => l.name === name);
+              if (link) dispatch(link.onOpen);
+            },
+          }
+        : undefined;
+      // The user's text shows as written unless it holds a link.
+      const plain = (): ReadonlyArray<ReactNode> => {
+        const nodes = threads
+          ? linkPlainThreadHashtags(content, threads.names)
+          : null;
+        return nodes ? renderInlineNodes(nodes, threads!.open) : [content];
+      };
       const rowClass = [
         "bubble-row",
         mine ? "bubble-row--mine" : "bubble-row--theirs",
@@ -312,11 +366,11 @@ export const makeReactUiBuilder = (
         el(
           "div",
           { className: bubbleClasses },
-          isSecret
-            ? content
+          ...(isSecret
+            ? [content]
             : mine && !/https?:\/\/|\[[^\]]+\]\([^)\s]+\)/.test(content)
-              ? content
-              : renderAssistantMarkdown(content),
+              ? plain()
+              : [renderAssistantMarkdown(content, threads)]),
           attachmentNodes,
         ),
       );
@@ -370,7 +424,7 @@ export const makeReactUiBuilder = (
     thinkingIndicator: ({ text }) =>
       el("div", { className: "chat__thinking", role: "status" }, text),
 
-    threadCard: ({ id, title, status, meta, line, onCancel, onOpen }) =>
+    threadCard: ({ id, name, title, status, meta, line, onCancel, onOpen }) =>
       el(
         "div",
         {
@@ -390,7 +444,14 @@ export const makeReactUiBuilder = (
               "aria-label": line,
               onClick: on(onOpen),
             },
-            el("div", { className: "thread-card__title" }, `🧵 ${title}`),
+            el(
+              "div",
+              { className: "thread-card__title" },
+              `🧵 ${name ? `#${name}` : title}`,
+              name
+                ? el("span", { className: "thread-card__subtitle" }, title)
+                : null,
+            ),
             el("div", { className: "thread-card__meta" }, meta),
           ),
           onCancel
@@ -410,7 +471,9 @@ export const makeReactUiBuilder = (
 
     threadSheet: ({
       threadId,
+      name,
       title,
+      description,
       meta,
       detent,
       items,
@@ -431,7 +494,7 @@ export const makeReactUiBuilder = (
           className: `sheet-scrim thread-sheet thread-sheet--${detent}`,
           role: "dialog",
           "aria-modal": true,
-          "aria-label": `🧵 ${title}`,
+          "aria-label": `🧵 ${name ? `#${name} ` : ""}${title}`,
           "data-testid": "thread-sheet",
           "data-thread-id": threadId,
           "data-detent": detent,
@@ -472,7 +535,21 @@ export const makeReactUiBuilder = (
               el(
                 "div",
                 { className: "thread-sheet__heading" },
-                el("div", { className: "sheet-title" }, `🧵 ${title}`),
+                el(
+                  "div",
+                  { className: "sheet-title" },
+                  `🧵 ${name ? `#${name}` : title}`,
+                ),
+                name
+                  ? el("div", { className: "thread-sheet__title" }, title)
+                  : null,
+                description
+                  ? el(
+                      "div",
+                      { className: "thread-sheet__description" },
+                      description,
+                    )
+                  : null,
                 el("div", { className: "thread-sheet__meta" }, meta),
               ),
               onCancel
@@ -722,6 +799,7 @@ export const makeReactUiBuilder = (
       onInput,
       onSubmit,
       canSubmit,
+      threadSuggestions,
     }) =>
       el(
         "form",
@@ -734,6 +812,32 @@ export const makeReactUiBuilder = (
           },
         },
         intentRail,
+        threadSuggestions
+          ? el(
+              "div",
+              {
+                className: "composer__threads",
+                role: "group",
+                "aria-label": "Threads",
+              },
+              ...threadSuggestions.map((item) =>
+                el(
+                  "button",
+                  {
+                    key: item.name,
+                    type: "button",
+                    className: "chip composer__thread",
+                    title: item.title,
+                    // The composer keeps the focus.
+                    onMouseDown: (event: { preventDefault: () => void }) =>
+                      event.preventDefault(),
+                    onClick: on(item.onSelect),
+                  },
+                  `#${item.name}`,
+                ),
+              ),
+            )
+          : null,
         el(
           "div",
           { className: "composer__box" },

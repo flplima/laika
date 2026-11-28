@@ -640,9 +640,12 @@ public struct AttributedComposerInputView: UIViewRepresentable {
         }
 
         let selected = uiView.selectedRange
+        // A cursor at the end stays there when the draft grows (a hashtag
+        // picked from the suggestions).
+        let wasAtEnd = selected.location == (uiView.attributedText.string as NSString).length
         uiView.attributedText = attributed
         uiView.updatePlaceholder(placeholder)
-        if NSMaxRange(selected) <= utf16Len {
+        if !wasAtEnd && NSMaxRange(selected) <= utf16Len {
             uiView.selectedRange = selected
         }
     }
@@ -1011,9 +1014,12 @@ public struct AttributedComposerInputView: NSViewRepresentable {
         }
 
         let selected = nsView.selectedRange()
+        let wasAtEnd = selected.location == (nsView.string as NSString).length
         nsView.textStorage?.setAttributedString(attributed)
         nsView.updatePlaceholder(placeholder)
-        if NSMaxRange(selected) <= utf16Len {
+        if wasAtEnd {
+            nsView.setSelectedRange(NSRange(location: utf16Len, length: 0))
+        } else if NSMaxRange(selected) <= utf16Len {
             nsView.setSelectedRange(selected)
         }
     }
@@ -1100,6 +1106,9 @@ public struct NativeChatView: View {
     public init(runtime: NativeChatRuntime) {
         self.runtime = runtime
     }
+
+    /// The scheme of a thread hashtag's link, handled by its bubble.
+    static let threadScheme = "laika-thread"
 
     public static func resolveURL(_ raw: String) -> URL? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1188,7 +1197,7 @@ public struct NativeChatView: View {
             let kbHeight = runtime.keyboardHeight
             let activeIntentSheet: (candidates: [NativeIntentChip], onCloseId: Int)? = {
                 if case let .attributedComposer(
-                    _, _, _, _, _, _, _, intentRailNode, _, onToggleId, _, _, _
+                    _, _, _, _, _, _, _, intentRailNode, _, onToggleId, _, _, _, _
                 ) = footer,
                    let rail = intentRailNode,
                    case let .intentRail(candidates, onCloseId) = rail
@@ -1241,12 +1250,14 @@ public struct NativeChatView: View {
                     )
                 } else if let sheet = threadSheet,
                    case let .threadSheet(
-                       _, title, meta, isFull, items, runningIndicator, draft, placeholder,
+                       _, name, title, description, meta, isFull, items, runningIndicator, draft, placeholder,
                        canSubmit, onInputId, onSubmitId, onCancelId, onCloseId, onExpandId, onCollapseId
                    ) = sheet
                 {
                     ThreadSheetView(
+                        name: name,
                         title: title,
+                        description: description,
                         meta: meta,
                         isFull: isFull,
                         items: items,
@@ -1376,6 +1387,14 @@ public struct NativeChatView: View {
                     }
                     result.append(sub)
 
+                case let .thread(name, value):
+                    var attr = AttributedString(value)
+                    attr.font = Gruvbox.font(size: baseSize, weight: .bold)
+                    attr.foregroundColor = Gruvbox.primary
+                    attr.backgroundColor = Gruvbox.primary.opacity(0.18)
+                    attr.link = URL(string: "\(NativeChatView.threadScheme):\(name)")
+                    result.append(attr)
+
                 case .lineBreak:
                     var br = AttributedString("\n")
                     br.font = Gruvbox.font(size: baseSize, weight: baseWeight)
@@ -1395,11 +1414,24 @@ public struct NativeChatView: View {
                     }
                 case let .strong(children), let .emphasis(children), let .delete(children):
                     urls.append(contentsOf: collectLinkURLs(children))
-                case .text, .inlineCode, .lineBreak:
+                case .text, .inlineCode, .thread, .lineBreak:
                     break
                 }
             }
             return urls
+        }
+
+        private static func hasThreadLink(_ nodes: [NativeMarkdownInline]) -> Bool {
+            nodes.contains { node in
+                switch node {
+                case .thread:
+                    return true
+                case let .strong(children), let .emphasis(children), let .delete(children):
+                    return hasThreadLink(children)
+                case .text, .inlineCode, .link, .lineBreak:
+                    return false
+                }
+            }
         }
 
         private static func splitIntoLines(_ nodes: [NativeMarkdownInline]) -> [[NativeMarkdownInline]] {
@@ -1441,7 +1473,8 @@ public struct NativeChatView: View {
                     .lineSpacing(4)
                     .fixedSize(horizontal: false, vertical: true)
 
-                    if let firstURL = links.first {
+                    // A line with a hashtag leaves taps to each link's own run.
+                    if let firstURL = links.first, !Self.hasThreadLink(lineNodes) {
                         textView
                             .contentShape(Rectangle())
                             .onTapGesture {
@@ -1689,7 +1722,9 @@ public struct NativeChatView: View {
     /// macOS (macOS has no sheet detents); the height lives in the JS model
     /// (`isFull`), the drag only moves the panel while the finger is down.
     private struct ThreadSheetView: View {
+        let name: String?
         let title: String
+        let description: String?
         let meta: String
         let isFull: Bool
         let items: [IosNativeNode]
@@ -1729,7 +1764,7 @@ public struct NativeChatView: View {
         @ViewBuilder
         private func renderItem(_ node: IosNativeNode) -> some View {
             switch node {
-            case let .bubble(id, role, _, displayText, markdownBlocks, isPending, _, _, _, _):
+            case let .bubble(id, role, _, displayText, markdownBlocks, isPending, _, _, _, _, _):
                 BubbleRowView(
                     id: id,
                     role: role,
@@ -1739,6 +1774,7 @@ public struct NativeChatView: View {
                     groupedWithPrev: false,
                     groupedWithNext: false,
                     attachments: [],
+                    threadLinks: [],
                     onTapAttachment: tap
                 )
             case let .threadStep(_, markdownBlocks, displayText, toolCalls):
@@ -1810,10 +1846,22 @@ public struct NativeChatView: View {
                 .padding(.bottom, 8)
                 HStack(alignment: .top, spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("🧵 \(title)")
+                        Text("🧵 \(name.map { "#\($0)" } ?? title)")
                             .font(Gruvbox.font(size: 16, weight: .bold))
                             .foregroundColor(Gruvbox.foreground)
                             .lineLimit(1)
+                        if name != nil {
+                            Text(title)
+                                .font(Gruvbox.font(size: 13))
+                                .foregroundColor(Gruvbox.foreground)
+                                .lineLimit(1)
+                        }
+                        if let description {
+                            Text(description)
+                                .font(Gruvbox.font(size: 12))
+                                .foregroundColor(Gruvbox.muted)
+                                .lineLimit(2)
+                        }
                         Text(meta)
                             .font(Gruvbox.font(size: 11))
                             .foregroundColor(Gruvbox.muted)
@@ -2293,6 +2341,9 @@ public struct NativeChatView: View {
         let groupedWithPrev: Bool
         let groupedWithNext: Bool
         let attachments: [NativeAttachmentChip]
+        /// The threads a `#name` in the text opens.
+        let threadLinks: [NativeThreadLink]
+        /// Taps an attachment's or a thread link's handler.
         let onTapAttachment: (Int) -> Void
 
         static func == (lhs: BubbleRowView, rhs: BubbleRowView) -> Bool {
@@ -2303,7 +2354,8 @@ public struct NativeChatView: View {
             lhs.isPending == rhs.isPending &&
             lhs.groupedWithPrev == rhs.groupedWithPrev &&
             lhs.groupedWithNext == rhs.groupedWithNext &&
-            lhs.attachments == rhs.attachments
+            lhs.attachments == rhs.attachments &&
+            lhs.threadLinks == rhs.threadLinks
         }
 
         /// Only the user's messages sit in a bubble. The assistant's are plain
@@ -2317,6 +2369,17 @@ public struct NativeChatView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     if !markdownBlocks.isEmpty {
                         NativeMarkdownBlocksView(blocks: markdownBlocks)
+                            .environment(\.openURL, OpenURLAction { url in
+                                guard url.scheme == NativeChatView.threadScheme else {
+                                    NativeChatView.openExternalURL(url)
+                                    return .handled
+                                }
+                                let name = String(url.absoluteString.dropFirst(NativeChatView.threadScheme.count + 1))
+                                if let link = threadLinks.first(where: { $0.name == name }) {
+                                    onTapAttachment(link.onOpenHandlerId)
+                                }
+                                return .handled
+                            })
                     } else {
                         Text(displayText)
                             .font(Gruvbox.font(size: 14))
@@ -2389,9 +2452,9 @@ public struct NativeChatView: View {
 
     private func itemIdentity(_ node: IosNativeNode, fallbackIndex: Int) -> String {
         switch node {
-        case let .bubble(id, _, _, _, _, _, _, _, _, _):
+        case let .bubble(id, _, _, _, _, _, _, _, _, _, _):
             return id
-        case let .threadCard(id, _, _, _, _, _):
+        case let .threadCard(id, _, _, _, _, _, _):
             return "thread-\(id)"
         default:
             return "idx-\(fallbackIndex)"
@@ -2422,7 +2485,7 @@ public struct NativeChatView: View {
                     }
                     ForEach(indexedItems) { item in
                         Group {
-                            if case let .bubble(id, role, _, displayText, markdownBlocks, isPending, _, groupedWithPrev, groupedWithNext, attachments) = item.node {
+                            if case let .bubble(id, role, _, displayText, markdownBlocks, isPending, _, groupedWithPrev, groupedWithNext, attachments, threadLinks) = item.node {
                                 BubbleRowView(
                                     id: id,
                                     role: role,
@@ -2432,6 +2495,7 @@ public struct NativeChatView: View {
                                     groupedWithPrev: groupedWithPrev,
                                     groupedWithNext: groupedWithNext,
                                     attachments: attachments,
+                                    threadLinks: threadLinks,
                                     onTapAttachment: { handlerId in
                                         runtime.composerTextView?.dismissKeyboardByGesture()
                                         runtime.dispatchTap(handlerId)
@@ -2566,7 +2630,7 @@ public struct NativeChatView: View {
                 .frame(maxWidth: .infinity, alignment: .center)
                 .padding(.vertical, 64)
 
-        case let .bubble(id, role, _, displayText, markdownBlocks, isPending, _, groupedWithPrev, groupedWithNext, attachments):
+        case let .bubble(id, role, _, displayText, markdownBlocks, isPending, _, groupedWithPrev, groupedWithNext, attachments, threadLinks):
             BubbleRowView(
                 id: id,
                 role: role,
@@ -2576,6 +2640,7 @@ public struct NativeChatView: View {
                 groupedWithPrev: groupedWithPrev,
                 groupedWithNext: groupedWithNext,
                 attachments: attachments,
+                threadLinks: threadLinks,
                 onTapAttachment: { handlerId in
                     runtime.composerTextView?.dismissKeyboardByGesture()
                     runtime.dispatchTap(handlerId)
@@ -2601,7 +2666,7 @@ public struct NativeChatView: View {
                 .font(Gruvbox.font(size: 11).italic())
                 .foregroundColor(Gruvbox.muted)
 
-        case let .threadCard(_, title, meta, isStopping, onCancelId, onOpenId):
+        case let .threadCard(_, name, title, meta, isStopping, onCancelId, onOpenId):
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
                     // The text opens the thread's conversation in a sheet.
@@ -2610,10 +2675,19 @@ public struct NativeChatView: View {
                         runtime.dispatchTap(onOpenId)
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("🧵 \(title)")
-                                .font(Gruvbox.font(size: 13))
-                                .foregroundColor(Gruvbox.foreground)
-                                .lineLimit(1)
+                            HStack(spacing: 6) {
+                                Text("🧵 \(name.map { "#\($0)" } ?? title)")
+                                    .font(Gruvbox.font(size: 13))
+                                    .foregroundColor(Gruvbox.foreground)
+                                    .lineLimit(1)
+                                    .layoutPriority(1)
+                                if name != nil {
+                                    Text(title)
+                                        .font(Gruvbox.font(size: 13))
+                                        .foregroundColor(Gruvbox.muted)
+                                        .lineLimit(1)
+                                }
+                            }
                             Text(meta)
                                 .font(Gruvbox.font(size: 11))
                                 .foregroundColor(Gruvbox.muted)
@@ -2719,9 +2793,32 @@ public struct NativeChatView: View {
             onToggleId,
             onInputId,
             onSubmitId,
-            canSubmit
+            canSubmit,
+            threadSuggestions
         ):
             VStack(alignment: .leading, spacing: 0) {
+                if !threadSuggestions.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(threadSuggestions, id: \.name) { item in
+                                Button {
+                                    runtime.dispatchTap(item.onSelectHandlerId)
+                                } label: {
+                                    Text("#\(item.name)")
+                                        .font(Gruvbox.font(size: 12))
+                                        .foregroundColor(Gruvbox.primary)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 3)
+                                        .background(Gruvbox.primary.opacity(0.18))
+                                        .clipShape(Capsule())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityHint(item.title)
+                            }
+                        }
+                    }
+                    .padding(.bottom, 6)
+                }
                 HStack(alignment: .bottom, spacing: 8) {
                     AttributedComposerInputView(
                         runtime: runtime,

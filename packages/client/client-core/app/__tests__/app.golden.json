@@ -593,26 +593,26 @@
     "d48482e63cb02ae3",
     "d48482e63cb02ae3",
     "b2871bbabe7e387b",
-    "4ae4d611f8869efa",
-    "1396cad11cedbfe7",
-    "c46e9dcd5da299df",
-    "257d0e12ab49afb7",
-    "616b24573170ffb8",
-    "257d0e12ab49afb7",
-    "3eef7525ccad3495",
-    "06e8ce617a69705d",
-    "06e8ce617a69705d",
-    "1a1bbb9fe68675e8",
-    "cd85fef0f19d01fe",
-    "39e31d560673e0e5",
-    "20f484a622dc0661",
-    "2218b8220c8b9620",
-    "ff554c7b2c250788",
-    "915ccd103e74eb34",
-    "70f1a8b297ee58bf",
-    "07a463c7c6e2cc67",
-    "07a463c7c6e2cc67",
-    "10f15e0e9273e74b"
+    "02ef1f5b59864112",
+    "9a2e9f180d676906",
+    "78b5c420d33af82c",
+    "6d5fb209ff408539",
+    "5566902500999ef8",
+    "6d5fb209ff408539",
+    "2c7ba6be204963eb",
+    "9c2ba0b8157d01cf",
+    "9c2ba0b8157d01cf",
+    "a6dd855a13f6bbc4",
+    "aeaa7d79b5d548c1",
+    "70794e2e42140b21",
+    "9759afba1537acf6",
+    "b2b03a7689998877",
+    "1917ec42572048d1",
+    "15c3072686db095d",
+    "77a33d74ee5d5cd8",
+    "e5e6206edc221049",
+    "e5e6206edc221049",
+    "f1120e99bb975fd9"
    ],
    "final": {
     "activeSheet": null,
@@ -693,7 +693,9 @@
         }
        ]
       },
+      "derivedName": true,
       "id": "#1",
+      "name": "compare-nas-options",
       "progress": "find_skills",
       "replies": 1,
       "run": 0,
@@ -736,26 +738,26 @@
     "0f8396cec68a9628",
     "0f8396cec68a9628",
     "a62638c0f407f08e",
-    "4ab722b6d15481a6",
-    "5fbf154fa3c31d79",
-    "448328485e82ed66",
-    "f5ad8a59b96cf645",
-    "4bcdab58d98829ba",
-    "af540261f68ebda8",
-    "754c2d63e5268c8c",
-    "4e1a66b0ec4d91ce",
-    "053fcf0540e774c8",
-    "4c295eaa90c21f19",
-    "a294e778635781b3",
-    "f69170795fea6a04",
-    "a294e778635781b3",
-    "b2db53baeca3d366",
-    "61fb429558ec11a1",
-    "f9c8902698ceef4f",
-    "e9e9639acaf4c33d",
-    "ac65a22abe3d21c8",
-    "ac65a22abe3d21c8",
-    "3bea976737f6f721"
+    "267766a1999a7670",
+    "2575da82d642011a",
+    "e3e25abe4e56593d",
+    "7b9116123c7c6b59",
+    "7b966d52e3daad75",
+    "1f6a09a0b6878f98",
+    "adfbb27362ae646c",
+    "9698359e435c6dca",
+    "99ff8bcd08c61e86",
+    "484642a0956f288b",
+    "569bd53d7c93be13",
+    "7de1012ea5fbaa2a",
+    "569bd53d7c93be13",
+    "38b39e59d5fdca84",
+    "fc6538c246ec0549",
+    "aeb806f99075c686",
+    "6ddb5f559cc4b870",
+    "c1a7fd0bad1f200b",
+    "c1a7fd0bad1f200b",
+    "4bf2fffe27711139"
    ],
    "final": {
     "activeSheet": null,
@@ -878,13 +880,158 @@
         }
        ]
       },
+      "derivedName": true,
       "id": "#1",
+      "name": "compare-nas-options",
       "progress": "web_search",
       "replies": 3,
       "run": 1,
       "startedAt": 1782900010000,
       "state": "running",
       "steps": 2,
+      "title": "Compare NAS options"
+     }
+    ]
+   }
+  },
+  "scenario thread-hashtags": {
+   "steps": [
+    "open",
+    "frame replay {\"total\":0}",
+    "frame live {\"at\":1782909999000}",
+    "frame event {\"causationId\":null,\"data\":{\"budget\":{\"maxSteps\":40,\"timeoutMs\":900000},\"description\":\"Which home NA",
+    "frame event {\"causationId\":null,\"data\":{\"answer\":\"The DS224+ fits.\",\"stopReason\":\"completed\",\"threadId\":\"#0\"},\"i",
+    "frame event {\"causationId\":null,\"data\":{\"description\":\"Home NAS and backup options\",\"threadId\":\"#0\"},\"id\":\"#2\",\"",
+    "frame event {\"causationId\":null,\"data\":{\"content\":\"ask #NAS-Options about backups, not #unknown or `#nas-options",
+    "frame event {\"causationId\":null,\"data\":{\"content\":\"Compare backup tools too\",\"from\":\"main\",\"messageId\":\"#3\",\"thr",
+    "frame event {\"causationId\":null,\"data\":{\"messageIds\":[\"#4\"],\"reportsToMain\":true,\"run\":1,\"threadId\":\"#0\"},\"id\":\"",
+    "frame event {\"causationId\":null,\"data\":{\"content\":\"Handed to **#nas-options**. See https://example.com/#nas-opti",
+    "msg {\"_tag\":\"OpenedThreadSheet\",\"threadId\":\"#0\"}",
+    "msg {\"_tag\":\"ClosedThreadSheet\"}",
+    "drop",
+    "tick 3000ms",
+    "open",
+    "frame replay {\"total\":0}",
+    "frame live {\"at\":1782909999000}"
+   ],
+   "hashes": [
+    "ee9b316ce8cb2f3b",
+    "e604b4f823ded3ef",
+    "e604b4f823ded3ef",
+    "b4390e184a13e31e",
+    "f2fbcef52ff1ebe1",
+    "0454cd85fc1edb62",
+    "0f919caa7632320a",
+    "830b9892b51bf499",
+    "153953bf4a0539aa",
+    "fa775d3cd91cc635",
+    "0c2ead895f90b62b",
+    "05e4191e01664b57",
+    "7c38415fb7776234",
+    "30aa293ed9c48e6f",
+    "e62dd15d4f8e2113",
+    "a9f5f10a0cfc2707",
+    "a9f5f10a0cfc2707",
+    "3aa31a7542404923"
+   ],
+   "final": {
+    "activeSheet": null,
+    "classifyResult": {
+     "available": false,
+     "candidates": [],
+     "text": "",
+     "threshold": 1
+    },
+    "composerMode": {
+     "_tag": "ComposingText"
+    },
+    "connection": {
+     "_tag": "Connected"
+    },
+    "connectionPhase": {
+     "_tag": "Live",
+     "initializedAt": 1782993600000
+    },
+    "draft": "",
+    "draftIntent": {
+     "_tag": "Untyped"
+    },
+    "intentOverride": null,
+    "lastMessageId": "#7",
+    "messages": [
+     {
+      "content": "Handed to **#nas-options**. See https://example.com/#nas-options and `#nas-options`.",
+      "createdAt": "2026-07-01T10:00:16.000Z",
+      "id": "#7",
+      "role": "assistant",
+      "type": "text"
+     },
+     {
+      "content": "ask #NAS-Options about backups, not #unknown or `#nas-options`",
+      "createdAt": "2026-07-01T10:00:13.000Z",
+      "id": "#4",
+      "role": "user",
+      "type": "text"
+     },
+     {
+      "content": "research NAS options",
+      "createdAt": "2026-07-01T10:00:01.000Z",
+      "id": "#0",
+      "role": "user",
+      "type": "text"
+     }
+    ],
+    "nextDraftId": null,
+    "outbox": {
+     "_tag": "Idle"
+    },
+    "pendingMessages": [],
+    "queuedMessage": null,
+    "railOpen": false,
+    "replay": null,
+    "serverInitializedAt": 1782993600000,
+    "thinking": null,
+    "threadSheet": null,
+    "threads": [
+     {
+      "conversation": {
+       "brief": "Compare the three best NAS options for a home lab",
+       "entries": [
+        {
+         "failed": false,
+         "id": "#2",
+         "kind": "answer",
+         "run": 0,
+         "text": "The DS224+ fits."
+        },
+        {
+         "from": "main",
+         "id": "#5",
+         "kind": "message",
+         "pending": false,
+         "run": 1,
+         "text": "Compare backup tools too"
+        },
+        {
+         "id": "#6",
+         "kind": "resumed",
+         "messageIds": [
+          "#5"
+         ],
+         "run": 1
+        }
+       ]
+      },
+      "describedAt": 1782900012000,
+      "description": "Home NAS and backup options",
+      "id": "#1",
+      "name": "nas-options",
+      "progress": null,
+      "replies": 0,
+      "run": 1,
+      "startedAt": 1782900010000,
+      "state": "running",
+      "steps": 0,
       "title": "Compare NAS options"
      }
     ]
@@ -915,20 +1062,20 @@
     "8eff51de54da12c8",
     "8eff51de54da12c8",
     "286b2758079e4581",
-    "49bc461bcf397f1e",
-    "c8583f6e1d239024",
-    "378885daa8159993",
-    "e1a5584cab841ee4",
-    "e2a9d8a5cbc9d871",
-    "aee195f1b9d8ee0e",
-    "8247acee1613c7df",
-    "e4289adf69027ad1",
-    "b82b5f9f19472872",
-    "d618537cdca6b9d6",
-    "bcdc001cc09c954a",
-    "e8d534592cdbdf7c",
-    "e8d534592cdbdf7c",
-    "ad3128c1d7e8938e"
+    "4332bca34879a3d3",
+    "1a22f325e22c4575",
+    "4a66b1566a6dcfb1",
+    "e84c50025996e86b",
+    "60dfd3957ef9038f",
+    "ac3403b2ff8e15ff",
+    "49e08f7ff6315ee3",
+    "418a299789dcfe86",
+    "6a6c28d8da00e762",
+    "1aec0a3c3052efed",
+    "0be8674e97bca708",
+    "f31bdd8ebd5d5dc9",
+    "f31bdd8ebd5d5dc9",
+    "a588ceec5929dfd5"
    ],
    "final": {
     "activeSheet": null,
@@ -1007,7 +1154,9 @@
         }
        ]
       },
+      "derivedName": true,
       "id": "#2",
+      "name": "compare-nas-options",
       "progress": null,
       "replies": 1,
       "run": 0,
@@ -1021,7 +1170,9 @@
        "brief": "Read my travel notes",
        "entries": []
       },
+      "derivedName": true,
       "id": "#3",
+      "name": "read-my-travel-notes",
       "progress": null,
       "replies": 0,
       "run": 0,
@@ -1050,7 +1201,9 @@
         }
        ]
       },
+      "derivedName": true,
       "id": "#4",
+      "name": "plan-the-robot-bom",
       "progress": "load_skill",
       "replies": 0,
       "run": 0,
@@ -6400,12 +6553,12 @@
     "hashes": [
      "1f2ef51726760051",
      "f550f6757bdae2af",
-     "8dafaca30c9480bd",
-     "fe1c521c6e235105",
-     "b1630955251e57dc",
-     "b1630955251e57dc",
-     "b1630955251e57dc",
-     "b1630955251e57dc"
+     "a1de18b9ce148004",
+     "03cb7c32996f1cfc",
+     "88337fbc2154c293",
+     "88337fbc2154c293",
+     "88337fbc2154c293",
+     "88337fbc2154c293"
     ]
    },
    {
@@ -7228,14 +7381,14 @@
      "0029318e5adbc40c",
      "0029318e5adbc40c",
      "44829f010e6620b2",
-     "13e3dd566e3a1b9a",
-     "8d4dcf7035f283d8",
-     "93a735e7d8084fa8",
-     "93a735e7d8084fa8",
-     "c537c9298f136929",
-     "c537c9298f136929",
-     "c537c9298f136929",
-     "fc5a1e4f4d56778b"
+     "a9086f399b89ecfa",
+     "5bfdb9c1779643cc",
+     "ca37191101feef45",
+     "ca37191101feef45",
+     "582e86d9aae32c53",
+     "582e86d9aae32c53",
+     "582e86d9aae32c53",
+     "e0505867838ce568"
     ]
    },
    {
@@ -7563,14 +7716,14 @@
      "1f2ef51726760051",
      "5087ff195d3c3aa4",
      "e86f2d55a8c85f8e",
-     "c34506f4f421c79a",
-     "fd4053b9859cf40f",
-     "fd4053b9859cf40f",
-     "6089ad9a1532e469",
-     "6089ad9a1532e469",
-     "83a48965bbe51311",
-     "2c0fcc07f3497b73",
-     "f17dee6d041145b4"
+     "d512b87b2b258758",
+     "d10d280cc32cf19d",
+     "d10d280cc32cf19d",
+     "b7cc26c1cc744467",
+     "b7cc26c1cc744467",
+     "67c084d909dfd5a8",
+     "9a80be802b820584",
+     "7d446e60c0e4c491"
     ]
    },
    {
@@ -7625,10 +7778,10 @@
      "9b2e2f96410dd59f",
      "0da9bbc30235d14e",
      "89c07fa7a6ed1633",
-     "e8fa1c66a1c8181a",
-     "e8fa1c66a1c8181a",
-     "8ca74a7bcba05e90",
-     "8ca74a7bcba05e90",
+     "011936a445a8c7f8",
+     "011936a445a8c7f8",
+     "4e0dd534af317f5a",
+     "4e0dd534af317f5a",
      "3f9245882ddddd4f",
      "cf79d6cbb3a32c68"
     ]
@@ -7778,7 +7931,7 @@
      "37772949d07de80a",
      "8c622edda9a805b2",
      "2bd22c61d87c14a8",
-     "08446c3fd23068a6"
+     "2d6064237c907adc"
     ]
    },
    {
@@ -7805,9 +7958,9 @@
      "994415034d742177",
      "23223cc8308ff6a5",
      "23223cc8308ff6a5",
-     "ada28eef058a7620",
-     "b63d68fe291dfaf8",
-     "b63d68fe291dfaf8"
+     "0d2c7cdb96122e21",
+     "a9659c772bc44a4f",
+     "a9659c772bc44a4f"
     ]
    },
    {
@@ -7824,7 +7977,7 @@
      "8901d4e7b290d9c8",
      "05f66155703bb5bf",
      "a009aba03121590c",
-     "55f52f14c657f4c1"
+     "a582391471554c40"
     ]
    },
    {
@@ -7864,12 +8017,12 @@
      "4d811f81e13b0999",
      "3807828caebcd7e3",
      "578eba674d0a2844",
-     "74af53c3ac742d6e",
-     "74af53c3ac742d6e",
-     "e9b68f562f53106e",
-     "b1870633d36218bc",
-     "70572b8e4800eab5",
-     "b1870633d36218bc"
+     "e0266c3bb0388f3b",
+     "e0266c3bb0388f3b",
+     "685de37d67f15d80",
+     "193126beca5b96ed",
+     "8c44fdc79ca41d91",
+     "193126beca5b96ed"
     ]
    },
    {
@@ -8150,17 +8303,17 @@
      "1f2ef51726760051",
      "1f2ef51726760051",
      "63eb3e76010b9a52",
-     "ab79f90fc4a635bd",
-     "fe1c521c6e235105",
-     "0351b8b4375bff7d",
-     "cf5638d62c69c75e",
-     "cf5638d62c69c75e",
-     "cf5638d62c69c75e",
-     "cf5638d62c69c75e",
-     "cd100cd4768489ac",
-     "f1f985181eb628cf",
-     "658cd81a6ec6ca27",
-     "658cd81a6ec6ca27"
+     "47e31afb0ebc1ff4",
+     "03cb7c32996f1cfc",
+     "4a9a5f3c581307ba",
+     "21836327e2428140",
+     "21836327e2428140",
+     "21836327e2428140",
+     "21836327e2428140",
+     "96dd334d47d081be",
+     "8a1ae542533cd012",
+     "e47da00d9826c9c7",
+     "e47da00d9826c9c7"
     ]
    },
    {
@@ -8176,12 +8329,12 @@
     "hashes": [
      "1f2ef51726760051",
      "a009aba03121590c",
-     "157b28016a9afe6c",
-     "37869525e3c60c52",
-     "3dee8a6cbecd48d1",
-     "d2426f396ae6ce39",
-     "d2426f396ae6ce39",
-     "d2426f396ae6ce39"
+     "cbc721fdb199e9d9",
+     "4fdb8e2e17e1913b",
+     "18efe44ac123ef59",
+     "7835990fb8862749",
+     "7835990fb8862749",
+     "7835990fb8862749"
     ]
    },
    {
@@ -8573,15 +8726,15 @@
      "1f2ef51726760051",
      "0185fcc492096f2e",
      "15e1d5f7bae4d820",
-     "382577b23394dbe9",
-     "382577b23394dbe9",
-     "0d511fef015fe391",
-     "b76e6b0933b78507",
-     "b76e6b0933b78507",
-     "b76e6b0933b78507",
-     "b76e6b0933b78507",
-     "b76e6b0933b78507",
-     "fdcd5b0e8e26b094"
+     "3d0c6fc17e76a51a",
+     "3d0c6fc17e76a51a",
+     "cc640c7a14f92fe7",
+     "a4fdf8fd12a7952b",
+     "a4fdf8fd12a7952b",
+     "a4fdf8fd12a7952b",
+     "a4fdf8fd12a7952b",
+     "a4fdf8fd12a7952b",
+     "cb5b9dd1e767f8d0"
     ]
    },
    {
@@ -9302,7 +9455,7 @@
      "1b150f0c5f27a2e7",
      "ded61023437c3165",
      "d0fd7dacb5e004cf",
-     "f5442fa3e14437a6"
+     "7db42f68b1fb1bd6"
     ]
    },
    {
@@ -10052,25 +10205,25 @@
     ],
     "hashes": [
      "1f2ef51726760051",
-     "dff4e7ccdd640b58",
-     "c5f3c269dddfeefb",
-     "85f02731c3bfd9d4",
-     "286752a0e347790b",
-     "286752a0e347790b",
-     "286752a0e347790b",
-     "286752a0e347790b",
-     "286752a0e347790b",
-     "fefa366ce30c96b5",
-     "fefa366ce30c96b5",
-     "fefa366ce30c96b5",
-     "fefa366ce30c96b5",
-     "cbd9fe6248c57556",
-     "4919e1a746c7e5c6",
-     "97bfd1363293d2fe",
-     "2f701e34a1c0d396",
-     "2f701e34a1c0d396",
-     "75f83e0e8e181789",
-     "62a26895f7b92e28"
+     "0a2f106fcd664a53",
+     "5f818d82dbf1e6d1",
+     "d503100c2894113b",
+     "84673fde78182345",
+     "84673fde78182345",
+     "84673fde78182345",
+     "84673fde78182345",
+     "84673fde78182345",
+     "ac71b76b292e59c6",
+     "ac71b76b292e59c6",
+     "ac71b76b292e59c6",
+     "ac71b76b292e59c6",
+     "f1744a1c685d0ee3",
+     "41533853417cee04",
+     "28a31499b7ba98cb",
+     "ebbd52d20ecd8f9e",
+     "ebbd52d20ecd8f9e",
+     "c72d0da1f15e7981",
+     "59a5fd3e980e96df"
     ]
    },
    {
@@ -10260,11 +10413,11 @@
     "hashes": [
      "1f2ef51726760051",
      "83ef14be0569972d",
-     "d6955fcb2bebe4d1",
-     "d6955fcb2bebe4d1",
-     "d6955fcb2bebe4d1",
-     "9a12944be9d38909",
-     "86cacf0f4ccef3d3"
+     "b5979153f8226434",
+     "b5979153f8226434",
+     "b5979153f8226434",
+     "5299550a0b3c0f2d",
+     "6f3d0c98651e1e13"
     ]
    },
    {
@@ -10324,7 +10477,7 @@
      "5bd3f27f6395ab56",
      "d80cccaf5e44ecf5",
      "d80cccaf5e44ecf5",
-     "c9da5db990ab38f9"
+     "8632056f56189cb2"
     ]
    },
    {
@@ -10663,7 +10816,7 @@
      "77132daf44300d35",
      "ce3a1651ba522429",
      "ce3a1651ba522429",
-     "45b5aa345d99ab54"
+     "610a50c042f97fbc"
     ]
    },
    {
@@ -11646,9 +11799,9 @@
      "1f2ef51726760051",
      "1f2ef51726760051",
      "1f2ef51726760051",
-     "dff4e7ccdd640b58",
-     "3b6b82fc30d6ee5c",
-     "ef95eee852689e7b",
+     "0a2f106fcd664a53",
+     "596537767415c333",
+     "1cce79399c0f6e1a",
      "159b036d55214344",
      "9229d8839d73088d",
      "e2f7752559bb9463",
@@ -11936,21 +12089,21 @@
      "1f2ef51726760051",
      "0b7796b7a62ef61e",
      "0b7796b7a62ef61e",
-     "40b9e294abbbede2",
-     "7ce9fec0fb2ceea6",
-     "6fd7741fc88b5da6",
-     "6fd7741fc88b5da6",
-     "6fd7741fc88b5da6",
-     "6fd7741fc88b5da6",
-     "00e437e05d652f12",
-     "a0f530d220765ea8",
-     "92f58542f5cae6dd",
-     "92f58542f5cae6dd",
-     "ca1041421762141f",
-     "ca1041421762141f",
-     "4e37c53a05d0cf83",
-     "4e37c53a05d0cf83",
-     "0b2c2c4893adca32"
+     "aecbd8278bd5f202",
+     "0fffb1ed72dde7f6",
+     "b82f1a84ee4461a9",
+     "b82f1a84ee4461a9",
+     "b82f1a84ee4461a9",
+     "b82f1a84ee4461a9",
+     "b62e6167cf620c27",
+     "dd6cfbcafa20e9f0",
+     "f850e180dd43f9fe",
+     "f850e180dd43f9fe",
+     "5893616274b9fed6",
+     "5893616274b9fed6",
+     "cb4264045b0a4293",
+     "cb4264045b0a4293",
+     "539d7040b8ff1f23"
     ]
    },
    {
@@ -12423,16 +12576,16 @@
      "607fbbcb00f80da3",
      "1be76458dc7b0328",
      "1a5205f6b269bccc",
-     "552f9e02690ccf58",
-     "552f9e02690ccf58",
-     "552f9e02690ccf58",
-     "9acb5e3ab3f9e68b",
-     "9acb5e3ab3f9e68b",
-     "9acb5e3ab3f9e68b",
-     "9dcff22fcd9c69cd",
-     "9dcff22fcd9c69cd",
-     "9dcff22fcd9c69cd",
-     "9308ce2d4ab6ff57"
+     "5961254595f8bfcf",
+     "5961254595f8bfcf",
+     "5961254595f8bfcf",
+     "64324fc1c234f103",
+     "64324fc1c234f103",
+     "64324fc1c234f103",
+     "9564344886c69989",
+     "9564344886c69989",
+     "9564344886c69989",
+     "67c640da2914c8fb"
     ]
    },
    {

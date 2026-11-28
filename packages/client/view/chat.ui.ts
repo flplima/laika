@@ -32,6 +32,10 @@ import {
   type ThreadCard,
   type ThreadCardState,
 } from "../client-core/thread-cards";
+import {
+  mentionedThreadNames,
+  threadSuggestions,
+} from "../client-core/thread-hashtags";
 import type { Message as LegacyMessage } from "../client-core/message";
 import {
   INITIAL_MESSAGE_PAGE_SIZE,
@@ -99,6 +103,23 @@ export interface BubbleProps<Msg = Message> {
   readonly groupedWithPrev?: boolean;
   readonly groupedWithNext?: boolean;
   readonly attachments?: ReadonlyArray<BubbleAttachmentItem<Msg>>;
+  /**
+   * The known threads the content mentions: each `#name` (outside code and
+   * links) opens its thread's sheet.
+   */
+  readonly threadLinks?: ReadonlyArray<ThreadLinkItem<Msg>>;
+}
+
+export interface ThreadLinkItem<Msg> {
+  readonly name: string;
+  readonly onOpen: Msg;
+}
+
+/** A name offered while a `#…` is typed in the composer. */
+export interface ThreadSuggestionItem<Msg> {
+  readonly name: string;
+  readonly title: string;
+  readonly onSelect: Msg;
 }
 
 export interface ModalSheetProps<Msg = Message> {
@@ -115,6 +136,8 @@ export interface ThinkingIndicatorProps {
 
 export interface ThreadCardProps<Msg> {
   readonly id: string;
+  /** Without the `#`; null for a card with none, headed by its title. */
+  readonly name: string | null;
   readonly title: string;
   /** `cancelling` after ✕, until the server confirms. */
   readonly status: ThreadCardState;
@@ -156,7 +179,10 @@ export interface ThreadNoteProps {
 
 export interface ThreadSheetProps<Node, Msg> {
   readonly threadId: string;
+  readonly name: string | null;
   readonly title: string;
+  /** What the thread is about, when it says more than the title. */
+  readonly description: string | null;
   /** The same status line as the card. */
   readonly meta: string;
   readonly detent: "half" | "full";
@@ -227,6 +253,8 @@ export interface ComposerProps<Node, Msg> {
   readonly onInput: (value: string) => Msg;
   readonly onSubmit: Msg;
   readonly canSubmit: boolean;
+  /** Only while a `#…` that matches a thread is being typed. */
+  readonly threadSuggestions?: ReadonlyArray<ThreadSuggestionItem<Msg>>;
 }
 
 // ── The UI-Agnostic Builder Contract (Tagless Final) ──────────────────────
@@ -448,25 +476,38 @@ export const viewThreadSheet = <Node>(
       case "ended":
         items.push(ui.threadNote({ text: entry.text, role: "assistant" }));
         break;
-      case "message":
+      case "message": {
+        // Laika's hand-offs sit on the other side from what the user wrote.
+        const role = entry.from === "main" ? "assistant" : "user";
         items.push(
-          bubble(entry.id, "user", entry.text, entry.status === "pending"),
+          bubble(
+            entry.id,
+            role,
+            entry.from === "main" ? `Laika: ${entry.text}` : entry.text,
+            entry.status === "pending",
+          ),
         );
         if (entry.status !== "taken") {
           items.push(
             ui.threadNote({
               text: entry.status === "pending" ? "sending…" : "queued",
-              role: "user",
+              role,
             }),
           );
         }
         break;
+      }
     }
   }
   const running = card.state === "running" || card.state === "cancelling";
   return ui.threadSheet({
     threadId: card.id,
+    name: card.name ?? null,
     title: card.title,
+    description:
+      card.description && card.description !== card.title
+        ? card.description
+        : null,
     meta: threadCardMeta(card),
     detent: sheet.detent,
     items,
@@ -565,6 +606,15 @@ export const viewChat = <Node>(
       })
     : null;
 
+  const threads = model.threads ?? [];
+  const threadIds = new Map(
+    threads.flatMap((c) => (c.name ? [[c.name, c.id] as const] : [])),
+  );
+  const suggestions =
+    model.composerMode._tag === "AwaitingSecret"
+      ? []
+      : threadSuggestions(model.draft, threads);
+
   // Footer: either the active Question Options Bar or the Composer
   const footerNode = activeQuestion
     ? ui.questionOptionsBar({
@@ -596,6 +646,15 @@ export const viewChat = <Node>(
         onInput: (value) => Message.ChangedDraft({ value }),
         onSubmit: Message.SubmittedDraft(),
         canSubmit: model.draft.trim().length > 0,
+        ...(suggestions.length > 0
+          ? {
+              threadSuggestions: suggestions.map((s) => ({
+                name: s.name,
+                title: s.title,
+                onSelect: Message.ChangedDraft({ value: s.draft }),
+              })),
+            }
+          : {}),
       });
 
   const entries = interleaveThreadCards(
@@ -608,6 +667,7 @@ export const viewChat = <Node>(
       const { card } = entry;
       return ui.threadCard({
         id: card.id,
+        name: card.name ?? null,
         title: card.title,
         status: card.state,
         meta: threadCardMeta(card),
@@ -625,6 +685,15 @@ export const viewChat = <Node>(
     const prev = entries[idx - 1];
     const next = entries[idx + 1];
     const attachments = parseBubbleAttachments(m.metadata);
+    const threadLinks =
+      m.type === "secret"
+        ? []
+        : mentionedThreadNames(m.content, threadIds).map((name) => ({
+            name,
+            onOpen: Message.OpenedThreadSheet({
+              threadId: threadIds.get(name)!,
+            }),
+          }));
     return ui.bubble({
       id: m.id,
       role: m.role,
@@ -636,6 +705,7 @@ export const viewChat = <Node>(
       groupedWithNext:
         next?.kind === "message" && next.message.role === m.role,
       ...(attachments.length > 0 ? { attachments } : {}),
+      ...(threadLinks.length > 0 ? { threadLinks } : {}),
     });
   });
 

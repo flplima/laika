@@ -330,6 +330,11 @@ const interactions = (
         msg(Message.ClosedThreadSheet()),
       ];
     }
+    case "thread-hashtags":
+      return [
+        msg(Message.OpenedThreadSheet({ threadId: scenarioId(10) })),
+        msg(Message.ClosedThreadSheet()),
+      ];
     case "threads-parallel":
       return [
         msg(Message.OpenedThreadSheet({ threadId: scenarioId(10) })),

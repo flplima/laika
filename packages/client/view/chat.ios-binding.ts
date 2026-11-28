@@ -26,6 +26,10 @@ import {
   type BlockNode,
   type InlineNode,
 } from "../client-core/markdown";
+import {
+  linkPlainThreadHashtags,
+  linkThreadHashtags,
+} from "../client-core/thread-hashtags";
 import type {
   AttributedHighlightSpan,
   IosNativeNode,
@@ -42,6 +46,7 @@ const inlineToPlainText = (nodes: ReadonlyArray<InlineNode>): string =>
       switch (node.type) {
         case "text":
         case "inlineCode":
+        case "thread":
           return node.value;
         case "break":
           return "\n";
@@ -212,7 +217,15 @@ export const renderIosNativeTree = (model: Model): IosNativeRenderSnapshot => {
       groupedWithPrev,
       groupedWithNext,
       attachments,
+      threadLinks,
     }) => {
+      const names = new Set((threadLinks ?? []).map((l) => l.name));
+      const nativeThreadLinks = (threadLinks ?? []).map((l) => ({
+        name: l.name,
+        onOpenHandlerId: registerTap(l.onOpen),
+      }));
+      const linked = (blocks: ReadonlyArray<BlockNode>) =>
+        names.size > 0 ? linkThreadHashtags(blocks, names) : blocks;
       const nativeAttachments: ReadonlyArray<NativeAttachmentChip> = (
         attachments ?? []
       ).map((att) => ({
@@ -238,6 +251,7 @@ export const renderIosNativeTree = (model: Model): IosNativeRenderSnapshot => {
           groupedWithPrev: prevGrouped,
           groupedWithNext: nextGrouped,
           attachments: nativeAttachments,
+          threadLinks: [],
         };
       }
       if (role === "assistant") {
@@ -250,19 +264,26 @@ export const renderIosNativeTree = (model: Model): IosNativeRenderSnapshot => {
           role,
           content,
           displayText,
-          markdownBlocks,
+          markdownBlocks: linked(markdownBlocks),
           isPending,
           isSecret,
           groupedWithPrev: prevGrouped,
           groupedWithNext: nextGrouped,
           attachments: nativeAttachments,
+          threadLinks: nativeThreadLinks,
         };
       }
+      // The user's text shows as written unless it holds a link; one with a
+      // hashtag goes as a single paragraph, so the tag can be tapped.
+      const plain =
+        names.size > 0 ? linkPlainThreadHashtags(content ?? "", names) : null;
       const userMarkdown = /https?:\/\/|\[[^\]]+\]\([^)\s]+\)/.test(
         content ?? "",
       )
-        ? getCachedAssistantMarkdown(content ?? "").markdownBlocks
-        : [];
+        ? linked(getCachedAssistantMarkdown(content ?? "").markdownBlocks)
+        : plain
+          ? [{ type: "paragraph" as const, children: plain }]
+          : [];
       return {
         _tag: "Bubble",
         id,
@@ -275,6 +296,7 @@ export const renderIosNativeTree = (model: Model): IosNativeRenderSnapshot => {
         groupedWithPrev: prevGrouped,
         groupedWithNext: nextGrouped,
         attachments: nativeAttachments,
+        threadLinks: nativeThreadLinks,
       };
     },
 
@@ -308,9 +330,10 @@ export const renderIosNativeTree = (model: Model): IosNativeRenderSnapshot => {
       text,
     }),
 
-    threadCard: ({ id, title, status, meta, onCancel, onOpen }) => ({
+    threadCard: ({ id, name, title, status, meta, onCancel, onOpen }) => ({
       _tag: "ThreadCard",
       id,
+      name,
       title,
       meta,
       isStopping: status === "cancelling",
@@ -320,7 +343,9 @@ export const renderIosNativeTree = (model: Model): IosNativeRenderSnapshot => {
 
     threadSheet: ({
       threadId,
+      name,
       title,
+      description,
       meta,
       detent,
       items,
@@ -337,7 +362,9 @@ export const renderIosNativeTree = (model: Model): IosNativeRenderSnapshot => {
     }) => ({
       _tag: "ThreadSheet",
       threadId,
+      name,
       title,
+      description,
       meta,
       isFull: detent === "full",
       items,
@@ -411,6 +438,7 @@ export const renderIosNativeTree = (model: Model): IosNativeRenderSnapshot => {
       onInput,
       onSubmit,
       canSubmit,
+      threadSuggestions,
     }) => {
       const toggleHandlerId = registerTap(onToggleRail);
       const highlightSpans: AttributedHighlightSpan[] = [];
@@ -447,6 +475,11 @@ export const renderIosNativeTree = (model: Model): IosNativeRenderSnapshot => {
         onInputHandlerId: registerInput(onInput),
         onSubmitHandlerId: registerTap(onSubmit),
         canSubmit,
+        threadSuggestions: (threadSuggestions ?? []).map((s) => ({
+          name: s.name,
+          title: s.title,
+          onSelectHandlerId: registerTap(s.onSelect),
+        })),
       };
     },
   };
@@ -503,7 +536,8 @@ export const extractIosScreenText = (
           parts.push(att.label);
         }
       } else if (item._tag === "ThreadCard") {
-        parts.push(`🧵 ${item.title}`, item.meta);
+        if (item.name) parts.push(`🧵 #${item.name}`, item.title, item.meta);
+        else parts.push(`🧵 ${item.title}`, item.meta);
       }
     }
     if (root.transcript.thinkingIndicator?._tag === "ThinkingIndicator") {
@@ -537,7 +571,11 @@ export const extractIosScreenText = (
 const threadSheetText = (
   sheet: Extract<IosNativeNode, { readonly _tag: "ThreadSheet" }>,
 ): ReadonlyArray<string> => {
-  const parts = [`🧵 ${sheet.title}`, sheet.meta];
+  const parts = sheet.name
+    ? [`🧵 #${sheet.name}`, sheet.title]
+    : [`🧵 ${sheet.title}`];
+  if (sheet.description) parts.push(sheet.description);
+  parts.push(sheet.meta);
   for (const item of sheet.items) {
     if (item._tag === "Bubble") parts.push(item.displayText);
     else if (item._tag === "ThreadNote") parts.push(item.text);
@@ -604,6 +642,8 @@ export const findIosTapHandlerByLabel = (
   if (root.transcript._tag === "Transcript") {
     for (const item of root.transcript.items) {
       if (item._tag === "Bubble") {
+        const tag = item.threadLinks.find((l) => `#${l.name}` === label);
+        if (tag) return tag.onOpenHandlerId;
         for (const att of item.attachments) {
           if (
             att.onOpenHandlerId !== null &&
@@ -616,11 +656,16 @@ export const findIosTapHandlerByLabel = (
         }
       } else if (item._tag === "ThreadCard") {
         // A thread card: its ✕ by the label VoiceOver reads (`Stop <title>`),
-        // and the card itself by its title (opens its sheet).
+        // and the card itself by its title or `🧵 #name` (opens its sheet).
         if (item.onCancelHandlerId !== null && label === `Stop ${item.title}`) {
           return item.onCancelHandlerId;
         }
-        if (label === `🧵 ${item.title}`) return item.onOpenHandlerId;
+        if (
+          label === `🧵 ${item.title}` ||
+          (item.name !== null && label === `🧵 #${item.name}`)
+        ) {
+          return item.onOpenHandlerId;
+        }
       }
     }
   }
@@ -633,6 +678,10 @@ export const findIosTapHandlerByLabel = (
   }
   if (root.footer._tag === "AttributedComposer") {
     if (label === "Send") return root.footer.onSubmitHandlerId;
+    const suggestion = root.footer.threadSuggestions.find(
+      (s) => label === `Insert #${s.name}`,
+    );
+    if (suggestion) return suggestion.onSelectHandlerId;
     if (
       label === "Change intention" ||
       (root.footer.predictedIntentSkill !== null &&
