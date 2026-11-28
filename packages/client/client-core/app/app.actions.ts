@@ -26,6 +26,7 @@ import {
 } from "../services/chat-data.schema";
 import { INITIAL_MESSAGE_PAGE_SIZE } from "../services/local-database.service";
 import {
+  addPendingThreadMessage,
   applyThreadEvent,
   markCancelling,
   pruneThreadCards,
@@ -377,7 +378,7 @@ const clearedOptionalFields: Partial<Context> = {
   exhaustedOlderMessages: undefined,
   activeSheet: undefined,
   threads: undefined,
-  expandedThreadIds: undefined,
+  threadSheet: undefined,
 };
 
 /** The invoked actors, as types — so inputs are exact. */
@@ -532,13 +533,56 @@ export const actions: AppActions = {
     threads: markCancelling(context.threads ?? [], event.data.threadId),
   }),
 
-  toggleThreadCard: ({ context, event }) => {
-    const open = context.expandedThreadIds ?? [];
-    const { threadId } = event.data;
+  // A card opens its conversation at half height, over any other sheet.
+  openThreadSheet: ({ event }) => ({
+    activeSheet: null,
+    threadSheet: {
+      threadId: event.data.threadId,
+      detent: "half",
+      draft: "",
+      openToolCalls: [],
+    },
+  }),
+
+  closeThreadSheet: () => ({ threadSheet: null }),
+
+  resizeThreadSheet: ({ context, event }) =>
+    context.threadSheet
+      ? { threadSheet: { ...context.threadSheet, detent: event.data.detent } }
+      : undefined,
+
+  changeThreadDraft: ({ context, event }) =>
+    context.threadSheet
+      ? { threadSheet: { ...context.threadSheet, draft: event.data.value } }
+      : undefined,
+
+  // Shown at once as pending; `postThreadMessage` posts it under the same id,
+  // and the server's copy clears the pending mark.
+  addPendingThreadMessage: ({ context }) => {
+    const sheet = context.threadSheet;
+    if (!sheet) return;
     return {
-      expandedThreadIds: open.includes(threadId)
-        ? open.filter((id) => id !== threadId)
-        : [...open, threadId],
+      threads: addPendingThreadMessage(
+        context.threads ?? [],
+        sheet.threadId,
+        uuidv7(),
+        sheet.draft.trim(),
+      ),
+      threadSheet: { ...sheet, draft: "" },
+    };
+  },
+
+  toggleThreadToolCall: ({ context, event }) => {
+    const sheet = context.threadSheet;
+    if (!sheet) return;
+    const { key } = event.data;
+    return {
+      threadSheet: {
+        ...sheet,
+        openToolCalls: sheet.openToolCalls.includes(key)
+          ? sheet.openToolCalls.filter((k) => k !== key)
+          : [...sheet.openToolCalls, key],
+      },
     };
   },
 
@@ -715,6 +759,16 @@ export const guards: AppGuards = {
       context.nextDraftId !== null &&
       context.pendingMessages.some((p) => p.id === context.nextDraftId)
     ),
+
+  // Only to a thread the client knows: its card has to show the message.
+  canSubmitThreadDraft: ({ context }) => {
+    const sheet = context.threadSheet;
+    return (
+      !!sheet &&
+      sheet.draft.trim() !== "" &&
+      (context.threads ?? []).some((c) => c.id === sheet.threadId)
+    );
+  },
 };
 
 export const inputs: AppInputs<Actors> = {

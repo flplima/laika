@@ -28,6 +28,8 @@ import {
   interleaveThreadCards,
   threadCardLine,
   threadCardMeta,
+  threadSheetEntries,
+  type ThreadCard,
   type ThreadCardState,
 } from "../client-core/thread-cards";
 import type { Message as LegacyMessage } from "../client-core/message";
@@ -51,6 +53,8 @@ export interface ScreenProps<Node> {
   readonly transcript: Node;
   readonly footer: Node;
   readonly modalSheet?: Node | null;
+  /** The conversation of the thread card the user opened. */
+  readonly threadSheet?: Node | null;
   /**
    * The node name of the server in use, only when the client holds two or
    * more servers: a small, quiet label. Null with one server.
@@ -120,12 +124,58 @@ export interface ThreadCardProps<Msg> {
   readonly line: string;
   /** Only while running: null once ✕ was pressed or the thread ended. */
   readonly onCancel: Msg | null;
-  /** Open: the card lists its steps. */
-  readonly expanded: boolean;
-  /** The latest steps, oldest first, one line each. */
-  readonly stepLines: ReadonlyArray<string>;
-  /** Tapping the card opens or closes its steps. */
+  /** Tapping the card opens its conversation in a sheet. */
+  readonly onOpen: Msg;
+}
+
+/** A tool call in a thread's sheet: `name ✓`, tapped open for the details. */
+export interface ThreadToolCallItem<Msg> {
+  readonly key: string;
+  /** `find_skills ✓` or `run_script ✗`. */
+  readonly label: string;
+  readonly failed: boolean;
+  readonly open: boolean;
+  /** Only when open: the args, then the result or the error. */
+  readonly detail: string | null;
   readonly onToggle: Msg;
+}
+
+/** One step of a thread: what the model said (markdown) and its tool calls. */
+export interface ThreadStepProps<Msg> {
+  readonly id: string;
+  readonly text: string | null;
+  readonly toolCalls: ReadonlyArray<ThreadToolCallItem<Msg>>;
+}
+
+/** A short line under a bubble or between runs: `queued`, `stopped`. */
+export interface ThreadNoteProps {
+  readonly text: string;
+  /** Which side it sits on: under the user's bubble, or the thread's. */
+  readonly role: "user" | "assistant";
+}
+
+export interface ThreadSheetProps<Node, Msg> {
+  readonly threadId: string;
+  readonly title: string;
+  /** The same status line as the card. */
+  readonly meta: string;
+  readonly detent: "half" | "full";
+  /** Bubbles, steps and notes, oldest first. */
+  readonly items: ReadonlyArray<Node>;
+  /** While the thread runs. */
+  readonly runningIndicator: Node | null;
+  readonly draft: string;
+  readonly placeholder: string;
+  readonly canSubmit: boolean;
+  readonly onInput: (value: string) => Msg;
+  readonly onSubmit: Msg;
+  /** The ✕ that stops the thread, only while it runs. */
+  readonly onCancel: Msg | null;
+  readonly onClose: Msg;
+  /** Dragged up: full screen. */
+  readonly onExpand: Msg;
+  /** Dragged down from full screen: back to half. */
+  readonly onCollapse: Msg;
 }
 
 export interface QuestionOptionItem<Msg> {
@@ -189,6 +239,9 @@ export interface UiBuilder<Node, Msg> {
   readonly bubble: (props: BubbleProps<Msg>) => Node;
   readonly thinkingIndicator: (props: ThinkingIndicatorProps) => Node;
   readonly threadCard: (props: ThreadCardProps<Msg>) => Node;
+  readonly threadSheet: (props: ThreadSheetProps<Node, Msg>) => Node;
+  readonly threadStep: (props: ThreadStepProps<Msg>) => Node;
+  readonly threadNote: (props: ThreadNoteProps) => Node;
   readonly questionOptionsBar: (props: QuestionOptionsBarProps<Msg>) => Node;
   readonly intentRail: (props: IntentRailProps<Msg>) => Node;
   readonly composer: (props: ComposerProps<Node, Msg>) => Node;
@@ -319,6 +372,130 @@ const parseBubbleAttachments = (
   }
 };
 
+// ── A thread's conversation, in its sheet ─────────────────────────────────
+
+const toolCallDetail = (call: {
+  readonly args: string;
+  readonly result: string | null;
+  readonly error: string | null;
+}): string =>
+  [
+    call.args ? `args: ${call.args}` : "no args",
+    call.error !== null
+      ? `error: ${call.error}`
+      : call.result !== null
+        ? `result: ${call.result}`
+        : null,
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+/**
+ * The sheet a thread card opens: the brief as the user's first bubble, each
+ * step's text and tool calls, each run's answer, the follow-ups (pending,
+ * then queued, then placed where their run starts) and a running line.
+ */
+export const viewThreadSheet = <Node>(
+  card: ThreadCard,
+  sheet: NonNullable<Model["threadSheet"]>,
+  ui: UiBuilder<Node, Message>,
+): Node => {
+  const open = new Set(sheet.openToolCalls);
+  const items: Node[] = [];
+  const bubble = (
+    id: string,
+    role: "user" | "assistant",
+    content: string,
+    isPending = false,
+  ): Node =>
+    ui.bubble({ id, role, content, isPending, isSecret: false });
+  if (!card.conversation) {
+    items.push(
+      ui.threadNote({
+        text: "This thread's steps were not kept on this device.",
+        role: "assistant",
+      }),
+    );
+  }
+  for (const entry of threadSheetEntries(card)) {
+    switch (entry.kind) {
+      case "brief":
+        items.push(bubble(`${card.id}:brief`, "user", entry.text));
+        break;
+      case "step":
+        items.push(
+          ui.threadStep({
+            id: entry.id,
+            text: entry.text,
+            toolCalls: entry.toolCalls.map((call, i) => {
+              const key = `${entry.id}:${i}`;
+              const failed = call.error !== null;
+              return {
+                key,
+                label: `${call.name} ${failed ? "✗" : "✓"}`,
+                failed,
+                open: open.has(key),
+                detail: open.has(key) ? toolCallDetail(call) : null,
+                onToggle: Message.ToggledThreadToolCall({ key }),
+              };
+            }),
+          }),
+        );
+        break;
+      case "answer":
+        items.push(bubble(entry.id, "assistant", entry.text));
+        break;
+      case "ended":
+        items.push(ui.threadNote({ text: entry.text, role: "assistant" }));
+        break;
+      case "message":
+        items.push(
+          bubble(entry.id, "user", entry.text, entry.status === "pending"),
+        );
+        if (entry.status !== "taken") {
+          items.push(
+            ui.threadNote({
+              text: entry.status === "pending" ? "sending…" : "queued",
+              role: "user",
+            }),
+          );
+        }
+        break;
+    }
+  }
+  const running = card.state === "running" || card.state === "cancelling";
+  return ui.threadSheet({
+    threadId: card.id,
+    title: card.title,
+    meta: threadCardMeta(card),
+    detent: sheet.detent,
+    items,
+    runningIndicator: running
+      ? ui.thinkingIndicator({
+          text:
+            card.state === "cancelling"
+              ? "stopping…"
+              : card.progress
+                ? `working · ${card.progress}`
+                : "working…",
+        })
+      : null,
+    draft: sheet.draft,
+    // While it runs, a message waits for the run to end ("queued").
+    placeholder: "Write to the thread…",
+    canSubmit: sheet.draft.trim().length > 0,
+    onInput: (value) => Message.ChangedThreadDraft({ value }),
+    onSubmit: Message.SubmittedThreadDraft(),
+    onCancel:
+      card.state === "running"
+        ? Message.ClickedCancelThread({ threadId: card.id })
+        : null,
+    onClose: Message.ClosedThreadSheet(),
+    onExpand: Message.ResizedThreadSheet({ detent: "full" }),
+    onCollapse: Message.ResizedThreadSheet({ detent: "half" }),
+  });
+};
+
 // ── The Single Declarative View Function (100% Shared by Web & iOS) ───────
 
 export const viewChat = <Node>(
@@ -439,9 +616,7 @@ export const viewChat = <Node>(
           card.state === "running"
             ? Message.ClickedCancelThread({ threadId: card.id })
             : null,
-        expanded: (model.expandedThreadIds ?? []).includes(card.id),
-        stepLines: card.stepLines,
-        onToggle: Message.ToggledThreadCard({ threadId: card.id }),
+        onOpen: Message.OpenedThreadSheet({ threadId: card.id }),
       });
     }
     // Bubbles group only with an adjacent bubble: a card between two breaks
@@ -492,11 +667,20 @@ export const viewChat = <Node>(
         })
       : null;
 
+  const sheetCard = model.threadSheet
+    ? (model.threads ?? []).find((c) => c.id === model.threadSheet!.threadId)
+    : undefined;
+  const threadSheetNode =
+    model.threadSheet && sheetCard
+      ? viewThreadSheet(sheetCard, model.threadSheet, ui)
+      : null;
+
   return ui.screen({
     connectionStatus: toConnectionBadge(model.connection),
     transcript: transcriptNode,
     footer: footerNode,
     modalSheet: modalSheetNode,
+    threadSheet: threadSheetNode,
     serverLabel: model.serverNode ?? null,
   });
 };

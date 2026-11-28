@@ -11,6 +11,7 @@ import {
   MessageActionSelectedLocalEvent,
   CancelPendingQuestionEvent,
   CancelThreadEvent,
+  SendThreadMessageEvent,
   ThreadEventReceivedEvent,
 } from "./local-events";
 import {
@@ -18,6 +19,7 @@ import {
   MessageCreatedEvent,
   THREAD_EVENT_TYPES,
   ThreadCancelRequestedEvent,
+  ThreadMessageSentEvent,
 } from "@laika/shared/events";
 import type { BaseEventJSON } from "@laika/shared/base-event.class";
 import { isUuidV7 } from "@laika/shared/uuid-v7";
@@ -192,6 +194,21 @@ export async function postLocalEvent(
       timestamp: Date.now(),
       source: "client",
       data: { threadId: localEvent.data.threadId },
+    };
+  }
+
+  if (localEvent.type === SendThreadMessageEvent.type) {
+    wireEvent = {
+      id: localEvent.id,
+      type: ThreadMessageSentEvent.type,
+      causationId: localEvent.causationId ?? null,
+      timestamp: Date.now(),
+      source: "client",
+      data: {
+        threadId: localEvent.data.threadId,
+        content: localEvent.data.content,
+        clientId: deps.getClientId(),
+      },
     };
   }
 

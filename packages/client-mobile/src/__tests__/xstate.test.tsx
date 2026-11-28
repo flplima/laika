@@ -39,6 +39,7 @@ test('iOS Native runtime drives IosNativeNode re-renders and native tap/input di
         }),
       postCancellation: () => Effect.void,
       postThreadCancel: () => Effect.void,
+      postThreadMessage: () => Effect.void,
       fetchDocument: () => Effect.succeed(''),
       classifyDraft: (text) =>
         Effect.succeed({

@@ -16,6 +16,7 @@ import { classifyDraft as fetchClassifyDraft } from "../classify";
 import {
   CancelPendingQuestionEvent,
   CancelThreadEvent,
+  SendThreadMessageEvent,
   NewUserMessageEvent,
   type AiThinkingEvent,
   type ConfirmOptionSelectedEvent,
@@ -82,6 +83,15 @@ export class ServerEvents extends Context.Service<
     readonly postCancellation: (messageId: string) => Effect.Effect<void, Error>;
     /** Ask the server to stop an agent thread (the ✕ on its card). */
     readonly postThreadCancel: (threadId: string) => Effect.Effect<void, Error>;
+    /**
+     * Write to an agent thread (its sheet's composer), posted as a
+     * `ThreadMessageSentEvent` whose id is `messageId`.
+     */
+    readonly postThreadMessage: (message: {
+      readonly messageId: string;
+      readonly threadId: string;
+      readonly content: string;
+    }) => Effect.Effect<void, Error>;
     readonly classifyDraft: (text: string) => Effect.Effect<ClassifyResult>;
     /** The text of an attachment document, resolved against the api origin. */
     readonly fetchDocument: (url: string) => Effect.Effect<string, Error>;
@@ -166,6 +176,11 @@ export class ServerEvents extends Context.Service<
 
         postThreadCancel: (threadId) =>
           post(new CancelThreadEvent({ threadId })),
+
+        postThreadMessage: ({ messageId, threadId, content }) =>
+          post(
+            new SendThreadMessageEvent({ threadId, content }, { id: messageId }),
+          ),
 
         classifyDraft: (text) =>
           Effect.promise(() => fetchClassifyDraft(live.apiBaseUrl, text)),

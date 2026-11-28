@@ -21,6 +21,7 @@ import {
 import { LocalDatabase } from "../services/local-database.service";
 import { ServerDirectory } from "../services/server-directory.service";
 import { ServerEvents } from "../services/server-events.service";
+import { lastPendingThreadMessage } from "../thread-cards";
 import { olderPageRequest } from "./app.actions";
 import { translateServerEvent, type ServerStreamEvent } from "./app.events";
 import type { AppEffects, AppEvent } from "./app.machine";
@@ -245,6 +246,31 @@ export const effects = {
       ),
       reportingTo(self),
     ),
+
+  // The message the preceding action just added as pending, under its id:
+  // the server sends it back as the same ThreadMessageSentEvent.
+  postThreadMessage: ({ context, self }) => {
+    const threadId = context.threadSheet?.threadId;
+    const pending = threadId
+      ? lastPendingThreadMessage(context.threads ?? [], threadId)
+      : null;
+    if (!threadId || !pending) return Effect.void;
+    return ServerEvents.use((server) =>
+      server.postThreadMessage({
+        messageId: pending.id,
+        threadId,
+        content: pending.content,
+      }),
+    ).pipe(
+      Effect.flatMap(() =>
+        send(self, {
+          type: "THREAD_MESSAGE_POSTED",
+          data: { threadId, messageId: pending.id },
+        }),
+      ),
+      reportingTo(self),
+    );
+  },
 
   resetDatabase: ({ self }) =>
     LocalDatabase.use((db) => db.reset).pipe(

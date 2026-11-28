@@ -152,7 +152,14 @@ export const renderIosNativeTree = (model: Model): IosNativeRenderSnapshot => {
   };
 
   const ui: UiBuilder<IosNativeNode, Message> = {
-    screen: ({ connectionStatus, transcript, footer, modalSheet, serverLabel }) => ({
+    screen: ({
+      connectionStatus,
+      transcript,
+      footer,
+      modalSheet,
+      threadSheet,
+      serverLabel,
+    }) => ({
       _tag: "Screen",
       connectionStatus,
       isReplaying:
@@ -160,6 +167,7 @@ export const renderIosNativeTree = (model: Model): IosNativeRenderSnapshot => {
       transcript,
       footer,
       modalSheet: modalSheet ?? null,
+      threadSheet: threadSheet ?? null,
       serverLabel: serverLabel ?? null,
     }),
 
@@ -300,26 +308,72 @@ export const renderIosNativeTree = (model: Model): IosNativeRenderSnapshot => {
       text,
     }),
 
-    threadCard: ({
-      id,
-      title,
-      status,
-      meta,
-      onCancel,
-      expanded,
-      stepLines,
-      onToggle,
-    }) => ({
+    threadCard: ({ id, title, status, meta, onCancel, onOpen }) => ({
       _tag: "ThreadCard",
       id,
       title,
       meta,
       isStopping: status === "cancelling",
       onCancelHandlerId: onCancel ? registerTap(onCancel) : null,
-      isExpanded: expanded,
-      stepLines,
-      onToggleHandlerId: registerTap(onToggle),
+      onOpenHandlerId: registerTap(onOpen),
     }),
+
+    threadSheet: ({
+      threadId,
+      title,
+      meta,
+      detent,
+      items,
+      runningIndicator,
+      draft,
+      placeholder,
+      canSubmit,
+      onInput,
+      onSubmit,
+      onCancel,
+      onClose,
+      onExpand,
+      onCollapse,
+    }) => ({
+      _tag: "ThreadSheet",
+      threadId,
+      title,
+      meta,
+      isFull: detent === "full",
+      items,
+      runningIndicator,
+      draft,
+      placeholder,
+      canSubmit,
+      onInputHandlerId: registerInput(onInput),
+      onSubmitHandlerId: registerTap(onSubmit),
+      onCancelHandlerId: onCancel ? registerTap(onCancel) : null,
+      onCloseHandlerId: registerTap(onClose),
+      onExpandHandlerId: registerTap(onExpand),
+      onCollapseHandlerId: registerTap(onCollapse),
+    }),
+
+    threadStep: ({ id, text, toolCalls }) => {
+      const parsed = text
+        ? getCachedAssistantMarkdown(text)
+        : { markdownBlocks: [], displayText: "" };
+      return {
+        _tag: "ThreadStep",
+        id,
+        markdownBlocks: parsed.markdownBlocks,
+        displayText: parsed.displayText,
+        toolCalls: toolCalls.map((call) => ({
+          key: call.key,
+          label: call.label,
+          failed: call.failed,
+          isOpen: call.open,
+          detail: call.detail,
+          onToggleHandlerId: registerTap(call.onToggle),
+        })),
+      };
+    },
+
+    threadNote: ({ text, role }) => ({ _tag: "ThreadNote", text, role }),
 
     questionOptionsBar: ({ messageId, prompt, options, onDismiss }) => ({
       _tag: "QuestionOptionsBar",
@@ -450,7 +504,6 @@ export const extractIosScreenText = (
         }
       } else if (item._tag === "ThreadCard") {
         parts.push(`🧵 ${item.title}`, item.meta);
-        if (item.isExpanded) parts.push(...item.stepLines);
       }
     }
     if (root.transcript.thinkingIndicator?._tag === "ThinkingIndicator") {
@@ -466,6 +519,10 @@ export const extractIosScreenText = (
     parts.push("✕");
   }
 
+  if (root.threadSheet?._tag === "ThreadSheet") {
+    parts.push(...threadSheetText(root.threadSheet));
+  }
+
   if (root.modalSheet?._tag === "ModalSheet") {
     parts.push(root.modalSheet.title);
     if (root.modalSheet.displayText) {
@@ -475,6 +532,36 @@ export const extractIosScreenText = (
 
   return parts.join("\n");
 };
+
+/** A thread sheet's visible text, in order (the header, then its items). */
+const threadSheetText = (
+  sheet: Extract<IosNativeNode, { readonly _tag: "ThreadSheet" }>,
+): ReadonlyArray<string> => {
+  const parts = [`🧵 ${sheet.title}`, sheet.meta];
+  for (const item of sheet.items) {
+    if (item._tag === "Bubble") parts.push(item.displayText);
+    else if (item._tag === "ThreadNote") parts.push(item.text);
+    else if (item._tag === "ThreadStep") {
+      if (item.displayText) parts.push(item.displayText);
+      for (const call of item.toolCalls) {
+        parts.push(call.label);
+        if (call.detail !== null) parts.push(call.detail);
+      }
+    }
+  }
+  if (sheet.runningIndicator?._tag === "ThinkingIndicator") {
+    parts.push(sheet.runningIndicator.text);
+  }
+  return parts;
+};
+
+/** The input handler of the open thread sheet's composer, if any. */
+export const findIosThreadSheetInputHandler = (
+  root: IosNativeNode,
+): number | null =>
+  root._tag === "Screen" && root.threadSheet?._tag === "ThreadSheet"
+    ? root.threadSheet.onInputHandlerId
+    : null;
 
 export const isIosComposerVisible = (root: IosNativeNode): boolean =>
   root._tag === "Screen" &&
@@ -486,6 +573,25 @@ export const findIosTapHandlerByLabel = (
   label: string,
 ): number | null => {
   if (root._tag !== "Screen" || root.isReplaying) return null;
+  const sheet = root.threadSheet;
+  if (sheet?._tag === "ThreadSheet") {
+    // The open sheet covers the chat: only its own controls answer.
+    if (label === "Close thread" || label === "Close") {
+      return sheet.onCloseHandlerId;
+    }
+    if (label === "Send to the thread") return sheet.onSubmitHandlerId;
+    if (label === "Expand thread") return sheet.onExpandHandlerId;
+    if (label === "Collapse thread") return sheet.onCollapseHandlerId;
+    if (sheet.onCancelHandlerId !== null && label === `Stop ${sheet.title}`) {
+      return sheet.onCancelHandlerId;
+    }
+    for (const item of sheet.items) {
+      if (item._tag !== "ThreadStep") continue;
+      const call = item.toolCalls.find((c) => c.label === label);
+      if (call) return call.onToggleHandlerId;
+    }
+    return null;
+  }
   if (root.modalSheet?._tag === "ModalSheet") {
     if (
       label === "Close" ||
@@ -510,11 +616,11 @@ export const findIosTapHandlerByLabel = (
         }
       } else if (item._tag === "ThreadCard") {
         // A thread card: its ✕ by the label VoiceOver reads (`Stop <title>`),
-        // and the card itself by its title (opens or closes its steps).
+        // and the card itself by its title (opens its sheet).
         if (item.onCancelHandlerId !== null && label === `Stop ${item.title}`) {
           return item.onCancelHandlerId;
         }
-        if (label === `🧵 ${item.title}`) return item.onToggleHandlerId;
+        if (label === `🧵 ${item.title}`) return item.onOpenHandlerId;
       }
     }
   }

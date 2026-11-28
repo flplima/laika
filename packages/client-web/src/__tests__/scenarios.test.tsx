@@ -11,7 +11,7 @@
 // assertions differ, the difference is real and called out in a comment — the
 // two clients share a state machine, not a UI.
 import { afterEach, describe, expect, test } from "vitest";
-import { screen, waitFor, within } from "@testing-library/dom";
+import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
 
 import {
@@ -144,27 +144,157 @@ describe("full-app scenarios", () => {
     ).toBeNull();
   });
 
-  test("thread-running: tapping a thread card lists its steps, and tapping again hides them", async () => {
+  test("thread-running: tapping a thread card opens its conversation in a half-height sheet", async () => {
     const user = userEvent.setup();
     await boot("thread-running");
 
-    const toggle = await screen.findByRole("button", {
+    const card = await screen.findByRole("button", {
       name: "🧵 Compare NAS options · 1 step · find_skills",
     });
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByText("1. find_skills ✓")).toBeNull();
+    expect(screen.queryByTestId("thread-sheet")).toBeNull();
+    await user.click(card);
 
-    await user.click(toggle);
-    expect(await screen.findByText("1. find_skills ✓")).toBeVisible();
+    const sheet = await screen.findByTestId("thread-sheet");
+    expect(sheet).toHaveAttribute("data-detent", "half");
+    const panel = within(sheet);
+    // The brief is the user's first bubble; the step is a compact tool row.
+    expect(
+      panel.getByText("Compare the three best NAS options for a home lab"),
+    ).toBeVisible();
+    const row = panel.getByRole("button", { name: "find_skills ✓" });
+    expect(row).toHaveAttribute("aria-expanded", "false");
+    expect(panel.getByText("working · find_skills")).toBeVisible();
+    // ✕ stop only while running, and the close control.
+    expect(
+      panel.getByRole("button", { name: 'Stop "Compare NAS options"' }),
+    ).toBeVisible();
 
+    // A tool row opens to its args.
+    await user.click(row);
+    expect(await panel.findByText('args: {"query":"nas"}')).toBeVisible();
+
+    await user.click(panel.getByRole("button", { name: "Close thread" }));
+    await waitFor(() =>
+      expect(screen.queryByTestId("thread-sheet")).toBeNull(),
+    );
+  });
+
+  test("thread-running: the sheet's composer posts a ThreadMessageSentEvent, pending until it comes back", async () => {
+    const user = userEvent.setup();
+    await boot("thread-running");
     await user.click(
-      screen.getByRole("button", {
-        name: "🧵 Compare NAS options · 1 step · find_skills",
-      }),
+      await screen.findByRole("button", { name: /^🧵 Compare NAS options/ }),
+    );
+    const sheet = within(await screen.findByTestId("thread-sheet"));
+
+    await user.type(
+      sheet.getByRole("textbox", { name: "Message to the thread" }),
+      "also check prices{Enter}",
     );
     await waitFor(() =>
-      expect(screen.queryByText("1. find_skills ✓")).toBeNull(),
+      expect(
+        handle!.posted.find((e) => e.type === "ThreadMessageSentEvent"),
+      ).toMatchObject({
+        type: "ThreadMessageSentEvent",
+        data: {
+          threadId: scenarioId(10),
+          content: "also check prices",
+          clientId: "web_scenario_client",
+        },
+      }),
     );
+    expect(sheet.getByText("also check prices")).toBeVisible();
+    expect(sheet.getByText("sending…")).toBeVisible();
+    expect(
+      sheet.getByRole("textbox", { name: "Message to the thread" }),
+    ).toHaveValue("");
+  });
+
+  test("thread-running: Esc and the backdrop close the sheet; dragging the handle resizes or closes it", async () => {
+    const user = userEvent.setup();
+    await boot("thread-running");
+    const open = async () => {
+      await user.click(
+        await screen.findByRole("button", { name: /^🧵 Compare NAS options/ }),
+      );
+      return screen.findByTestId("thread-sheet");
+    };
+    const drag = (handle: Element, dy: number) => {
+      fireEvent.pointerDown(handle, { clientY: 400, pointerId: 1 });
+      fireEvent.pointerMove(handle, { clientY: 400 + dy, pointerId: 1 });
+      fireEvent.pointerUp(handle, { clientY: 400 + dy, pointerId: 1 });
+    };
+
+    await open();
+    await user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(screen.queryByTestId("thread-sheet")).toBeNull(),
+    );
+
+    await user.click((await open()).querySelector(".sheet-backdrop")!);
+    await waitFor(() =>
+      expect(screen.queryByTestId("thread-sheet")).toBeNull(),
+    );
+
+    const sheet = await open();
+    const header = sheet.querySelector(".thread-sheet__header")!;
+    drag(header, -120);
+    await waitFor(() =>
+      expect(screen.getByTestId("thread-sheet")).toHaveAttribute(
+        "data-detent",
+        "full",
+      ),
+    );
+    drag(header, 120);
+    await waitFor(() =>
+      expect(screen.getByTestId("thread-sheet")).toHaveAttribute(
+        "data-detent",
+        "half",
+      ),
+    );
+    drag(header, 20); // too short: nothing changes
+    expect(screen.getByTestId("thread-sheet")).toHaveAttribute(
+      "data-detent",
+      "half",
+    );
+    drag(header, 120);
+    await waitFor(() =>
+      expect(screen.queryByTestId("thread-sheet")).toBeNull(),
+    );
+  });
+
+  test("thread-follow-up: a follow-up sits where its run starts, and one sent while running is queued", async () => {
+    const user = userEvent.setup();
+    await boot("thread-follow-up");
+    const card = await screen.findByRole("button", {
+      name: /^🧵 Compare NAS options · 2 steps · web_search · 2 replies/,
+    });
+    await user.click(card);
+    const sheet = await screen.findByTestId("thread-sheet");
+    const body = sheet.querySelector(".thread-sheet__body")!;
+    const texts = [...body.children].map((el) =>
+      (el.textContent ?? "").replace(/\s+/g, " ").trim(),
+    );
+    expect(texts).toEqual([
+      "Compare the three best NAS options for a home lab Context: Budget: 500",
+      "Searching for current prices.web_search ✓read_page ✗",
+      "The DS224+ fits the budget.",
+      "and the power draw?",
+      "web_search ✓",
+      "and noise?",
+      "queued",
+      "working · web_search",
+    ]);
+    // Markdown renders as in a bubble.
+    expect(within(sheet).getByText("DS224+").tagName).toBe("STRONG");
+    await user.click(
+      within(sheet).getByRole("button", { name: "read_page ✗" }),
+    );
+    expect(
+      await within(sheet).findByText('args: {"url":"/nas"} error: HTTP 404', {
+        normalizer: (t) => t.replace(/\s+/g, " ").trim(),
+      }),
+    ).toBeVisible();
   });
 
   test("thread-running: the card sits between the request and the reply", async () => {
@@ -200,11 +330,26 @@ describe("full-app scenarios", () => {
     // Only a running thread can be stopped.
     expect(screen.getAllByRole("button", { name: /^Stop / })).toHaveLength(2);
 
-    // An ended card still opens.
+    // An ended card still opens, with no ✕ stop, and can still be written to.
     await user.click(
       screen.getByRole("button", { name: /^🧵 Compare NAS options/ }),
     );
-    expect(await screen.findByText("No steps yet.")).toBeVisible();
+    const sheet = within(await screen.findByTestId("thread-sheet"));
+    expect(sheet.getByText("✓ done · 0 steps")).toBeVisible();
+    expect(sheet.queryByRole("button", { name: /^Stop / })).toBeNull();
+    await user.type(
+      sheet.getByRole("textbox", { name: "Message to the thread" }),
+      "one more thing{Enter}",
+    );
+    await waitFor(() =>
+      expect(
+        handle!.posted.some(
+          (e) =>
+            e.type === "ThreadMessageSentEvent" &&
+            (e.data as { threadId?: string }).threadId === scenarioId(10),
+        ),
+      ).toBe(true),
+    );
   });
   test("round-trip: typing in the composer POSTs the wire event and the reply lands", async () => {
     const user = userEvent.setup();

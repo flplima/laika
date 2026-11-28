@@ -23,6 +23,7 @@ import {
   QueuedMessageSchema,
   ReplayProgressSchema,
   ThreadCardSchema,
+  ThreadSheetSchema,
 } from "../client-core/services/chat-data.schema";
 
 // The data the client services exchange lives in client-core, renderer-free;
@@ -46,7 +47,9 @@ export {
   ActiveSheetSchema,
   ReplayProgressSchema,
   ThreadCardSchema,
+  ThreadSheetSchema,
   type ActiveSheet,
+  type ThreadSheet,
   type ReplayProgress,
 } from "../client-core/services/chat-data.schema";
 
@@ -144,8 +147,8 @@ export const Model = Schema.Struct({
   activeSheet: Schema.optional(Schema.NullOr(ActiveSheetSchema)),
   /** Agent threads, running and ended (cards in the transcript). */
   threads: Schema.optional(Schema.Array(ThreadCardSchema)),
-  /** Thread cards the user opened to see their steps. */
-  expandedThreadIds: Schema.optional(Schema.Array(Schema.String)),
+  /** The thread conversation sheet open, if any. */
+  threadSheet: Schema.optional(Schema.NullOr(ThreadSheetSchema)),
   /**
    * The node name of the server in use, set only while the client holds
    * two or more servers (the chat shows it); absent with one.
@@ -251,6 +254,10 @@ export const Message = taggedUnion({
   SucceededPostThreadCancel: {
     threadId: Schema.String,
   },
+  SucceededPostThreadMessage: {
+    threadId: Schema.String,
+    messageId: Schema.String,
+  },
 
   // Composer & UI interactions
   ChangedDraft: {
@@ -274,8 +281,19 @@ export const Message = taggedUnion({
   ClickedCancelThread: {
     threadId: Schema.String,
   },
-  ToggledThreadCard: {
+  OpenedThreadSheet: {
     threadId: Schema.String,
+  },
+  ClosedThreadSheet: {},
+  ResizedThreadSheet: {
+    detent: Schema.Literals(["half", "full"]),
+  },
+  ChangedThreadDraft: {
+    value: Schema.String,
+  },
+  SubmittedThreadDraft: {},
+  ToggledThreadToolCall: {
+    key: Schema.String,
   },
   OpenedAttachmentSheet: {
     url: Schema.String,

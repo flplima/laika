@@ -39,6 +39,17 @@ public struct NativeAttachmentChip: Decodable, Equatable {
     public let onOpenHandlerId: Int?
 }
 
+public struct NativeThreadToolCall: Decodable, Equatable {
+    public let key: String
+    /// `find_skills ✓`
+    public let label: String
+    public let failed: Bool
+    public let isOpen: Bool
+    /// Only when open: the args, then the result or the error.
+    public let detail: String?
+    public let onToggleHandlerId: Int
+}
+
 public indirect enum NativeMarkdownInline: Decodable, Equatable {
     case text(String)
     case strong([NativeMarkdownInline])
@@ -129,6 +140,7 @@ public indirect enum IosNativeNode: Decodable, Equatable {
         transcript: IosNativeNode,
         footer: IosNativeNode,
         modalSheet: IosNativeNode?,
+        threadSheet: IosNativeNode?,
         serverLabel: String?
     )
     /// - `items`: Bubbles and thread cards, oldest first, in time order.
@@ -171,17 +183,49 @@ public indirect enum IosNativeNode: Decodable, Equatable {
     /// An agent thread, running or ended (packages/server/docs/agent-threads.md).
     /// - `meta`: `3 steps · find_skills`, `stopping…` after ✕, or how it ended.
     /// - `onCancelHandlerId`: Only while running: no ✕ once pressed or ended.
-    /// - `stepLines`: Shown when expanded, oldest first.
+    /// - `onOpenHandlerId`: Tapping the card opens its conversation (`ThreadSheet`).
     case threadCard(
         id: String,
         title: String,
         meta: String,
         isStopping: Bool,
         onCancelHandlerId: Int?,
-        isExpanded: Bool,
-        stepLines: [String],
-        onToggleHandlerId: Int
+        onOpenHandlerId: Int
     )
+    /// The conversation of the thread card the user opened, with its own composer.
+    /// - `meta`: The same status line as the card.
+    /// - `isFull`: Full screen; otherwise half height.
+    /// - `items`: Bubbles, `ThreadStep`s and `ThreadNote`s, oldest first: the brief, the steps, each run's answer and the user's follow-ups.
+    /// - `onCancelHandlerId`: The ✕ that stops the thread, only while it runs.
+    /// - `onExpandHandlerId`: Dragged up from half height.
+    /// - `onCollapseHandlerId`: Dragged down from full screen.
+    case threadSheet(
+        threadId: String,
+        title: String,
+        meta: String,
+        isFull: Bool,
+        items: [IosNativeNode],
+        runningIndicator: IosNativeNode?,
+        draft: String,
+        placeholder: String,
+        canSubmit: Bool,
+        onInputHandlerId: Int,
+        onSubmitHandlerId: Int,
+        onCancelHandlerId: Int?,
+        onCloseHandlerId: Int,
+        onExpandHandlerId: Int,
+        onCollapseHandlerId: Int
+    )
+    /// One step of a thread, in its sheet.
+    /// - `markdownBlocks`: What the model said, as a bubble renders it; empty for none.
+    case threadStep(
+        id: String,
+        markdownBlocks: [NativeMarkdownBlock],
+        displayText: String,
+        toolCalls: [NativeThreadToolCall]
+    )
+    /// - `role`: Which side it sits on.
+    case threadNote(text: String, role: String)
     case questionOptionsBar(
         messageId: String,
         prompt: String,
@@ -207,15 +251,16 @@ public indirect enum IosNativeNode: Decodable, Equatable {
     )
 
     private enum CodingKeys: String, CodingKey {
-        case _tag, connectionStatus, isReplaying, transcript, footer, modalSheet, serverLabel
-        case replayNotice, emptyNotice, items, thinkingIndicator, loaded, total, remaining, label
-        case fractionCompleted, text, id, role, content, displayText, markdownBlocks, isPending
-        case isSecret, groupedWithPrev, groupedWithNext, attachments, title, status, error
-        case onCloseHandlerId, meta, isStopping, onCancelHandlerId, isExpanded, stepLines
-        case onToggleHandlerId, messageId, prompt, options, onDismissHandlerId, candidates, draft
-        case placeholder, highlightSpans, predictedIntentSkill, predictedIntentLabel
-        case predictedIntentScorePercent, predictedIntentIsPicked, intentRail, showRailToggle
-        case onToggleRailHandlerId, onInputHandlerId, onSubmitHandlerId, canSubmit
+        case _tag, connectionStatus, isReplaying, transcript, footer, modalSheet, threadSheet
+        case serverLabel, replayNotice, emptyNotice, items, thinkingIndicator, loaded, total
+        case remaining, label, fractionCompleted, text, id, role, content, displayText
+        case markdownBlocks, isPending, isSecret, groupedWithPrev, groupedWithNext, attachments
+        case title, status, error, onCloseHandlerId, meta, isStopping, onCancelHandlerId
+        case onOpenHandlerId, threadId, isFull, runningIndicator, draft, placeholder, canSubmit
+        case onInputHandlerId, onSubmitHandlerId, onExpandHandlerId, onCollapseHandlerId, toolCalls
+        case messageId, prompt, options, onDismissHandlerId, candidates, highlightSpans
+        case predictedIntentSkill, predictedIntentLabel, predictedIntentScorePercent
+        case predictedIntentIsPicked, intentRail, showRailToggle, onToggleRailHandlerId
     }
 
     public init(from decoder: Decoder) throws {
@@ -228,6 +273,7 @@ public indirect enum IosNativeNode: Decodable, Equatable {
             let transcript = try c.decode(IosNativeNode.self, forKey: .transcript)
             let footer = try c.decode(IosNativeNode.self, forKey: .footer)
             let modalSheet = try c.decodeIfPresent(IosNativeNode.self, forKey: .modalSheet)
+            let threadSheet = try? c.decodeIfPresent(IosNativeNode.self, forKey: .threadSheet)
             let serverLabel = try c.decodeIfPresent(String.self, forKey: .serverLabel)
             self = .screen(
                 connectionStatus: connectionStatus,
@@ -235,6 +281,7 @@ public indirect enum IosNativeNode: Decodable, Equatable {
                 transcript: transcript,
                 footer: footer,
                 modalSheet: modalSheet,
+                threadSheet: threadSheet,
                 serverLabel: serverLabel
             )
         case "Transcript":
@@ -313,19 +360,63 @@ public indirect enum IosNativeNode: Decodable, Equatable {
             let meta = (try? c.decode(String.self, forKey: .meta)) ?? ""
             let isStopping = (try? c.decode(Bool.self, forKey: .isStopping)) ?? false
             let onCancelHandlerId = try c.decodeIfPresent(Int.self, forKey: .onCancelHandlerId)
-            let isExpanded = (try? c.decode(Bool.self, forKey: .isExpanded)) ?? false
-            let stepLines = (try? c.decode([String].self, forKey: .stepLines)) ?? []
-            let onToggleHandlerId = try c.decode(Int.self, forKey: .onToggleHandlerId)
+            let onOpenHandlerId = try c.decode(Int.self, forKey: .onOpenHandlerId)
             self = .threadCard(
                 id: id,
                 title: title,
                 meta: meta,
                 isStopping: isStopping,
                 onCancelHandlerId: onCancelHandlerId,
-                isExpanded: isExpanded,
-                stepLines: stepLines,
-                onToggleHandlerId: onToggleHandlerId
+                onOpenHandlerId: onOpenHandlerId
             )
+        case "ThreadSheet":
+            let threadId = try c.decode(String.self, forKey: .threadId)
+            let title = try c.decode(String.self, forKey: .title)
+            let meta = (try? c.decode(String.self, forKey: .meta)) ?? ""
+            let isFull = (try? c.decode(Bool.self, forKey: .isFull)) ?? false
+            let items = (try? c.decode([IosNativeNode].self, forKey: .items)) ?? []
+            let runningIndicator = try c.decodeIfPresent(IosNativeNode.self, forKey: .runningIndicator)
+            let draft = (try? c.decode(String.self, forKey: .draft)) ?? ""
+            let placeholder = (try? c.decode(String.self, forKey: .placeholder)) ?? ""
+            let canSubmit = (try? c.decode(Bool.self, forKey: .canSubmit)) ?? false
+            let onInputHandlerId = try c.decode(Int.self, forKey: .onInputHandlerId)
+            let onSubmitHandlerId = try c.decode(Int.self, forKey: .onSubmitHandlerId)
+            let onCancelHandlerId = try c.decodeIfPresent(Int.self, forKey: .onCancelHandlerId)
+            let onCloseHandlerId = try c.decode(Int.self, forKey: .onCloseHandlerId)
+            let onExpandHandlerId = try c.decode(Int.self, forKey: .onExpandHandlerId)
+            let onCollapseHandlerId = try c.decode(Int.self, forKey: .onCollapseHandlerId)
+            self = .threadSheet(
+                threadId: threadId,
+                title: title,
+                meta: meta,
+                isFull: isFull,
+                items: items,
+                runningIndicator: runningIndicator,
+                draft: draft,
+                placeholder: placeholder,
+                canSubmit: canSubmit,
+                onInputHandlerId: onInputHandlerId,
+                onSubmitHandlerId: onSubmitHandlerId,
+                onCancelHandlerId: onCancelHandlerId,
+                onCloseHandlerId: onCloseHandlerId,
+                onExpandHandlerId: onExpandHandlerId,
+                onCollapseHandlerId: onCollapseHandlerId
+            )
+        case "ThreadStep":
+            let id = try c.decode(String.self, forKey: .id)
+            let markdownBlocks = (try? c.decode([NativeMarkdownBlock].self, forKey: .markdownBlocks)) ?? []
+            let displayText = (try? c.decode(String.self, forKey: .displayText)) ?? ""
+            let toolCalls = (try? c.decode([NativeThreadToolCall].self, forKey: .toolCalls)) ?? []
+            self = .threadStep(
+                id: id,
+                markdownBlocks: markdownBlocks,
+                displayText: displayText,
+                toolCalls: toolCalls
+            )
+        case "ThreadNote":
+            let text = try c.decode(String.self, forKey: .text)
+            let role = try c.decode(String.self, forKey: .role)
+            self = .threadNote(text: text, role: role)
         case "QuestionOptionsBar":
             let messageId = try c.decode(String.self, forKey: .messageId)
             let prompt = try c.decode(String.self, forKey: .prompt)

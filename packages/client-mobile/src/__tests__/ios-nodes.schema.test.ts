@@ -127,10 +127,24 @@ const INTERACTIONS: Record<
       expect(app.tapByLabel('🧵 Compare NAS options')).toBe(true),
     );
     await vi.waitFor(() =>
-      expect(app.getScreenText()).toContain('1. find_skills ✓'),
+      expect(app.getScreenText()).toContain('working · find_skills'),
     );
+    expect(app.tapByLabel('find_skills ✓')).toBe(true);
+    await vi.waitFor(() =>
+      expect(app.getScreenText()).toContain('args: {"query":"nas"}'),
+    );
+    expect(app.tapByLabel('Expand thread')).toBe(true);
+    expect(app.tapByLabel('Close thread')).toBe(true);
     expect(app.tapByLabel('Stop Compare NAS options')).toBe(true);
     await vi.waitFor(() => expect(app.getScreenText()).toContain('stopping…'));
+  },
+  'thread-follow-up': async (app) => {
+    await vi.waitFor(() =>
+      expect(app.tapByLabel('🧵 Compare NAS options')).toBe(true),
+    );
+    await vi.waitFor(() => expect(app.getScreenText()).toContain('queued'));
+    expect(app.tapByLabel('read_page ✗')).toBe(true);
+    await vi.waitFor(() => expect(app.getScreenText()).toContain('HTTP 404'));
   },
   'threads-parallel': async (app) => {
     await vi.waitFor(() =>
@@ -182,6 +196,7 @@ describe('IosNativeNode schema', () => {
         postMessage: () => Effect.void,
         postCancellation: () => Effect.void,
         postThreadCancel: () => Effect.void,
+        postThreadMessage: () => Effect.void,
         fetchDocument: () => Effect.succeed(''),
         classifyDraft: (text) =>
           Effect.succeed({
@@ -276,5 +291,8 @@ const IosNativeNodeTags = [
   'Screen',
   'ThinkingIndicator',
   'ThreadCard',
+  'ThreadNote',
+  'ThreadSheet',
+  'ThreadStep',
   'Transcript',
 ];

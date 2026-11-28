@@ -137,6 +137,19 @@ export class CancelThreadEvent extends BaseEvent<{ threadId: string }> {
   declare readonly type: typeof CancelThreadEvent.type;
 }
 
+/**
+ * The composer of a thread's sheet. Posted as a wire
+ * `ThreadMessageSentEvent` with the same id, which the card's pending
+ * message waits for.
+ */
+export class SendThreadMessageEvent extends BaseEvent<{
+  threadId: string;
+  content: string;
+}> {
+  static readonly type = "SEND_THREAD_MESSAGE";
+  declare readonly type: typeof SendThreadMessageEvent.type;
+}
+
 
 export class MessageSavedOnDatabaseEvent extends BaseEvent<{
   message: any;

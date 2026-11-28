@@ -6,6 +6,10 @@
  * web and iOS clients. A card is an item of the transcript, placed among the
  * messages by the time its thread started, and it stays there after the
  * thread ends, showing how it ended: the record that the thread ran.
+ *
+ * Each card also keeps the thread's conversation (the brief, the steps, the
+ * answers, the user's follow-ups), clipped and capped, for the sheet the
+ * card opens; `threadSheetEntries` puts it in reading order.
  */
 
 import {
@@ -14,8 +18,14 @@ import {
   ThreadCompletedEvent,
   ThreadFailedEvent,
   ThreadInterruptedEvent,
+  ThreadMessageSentEvent,
+  ThreadResumedEvent,
   ThreadStartedEvent,
   ThreadStepEvent,
+  type ThreadCompletedData,
+  type ThreadFailedData,
+  type ThreadMessageSentData,
+  type ThreadResumedData,
   type ThreadStartedData,
   type ThreadStepData,
 } from "@laika/shared/events";
@@ -28,6 +38,66 @@ export type ThreadCardState =
   | "cancelled"
   | "interrupted";
 
+/** One tool call of a step, clipped for the sheet. */
+export interface ThreadToolCallEntry {
+  readonly name: string;
+  /** The arguments as JSON, clipped to {@link MAX_TOOL_TEXT_CHARS}. */
+  readonly args: string;
+  /** Clipped too; the server already truncates it. */
+  readonly result: string | null;
+  readonly error: string | null;
+}
+
+/**
+ * One item of a thread's conversation, in arrival order. Each carries the id
+ * of the event it came from, which is how a replayed event is dropped.
+ */
+export type ThreadEntry =
+  /** One model↔tool round: what the model said, and its tool calls. */
+  | {
+      readonly kind: "step";
+      readonly id: string;
+      readonly index: number;
+      readonly text: string | null;
+      readonly toolCalls: ReadonlyArray<ThreadToolCallEntry>;
+    }
+  /** How a run ended with an answer, or with an error (`failed`). */
+  | {
+      readonly kind: "answer";
+      readonly id: string;
+      readonly run: number;
+      readonly text: string;
+      readonly failed: boolean;
+    }
+  /** A run stopped (✕) or cut off by a restart: a short note. */
+  | { readonly kind: "ended"; readonly id: string; readonly text: string }
+  /**
+   * The user writing to the thread. `pending` until the server sends it
+   * back; `run` once a `ThreadResumedEvent` took it (null: still queued).
+   */
+  | {
+      readonly kind: "message";
+      readonly id: string;
+      readonly text: string;
+      readonly pending: boolean;
+      readonly run: number | null;
+    }
+  /** A run that answers these messages starts here. */
+  | {
+      readonly kind: "resumed";
+      readonly id: string;
+      readonly run: number;
+      readonly messageIds: ReadonlyArray<string>;
+    };
+
+/** What the thread's sheet shows: the brief, then everything after it. */
+export interface ThreadConversation {
+  /** The goal, and the context the main thread passed. */
+  readonly brief: string;
+  /** The newest {@link MAX_CONVERSATION_ENTRIES}, oldest first. */
+  readonly entries: ReadonlyArray<ThreadEntry>;
+}
+
 export interface ThreadCard {
   readonly id: string;
   readonly title: string;
@@ -35,14 +105,32 @@ export interface ThreadCard {
   readonly steps: number;
   /** The latest step, as a short line: tool names, or what the model said. */
   readonly progress: string | null;
-  /** The last {@link MAX_STEP_LINES} steps, one line each, oldest first. */
-  readonly stepLines: ReadonlyArray<string>;
   readonly startedAt: number;
+  /** The run going or last ended: 0 until a follow-up resumes the thread. */
+  readonly run?: number;
+  /** How many messages the user wrote to the thread. */
+  readonly replies?: number;
+  /**
+   * For the sheet. Absent on cards saved before it existed, and dropped
+   * from all but the newest {@link MAX_CONVERSATIONS} cards.
+   */
+  readonly conversation?: ThreadConversation;
 }
 
-/** How many steps an expanded card lists; older ones scroll off. */
-export const MAX_STEP_LINES = 20;
-const MAX_STEP_LINE_CHARS = 140;
+/** A sheet keeps this many entries of a thread; older ones scroll off. */
+export const MAX_CONVERSATION_ENTRIES = 60;
+/**
+ * Only the newest cards keep their conversation, to bound what is stored:
+ * the iOS and macOS apps save every card in one key of their key-value
+ * store (one UserDefaults plist), on every thread event.
+ */
+export const MAX_CONVERSATIONS = 20;
+/** Tool args and results, as the sheet shows them. */
+export const MAX_TOOL_TEXT_CHARS = 500;
+/** What the model said in a step. */
+const MAX_STEP_TEXT_CHARS = 1500;
+/** The brief, answers and messages: what the user reads. */
+const MAX_TEXT_CHARS = 4000;
 
 export interface ThreadWireEvent {
   readonly eventId: string;
@@ -68,31 +156,77 @@ const progressOf = (data: ThreadStepData): string | null => {
 const clip = (text: string, max: number): string =>
   text.length > max ? `${text.slice(0, max)}…` : text;
 
-/**
- * One step as a line for the expanded card: `3. load_skill ✓, run_script ✗ —
- * Comparing the two…`. Tool results are not shown: they're long, and the
- * thread's answer is what the user is waiting for.
- */
-export const stepLine = (data: ThreadStepData): string => {
-  const calls = (data.toolCalls ?? [])
-    .map((c) => `${c.name} ${c.error ? "✗" : "✓"}`)
-    .join(", ");
-  const said = data.assistantText?.replace(/\s+/g, " ").trim() ?? "";
-  const body = [calls, said].filter(Boolean).join(" — ") || "thinking";
-  return `${(data.index ?? 0) + 1}. ${clip(body, MAX_STEP_LINE_CHARS)}`;
+const jsonOf = (value: unknown): string => {
+  if (value === undefined) return "";
+  if (typeof value === "string") return value;
+  try {
+    return JSON.stringify(value) ?? "";
+  } catch {
+    return String(value);
+  }
+};
+
+const toolCallEntry = (
+  call: ThreadStepData["toolCalls"][number],
+): ThreadToolCallEntry => ({
+  name: String(call?.name ?? "tool"),
+  args: clip(jsonOf(call?.args), MAX_TOOL_TEXT_CHARS),
+  result:
+    typeof call?.result === "string"
+      ? clip(call.result, MAX_TOOL_TEXT_CHARS)
+      : null,
+  error:
+    typeof call?.error === "string" && call.error
+      ? clip(call.error, MAX_TOOL_TEXT_CHARS)
+      : null,
+});
+
+const briefOf = (data: ThreadStartedData | null): string => {
+  const goal = data?.goal?.trim() ?? "";
+  const context = data?.context?.trim();
+  return clip(
+    context ? `${goal}\n\nContext: ${context}` : goal,
+    MAX_TEXT_CHARS,
+  );
 };
 
 const isOpen = (state: ThreadCardState): boolean =>
   state === "running" || state === "cancelling";
 
-/** Apply one thread event. Unknown threads and repeats leave the list as is. */
+const hasEntry = (card: ThreadCard, id: string): boolean =>
+  card.conversation?.entries.some((e) => e.id === id) ?? false;
+
+/** The card's conversation with `entry` appended, capped. */
+const withEntry = (
+  card: ThreadCard,
+  entry: ThreadEntry,
+): ThreadConversation => {
+  const conversation = card.conversation ?? { brief: "", entries: [] };
+  return {
+    ...conversation,
+    entries: [...conversation.entries, entry].slice(-MAX_CONVERSATION_ENTRIES),
+  };
+};
+
+const STOP_NOTES: Record<string, string> = {
+  max_steps: "stopped: out of steps",
+  timeout: "stopped: out of time",
+  tool_error: "stopped: a tool failed",
+};
+
+/**
+ * Apply one thread event. Unknown threads and repeats leave the list as is:
+ * every entry keeps its event id, a step its index and a run its number, so
+ * a replayed event (another server's, or one sent again after a restart)
+ * changes nothing.
+ */
 export const applyThreadEvent = (
   cards: ReadonlyArray<ThreadCard>,
   event: ThreadWireEvent,
 ): ReadonlyArray<ThreadCard> => {
   if (event.eventType === ThreadStartedEvent.type) {
     if (cards.some((c) => c.id === event.eventId)) return cards;
-    const d = event.data as ThreadStartedData;
+    const d = event.data as ThreadStartedData | null;
     return [
       ...cards,
       {
@@ -101,8 +235,10 @@ export const applyThreadEvent = (
         state: "running",
         steps: 0,
         progress: null,
-        stepLines: [],
         startedAt: event.timestamp,
+        run: 0,
+        replies: 0,
+        conversation: { brief: briefOf(d), entries: [] },
       },
     ];
   }
@@ -111,6 +247,7 @@ export const applyThreadEvent = (
   if (!card) return cards;
   const patch = (next: Partial<ThreadCard>): ReadonlyArray<ThreadCard> =>
     cards.map((c) => (c.id === card.id ? { ...c, ...next } : c));
+  const run = card.run ?? 0;
   switch (event.eventType) {
     case ThreadStepEvent.type: {
       const step = event.data as ThreadStepData;
@@ -118,25 +255,221 @@ export const applyThreadEvent = (
       // again (another server's replay): count each round once.
       const index = step.index ?? card.steps;
       if (index < card.steps) return cards;
+      const said = step.assistantText?.trim();
       return patch({
         steps: index + 1,
         progress: progressOf(step) ?? card.progress,
-        stepLines: [...card.stepLines, stepLine(step)].slice(-MAX_STEP_LINES),
+        conversation: withEntry(card, {
+          kind: "step",
+          id: event.eventId,
+          index,
+          text: said ? clip(said, MAX_STEP_TEXT_CHARS) : null,
+          toolCalls: (step.toolCalls ?? []).map(toolCallEntry),
+        }),
       });
     }
     case ThreadCancelRequestedEvent.type:
       return isOpen(card.state) ? patch({ state: "cancelling" }) : cards;
     case ThreadCompletedEvent.type:
-      return isOpen(card.state) ? patch({ state: "completed" }) : cards;
-    case ThreadFailedEvent.type:
-      return isOpen(card.state) ? patch({ state: "failed" }) : cards;
+    case ThreadFailedEvent.type: {
+      const d = event.data as Partial<ThreadCompletedData & ThreadFailedData>;
+      // The end of an older run, sent again, says nothing about this one.
+      if ((d.run ?? 0) < run || !isOpen(card.state)) return cards;
+      if (hasEntry(card, event.eventId)) return cards;
+      const failed = event.eventType === ThreadFailedEvent.type;
+      const text = failed
+        ? `✗ failed: ${d.error || "unknown error"}`
+        : d.answer?.trim()
+          ? d.answer
+          : (STOP_NOTES[d.stopReason ?? ""] ?? "done, with no answer");
+      return patch({
+        state: failed ? "failed" : "completed",
+        conversation: withEntry(card, {
+          kind: "answer",
+          id: event.eventId,
+          run: d.run ?? 0,
+          text: clip(text, MAX_TEXT_CHARS),
+          failed,
+        }),
+      });
+    }
     case ThreadCancelledEvent.type:
-      return isOpen(card.state) ? patch({ state: "cancelled" }) : cards;
-    case ThreadInterruptedEvent.type:
-      return isOpen(card.state) ? patch({ state: "interrupted" }) : cards;
+    case ThreadInterruptedEvent.type: {
+      if (!isOpen(card.state) || hasEntry(card, event.eventId)) return cards;
+      const cancelled = event.eventType === ThreadCancelledEvent.type;
+      return patch({
+        state: cancelled ? "cancelled" : "interrupted",
+        conversation: withEntry(card, {
+          kind: "ended",
+          id: event.eventId,
+          text: cancelled ? "stopped" : "interrupted by a restart",
+        }),
+      });
+    }
+    case ThreadMessageSentEvent.type: {
+      const d = event.data as Partial<ThreadMessageSentData>;
+      const content = typeof d.content === "string" ? d.content : "";
+      // The server ignores blank content, so the card does too.
+      if (!content.trim()) return cards;
+      const entries = card.conversation?.entries ?? [];
+      const mine = entries.find((e) => e.id === event.eventId);
+      if (mine) {
+        // Our own message, back from the server: no longer pending.
+        if (mine.kind !== "message" || !mine.pending) return cards;
+        return patch({
+          conversation: {
+            brief: card.conversation?.brief ?? "",
+            entries: entries.map((e) =>
+              e === mine ? { ...mine, pending: false } : e,
+            ),
+          },
+        });
+      }
+      // A resume can arrive before the message it takes (another server's).
+      const takenBy = entries.find(
+        (e) => e.kind === "resumed" && e.messageIds.includes(event.eventId),
+      );
+      return patch({
+        replies: (card.replies ?? 0) + 1,
+        conversation: withEntry(card, {
+          kind: "message",
+          id: event.eventId,
+          text: clip(content, MAX_TEXT_CHARS),
+          pending: false,
+          run: takenBy?.kind === "resumed" ? takenBy.run : null,
+        }),
+      });
+    }
+    case ThreadResumedEvent.type: {
+      const d = event.data as Partial<ThreadResumedData>;
+      const next = Number(d.run);
+      if (!Number.isFinite(next) || next <= run) return cards;
+      const ids = Array.isArray(d.messageIds) ? d.messageIds.map(String) : [];
+      const taken = new Set(ids);
+      const resumed = withEntry(card, {
+        kind: "resumed",
+        id: event.eventId,
+        run: next,
+        messageIds: ids,
+      });
+      return patch({
+        state: "running",
+        run: next,
+        conversation: {
+          ...resumed,
+          entries: resumed.entries.map((e) =>
+            e.kind === "message" && taken.has(e.id) ? { ...e, run: next } : e,
+          ),
+        },
+      });
+    }
     default:
       return cards;
   }
+};
+
+/**
+ * A message the user just wrote to a thread, shown at once as pending: the
+ * server sends it back under the same id (`ThreadMessageSentEvent`), and
+ * then it is not pending any more.
+ */
+export const addPendingThreadMessage = (
+  cards: ReadonlyArray<ThreadCard>,
+  threadId: string,
+  messageId: string,
+  content: string,
+): ReadonlyArray<ThreadCard> =>
+  cards.map((c) =>
+    c.id === threadId && !hasEntry(c, messageId)
+      ? {
+          ...c,
+          replies: (c.replies ?? 0) + 1,
+          conversation: withEntry(c, {
+            kind: "message",
+            id: messageId,
+            text: clip(content, MAX_TEXT_CHARS),
+            pending: true,
+            run: null,
+          }),
+        }
+      : c,
+  );
+
+/** The pending message {@link addPendingThreadMessage} added last, to post it. */
+export const lastPendingThreadMessage = (
+  cards: ReadonlyArray<ThreadCard>,
+  threadId: string,
+): { readonly id: string; readonly content: string } | null => {
+  const entries =
+    cards.find((c) => c.id === threadId)?.conversation?.entries ?? [];
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const e = entries[i]!;
+    if (e.kind === "message" && e.pending) return { id: e.id, content: e.text };
+  }
+  return null;
+};
+
+/** One item of the sheet, in reading order. */
+export type ThreadSheetEntry =
+  | { readonly kind: "brief"; readonly text: string }
+  | Exclude<ThreadEntry, { readonly kind: "resumed" | "message" }>
+  | {
+      readonly kind: "message";
+      readonly id: string;
+      readonly text: string;
+      /** `pending` until the server has it, then `queued` until a run takes it. */
+      readonly status: "pending" | "queued" | "taken";
+    };
+
+/**
+ * A card's conversation in reading order: the brief, then each run's steps
+ * and answer, each follow-up placed where the run that took it starts
+ * (`ThreadResumedEvent.messageIds`, not by id: a message's id is made by
+ * the client), and the messages no run took yet at the end.
+ */
+export const threadSheetEntries = (
+  card: ThreadCard,
+): ReadonlyArray<ThreadSheetEntry> => {
+  const conversation = card.conversation;
+  const entries = conversation?.entries ?? [];
+  const out: ThreadSheetEntry[] = conversation?.brief
+    ? [{ kind: "brief", text: conversation.brief }]
+    : [];
+  const messages = new Map<string, Extract<ThreadEntry, { kind: "message" }>>();
+  const placed = new Set<string>();
+  for (const e of entries) {
+    if (e.kind === "message") messages.set(e.id, e);
+    if (e.kind === "resumed") for (const id of e.messageIds) placed.add(id);
+  }
+  const tail: ThreadSheetEntry[] = [];
+  const asItem = (
+    m: Extract<ThreadEntry, { kind: "message" }>,
+  ): ThreadSheetEntry => ({
+    kind: "message",
+    id: m.id,
+    text: m.text,
+    status: m.pending ? "pending" : m.run === null ? "queued" : "taken",
+  });
+  for (const e of entries) {
+    switch (e.kind) {
+      case "resumed":
+        for (const id of e.messageIds) {
+          const m = messages.get(id);
+          if (m) out.push(asItem(m));
+        }
+        break;
+      case "message":
+        // Placed by its resume; one whose resume scrolled off stays where
+        // it arrived; one no run took yet goes last.
+        if (placed.has(e.id)) break;
+        if (e.run !== null && !e.pending) out.push(asItem(e));
+        else tail.push(asItem(e));
+        break;
+      default:
+        out.push(e);
+    }
+  }
+  return [...out, ...tail];
 };
 
 /** Mark a card as cancelling at once, before the server confirms. */
@@ -153,11 +486,19 @@ export const markCancelling = (
 const stepCount = (steps: number): string =>
   steps === 1 ? "1 step" : `${steps} steps`;
 
+const repliesOf = (card: ThreadCard): string | null => {
+  const n = card.replies ?? 0;
+  return n === 0 ? null : n === 1 ? "1 reply" : `${n} replies`;
+};
+
 /**
  * What a card says under its title: `3 steps · find_skills` while running,
  * then how the thread ended.
  */
-export const threadCardMeta = (card: ThreadCard): string => {
+export const threadCardMeta = (card: ThreadCard): string =>
+  [threadCardStatus(card), repliesOf(card)].filter(Boolean).join(" · ");
+
+const threadCardStatus = (card: ThreadCard): string => {
   switch (card.state) {
     case "running":
       return [stepCount(card.steps), card.progress].filter(Boolean).join(" · ");
@@ -217,15 +558,34 @@ export const interleaveThreadCards = <M extends { readonly createdAt: string }>(
   return entries;
 };
 
-/** Drop finished cards so a long session doesn't keep every thread forever. */
+/**
+ * Drop finished cards so a long session doesn't keep every thread forever,
+ * and the conversation of all but the newest {@link MAX_CONVERSATIONS}
+ * cards, so what a client stores stays small. Unchanged cards keep their
+ * identity.
+ */
 export const pruneThreadCards = (
   cards: ReadonlyArray<ThreadCard>,
   keepFinished = 200,
 ): ReadonlyArray<ThreadCard> => {
   const finished = cards.filter((c) => !isOpen(c.state));
-  if (finished.length <= keepFinished) return cards;
   const drop = new Set(
-    finished.slice(0, finished.length - keepFinished).map((c) => c.id),
+    finished
+      .slice(0, Math.max(0, finished.length - keepFinished))
+      .map((c) => c.id),
   );
-  return cards.filter((c) => !drop.has(c.id));
+  const kept = drop.size > 0 ? cards.filter((c) => !drop.has(c.id)) : cards;
+  const withConversation = kept.filter((c) => c.conversation);
+  if (withConversation.length <= MAX_CONVERSATIONS) return kept;
+  const keep = new Set(
+    [...withConversation]
+      .sort((a, b) => b.startedAt - a.startedAt)
+      .slice(0, MAX_CONVERSATIONS)
+      .map((c) => c.id),
+  );
+  return kept.map((c) => {
+    if (!c.conversation || keep.has(c.id)) return c;
+    const { conversation: _dropped, ...rest } = c;
+    return rest;
+  });
 };

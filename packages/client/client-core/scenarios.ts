@@ -292,6 +292,61 @@ export const SCENARIOS: Scenario[] = [
   },
 
   {
+    id: "thread-follow-up",
+    title: "Writing to an agent thread",
+    description:
+      "A thread answered, the user wrote to it from its sheet, and it ran again: the follow-up sits where its run starts, and a second one, sent while that run is going, waits as queued.",
+    seed: [{ content: "which NAS should I buy?", role: "user" }],
+    push: [
+      wireThread(10, "ThreadStartedEvent", {
+        parentId: "main",
+        title: "Compare NAS options",
+        goal: "Compare the three best NAS options for a home lab",
+        context: "Budget: 500",
+        tools: ["web_search"],
+        model: "default",
+        budget: { maxSteps: 40, timeoutMs: 900000 },
+      }),
+      wireThread(11, "ThreadStepEvent", {
+        threadId: scenarioId(10),
+        index: 0,
+        assistantText: "Searching for **current** prices.",
+        toolCalls: [
+          {
+            name: "web_search",
+            args: { query: "best home NAS" },
+            result: "DS224+, TS-264, AS5402T",
+          },
+          { name: "read_page", args: { url: "/nas" }, error: "HTTP 404" },
+        ],
+      }),
+      wireThread(12, "ThreadCompletedEvent", {
+        threadId: scenarioId(10),
+        answer: "The **DS224+** fits the budget.",
+        stopReason: "completed",
+      }),
+      wireThread(13, "ThreadMessageSentEvent", {
+        threadId: scenarioId(10),
+        content: "and the power draw?",
+      }),
+      wireThread(14, "ThreadResumedEvent", {
+        threadId: scenarioId(10),
+        run: 1,
+        messageIds: [scenarioId(13)],
+      }),
+      wireThread(15, "ThreadStepEvent", {
+        threadId: scenarioId(10),
+        index: 1,
+        toolCalls: [{ name: "web_search", args: { query: "DS224+ watts" } }],
+      }),
+      wireThread(16, "ThreadMessageSentEvent", {
+        threadId: scenarioId(10),
+        content: "and noise?",
+      }),
+    ],
+  },
+
+  {
     id: "threads-parallel",
     title: "Three agent threads",
     description:

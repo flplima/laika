@@ -104,6 +104,18 @@ export const NativeAttachmentChip = Schema.Struct({
 }).annotate({ identifier: "NativeAttachmentChip" });
 export type NativeAttachmentChip = typeof NativeAttachmentChip.Type;
 
+export const NativeThreadToolCall = Schema.Struct({
+  key: Schema.String,
+  label: Schema.String.annotate({ description: "`find_skills ✓`" }),
+  failed: Schema.Boolean,
+  isOpen: Schema.Boolean,
+  detail: Schema.NullOr(Schema.String).annotate({
+    description: "Only when open: the args, then the result or the error.",
+  }),
+  onToggleHandlerId: Schema.Int,
+}).annotate({ identifier: "NativeThreadToolCall" });
+export type NativeThreadToolCall = typeof NativeThreadToolCall.Type;
+
 // ── Markdown (`../client-core/markdown.ts` parses into these shapes) ──────
 
 const inlines: Schema.Codec<ReadonlyArray<NativeMarkdownInline>> = Schema.Array(
@@ -282,6 +294,7 @@ const Screen = Schema.Struct({
   transcript: node,
   footer: node,
   modalSheet: Schema.NullOr(node),
+  threadSheet: Schema.NullOr(node).annotate(swiftNilIfInvalid),
   /** The server's node name, only with two or more servers. */
   serverLabel: Schema.NullOr(Schema.String),
 });
@@ -355,15 +368,69 @@ const ThreadCard = Schema.Struct({
   onCancelHandlerId: Schema.NullOr(Schema.Int).annotate({
     description: "Only while running: no ✕ once pressed or ended.",
   }),
-  isExpanded: Schema.Boolean.annotate(swiftOr("false")),
-  stepLines: Schema.Array(Schema.String).annotate({
-    ...swiftOr("[]"),
-    description: "Shown when expanded, oldest first.",
+  onOpenHandlerId: Schema.Int.annotate({
+    description: "Tapping the card opens its conversation (`ThreadSheet`).",
   }),
-  onToggleHandlerId: Schema.Int,
 }).annotate({
   description:
     "An agent thread, running or ended (packages/server/docs/agent-threads.md).",
+});
+
+const ThreadSheet = Schema.Struct({
+  _tag: Schema.tag("ThreadSheet"),
+  threadId: Schema.String,
+  title: Schema.String,
+  meta: Schema.String.annotate({
+    ...swiftOr('""'),
+    description: "The same status line as the card.",
+  }),
+  isFull: Schema.Boolean.annotate({
+    ...swiftOr("false"),
+    description: "Full screen; otherwise half height.",
+  }),
+  items: Schema.Array(node).annotate({
+    ...swiftOr("[]"),
+    description:
+      "Bubbles, `ThreadStep`s and `ThreadNote`s, oldest first: the brief, the steps, each run's answer and the user's follow-ups.",
+  }),
+  runningIndicator: Schema.NullOr(node),
+  draft: Schema.String.annotate(swiftOr('""')),
+  placeholder: Schema.String.annotate(swiftOr('""')),
+  canSubmit: Schema.Boolean.annotate(swiftOr("false")),
+  onInputHandlerId: Schema.Int,
+  onSubmitHandlerId: Schema.Int,
+  onCancelHandlerId: Schema.NullOr(Schema.Int).annotate({
+    description: "The ✕ that stops the thread, only while it runs.",
+  }),
+  onCloseHandlerId: Schema.Int,
+  onExpandHandlerId: Schema.Int.annotate({
+    description: "Dragged up from half height.",
+  }),
+  onCollapseHandlerId: Schema.Int.annotate({
+    description: "Dragged down from full screen.",
+  }),
+}).annotate({
+  description:
+    "The conversation of the thread card the user opened, with its own composer.",
+});
+
+const ThreadStep = Schema.Struct({
+  _tag: Schema.tag("ThreadStep"),
+  id: Schema.String,
+  markdownBlocks: Schema.Array(NativeMarkdownBlock).annotate({
+    ...swiftOr("[]"),
+    description: "What the model said, as a bubble renders it; empty for none.",
+  }),
+  displayText: Schema.String.annotate(swiftOr('""')),
+  toolCalls: Schema.Array(NativeThreadToolCall).annotate(swiftOr("[]")),
+}).annotate({ description: "One step of a thread, in its sheet." });
+
+const ThreadNote = Schema.Struct({
+  _tag: Schema.tag("ThreadNote"),
+  text: Schema.String,
+  role: Schema.Literals(["user", "assistant"]).annotate({
+    description: "Which side it sits on.",
+  }),
 });
 
 const QuestionOptionsBar = Schema.Struct({
@@ -430,6 +497,15 @@ export interface IosNativeThinkingIndicator extends Schema.Struct.Type<
 export interface IosNativeThreadCard extends Schema.Struct.Type<
   typeof ThreadCard.fields
 > {}
+export interface IosNativeThreadSheet extends Schema.Struct.Type<
+  typeof ThreadSheet.fields
+> {}
+export interface IosNativeThreadStep extends Schema.Struct.Type<
+  typeof ThreadStep.fields
+> {}
+export interface IosNativeThreadNote extends Schema.Struct.Type<
+  typeof ThreadNote.fields
+> {}
 export interface IosNativeQuestionOptionsBar extends Schema.Struct.Type<
   typeof QuestionOptionsBar.fields
 > {}
@@ -449,6 +525,9 @@ export type IosNativeNode =
   | IosNativeModalSheet
   | IosNativeThinkingIndicator
   | IosNativeThreadCard
+  | IosNativeThreadSheet
+  | IosNativeThreadStep
+  | IosNativeThreadNote
   | IosNativeQuestionOptionsBar
   | IosNativeIntentRail
   | IosNativeAttributedComposer;
@@ -462,6 +541,9 @@ export const IosNativeNode: Schema.Codec<IosNativeNode> = Schema.Union([
   ModalSheet,
   ThinkingIndicator,
   ThreadCard,
+  ThreadSheet,
+  ThreadStep,
+  ThreadNote,
   QuestionOptionsBar,
   IntentRail,
   AttributedComposer,
@@ -473,6 +555,7 @@ export const SWIFT_NODE_TYPES: ReadonlyArray<Schema.Top> = [
   NativeQuestionOption,
   NativeIntentChip,
   NativeAttachmentChip,
+  NativeThreadToolCall,
   NativeMarkdownInline,
   NativeMarkdownBlock,
   IosNativeNode,

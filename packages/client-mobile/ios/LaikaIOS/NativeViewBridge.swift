@@ -1184,7 +1184,7 @@ public struct NativeChatView: View {
         bottomInset: CGFloat,
         viewportHeight: CGFloat
     ) -> some View {
-        if case let .screen(_, isReplaying, transcript, footer, modalSheet, serverLabel) = node {
+        if case let .screen(_, isReplaying, transcript, footer, modalSheet, threadSheet, serverLabel) = node {
             let kbHeight = runtime.keyboardHeight
             let activeIntentSheet: (candidates: [NativeIntentChip], onCloseId: Int)? = {
                 if case let .attributedComposer(
@@ -1238,6 +1238,34 @@ public struct NativeChatView: View {
                         onClose: {
                             runtime.dispatchTap(intentSheet.onCloseId)
                         }
+                    )
+                } else if let sheet = threadSheet,
+                   case let .threadSheet(
+                       _, title, meta, isFull, items, runningIndicator, draft, placeholder,
+                       canSubmit, onInputId, onSubmitId, onCancelId, onCloseId, onExpandId, onCollapseId
+                   ) = sheet
+                {
+                    ThreadSheetView(
+                        title: title,
+                        meta: meta,
+                        isFull: isFull,
+                        items: items,
+                        runningIndicator: runningIndicator,
+                        draft: draft,
+                        placeholder: placeholder,
+                        canSubmit: canSubmit,
+                        hasStop: onCancelId != nil,
+                        topInset: topInset,
+                        bottomInset: bottomInset,
+                        keyboardHeight: kbHeight,
+                        viewportHeight: viewportHeight,
+                        tap: { runtime.dispatchTap($0) },
+                        onInput: { runtime.dispatchInput(onInputId, text: $0) },
+                        onSubmit: { runtime.dispatchTap(onSubmitId) },
+                        onStop: { if let id = onCancelId { runtime.dispatchTap(id) } },
+                        onClose: { runtime.dispatchTap(onCloseId) },
+                        onExpand: { runtime.dispatchTap(onExpandId) },
+                        onCollapse: { runtime.dispatchTap(onCollapseId) }
                     )
                 } else if let sheet = modalSheet,
                    case let .modalSheet(title, status, _, displayText, markdownBlocks, error, onCloseId) = sheet
@@ -1653,6 +1681,281 @@ public struct NativeChatView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             .ignoresSafeArea()
+        }
+    }
+
+    /// A thread's conversation: half height when it opens; dragged up, full
+    /// screen; dragged down, back to half or closed. One overlay for iOS and
+    /// macOS (macOS has no sheet detents); the height lives in the JS model
+    /// (`isFull`), the drag only moves the panel while the finger is down.
+    private struct ThreadSheetView: View {
+        let title: String
+        let meta: String
+        let isFull: Bool
+        let items: [IosNativeNode]
+        let runningIndicator: IosNativeNode?
+        let draft: String
+        let placeholder: String
+        let canSubmit: Bool
+        let hasStop: Bool
+        let topInset: CGFloat
+        let bottomInset: CGFloat
+        let keyboardHeight: CGFloat
+        let viewportHeight: CGFloat
+        let tap: (Int) -> Void
+        let onInput: (String) -> Void
+        let onSubmit: () -> Void
+        let onStop: () -> Void
+        let onClose: () -> Void
+        let onExpand: () -> Void
+        let onCollapse: () -> Void
+
+        @State private var dragOffset: CGFloat = 0
+        @State private var text: String = ""
+
+        private static let dragThreshold: CGFloat = 60
+
+        private var panelHeight: CGFloat {
+            isFull ? viewportHeight : max(320, viewportHeight * 0.5)
+        }
+
+        private func send() {
+            guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            // The JS side applies an input at once, so the submit sends it.
+            if text != draft { onInput(text) }
+            onSubmit()
+        }
+
+        @ViewBuilder
+        private func renderItem(_ node: IosNativeNode) -> some View {
+            switch node {
+            case let .bubble(id, role, _, displayText, markdownBlocks, isPending, _, _, _, _):
+                BubbleRowView(
+                    id: id,
+                    role: role,
+                    displayText: displayText,
+                    markdownBlocks: markdownBlocks,
+                    isPending: isPending,
+                    groupedWithPrev: false,
+                    groupedWithNext: false,
+                    attachments: [],
+                    onTapAttachment: tap
+                )
+            case let .threadStep(_, markdownBlocks, displayText, toolCalls):
+                VStack(alignment: .leading, spacing: 6) {
+                    if !markdownBlocks.isEmpty {
+                        NativeMarkdownBlocksView(blocks: markdownBlocks)
+                    } else if !displayText.isEmpty {
+                        Text(displayText)
+                            .font(Gruvbox.font(size: 14))
+                            .foregroundColor(Gruvbox.foreground)
+                    }
+                    ForEach(toolCalls, id: \.key) { call in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Button {
+                                tap(call.onToggleHandlerId)
+                            } label: {
+                                Text(call.label)
+                                    .font(Gruvbox.font(size: 11))
+                                    .foregroundColor(call.failed ? Gruvbox.negative : Gruvbox.muted)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(Gruvbox.bubbleDim)
+                                    .clipShape(Capsule())
+                                    .overlay(Capsule().stroke(Gruvbox.line, lineWidth: 1))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityHint(call.isOpen ? "Hide details" : "Show details")
+                            if let detail = call.detail {
+                                Text(detail)
+                                    .font(Gruvbox.font(size: 11))
+                                    .foregroundColor(Gruvbox.muted)
+                                    .textSelection(.enabled)
+                                    .padding(8)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(Gruvbox.bubbleDim)
+                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                            }
+                        }
+                    }
+                }
+                .padding(.top, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            case let .threadNote(text, role):
+                Text(text)
+                    .font(Gruvbox.font(size: 11).italic())
+                    .foregroundColor(Gruvbox.muted)
+                    .padding(.top, 4)
+                    .frame(maxWidth: .infinity, alignment: role == "user" ? .trailing : .leading)
+            case let .thinkingIndicator(text):
+                Text(text)
+                    .font(Gruvbox.font(size: 11).italic())
+                    .foregroundColor(Gruvbox.muted)
+                    .padding(.top, 12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            default:
+                EmptyView()
+            }
+        }
+
+        private var header: some View {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    Spacer()
+                    Capsule()
+                        .fill(Gruvbox.line)
+                        .frame(width: 40, height: 4)
+                    Spacer()
+                }
+                .padding(.bottom, 8)
+                HStack(alignment: .top, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("🧵 \(title)")
+                            .font(Gruvbox.font(size: 16, weight: .bold))
+                            .foregroundColor(Gruvbox.foreground)
+                            .lineLimit(1)
+                        Text(meta)
+                            .font(Gruvbox.font(size: 11))
+                            .foregroundColor(Gruvbox.muted)
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if hasStop {
+                        Button(action: onStop) {
+                            Text("✕ stop")
+                                .font(Gruvbox.font(size: 12))
+                                .foregroundColor(Gruvbox.muted)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Stop \(title)")
+                    }
+                    Button(action: onClose) {
+                        Text("Close")
+                            .font(Gruvbox.font(size: 12))
+                            .foregroundColor(Gruvbox.muted)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Close thread")
+                }
+                .padding(.bottom, 8)
+                Rectangle().fill(Gruvbox.line).frame(height: 1)
+            }
+            .padding(.top, isFull ? topInset : 12)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture()
+                    .onChanged { value in
+                        let dy = value.translation.height
+                        // Down moves the panel; up only hints that it grows.
+                        dragOffset = dy > 0 ? dy : max(dy, -24)
+                    }
+                    .onEnded { value in
+                        let dy = value.translation.height
+                        withAnimation(.easeOut(duration: 0.2)) { dragOffset = 0 }
+                        if dy <= -Self.dragThreshold && !isFull {
+                            onExpand()
+                        } else if dy >= Self.dragThreshold {
+                            if isFull { onCollapse() } else { onClose() }
+                        }
+                    }
+            )
+        }
+
+        private var composer: some View {
+            HStack(alignment: .bottom, spacing: 8) {
+                Group {
+                    if #available(iOS 16.0, macOS 13.0, *) {
+                        TextField(placeholder, text: $text, axis: .vertical)
+                            .lineLimit(1...5)
+                    } else {
+                        TextField(placeholder, text: $text)
+                    }
+                }
+                .textFieldStyle(.plain)
+                .font(Gruvbox.font(size: 14))
+                .foregroundColor(Gruvbox.foreground)
+                .onSubmit(send)
+                .accessibilityLabel("Message to the thread")
+                Button(action: send) {
+                    Text("➤")
+                        .font(Gruvbox.font(size: 16))
+                        .foregroundColor(Gruvbox.primary)
+                }
+                .buttonStyle(.plain)
+                .disabled(!canSubmit && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .opacity(canSubmit ? 1 : 0.3)
+                .accessibilityLabel("Send to the thread")
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(Gruvbox.bubbleDim)
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .stroke(Gruvbox.line, lineWidth: 1)
+            )
+            .padding(.top, 8)
+            .padding(.bottom, keyboardHeight > 0 ? keyboardHeight + 8 : max(16, bottomInset + 8))
+        }
+
+        var body: some View {
+            ZStack(alignment: .bottom) {
+                Gruvbox.background.opacity(0.72)
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: onClose)
+
+                VStack(alignment: .leading, spacing: 0) {
+                    header
+                    ScrollViewReader { proxy in
+                        ScrollView(showsIndicators: false) {
+                            VStack(alignment: .leading, spacing: 0) {
+                                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                                    renderItem(item)
+                                }
+                                if let running = runningIndicator {
+                                    renderItem(running)
+                                }
+                                Color.clear.frame(height: 1).id("thread-sheet-end")
+                            }
+                            .padding(.bottom, 8)
+                        }
+                        .onAppear { proxy.scrollTo("thread-sheet-end", anchor: .bottom) }
+                        .onChange(of: items.count) { _ in
+                            withAnimation { proxy.scrollTo("thread-sheet-end", anchor: .bottom) }
+                        }
+                    }
+                    composer
+                }
+                .padding(.horizontal, 16)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .frame(height: panelHeight, alignment: .top)
+                .background(Gruvbox.surface)
+                .clipShape(TopRoundedSheetShape(radius: isFull ? 0 : 16))
+                .overlay(alignment: .top) {
+                    TopRoundedSheetShape(radius: isFull ? 0 : 16)
+                        .stroke(Color.white.opacity(0.12), lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
+                .offset(y: dragOffset)
+                .animation(.easeOut(duration: 0.22), value: isFull)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            .ignoresSafeArea()
+            .onAppear { text = draft }
+            .onChange(of: text) { value in
+                if value != draft { onInput(value) }
+            }
+            .onChange(of: draft) { value in
+                if value != text { text = value }
+            }
+            #if os(macOS)
+            .onExitCommand(perform: onClose)
+            #endif
         }
     }
 
@@ -2088,7 +2391,7 @@ public struct NativeChatView: View {
         switch node {
         case let .bubble(id, _, _, _, _, _, _, _, _, _):
             return id
-        case let .threadCard(id, _, _, _, _, _, _, _):
+        case let .threadCard(id, _, _, _, _, _):
             return "thread-\(id)"
         default:
             return "idx-\(fallbackIndex)"
@@ -2223,7 +2526,7 @@ public struct NativeChatView: View {
     @ViewBuilder
     private func renderNodeContent(_ node: IosNativeNode) -> some View {
         switch node {
-        case let .screen(_, isReplaying, transcript, footer, _, _):
+        case let .screen(_, isReplaying, transcript, footer, _, _, _):
             VStack(spacing: 0) {
                 renderNode(transcript)
                 if !isReplaying {
@@ -2298,12 +2601,13 @@ public struct NativeChatView: View {
                 .font(Gruvbox.font(size: 11).italic())
                 .foregroundColor(Gruvbox.muted)
 
-        case let .threadCard(_, title, meta, isStopping, onCancelId, isExpanded, stepLines, onToggleId):
+        case let .threadCard(_, title, meta, isStopping, onCancelId, onOpenId):
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
-                    // The text is the toggle: tap to open or close the steps.
+                    // The text opens the thread's conversation in a sheet.
                     Button {
-                        runtime.dispatchTap(onToggleId)
+                        runtime.composerTextView?.dismissKeyboardByGesture()
+                        runtime.dispatchTap(onOpenId)
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("🧵 \(title)")
@@ -2320,7 +2624,7 @@ public struct NativeChatView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityHint(isExpanded ? "Hide steps" : "Show steps")
+                    .accessibilityHint("Opens the thread")
                     if let cancelId = onCancelId {
                         Button {
                             runtime.dispatchTap(cancelId)
@@ -2336,24 +2640,6 @@ public struct NativeChatView: View {
                         .accessibilityLabel("Stop \(title)")
                     }
                 }
-                if isExpanded {
-                    Rectangle()
-                        .fill(Gruvbox.line)
-                        .frame(height: 1)
-                    VStack(alignment: .leading, spacing: 2) {
-                        if stepLines.isEmpty {
-                            Text("No steps yet.")
-                                .font(Gruvbox.font(size: 11))
-                                .foregroundColor(Gruvbox.muted)
-                        }
-                        ForEach(Array(stepLines.enumerated()), id: \.offset) { _, line in
-                            Text(line)
-                                .font(Gruvbox.font(size: 11))
-                                .foregroundColor(Gruvbox.muted)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
@@ -2362,6 +2648,10 @@ public struct NativeChatView: View {
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(Gruvbox.line, lineWidth: 1))
             .opacity(isStopping ? 0.6 : 1)
             .frame(maxWidth: 320, alignment: .leading)
+
+        case .threadSheet, .threadStep, .threadNote:
+            // Drawn by ThreadSheetView, over the screen.
+            EmptyView()
 
         case let .questionOptionsBar(_, _, options, onDismissId):
             HStack(spacing: 8) {
