@@ -33,7 +33,7 @@ By participating in this project, you agree to abide by its terms.
 
 ## Dev environment
 
-You need Node.js 22.12 or newer (CI runs 24). The [README](../README.md#getting-started)
+You need Node.js 22.12 or newer (CI runs 24). [`AGENTS.md`](../AGENTS.md#development-commands)
 covers the rest of the setup (portless, `.envrc`).
 
 The repo is one npm workspace. A single `npm install` at the root installs
@@ -61,7 +61,7 @@ npm run test:e2e   # the real stack in a real browser (not part of npm test)
 architecture: XState for state, React and a native binding for UI, Effect for side effects, and
 self-contained `<domain>.<role>.ts` filenames. A PR that fails lint usually put
 code in the wrong layer. The rules are explained in the root
-[`AGENTS.md`](../AGENTS.md) and the [README](../README.md#how-it-works). Each
+[`AGENTS.md`](../AGENTS.md#architecture). Each
 package has its own README with its idioms. Read it before a non-trivial change
 there.
 
