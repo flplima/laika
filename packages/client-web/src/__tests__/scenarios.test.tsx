@@ -324,7 +324,7 @@ describe("full-app scenarios", () => {
       ].map((title) => title.textContent),
     ).toEqual([
       "🧵 Compare NAS options",
-      "🧵 Read my Ágora notes",
+      "🧵 Read my travel notes",
       "🧵 Plan the robot BOM",
     ]);
     // Only a running thread can be stopped.

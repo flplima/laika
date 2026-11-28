@@ -352,7 +352,7 @@ export const SCENARIOS: Scenario[] = [
     description:
       "Three threads start at once and one has already finished. Each keeps its own card in the transcript, in the order they started; only the running ones carry a ✕.",
     seed: [
-      { content: "compare NAS options, read my Ágora notes, and plan the robot BOM", role: "user" },
+      { content: "compare NAS options, read my travel notes, and plan the robot BOM", role: "user" },
       { content: "On it: three threads.", role: "assistant" },
     ],
     push: [
@@ -366,8 +366,8 @@ export const SCENARIOS: Scenario[] = [
       }),
       wireThread(11, "ThreadStartedEvent", {
         parentId: "main",
-        title: "Read my Ágora notes",
-        goal: "Read my Ágora notes",
+        title: "Read my travel notes",
+        goal: "Read my travel notes",
         tools: [],
         model: "default",
         budget: { maxSteps: 40, timeoutMs: 900000 },
