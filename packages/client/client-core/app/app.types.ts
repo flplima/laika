@@ -136,6 +136,10 @@ export interface Events {
     "THREAD_CANCEL_POSTED",
     { readonly threadId: string }
   >;
+  THREAD_MESSAGE_POSTED: AppEventOf<
+    "THREAD_MESSAGE_POSTED",
+    { readonly threadId: string; readonly messageId: string }
+  >;
 
   // Composer and UI
   DRAFT_CHANGED: AppEventOf<"DRAFT_CHANGED", { readonly value: string }>;
@@ -160,9 +164,27 @@ export interface Events {
   >;
   /** The ✕ on a thread card. */
   CANCEL_THREAD: AppEventOf<"CANCEL_THREAD", { readonly threadId: string }>;
-  THREAD_CARD_TOGGLED: AppEventOf<
-    "THREAD_CARD_TOGGLED",
+  /** Tapping a thread card opens its conversation in a sheet. */
+  THREAD_SHEET_OPENED: AppEventOf<
+    "THREAD_SHEET_OPENED",
     { readonly threadId: string }
+  >;
+  THREAD_SHEET_CLOSED: AppEventOf<"THREAD_SHEET_CLOSED">;
+  /** Dragged up to full screen, or back down to half. */
+  THREAD_SHEET_RESIZED: AppEventOf<
+    "THREAD_SHEET_RESIZED",
+    { readonly detent: "half" | "full" }
+  >;
+  THREAD_DRAFT_CHANGED: AppEventOf<
+    "THREAD_DRAFT_CHANGED",
+    { readonly value: string }
+  >;
+  /** Send the sheet's draft to its thread (`ThreadMessageSentEvent`). */
+  THREAD_DRAFT_SUBMITTED: AppEventOf<"THREAD_DRAFT_SUBMITTED">;
+  /** Show or hide a tool call's args and result. */
+  THREAD_TOOL_CALL_TOGGLED: AppEventOf<
+    "THREAD_TOOL_CALL_TOGGLED",
+    { readonly key: string }
   >;
   ATTACHMENT_SHEET_OPENED: AppEventOf<
     "ATTACHMENT_SHEET_OPENED",

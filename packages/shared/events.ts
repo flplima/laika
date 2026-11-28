@@ -532,7 +532,7 @@ export const CLIENT_EMITTABLE: Set<string> = new Set([
   MessageActionSelectedEvent.type,
   // The ✕ on a thread's card.
   ThreadCancelRequestedEvent.type,
-  // The user writing to a thread straight, from its card.
+  // The user writing to a thread straight, from the sheet its card opens.
   ThreadMessageSentEvent.type,
 ]);
 

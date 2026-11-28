@@ -80,6 +80,54 @@ export const ActiveSheetSchema = Schema.Struct({
 });
 export type ActiveSheet = typeof ActiveSheetSchema.Type;
 
+const ThreadToolCallEntrySchema = Schema.Struct({
+  name: Schema.String,
+  args: Schema.String,
+  result: Schema.NullOr(Schema.String),
+  error: Schema.NullOr(Schema.String),
+});
+
+/** One item of a thread's conversation; see `ThreadEntry` in ../thread-cards.ts. */
+const ThreadEntrySchema = Schema.Union([
+  Schema.Struct({
+    kind: Schema.tag("step"),
+    id: Schema.String,
+    index: Schema.Number,
+    text: Schema.NullOr(Schema.String),
+    toolCalls: Schema.Array(ThreadToolCallEntrySchema),
+  }),
+  Schema.Struct({
+    kind: Schema.tag("answer"),
+    id: Schema.String,
+    run: Schema.Number,
+    text: Schema.String,
+    failed: Schema.Boolean,
+  }),
+  Schema.Struct({
+    kind: Schema.tag("ended"),
+    id: Schema.String,
+    text: Schema.String,
+  }),
+  Schema.Struct({
+    kind: Schema.tag("message"),
+    id: Schema.String,
+    text: Schema.String,
+    pending: Schema.Boolean,
+    run: Schema.NullOr(Schema.Number),
+  }),
+  Schema.Struct({
+    kind: Schema.tag("resumed"),
+    id: Schema.String,
+    run: Schema.Number,
+    messageIds: Schema.Array(Schema.String),
+  }),
+]);
+
+const ThreadConversationSchema = Schema.Struct({
+  brief: Schema.String,
+  entries: Schema.Array(ThreadEntrySchema),
+});
+
 /** An agent-thread card; see ../thread-cards.ts. */
 export const ThreadCardSchema = Schema.Struct({
   id: Schema.String,
@@ -94,9 +142,25 @@ export const ThreadCardSchema = Schema.Struct({
   ]),
   steps: Schema.Number,
   progress: Schema.NullOr(Schema.String),
-  stepLines: Schema.Array(Schema.String),
   startedAt: Schema.Number,
+  // Optional: cards saved before the sheet existed still decode (and an
+  // old `stepLines` is ignored).
+  run: Schema.optional(Schema.Number),
+  replies: Schema.optional(Schema.Number),
+  conversation: Schema.optional(ThreadConversationSchema),
 });
+
+/** The thread conversation sheet a card opened, if any. */
+export const ThreadSheetSchema = Schema.Struct({
+  threadId: Schema.String,
+  /** Half height when it opens; dragged up, full screen. */
+  detent: Schema.Literals(["half", "full"]),
+  /** The sheet's own composer, apart from the chat's. */
+  draft: Schema.String,
+  /** The tool calls opened to show their args and result (`<entry id>:<i>`). */
+  openToolCalls: Schema.Array(Schema.String),
+});
+export type ThreadSheet = typeof ThreadSheetSchema.Type;
 
 /** Where the client is with the local database and the server. */
 export const ConnectionStateFields = {
@@ -218,8 +282,8 @@ export const ChatModelSchema = Schema.Struct({
   activeSheet: Schema.optional(Schema.NullOr(ActiveSheetSchema)),
   /** Agent threads, running and ended (cards in the transcript). */
   threads: Schema.optional(Schema.Array(ThreadCardSchema)),
-  /** Thread cards the user opened to see their steps. */
-  expandedThreadIds: Schema.optional(Schema.Array(Schema.String)),
+  /** The thread conversation sheet open, if any. */
+  threadSheet: Schema.optional(Schema.NullOr(ThreadSheetSchema)),
   /**
    * The node name of the server in use, set only while the client holds
    * two or more servers (the chat shows it); absent with one.

@@ -262,6 +262,22 @@ export class Fakes {
         this.record({ kind: "cancellation", messageId }),
       postThreadCancel: (threadId) =>
         this.record({ kind: "threadCancel", threadId }),
+      // A follow-up to a thread: the server sends it back as it stored it.
+      postThreadMessage: (message) =>
+        this.record({ kind: "threadMessage", ...message }).pipe(
+          Effect.tap(() =>
+            Effect.sync(() => {
+              this.replies.push({
+                id: message.messageId,
+                type: "ThreadMessageSentEvent",
+                causationId: null,
+                timestamp: Date.now(),
+                source: "client",
+                data: { threadId: message.threadId, content: message.content },
+              });
+            }),
+          ),
+        ),
       classifyDraft: (text) => Effect.succeed(classify(text)),
       fetchDocument: (url) => {
         const doc = Object.entries(this.scenario.documents ?? {}).find(

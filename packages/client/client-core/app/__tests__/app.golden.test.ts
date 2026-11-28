@@ -248,6 +248,7 @@ test("every view Message has an event the machine handles, and the context has e
     "ForegroundedApp",
     "SucceededPostCancellation",
     "SucceededPostThreadCancel",
+    "SucceededPostThreadMessage",
     "CompletedResetDatabase",
   ]);
   for (const [tag, type] of Object.entries(MESSAGE_EVENT_TYPES)) {
@@ -274,7 +275,7 @@ test("every view Message has an event the machine handles, and the context has e
         "exhaustedOlderMessages",
         "activeSheet",
         "threads",
-        "expandedThreadIds",
+        "threadSheet",
         "serverNode",
       ])
       .sort(),
@@ -299,15 +300,41 @@ const interactions = (
     case "thread-running": {
       const threadId = scenarioId(10);
       return [
-        msg(Message.ToggledThreadCard({ threadId })),
-        msg(Message.ToggledThreadCard({ threadId })),
+        // The card opens its sheet; a tool call opens and closes; the sheet
+        // grows, writes to the thread (pending, then back from the server)
+        // and closes.
+        msg(Message.OpenedThreadSheet({ threadId })),
+        msg(Message.ToggledThreadToolCall({ key: `${scenarioId(11)}:0` })),
+        msg(Message.ToggledThreadToolCall({ key: `${scenarioId(11)}:0` })),
+        msg(Message.ResizedThreadSheet({ detent: "full" })),
+        msg(Message.ChangedThreadDraft({ value: "   " })),
+        msg(Message.SubmittedThreadDraft()),
+        msg(Message.ChangedThreadDraft({ value: "also check prices" })),
+        msg(Message.SubmittedThreadDraft()),
+        { kind: "replies" },
+        msg(Message.ClosedThreadSheet()),
         msg(Message.ClickedCancelThread({ threadId })),
         msg(Message.ClickedCancelThread({ threadId })),
       ];
     }
+    case "thread-follow-up": {
+      const threadId = scenarioId(10);
+      return [
+        msg(Message.OpenedThreadSheet({ threadId })),
+        msg(Message.ToggledThreadToolCall({ key: `${scenarioId(11)}:1` })),
+        msg(Message.ChangedThreadDraft({ value: "and the price?" })),
+        msg(Message.SubmittedThreadDraft()),
+        msg(Message.ResizedThreadSheet({ detent: "full" })),
+        msg(Message.ResizedThreadSheet({ detent: "half" })),
+        { kind: "replies" },
+        msg(Message.ClosedThreadSheet()),
+      ];
+    }
     case "threads-parallel":
       return [
-        msg(Message.ToggledThreadCard({ threadId: scenarioId(12) })),
+        msg(Message.OpenedThreadSheet({ threadId: scenarioId(10) })),
+        msg(Message.ChangedThreadDraft({ value: "one more thing" })),
+        msg(Message.SubmittedThreadDraft()),
         msg(Message.ClickedCancelThread({ threadId: scenarioId(11) })),
       ];
     case "pending-question": {
@@ -808,7 +835,10 @@ const stepArb: fc.Arbitrary<Step> = fc.oneof(
     ),
   fc.constant(msg(Message.DismissedQuestion({ messageId: question.id }))),
   fc.constant(msg(Message.ClickedCancelThread({ threadId: threadStarted.id }))),
-  fc.constant(msg(Message.ToggledThreadCard({ threadId: threadStarted.id }))),
+  fc.constant(msg(Message.OpenedThreadSheet({ threadId: threadStarted.id }))),
+  fc.constant(msg(Message.ClosedThreadSheet())),
+  fc.constant(msg(Message.ChangedThreadDraft({ value: "and this?" }))),
+  fc.constant(msg(Message.SubmittedThreadDraft())),
   fc
     .constantFrom("/api/assets/doc.md", "/api/assets/missing.md")
     .map((url) => msg(Message.OpenedAttachmentSheet({ url, title: url }))),

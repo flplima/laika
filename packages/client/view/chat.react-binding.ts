@@ -21,6 +21,7 @@ import {
   createElement,
   type FormEvent,
   type KeyboardEvent,
+  type PointerEvent,
   type ReactNode,
 } from "react";
 import {
@@ -121,13 +122,70 @@ const fileLink = (label: string): ReadonlyArray<ReactNode> => [
   el("span", { className: "msg-file-chevron", "aria-hidden": true }, "▸"),
 ];
 
+/** How far a drag on the sheet's handle must go to change its height. */
+const SHEET_DRAG_THRESHOLD_PX = 60;
+
+/**
+ * The drag on a thread sheet's handle, kept on the DOM node it moves (no
+ * component state): the panel follows the pointer, and on release the
+ * distance decides the Msg (up: full screen; down: half, or closed).
+ */
+const sheetDrag = (
+  detent: "half" | "full",
+  onExpand: () => void,
+  onCollapse: () => void,
+  onClose: () => void,
+) => {
+  const panelOf = (event: PointerEvent<HTMLElement>): HTMLElement | null =>
+    event.currentTarget.closest<HTMLElement>(".thread-sheet__panel");
+  const end = (event: PointerEvent<HTMLElement>, commit: boolean) => {
+    const handle = event.currentTarget;
+    const start = Number(handle.dataset.dragStartY);
+    delete handle.dataset.dragStartY;
+    const panel = panelOf(event);
+    if (panel) panel.style.transform = "";
+    if (!commit || !Number.isFinite(start)) return;
+    const dy = event.clientY - start;
+    if (dy <= -SHEET_DRAG_THRESHOLD_PX && detent === "half") onExpand();
+    else if (dy >= SHEET_DRAG_THRESHOLD_PX) {
+      if (detent === "full") onCollapse();
+      else onClose();
+    }
+  };
+  return {
+    onPointerDown: (event: PointerEvent<HTMLElement>) => {
+      event.currentTarget.dataset.dragStartY = String(event.clientY);
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+    },
+    onPointerMove: (event: PointerEvent<HTMLElement>) => {
+      const start = Number(event.currentTarget.dataset.dragStartY);
+      if (!Number.isFinite(start)) return;
+      const panel = panelOf(event);
+      // Down moves the panel; up only a little, as a hint it will grow.
+      const dy = event.clientY - start;
+      if (panel) {
+        panel.style.transform = `translateY(${dy > 0 ? dy : Math.max(dy, -24)}px)`;
+      }
+    },
+    onPointerUp: (event: PointerEvent<HTMLElement>) => end(event, true),
+    onPointerCancel: (event: PointerEvent<HTMLElement>) => end(event, false),
+  };
+};
+
 export const makeReactUiBuilder = (
   dispatch: (message: Message) => void,
 ): UiBuilder<ReactNode, Message> => {
   const on = (message: Message) => () => dispatch(message);
 
   return {
-    screen: ({ connectionStatus, transcript, footer, modalSheet, serverLabel }) =>
+    screen: ({
+      connectionStatus,
+      transcript,
+      footer,
+      modalSheet,
+      threadSheet,
+      serverLabel,
+    }) =>
       el(
         "div",
         {
@@ -144,6 +202,7 @@ export const makeReactUiBuilder = (
         transcript,
         footer,
         modalSheet ?? null,
+        threadSheet ?? null,
       ),
 
     transcript: ({
@@ -311,22 +370,12 @@ export const makeReactUiBuilder = (
     thinkingIndicator: ({ text }) =>
       el("div", { className: "chat__thinking", role: "status" }, text),
 
-    threadCard: ({
-      id,
-      title,
-      status,
-      meta,
-      line,
-      onCancel,
-      expanded,
-      stepLines,
-      onToggle,
-    }) =>
+    threadCard: ({ id, title, status, meta, line, onCancel, onOpen }) =>
       el(
         "div",
         {
           key: id,
-          className: `thread-card thread-card--${status}${expanded ? " thread-card--expanded" : ""}`,
+          className: `thread-card thread-card--${status}`,
           "data-thread-id": id,
         },
         el(
@@ -337,9 +386,9 @@ export const makeReactUiBuilder = (
             {
               className: "thread-card__text",
               type: "button",
-              "aria-expanded": expanded,
+              "aria-haspopup": "dialog",
               "aria-label": line,
-              onClick: on(onToggle),
+              onClick: on(onOpen),
             },
             el("div", { className: "thread-card__title" }, `🧵 ${title}`),
             el("div", { className: "thread-card__meta" }, meta),
@@ -357,15 +406,199 @@ export const makeReactUiBuilder = (
               )
             : null,
         ),
-        expanded
+      ),
+
+    threadSheet: ({
+      threadId,
+      title,
+      meta,
+      detent,
+      items,
+      runningIndicator,
+      draft,
+      placeholder,
+      canSubmit,
+      onInput,
+      onSubmit,
+      onCancel,
+      onClose,
+      onExpand,
+      onCollapse,
+    }) =>
+      el(
+        "div",
+        {
+          className: `sheet-scrim thread-sheet thread-sheet--${detent}`,
+          role: "dialog",
+          "aria-modal": true,
+          "aria-label": `🧵 ${title}`,
+          "data-testid": "thread-sheet",
+          "data-thread-id": threadId,
+          "data-detent": detent,
+          onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+            if (event.key === "Escape") {
+              event.stopPropagation();
+              dispatch(onClose);
+            }
+          },
+        },
+        el("div", {
+          className: "sheet-backdrop",
+          "aria-label": "Close thread",
+          onClick: on(onClose),
+        }),
+        el(
+          "div",
+          { className: "sheet-panel thread-sheet__panel" },
+          el(
+            "div",
+            {
+              className: "sheet-header thread-sheet__header",
+              ...sheetDrag(
+                detent,
+                on(onExpand),
+                on(onCollapse),
+                on(onClose),
+              ),
+            },
+            el(
+              "div",
+              { className: "sheet-grabber-row", "data-testid": "thread-sheet-handle" },
+              el("div", { className: "sheet-grabber" }),
+            ),
+            el(
+              "div",
+              { className: "thread-sheet__head" },
+              el(
+                "div",
+                { className: "thread-sheet__heading" },
+                el("div", { className: "sheet-title" }, `🧵 ${title}`),
+                el("div", { className: "thread-sheet__meta" }, meta),
+              ),
+              onCancel
+                ? el(
+                    "button",
+                    {
+                      type: "button",
+                      className: "thread-sheet__stop",
+                      "aria-label": `Stop "${title}"`,
+                      onClick: on(onCancel),
+                    },
+                    "✕ stop",
+                  )
+                : null,
+              el(
+                "button",
+                {
+                  type: "button",
+                  className: "thread-sheet__close",
+                  "aria-label": "Close thread",
+                  onClick: on(onClose),
+                },
+                "Close",
+              ),
+            ),
+          ),
+          el(
+            "div",
+            { className: "sheet-body thread-sheet__body", role: "log" },
+            ...items,
+            runningIndicator,
+          ),
+          el(
+            "form",
+            {
+              className: "composer thread-sheet__composer",
+              "aria-label": "Write to the thread",
+              onSubmit: (event: FormEvent) => {
+                event.preventDefault();
+                dispatch(onSubmit);
+              },
+            },
+            el(
+              "div",
+              { className: "composer__box" },
+              el(
+                "div",
+                { className: "composer__field" },
+                el("textarea", {
+                  className: "composer__input composer__typography",
+                  rows: 1,
+                  autoFocus: true,
+                  placeholder,
+                  "aria-label": "Message to the thread",
+                  value: draft,
+                  onChange: (event: FormEvent<HTMLTextAreaElement>) =>
+                    dispatch(onInput(event.currentTarget.value)),
+                  onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => {
+                    if (event.key === "Enter" && !event.shiftKey) {
+                      event.preventDefault();
+                      dispatch(onSubmit);
+                    }
+                  },
+                }),
+              ),
+              el(
+                "button",
+                {
+                  type: "submit",
+                  className: "composer__send",
+                  disabled: !canSubmit,
+                  "aria-label": "Send to the thread",
+                },
+                "➤",
+              ),
+            ),
+          ),
+        ),
+      ),
+
+    threadStep: ({ id, text, toolCalls }) =>
+      el(
+        "div",
+        { key: id, className: "thread-step", "data-step-id": id },
+        text
           ? el(
-              "ol",
-              { className: "thread-card__steps" },
-              ...(stepLines.length > 0
-                ? stepLines.map((l) => el("li", null, l))
-                : [el("li", null, "No steps yet.")]),
+              "div",
+              { className: "bubble-row bubble-row--theirs" },
+              el(
+                "div",
+                { className: "bubble bubble--theirs" },
+                renderAssistantMarkdown(text),
+              ),
             )
           : null,
+        ...toolCalls.map((call) =>
+          el(
+            "div",
+            {
+              key: call.key,
+              className: `thread-tool${call.failed ? " thread-tool--failed" : ""}${call.open ? " thread-tool--open" : ""}`,
+            },
+            el(
+              "button",
+              {
+                type: "button",
+                className: "thread-tool__row",
+                "aria-expanded": call.open,
+                onClick: on(call.onToggle),
+              },
+              call.label,
+            ),
+            call.detail !== null
+              ? el("pre", { className: "thread-tool__detail" }, call.detail)
+              : null,
+          ),
+        ),
+      ),
+
+    threadNote: ({ text, role }) =>
+      el(
+        "div",
+        {
+          className: `thread-note thread-note--${role === "user" ? "mine" : "theirs"}`,
+        },
+        text,
       ),
 
     questionOptionsBar: ({ messageId, prompt, options, onDismiss }) =>

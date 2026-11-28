@@ -97,6 +97,71 @@ describe('thread cards across a restart', () => {
     });
   });
 
+  test('a thread\'s conversation comes back after a restart, follow-ups placed', async () => {
+    const kv = new InMemoryKv();
+    const first = await launch(kv);
+    await first.push(
+      wire(10, 'ThreadStartedEvent', {
+        title: 'Compare NAS options',
+        goal: 'Compare NAS options',
+      }),
+      step(11, 0),
+      wire(12, 'ThreadCompletedEvent', { threadId: THREAD, answer: 'DS224+' }),
+      wire(13, 'ThreadMessageSentEvent', { threadId: THREAD, content: 'and noise?' }),
+      wire(14, 'ThreadResumedEvent', {
+        threadId: THREAD,
+        run: 1,
+        messageIds: [scenarioId(13)],
+      }),
+    );
+    const before = first.threads();
+    first.stop();
+
+    const second = await launch(kv);
+    expect(second.threads()).toEqual(before);
+    expect(second.threads()?.[0]).toMatchObject({
+      state: 'running',
+      run: 1,
+      replies: 1,
+    });
+    // Another server replays the same events: nothing changes.
+    await second.push(
+      step(11, 0),
+      wire(12, 'ThreadCompletedEvent', { threadId: THREAD, answer: 'DS224+' }),
+      wire(13, 'ThreadMessageSentEvent', { threadId: THREAD, content: 'and noise?' }),
+    );
+    expect(second.threads()).toEqual(before);
+  });
+
+  test('a card saved before the sheet existed still loads, and can be written to', async () => {
+    const kv = new InMemoryKv();
+    await kv.setItem(
+      CARDS_KEY,
+      JSON.stringify([
+        {
+          id: THREAD,
+          title: 'Compare NAS options',
+          state: 'completed',
+          steps: 2,
+          progress: null,
+          stepLines: ['1. find_skills ✓', '2. done'],
+          startedAt: 10,
+        },
+      ]),
+    );
+    const app = await launch(kv);
+    expect(app.threads()?.[0]).toMatchObject({ state: 'completed', steps: 2 });
+    await app.push(
+      wire(30, 'ThreadMessageSentEvent', { threadId: THREAD, content: 'again?' }),
+      wire(31, 'ThreadResumedEvent', {
+        threadId: THREAD,
+        run: 1,
+        messageIds: [scenarioId(30)],
+      }),
+    );
+    expect(app.threads()?.[0]).toMatchObject({ state: 'running', replies: 1 });
+  });
+
   test('a database reset clears them', async () => {
     const kv = new InMemoryKv();
     const app = await launch(kv);

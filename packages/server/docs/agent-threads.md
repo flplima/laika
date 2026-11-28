@@ -11,7 +11,8 @@ Status: v1 core built, 2026-11-12.
 | result → main-thread turn (§7) | built | `FallbackResponderLive` |
 | `ctx.threads` for skills (§7) | built | `threads/threads.handle.ts` (late-bound: Threads depends on SkillRegistry), `plugins/plugins.context.ts` |
 | UI card (§10) | built | `client/client-core/thread-cards.ts` (fold), `chat.ui.ts` `threadCard`, web and iOS cards with ✕ |
-| follow-up messages to a thread (§5, §6, §9) | server built 2026-11-28; UI to come | `ThreadMessageSentEvent` / `ThreadResumedEvent`, `threads/threads.service.ts` (`threadConversation`, `drain`) |
+| follow-up messages to a thread (§5, §6, §9) | built 2026-11-28 | `ThreadMessageSentEvent` / `ThreadResumedEvent`, `threads/threads.service.ts` (`threadConversation`, `drain`) |
+| thread sheet: conversation + composer (§10) | built 2026-11-28 | `chat.ui.ts` `viewThreadSheet`, `thread-cards.ts` (`threadSheetEntries`), web, iOS and macOS |
 
 ## 1. The idea
 
@@ -157,8 +158,8 @@ never picked up where it stopped (§11).
 
 ### Follow-up messages
 
-The user can write to a thread straight (`ThreadMessageSentEvent`, from its
-card), whatever its state. Every message goes into the thread's **queue**,
+The user can write to a thread straight (`ThreadMessageSentEvent`, from the
+sheet its card opens, §10), whatever its state. Every message goes into the thread's **queue**,
 which is part of the fold (`ThreadView.queued`): the messages no
 `ThreadResumedEvent` has taken yet.
 
@@ -329,10 +330,42 @@ Budget: `THREAD_MAX_STEPS` (40), `THREAD_TIMEOUT_MS` (15 min), per run.
 - The fold is `client-core/thread-cards.ts`, shared by web and iOS. The ✕ goes
   `ClickedCancelThread` → `PostThreadCancel` → wire
   `ThreadCancelRequestedEvent`, and the card says "stopping…" at once.
-- iOS: the same card as a native `ThreadCard` node (`chat.ios-binding.ts` →
-  `NativeViewBridge.swift`), ✕ included.
-- Tapping a card opens its last 20 steps, one line each (`stepLine`: tools
-  with ✓/✗, then what the model said). Tool results are not shown.
+- iOS and macOS: the same card as a native `ThreadCard` node
+  (`chat.ios-binding.ts` → `NativeViewBridge.swift`), ✕ included, and the
+  sheet as `ThreadSheet` with `ThreadStep` and `ThreadNote` items.
+- **Tapping a card opens its conversation in a sheet** (`viewThreadSheet`
+  in `chat.ui.ts`, one view for the three clients), oldest first:
+  - the brief (goal, then context) as the user's first bubble;
+  - each step: what the model said, as a bubble renders markdown, and its
+    tool calls as compact rows (`name ✓` / `name ✗`); a tapped row shows
+    the args and the result or error, clipped to 500 characters;
+  - each run's answer as an assistant bubble (`✗ failed: …` for a failed
+    run), and a short note for a stop or an interruption;
+  - each follow-up as a user bubble, placed where the run that took it
+    starts (the `ThreadResumedEvent` whose `messageIds` holds it; a resume
+    that arrives first still places it); one no run took yet sits last,
+    marked "queued"; one just sent is pending ("sending…") until the server
+    sends it back under the same id;
+  - "working · <progress>" while the thread runs.
+
+  Its header has 🧵 title, the card's status line, ✕ stop while running and
+  Close. At the bottom a composer writes to the thread in any state, ended
+  included: `SubmittedThreadDraft` → `postThreadMessage` → wire
+  `ThreadMessageSentEvent { threadId, content, clientId }`.
+- The sheet opens at half height. Dragging its handle up makes it full
+  screen; dragging down goes back to half, or closes it from half. The web
+  also closes on Esc and on a backdrop click; iOS and macOS on a tap outside
+  (macOS: Esc too). The height is model state (`threadSheet.detent`); only
+  the drag in progress lives in the renderer. iOS and macOS share one
+  SwiftUI overlay (`ThreadSheetView`), since macOS has no sheet detents.
+- The card's status line adds `· N replies` once the user wrote to the
+  thread, and a follow-up's resume shows it running again.
+- The fold (`thread-cards.ts`) keeps a per-card conversation
+  (`ThreadCard.conversation`, optional, so cards saved before it still
+  load). Replay-safe: an event whose id is already there, a step index
+  already counted, a resume or an end of an older run change nothing. It
+  keeps the newest 60 entries of a card, and the conversation of the
+  newest 20 cards only (an older card's sheet says its steps were not kept).
 - The web stores no cards: it replays the whole log, so a reload restores
   them.
 - The iOS and macOS apps ask only for what is newer than their cursor, so they

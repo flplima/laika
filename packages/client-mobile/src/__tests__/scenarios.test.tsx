@@ -11,6 +11,15 @@ import { uuidv7 } from '@laika/shared/uuid-v7';
 import type { IosNativeRuntimeHandle } from '@laika/client/view/chat.ios-runtime';
 import { mountIosApp } from '../mobile.app.js';
 import {
+  findIosThreadSheetInputHandler,
+  type IosNativeNode,
+} from '@laika/client/view/chat.ios-binding';
+
+const threadSheetOf = (root: IosNativeNode) =>
+  root._tag === 'Screen' && root.threadSheet?._tag === 'ThreadSheet'
+    ? root.threadSheet
+    : null;
+import {
   mountScenario,
   type ScenarioHandle,
 } from '../testing/mount-scenario.js';
@@ -99,22 +108,86 @@ describe('full-app iOS Native scenarios', () => {
     });
   });
 
-  test('thread-running: tapping a thread card lists its steps', async () => {
+  test('thread-running: tapping a thread card opens its conversation in a sheet', async () => {
     const app = await boot('thread-running');
 
     await vi.waitFor(() =>
       expect(app.getScreenText()).toContain('🧵 Compare NAS options'),
     );
-    expect(app.getScreenText()).not.toContain('1. find_skills ✓');
+    expect(threadSheetOf(app.getRoot())).toBeNull();
 
     expect(app.tapByLabel('🧵 Compare NAS options')).toBe(true);
+    await vi.waitFor(() => expect(threadSheetOf(app.getRoot())).not.toBeNull());
+    const sheet = threadSheetOf(app.getRoot())!;
+    expect(sheet.isFull).toBe(false);
+    expect(sheet.onCancelHandlerId).not.toBeNull();
+    expect(sheet.items.map((n) => n._tag)).toEqual(['Bubble', 'ThreadStep']);
+    expect(app.getScreenText()).toContain(
+      'Compare the three best NAS options for a home lab',
+    );
+    expect(app.getScreenText()).toContain('working · find_skills');
+
+    // A tool row opens to its args.
+    expect(app.tapByLabel('find_skills ✓')).toBe(true);
     await vi.waitFor(() =>
-      expect(app.getScreenText()).toContain('1. find_skills ✓'),
+      expect(app.getScreenText()).toContain('args: {"query":"nas"}'),
     );
 
-    expect(app.tapByLabel('🧵 Compare NAS options')).toBe(true);
+    // Dragged up: full screen; down: half; the composer writes to the thread.
+    expect(app.tapByLabel('Expand thread')).toBe(true);
+    await vi.waitFor(() => expect(threadSheetOf(app.getRoot())!.isFull).toBe(true));
+    expect(app.tapByLabel('Collapse thread')).toBe(true);
+    await vi.waitFor(() => expect(threadSheetOf(app.getRoot())!.isFull).toBe(false));
+
+    const input = findIosThreadSheetInputHandler(app.getRoot())!;
+    expect(app.dispatchInput(input, 'also check prices')).toBe(true);
     await vi.waitFor(() =>
-      expect(app.getScreenText()).not.toContain('1. find_skills ✓'),
+      expect(threadSheetOf(app.getRoot())!.canSubmit).toBe(true),
+    );
+    expect(app.tapByLabel('Send to the thread')).toBe(true);
+    await vi.waitFor(() =>
+      expect(
+        handle!.posted.find((e) => e.type === 'ThreadMessageSentEvent'),
+      ).toMatchObject({
+        data: { threadId: scenarioId(10), content: 'also check prices' },
+      }),
+    );
+    expect(app.getScreenText()).toContain('also check prices');
+
+    expect(app.tapByLabel('Close thread')).toBe(true);
+    await vi.waitFor(() => expect(threadSheetOf(app.getRoot())).toBeNull());
+  });
+
+  test('thread-follow-up: the follow-up sits where its run starts, a later one is queued', async () => {
+    const app = await boot('thread-follow-up');
+    await vi.waitFor(() =>
+      expect(app.getScreenText()).toContain('2 steps · web_search · 2 replies'),
+    );
+    expect(app.tapByLabel('🧵 Compare NAS options')).toBe(true);
+    await vi.waitFor(() => expect(threadSheetOf(app.getRoot())).not.toBeNull());
+    const sheet = threadSheetOf(app.getRoot())!;
+    expect(
+      sheet.items.map((n) =>
+        n._tag === 'Bubble'
+          ? `${n.role}:${n.displayText}`
+          : n._tag === 'ThreadNote'
+            ? `note:${n.text}`
+            : n._tag === 'ThreadStep'
+              ? `step:${n.toolCalls.map((c) => c.label).join(',')}`
+              : n._tag,
+      ),
+    ).toEqual([
+      'user:Compare the three best NAS options for a home lab\n\nContext: Budget: 500',
+      'step:web_search ✓,read_page ✗',
+      'assistant:The DS224+ fits the budget.',
+      'user:and the power draw?',
+      'step:web_search ✓',
+      'user:and noise?',
+      'note:queued',
+    ]);
+    const step = sheet.items[1]!;
+    expect(step._tag === 'ThreadStep' && step.displayText).toBe(
+      'Searching for current prices.',
     );
   });
 
@@ -144,6 +217,8 @@ describe('full-app iOS Native scenarios', () => {
     expect(app.tapByLabel('Stop Compare NAS options')).toBe(false);
     expect(app.tapByLabel('Stop Read my Ágora notes')).toBe(true);
     expect(app.tapByLabel('🧵 Compare NAS options')).toBe(true);
+    await vi.waitFor(() => expect(threadSheetOf(app.getRoot())).not.toBeNull());
+    expect(threadSheetOf(app.getRoot())!.onCancelHandlerId).toBeNull();
   });
   test('pending-question: action buttons render and the composer yields to them', async () => {
     const app = await boot('pending-question');

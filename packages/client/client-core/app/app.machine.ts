@@ -81,7 +81,7 @@ export const appMachineSpec: StatechartSpec<
     "exhaustedOlderMessages",
     "activeSheet",
     "threads",
-    "expandedThreadIds",
+    "threadSheet",
     "serverNode",
   ],
   initial: "connectingToLocalDatabase",
@@ -184,7 +184,17 @@ export const appMachineSpec: StatechartSpec<
       actions: ["markThreadCancelling"],
       effects: ["postThreadCancel"],
     },
-    THREAD_CARD_TOGGLED: { actions: ["toggleThreadCard"] },
+    THREAD_SHEET_OPENED: { actions: ["openThreadSheet"] },
+    THREAD_SHEET_CLOSED: { actions: ["closeThreadSheet"] },
+    THREAD_SHEET_RESIZED: { actions: ["resizeThreadSheet"] },
+    THREAD_DRAFT_CHANGED: { actions: ["changeThreadDraft"] },
+    // In every state, ended threads included: the server resumes them.
+    THREAD_DRAFT_SUBMITTED: {
+      guard: "canSubmitThreadDraft",
+      actions: ["addPendingThreadMessage"],
+      effects: ["postThreadMessage", "saveThreadCards"],
+    },
+    THREAD_TOOL_CALL_TOGGLED: { actions: ["toggleThreadToolCall"] },
     ATTACHMENT_SHEET_OPENED: {
       actions: ["openAttachmentSheet"],
       effects: ["fetchAttachment"],
@@ -458,7 +468,12 @@ export type AppActions = {
   readonly queueAnswerOffline: On<"QUESTION_OPTION_TAPPED">;
   readonly postAnswerOnline: On<"QUESTION_OPTION_TAPPED">;
   readonly markThreadCancelling: On<"CANCEL_THREAD">;
-  readonly toggleThreadCard: On<"THREAD_CARD_TOGGLED">;
+  readonly openThreadSheet: On<"THREAD_SHEET_OPENED">;
+  readonly closeThreadSheet: On<"THREAD_SHEET_CLOSED">;
+  readonly resizeThreadSheet: On<"THREAD_SHEET_RESIZED">;
+  readonly changeThreadDraft: On<"THREAD_DRAFT_CHANGED">;
+  readonly addPendingThreadMessage: On<"THREAD_DRAFT_SUBMITTED">;
+  readonly toggleThreadToolCall: On<"THREAD_TOOL_CALL_TOGGLED">;
   readonly openAttachmentSheet: On<"ATTACHMENT_SHEET_OPENED">;
   readonly closeAttachmentSheet: On<"ATTACHMENT_SHEET_CLOSED">;
   readonly storeAttachment: On<"ATTACHMENT_FETCHED">;
@@ -475,6 +490,7 @@ export type AppGuards = {
   readonly needsOlderFromDatabase: (args: Args<AppAnyEvent>) => boolean;
   readonly draftNeedsClassifying: (args: Args<AppAnyEvent>) => boolean;
   readonly canSubmitDraft: (args: Args<AppAnyEvent>) => boolean;
+  readonly canSubmitThreadDraft: (args: Args<AppAnyEvent>) => boolean;
 };
 
 export type AppInputs<A extends AppActorSources = AppActorSources> = {
@@ -500,7 +516,10 @@ export type AppEffects = {
   readonly postInFlightMessage: Fx<AppAnyEvent>;
   readonly postCancellation: Fx<Events["CANCEL_PENDING_QUESTION"]>;
   readonly postThreadCancel: Fx<Events["CANCEL_THREAD"]>;
-  readonly saveThreadCards: Fx<Events["THREAD_EVENT_RECEIVED"]>;
+  readonly postThreadMessage: Fx<Events["THREAD_DRAFT_SUBMITTED"]>;
+  readonly saveThreadCards: Fx<
+    Events["THREAD_EVENT_RECEIVED"] | Events["THREAD_DRAFT_SUBMITTED"]
+  >;
   readonly resetDatabase: Fx<Events["RESET_DATABASE"]>;
   readonly classifyDraft: Fx<AppAnyEvent>;
   readonly fetchAttachment: Fx<Events["ATTACHMENT_SHEET_OPENED"]>;
