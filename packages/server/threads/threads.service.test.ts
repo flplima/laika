@@ -5,12 +5,14 @@ import * as path from "node:path";
 import {
   ThreadCancelledEvent,
   ThreadCompletedEvent,
+  ThreadDescribedEvent,
   ThreadFailedEvent,
   ThreadInterruptedEvent,
   ThreadMessageSentEvent,
   ThreadResumedEvent,
   ThreadStartedEvent,
   ThreadStepEvent,
+  MessageCreatedEvent,
   type ThreadStartedData,
 } from "@laika/shared/events";
 import type { AgentRunOptions } from "../core/agent.service";
@@ -27,6 +29,9 @@ import {
   Threads,
 } from "./threads.service";
 import { ThreadsHandle } from "./threads.handle";
+import { routeHashtags } from "./threads.hashtags";
+import { listThreads, makeThreadTools } from "./threads.tools";
+import type { AgentTool } from "../core/agent.tool";
 
 const started = (
   id: string,
@@ -157,6 +162,25 @@ describe("foldThreads, follow-ups", () => {
     expect(threads.get("t1")).toMatchObject({ state: "running", run: 1, queued: [] });
   });
 
+  it("reports a resume back to main only when the main conversation started it", () => {
+    const threads = foldThreads([
+      started("t1"),
+      ev("c1", ThreadCompletedEvent.type, { threadId: "t1", answer: "a", stopReason: "completed" }),
+      ev("r1", ThreadResumedEvent.type, { threadId: "t1", run: 1, messageIds: [] }),
+      ev("c2", ThreadCompletedEvent.type, { threadId: "t1", answer: "b", stopReason: "completed", run: 1 }),
+      ev("r2", ThreadResumedEvent.type, {
+        threadId: "t1",
+        run: 2,
+        messageIds: [],
+        reportsToMain: true,
+      }),
+    ]);
+    const view = threads.get("t1");
+    expect(reportsToMain(view, 0)).toBe(true);
+    expect(reportsToMain(view, 1)).toBe(false);
+    expect(reportsToMain(view, 2)).toBe(true);
+  });
+
   it("reports only a main thread's first run to the main conversation", () => {
     const view = foldThreads([started("t1")]).get("t1");
     expect(reportsToMain(view, undefined)).toBe(true);
@@ -165,6 +189,77 @@ describe("foldThreads, follow-ups", () => {
     const skills = foldThreads([started("t2", { parentId: "skill:x" })]).get("t2");
     expect(reportsToMain(skills, 0)).toBe(false);
     expect(reportsToMain(undefined, 0)).toBe(false);
+  });
+});
+
+describe("foldThreads, names", () => {
+  it("keeps a started name and description", () => {
+    const view = foldThreads([
+      started("t1", { name: "nas-compare", description: "Which NAS to buy" }),
+    ]).get("t1");
+    expect(view).toMatchObject({ name: "nas-compare", description: "Which NAS to buy" });
+  });
+
+  it("names legacy threads from their titles, unique in log order", () => {
+    const threads = foldThreads([
+      started("t1", { title: "Trip plan" }),
+      started("t2", { title: "Trip Plan!" }),
+      started("t3", { title: "Other", name: "trip-plan-3" }),
+      started("t4", { title: "Trip plan" }),
+    ]);
+    expect([...threads.values()].map((t) => t.name)).toEqual([
+      "trip-plan",
+      "trip-plan-2",
+      "trip-plan-3",
+      "trip-plan-4",
+    ]);
+    // Legacy description: the title.
+    expect(threads.get("t1")?.description).toBe("Trip plan");
+  });
+
+  it("replaces the description on a ThreadDescribedEvent, ignoring a blank one", () => {
+    const threads = foldThreads([
+      started("t1", { name: "trip", description: "Flights" }),
+      ev("d1", ThreadDescribedEvent.type, { threadId: "t1", description: " Flights and hotels " }),
+      ev("d2", ThreadDescribedEvent.type, { threadId: "t1", description: "  " }),
+    ]);
+    expect(threads.get("t1")?.description).toBe("Flights and hotels");
+  });
+
+  it("counts a client's from: main as the user", () => {
+    const threads = foldThreads([
+      started("t1"),
+      { ...ev("m1", ThreadMessageSentEvent.type, { threadId: "t1", content: "a", from: "main" }), source: "client" },
+      ev("m2", ThreadMessageSentEvent.type, { threadId: "t1", content: "b", from: "main" }),
+    ]);
+    expect(threads.get("t1")?.queued.map((m) => m.from)).toEqual(["user", "main"]);
+  });
+});
+
+describe("listThreads", () => {
+  const view = (id: string, name: string, description: string, at: number) =>
+    ({
+      ...foldThreads([started(id, { name, description })]).get(id)!,
+      lastActivityAt: at,
+    });
+  const all = [
+    view("a", "trip-plan", "Flights and hotels for the trip", 10),
+    view("b", "nas-compare", "Which NAS to buy", 30),
+    view("c", "trip-budget", "Budget for the trip in July", 20),
+  ];
+
+  it("lists newest activity first, capped", () => {
+    expect(listThreads(all).map((t) => t.name)).toEqual(["nas-compare", "trip-budget", "trip-plan"]);
+    expect(listThreads(all, undefined, 2).length).toBe(2);
+  });
+
+  it("filters by the query's words, most matched first", () => {
+    expect(listThreads(all, "trip").map((t) => t.name)).toEqual(["trip-budget", "trip-plan"]);
+    expect(listThreads(all, "hotels for the trip").map((t) => t.name)).toEqual([
+      "trip-plan",
+      "trip-budget",
+    ]);
+    expect(listThreads(all, "kayak")).toEqual([]);
   });
 });
 
@@ -633,6 +728,245 @@ describe("Threads", () => {
       );
       expect(view).toMatchObject({ state: "completed", run: 1 });
       expect(agent.calls[0]!.goal).toBe("one more thing");
+    } finally {
+      cleanup(db);
+    }
+  });
+
+  const tool = (threads: typeof Threads.Service, name: string, messageId?: string) =>
+    makeThreadTools(threads, messageId ? { messageId } : {}).find(
+      (t) => t.name === name,
+    ) as AgentTool<Record<string, unknown>>;
+
+  it("names a spawn: as given, slugified, from the title; refuses a taken name", async () => {
+    const db = tmp();
+    try {
+      const out = await withThreads(
+        db,
+        Effect.gen(function* () {
+          const threads = yield* Threads;
+          const a = yield* threads.spawn({
+            title: "Trip plan",
+            goal: "Plan the trip",
+            name: "trip-plan",
+            description: "Flights and hotels for the trip",
+          });
+          const b = yield* threads.spawn({ title: "x", goal: "y", name: "  NAS Compare! " });
+          const c = yield* threads.spawn({ title: "Trip plan", goal: "z" });
+          const taken = yield* Effect.flip(
+            threads.spawn({ title: "again", goal: "w", name: "#Trip-Plan" }),
+          );
+          const toolErr = yield* Effect.flip(
+            tool(threads, "spawn_thread").execute({
+              name: "trip-plan",
+              description: "d",
+              title: "t",
+              goal: "g",
+            }) as Effect.Effect<unknown, { message: string }>,
+          );
+          return {
+            a: threads.get(a.threadId),
+            b: threads.get(b.threadId)?.name,
+            c: threads.get(c.threadId),
+            taken,
+            toolErr: toolErr.message,
+            count: threads.list().length,
+          };
+        }),
+        StuckAgent,
+      );
+      expect(out.a).toMatchObject({
+        name: "trip-plan",
+        description: "Flights and hotels for the trip",
+      });
+      expect(out.b).toBe("nas-compare");
+      expect(out.c).toMatchObject({ name: "trip-plan-2", description: "Trip plan" });
+      expect(out.taken).toMatchObject({ code: "name_taken" });
+      expect(out.taken.message).toContain("#trip-plan");
+      expect(out.toolErr).toContain("send_to_thread");
+      expect(out.count).toBe(3);
+    } finally {
+      cleanup(db);
+    }
+  });
+
+  it("send_to_thread re-uses an ended thread and its run reports to main; a sheet message's doesn't", async () => {
+    const db = tmp();
+    const agent = recordingAgent();
+    try {
+      const out = await withThreads(
+        db,
+        Effect.gen(function* () {
+          const threads = yield* Threads;
+          const log = yield* EventLog;
+          const { threadId } = yield* threads.spawn({
+            title: "Trip",
+            goal: "Plan the trip",
+            name: "trip-plan",
+            description: "Flights",
+          });
+          yield* threads.wait(threadId);
+          // The user, in the sheet.
+          yield* threads.send(threadId, "and trains?");
+          const sheet = yield* threads.wait(threadId);
+          // Laika, from the main conversation.
+          const result = yield* tool(threads, "send_to_thread", "chat-1").execute({
+            name: "#trip-plan",
+            message: "Add hotels too",
+            description: "Flights, trains and hotels",
+          });
+          const main = yield* threads.wait(threadId);
+          const listed = yield* tool(threads, "list_threads").execute({ query: "hotels" });
+          const all = yield* log.all();
+          return { sheet, main, result, listed, all, threadId };
+        }),
+        agent.layer,
+      );
+      expect(reportsToMain(out.sheet, 1)).toBe(false);
+      expect(reportsToMain(out.main, 2)).toBe(true);
+      expect(out.main).toMatchObject({ run: 2, description: "Flights, trains and hotels" });
+      expect(out.result).toMatchObject({ name: "trip-plan", status: "sent" });
+      expect(out.listed).toMatchObject({
+        threads: [{ name: "trip-plan", description: "Flights, trains and hotels", state: "completed" }],
+      });
+      const messages = out.all.filter((e) => e.type === ThreadMessageSentEvent.type);
+      expect(messages.map((e) => e.data)).toEqual([
+        { threadId: out.threadId, content: "and trains?" },
+        { threadId: out.threadId, content: "Add hotels too", from: "main", messageId: "chat-1" },
+      ]);
+      const resumes = out.all.filter((e) => e.type === ThreadResumedEvent.type);
+      expect(resumes.map((e) => (e.data as { reportsToMain?: boolean }).reportsToMain)).toEqual([
+        undefined,
+        true,
+      ]);
+      const described = out.all.findIndex((e) => e.type === ThreadDescribedEvent.type);
+      expect(described).toBeLessThan(out.all.indexOf(messages[1]!));
+      // The re-used run's model saw the whole conversation, and the hand-off
+      // as a user turn that says where it comes from.
+      expect(agent.calls[2]!.history).toEqual([
+        { role: "user", content: "Plan the trip" },
+        { role: "assistant", content: "answer 0" },
+        { role: "user", content: "and trains?" },
+        { role: "assistant", content: "answer 1" },
+      ]);
+      expect(agent.calls[2]!.goal).toContain("Add hotels too");
+      expect(agent.calls[2]!.goal).toContain("main conversation");
+      expect(agent.calls[2]!.system).toContain("conversation hands you more");
+    } finally {
+      cleanup(db);
+    }
+  });
+
+  it("thread_status and cancel_thread take a name", async () => {
+    const db = tmp();
+    try {
+      const out = await withThreads(
+        db,
+        Effect.gen(function* () {
+          const threads = yield* Threads;
+          yield* threads.spawn({ title: "x", goal: "y", name: "long-job" });
+          const status = yield* tool(threads, "thread_status").execute({ name: "long-job" });
+          const cancel = yield* tool(threads, "cancel_thread").execute({ name: "#long-job" });
+          const missing = yield* Effect.flip(
+            tool(threads, "thread_status").execute({ name: "nope" }) as Effect.Effect<
+              unknown,
+              { message: string }
+            >,
+          );
+          return { status, cancel, missing: missing.message };
+        }),
+        StuckAgent,
+      );
+      expect(out.status).toMatchObject({ name: "long-job", state: "running" });
+      expect(out.cancel).toMatchObject({ name: "long-job", stopped: true });
+      expect(out.missing).toContain("list_threads");
+    } finally {
+      cleanup(db);
+    }
+  });
+
+  it("routes a chat message's #names to those threads, reporting back; an unknown one routes as usual", async () => {
+    const db = tmp();
+    const agent = recordingAgent();
+    try {
+      const out = await withThreads(
+        db,
+        Effect.gen(function* () {
+          const threads = yield* Threads;
+          const events = yield* Events;
+          const log = yield* EventLog;
+          const a = yield* threads.spawn({ title: "Trip", goal: "Plan", name: "trip-plan" });
+          const b = yield* threads.spawn({ title: "NAS", goal: "Compare", name: "nas" });
+          yield* threads.wait(a.threadId);
+          yield* threads.wait(b.threadId);
+          const none = yield* routeHashtags(threads, events, {
+            id: "chat-0",
+            content: "start #something-new please",
+          });
+          const sent = yield* routeHashtags(threads, events, {
+            id: "chat-1",
+            content: "summarize #Trip-Plan and #nas, and #trip-plan again; #unknown",
+          });
+          const aView = yield* threads.wait(a.threadId);
+          const bView = yield* threads.wait(b.threadId);
+          const all = yield* log.all();
+          return { none, sent, aView, bView, all };
+        }),
+        agent.layer,
+      );
+      expect(out.none).toEqual([]);
+      expect(out.sent).toEqual(["trip-plan", "nas"]);
+      expect(reportsToMain(out.aView, 1)).toBe(true);
+      expect(reportsToMain(out.bView, 1)).toBe(true);
+      const messages = out.all
+        .filter((e) => e.type === ThreadMessageSentEvent.type)
+        .map((e) => e.data);
+      expect(messages).toEqual([
+        expect.objectContaining({ from: "main", messageId: "chat-1", content: expect.stringContaining("summarize") }),
+        expect.objectContaining({ from: "main", messageId: "chat-1" }),
+      ]);
+      const acks = out.all
+        .filter((e) => e.type === MessageCreatedEvent.type)
+        .map((e) => (e.data as { content: string }).content);
+      expect(acks).toEqual(["→ #trip-plan, #nas"]);
+    } finally {
+      cleanup(db);
+    }
+  });
+
+  it("gives a legacy thread its name at boot, and refuses that name to a spawn", async () => {
+    const db = tmp();
+    try {
+      const t = "01a1d0cc-0000-7000-a000-000000000001";
+      await withThreads(
+        db,
+        Effect.gen(function* () {
+          const log = yield* EventLog;
+          yield* log.append(started(t, { title: "Compare NAS options" }), null);
+          yield* log.append(
+            ev("01a1d0cc-0000-7000-a000-000000000002", ThreadCompletedEvent.type, {
+              threadId: t,
+              answer: "done",
+              stopReason: "completed",
+            }),
+            null,
+          );
+        }),
+        StuckAgent,
+      );
+      const out = await withThreads(
+        db,
+        Effect.gen(function* () {
+          const threads = yield* Threads;
+          const err = yield* Effect.flip(
+            threads.spawn({ title: "x", goal: "y", name: "compare-nas-options" }),
+          );
+          return { view: threads.byName("#compare-nas-options"), err };
+        }),
+        StuckAgent,
+      );
+      expect(out.view).toMatchObject({ id: t, description: "Compare NAS options" });
+      expect(out.err.code).toBe("name_taken");
     } finally {
       cleanup(db);
     }

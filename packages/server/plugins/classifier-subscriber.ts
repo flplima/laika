@@ -12,6 +12,8 @@ import { Router } from "../core/router.service";
 import { LanguageModel } from "../core/language-model.service";
 import { MessagesRead } from "../projections/messages.read";
 import { ConversationGate } from "../gate/gate.service";
+import { Threads } from "../threads/threads.service";
+import { routeHashtags } from "../threads/threads.hashtags";
 import {
   fillSlots,
   missingSlots,
@@ -83,6 +85,7 @@ export const ClassifierSubscriberLive = Layer.effectDiscard(
     const reads = yield* MessagesRead;
     const gate = yield* ConversationGate;
     const ai = yield* LanguageModel;
+    const threads = yield* Threads;
 
     // Train classifier from message-trigger examples. If the model failed to
     // load, registration is a no-op and classify() returns nothing, so every
@@ -203,6 +206,16 @@ export const ClassifierSubscriberLive = Layer.effectDiscard(
               confidence: 1.0,
             },
           });
+          return;
+        }
+
+        // 1b) #hashtags of existing threads — "summarize #trip-plan" goes to
+        // that thread, not to a skill: one ThreadMessageSentEvent per thread
+        // named (from the main conversation, so the run reports back, and
+        // the answer reaches the chat as a first run's does). One short line
+        // acknowledges it. A #name no thread has routes as usual; the main
+        // agent is told about it (plugins.dispatcher.ts).
+        if ((yield* routeHashtags(threads, events, { id: event.id, content: text })).length > 0) {
           return;
         }
 

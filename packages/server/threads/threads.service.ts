@@ -12,6 +12,7 @@ import {
   ThreadCancelledEvent,
   ThreadCancelRequestedEvent,
   ThreadCompletedEvent,
+  ThreadDescribedEvent,
   ThreadFailedEvent,
   ThreadInterruptedEvent,
   ThreadMessageSentEvent,
@@ -19,6 +20,7 @@ import {
   ThreadStartedEvent,
   ThreadStepEvent,
   THREAD_EVENT_TYPES,
+  type ThreadDescribedData,
   type ThreadMessageSentData,
   type ThreadModel,
   type ThreadResumedData,
@@ -26,6 +28,13 @@ import {
   type ThreadStepData,
   type ThreadStopReason,
 } from "@laika/shared/events";
+import {
+  assignThreadNames,
+  isThreadName,
+  normalizeThreadName,
+  slugifyThreadName,
+  uniqueThreadName,
+} from "@laika/shared/thread-names";
 import { Agent, type AgentStep } from "../core/agent.service";
 import { fromPromiseTool, type AgentTool } from "../core/agent.tool";
 import { LanguageModels } from "../core/language-model.service";
@@ -54,7 +63,9 @@ import { ThreadsHandle, type ThreadsApi } from "./threads.handle";
  * run was going, starts one more run of the same thread: a
  * ThreadResumedEvent, more steps, a terminal event. That run's model sees
  * the thread's whole conversation, rebuilt from the log
- * (`threadConversation`). Only the first run reports to the main thread.
+ * (`threadConversation`). The first run reports to the main thread, and so
+ * does a later one the main thread started: Laika re-using the thread by its
+ * name (`send_to_thread`), or a `#name` in a chat message.
  *
  * Like the conversation gate, the state is a projection of the log, folded at
  * boot; nothing else is stored, the queue of unanswered messages included. A
@@ -72,6 +83,10 @@ export type ThreadState =
 export interface ThreadView {
   readonly id: string;
   readonly parentId: string;
+  /** `#name`, unique over every thread (`@laika/shared/thread-names`). */
+  readonly name: string;
+  /** One line on what it is about; the title in older logs. */
+  readonly description: string;
   readonly title: string;
   readonly goal: string;
   readonly tools: ReadonlyArray<string>;
@@ -83,6 +98,8 @@ export interface ThreadView {
   readonly steps: number;
   /** User messages no run has taken yet, oldest first. */
   readonly queued: ReadonlyArray<QueuedMessage>;
+  /** The runs whose end goes back to the main conversation as a turn. */
+  readonly mainRuns: ReadonlyArray<number>;
   /** The last thing the thread said or did, for a status line. */
   readonly lastProgress?: string;
   readonly answer?: string;
@@ -90,12 +107,16 @@ export interface ThreadView {
   readonly error?: string;
   readonly startedAt: number;
   readonly endedAt?: number;
+  /** When the thread last did or got anything: its newest event. */
+  readonly lastActivityAt: number;
 }
 
 export interface QueuedMessage {
   /** The ThreadMessageSentEvent's id. */
   readonly id: string;
   readonly content: string;
+  /** `main`: the main conversation handed it over; its run reports back. */
+  readonly from: "user" | "main";
 }
 
 export const isTerminal = (state: ThreadState): boolean => state !== "running";
@@ -104,6 +125,25 @@ export const isTerminal = (state: ThreadState): boolean => state !== "running";
 export const messageContent = (data: unknown): string => {
   const content = (data as Partial<ThreadMessageSentData> | null)?.content;
   return typeof content === "string" ? content.trim() : "";
+};
+
+/**
+ * Did the main conversation send this ThreadMessageSentEvent? Only the
+ * server can say so: a client posting `from: "main"` is the user.
+ */
+export const isFromMain = (event: ServerEvent): boolean =>
+  (event.data as Partial<ThreadMessageSentData> | null)?.from === "main" &&
+  event.source !== "client";
+
+/**
+ * A message's text as the thread's model reads it: a hand-off from the main
+ * conversation says where it comes from, a sheet message is as typed.
+ */
+export const messageTurnText = (event: ServerEvent): string => {
+  const content = messageContent(event.data);
+  return isFromMain(event) && content
+    ? `[From Laika's main conversation, on the user's behalf]\n${content}`
+    : content;
 };
 
 /** Longest tool result kept on a ThreadStepEvent; the thread saw it whole. */
@@ -136,6 +176,7 @@ const progressOf = (data: ThreadStepData): string | undefined => {
 export const applyThreadEvent = (
   threads: Map<string, ThreadView>,
   event: ServerEvent,
+  names?: ReadonlyMap<string, string>,
 ): void => {
   if (!THREAD_EVENT_TYPES.has(event.type)) return;
   if (event.type === ThreadStartedEvent.type) {
@@ -143,6 +184,15 @@ export const applyThreadEvent = (
     threads.set(event.id, {
       id: event.id,
       parentId: d.parentId,
+      name:
+        names?.get(event.id) ??
+        (d.name && isThreadName(d.name)
+          ? d.name
+          : uniqueThreadName(
+              slugifyThreadName(d.title ?? ""),
+              new Set([...threads.values()].map((t) => t.name)),
+            )),
+      description: d.description?.trim() || d.title,
       title: d.title,
       goal: d.goal,
       tools: d.tools,
@@ -151,13 +201,20 @@ export const applyThreadEvent = (
       run: 0,
       steps: 0,
       queued: [],
+      mainRuns: d.parentId === "main" ? [0] : [],
       startedAt: event.timestamp,
+      lastActivityAt: event.timestamp,
     });
     return;
   }
   const threadId = (event.data as { threadId?: string }).threadId;
-  const current = threadId ? threads.get(threadId) : undefined;
-  if (!current) return;
+  const found = threadId ? threads.get(threadId) : undefined;
+  if (!found) return;
+  const current: ThreadView = {
+    ...found,
+    lastActivityAt: Math.max(found.lastActivityAt, event.timestamp),
+  };
+  threads.set(current.id, current);
   const end = (patch: Partial<ThreadView>): void => {
     // An ended run stays ended: a late cancel can't revive or relabel it.
     // Only a ThreadResumedEvent starts the thread again.
@@ -174,8 +231,17 @@ export const applyThreadEvent = (
       if (!content) return;
       threads.set(current.id, {
         ...current,
-        queued: [...current.queued, { id: event.id, content }],
+        queued: [
+          ...current.queued,
+          { id: event.id, content, from: isFromMain(event) ? "main" : "user" },
+        ],
       });
+      return;
+    }
+    case ThreadDescribedEvent.type: {
+      const description = (event.data as Partial<ThreadDescribedData>).description;
+      if (typeof description !== "string" || !description.trim()) return;
+      threads.set(current.id, { ...current, description: description.trim() });
       return;
     }
     case ThreadResumedEvent.type: {
@@ -189,6 +255,7 @@ export const applyThreadEvent = (
         state: "running",
         run: d.run,
         queued: current.queued.filter((m) => !taken.has(m.id)),
+        mainRuns: d.reportsToMain ? [...current.mainRuns, d.run] : current.mainRuns,
       });
       return;
     }
@@ -218,24 +285,53 @@ export const applyThreadEvent = (
   }
 };
 
+/**
+ * Every thread's name, from its ThreadStartedEvents in log order: the one it
+ * was given, or for a thread from before names, its title made into one
+ * (`assignThreadNames`, the rule the clients use too).
+ */
+export const threadNames = (
+  events: Iterable<ServerEvent>,
+): ReadonlyMap<string, string> => {
+  const starts: Array<{ id: string; name?: string; title?: string }> = [];
+  for (const e of events) {
+    if (e.type !== ThreadStartedEvent.type) continue;
+    const d = e.data as ThreadStartedData;
+    starts.push({
+      id: e.id,
+      ...(d.name && isThreadName(d.name) ? { name: d.name } : {}),
+      title: d.title,
+    });
+  }
+  return assignThreadNames(starts);
+};
+
+/**
+ * Fold events into the thread table. `names` defaults to
+ * {@link threadNames} over the same events.
+ */
 export const foldThreads = (
   events: Iterable<ServerEvent>,
+  names?: ReadonlyMap<string, string>,
 ): Map<string, ThreadView> => {
+  const list = [...events];
+  const assigned = names ?? threadNames(list);
   const threads = new Map<string, ThreadView>();
-  for (const event of events) applyThreadEvent(threads, event);
+  for (const event of list) applyThreadEvent(threads, event, assigned);
   return threads;
 };
 
 /**
  * Does this terminal event go back to the main conversation as a new turn
- * (§7)? Only the first run of a thread the main thread spawned: a later run
- * answers a message the user sent to the thread itself, and its answer stays
- * in the thread. `run` is the terminal event's (absent = 0).
+ * (§7)? The first run of a thread the main thread spawned, and any run the
+ * main thread started (`ThreadResumedData.reportsToMain`). A run that answers
+ * only messages the user wrote in the thread's sheet keeps its answer there.
+ * `run` is the terminal event's (absent = 0).
  */
 export const reportsToMain = (
   view: ThreadView | null | undefined,
   run: number | undefined,
-): view is ThreadView => !!view && view.parentId === "main" && (run ?? 0) === 0;
+): view is ThreadView => !!view && view.mainRuns.includes(run ?? 0);
 
 /** One turn of a thread's conversation, as its model sees it. */
 export type ThreadTurn = { readonly role: "user" | "assistant"; readonly content: string };
@@ -332,6 +428,14 @@ export const threadConversation = (
 export interface SpawnOptions {
   readonly goal: string;
   readonly title: string;
+  /**
+   * The thread's `#name`. Free text is made into one (`Trip Plan` →
+   * `trip-plan`); a name another thread has is refused. Omitted: the title
+   * made into a name, with `-2`, `-3`… when that one is taken.
+   */
+  readonly name?: string;
+  /** One line on what the thread is about; default the title. */
+  readonly description?: string;
   readonly context?: string;
   /** Tool names; default every tool the parent has. */
   readonly tools?: ReadonlyArray<string>;
@@ -364,6 +468,27 @@ const FOLLOW_UP_PREAMBLE = `
   complete results; call them, never write a bracketed call yourself. Be
   complete and specific, no preamble.
 `;
+
+const MAIN_FOLLOW_UP_PREAMBLE = `
+  You are a worker thread of Laika, a personal assistant. The conversation
+  above is your earlier work in this thread, with your tool calls and their
+  results (results may be cut short) written in brackets. Now Laika's main
+  conversation hands you more: the last message. Your answer goes back to the
+  main conversation, which decides what to tell the user.
+
+  Do what the last message asks, building on what you already did. Use your
+  tools again when you need fresh or complete results; call them, never write
+  a bracketed call yourself. Then answer with what you found: complete and
+  specific, no preamble.
+`;
+
+/** Options for writing to a thread (`ThreadsApi.send`). */
+export interface SendOptions {
+  /** `main`: the main conversation hands it over, and the run reports back. */
+  readonly from?: "user" | "main";
+  /** The chat message that sent it. */
+  readonly messageId?: string;
+}
 
 /** How many skills the thread sees up front; find_skills has the rest. */
 const SKILL_INDEX_SIZE = 5;
@@ -401,14 +526,26 @@ const makeThreads: Effect.Effect<
   // Threads are a reaction (they run agents), so they follow LOCAL events
   // only, and the boot fold reads only the threads this server started: a
   // thread another server runs is not ours to resume or mark interrupted.
-  const history = (yield* Effect.orDie(log.all())).filter(
-    (e) => e.origin === undefined || e.origin === events.node,
-  );
+  const isOwn = (e: ServerEvent): boolean =>
+    e.origin === undefined || e.origin === events.node;
+  const everything = yield* Effect.orDie(log.all());
+  const history = everything.filter(isOwn);
+  // Names are folded over every server's threads, in log order, as the
+  // clients do: a legacy thread gets the same name everywhere, and a new name
+  // is checked against threads this server doesn't run too.
+  const names = threadNames(everything);
+  const foreignNames = new Set<string>();
+  for (const e of everything) {
+    if (e.type === ThreadStartedEvent.type && !isOwn(e)) {
+      const name = names.get(e.id);
+      if (name) foreignNames.add(name);
+    }
+  }
   // Every thread event applied so far. `spawn` and `cancel` apply their own
   // event at once, so a caller can `wait` right after; the bus delivers the
   // same event later and it is skipped here.
   const seen = new Set(history.map((e) => e.id));
-  const threads = foldThreads(history);
+  const threads = foldThreads(history, names);
   // The fiber of each thread's current run, tagged with the run, so the end
   // of run N can't drop the fiber of run N+1 that its own end started.
   const fibers = new Map<string, { run: number; fiber: Fiber.Fiber<void> }>();
@@ -454,7 +591,7 @@ const makeThreads: Effect.Effect<
         if (!THREAD_EVENT_TYPES.has(e.type)) continue;
         if ((e.data as { threadId?: string } | null)?.threadId !== threadId) continue;
         if (e.type === ThreadMessageSentEvent.type) {
-          messages.set(e.id, messageContent(e.data));
+          messages.set(e.id, messageTurnText(e));
         } else {
           own.push(e);
         }
@@ -464,7 +601,7 @@ const makeThreads: Effect.Effect<
         for (const id of (e.data as ThreadResumedData).messageIds) {
           if (messages.has(id)) continue;
           const found = yield* log.getById(id).pipe(Effect.orDie);
-          if (found) messages.set(id, messageContent(found.data));
+          if (found) messages.set(id, messageTurnText(found));
         }
       }
       return threadConversation(own, messages);
@@ -508,7 +645,12 @@ const makeThreads: Effect.Effect<
       const tools = freshTools().filter((t) => wanted.has(t.name));
       const ranked = yield* registry.rankDocs(`${d.title}: ${d.goal}`);
       const system = [
-        (resumed ? FOLLOW_UP_PREAMBLE : THREAD_PREAMBLE).trim(),
+        (resumed
+          ? resumed.data.reportsToMain
+            ? MAIN_FOLLOW_UP_PREAMBLE
+            : FOLLOW_UP_PREAMBLE
+          : THREAD_PREAMBLE
+        ).trim(),
         tools.length > 0
           ? skillSystemPrompt({ index: ranked.slice(0, SKILL_INDEX_SIZE) })
           : "",
@@ -600,10 +742,16 @@ const makeThreads: Effect.Effect<
           return;
         }
         const messageIds = view.queued.map((m) => m.id);
+        const toMain = view.queued.some((m) => m.from === "main");
         const resumed = yield* events
           .emit({
             type: ThreadResumedEvent.type,
-            data: { threadId: view.id, run: view.run + 1, messageIds },
+            data: {
+              threadId: view.id,
+              run: view.run + 1,
+              messageIds,
+              ...(toMain ? { reportsToMain: true } : {}),
+            } satisfies ThreadResumedData,
             causationId: messageIds[messageIds.length - 1]!,
           })
           .pipe(
@@ -640,6 +788,7 @@ const makeThreads: Effect.Effect<
       }
       const threadId = (event.data as { threadId?: string }).threadId;
       if (!threadId) return;
+      if (event.type === ThreadDescribedEvent.type) return;
       if (event.type === ThreadMessageSentEvent.type) {
         const view = threads.get(threadId);
         if (!view) {
@@ -692,6 +841,28 @@ const makeThreads: Effect.Effect<
   yield* Effect.forkScoped(
     Stream.runForEach(Stream.fromSubscription(subscription), onEvent),
   );
+  // A peer's new thread takes its name here too.
+  const everyEvent = yield* events.subscribeAllQueue;
+  yield* Effect.forkScoped(
+    Stream.runForEach(Stream.fromSubscription(everyEvent), (e) =>
+      Effect.sync(() => {
+        if (e.type !== ThreadStartedEvent.type || isOwn(e)) return;
+        const d = e.data as ThreadStartedData;
+        if (d.name && isThreadName(d.name)) foreignNames.add(d.name);
+      }),
+    ),
+  );
+
+  /** Every name a thread has, on this server or a peer. */
+  const takenNames = (): Set<string> =>
+    new Set([...foreignNames, ...[...threads.values()].map((t) => t.name)]);
+
+  /** The thread called `name` (`#Trip-Plan` works), if this server has it. */
+  const byName = (name: string): ThreadView | null => {
+    const wanted = normalizeThreadName(name);
+    for (const t of threads.values()) if (t.name === wanted) return t;
+    return null;
+  };
 
   // ── Boot: whatever the log shows running was cut off by the restart. ─────
   // Applied at once (not left to the bus), so the drain below sees them ended.
@@ -729,6 +900,26 @@ const makeThreads: Effect.Effect<
       if (!goal) {
         return yield* Effect.fail(new ThreadError({ message: "A thread needs a goal." }));
       }
+      const title = opts.title.trim() || goal.slice(0, 40);
+      const taken = takenNames();
+      let name: string;
+      if (opts.name?.trim()) {
+        const typed = normalizeThreadName(opts.name);
+        name = isThreadName(typed) ? typed : slugifyThreadName(opts.name);
+        if (taken.has(name)) {
+          const holder = byName(name);
+          return yield* Effect.fail(
+            new ThreadError({
+              code: "name_taken",
+              message: holder
+                ? `A thread is already called #${name} ("${holder.title}", ${holder.state}).`
+                : `A thread is already called #${name}.`,
+            }),
+          );
+        }
+      } else {
+        name = uniqueThreadName(slugifyThreadName(title), taken);
+      }
       const tools = [...(opts.tools ?? toolNames)];
       const unknown = tools.filter((t) => !toolNames.includes(t));
       if (unknown.length > 0) {
@@ -750,7 +941,9 @@ const makeThreads: Effect.Effect<
           type: ThreadStartedEvent.type,
           data: {
             parentId: opts.parentId ?? "main",
-            title: opts.title.trim() || goal.slice(0, 40),
+            title,
+            name,
+            description: opts.description?.trim() || title,
             goal,
             ...(opts.context?.trim() ? { context: opts.context.trim() } : {}),
             tools,
@@ -790,12 +983,14 @@ const makeThreads: Effect.Effect<
     });
 
   /**
-   * Write to a thread as the user, as a client's ThreadMessageSentEvent
-   * does. Refused for an unknown thread or a blank message.
+   * Write to a thread: as the user, as a client's ThreadMessageSentEvent
+   * does, or (`from: "main"`) as the main conversation, whose run then
+   * reports back to it. Refused for an unknown thread or a blank message.
    */
   const send = (
     threadId: string,
     content: string,
+    opts: SendOptions = {},
   ): Effect.Effect<{ messageId: string }, ThreadError> =>
     Effect.gen(function* () {
       if (!threads.has(threadId)) {
@@ -805,7 +1000,15 @@ const makeThreads: Effect.Effect<
         return yield* Effect.fail(new ThreadError({ message: "The message is empty." }));
       }
       const event = yield* events
-        .emit({ type: ThreadMessageSentEvent.type, data: { threadId, content } })
+        .emit({
+          type: ThreadMessageSentEvent.type,
+          data: {
+            threadId,
+            content,
+            ...(opts.from === "main" ? { from: "main" as const } : {}),
+            ...(opts.messageId ? { messageId: opts.messageId } : {}),
+          } satisfies ThreadMessageSentData,
+        })
         .pipe(
           Effect.mapError(
             (cause) => new ThreadError({ message: "Could not log the message", cause }),
@@ -813,6 +1016,30 @@ const makeThreads: Effect.Effect<
         );
       yield* onEvent(event);
       return { messageId: event.id };
+    });
+
+  /** Give a thread a new one-line description (ThreadDescribedEvent). */
+  const describe = (
+    threadId: string,
+    description: string,
+  ): Effect.Effect<void, ThreadError> =>
+    Effect.gen(function* () {
+      if (!threads.has(threadId)) {
+        return yield* Effect.fail(new ThreadError({ message: `No thread ${threadId}` }));
+      }
+      const text = description.trim();
+      if (!text) return;
+      const event = yield* events
+        .emit({
+          type: ThreadDescribedEvent.type,
+          data: { threadId, description: text } satisfies ThreadDescribedData,
+        })
+        .pipe(
+          Effect.mapError(
+            (cause) => new ThreadError({ message: "Could not log the description", cause }),
+          ),
+        );
+      yield* onEvent(event);
     });
 
   /** Resolves with the thread's final view once its current run has ended. */
@@ -835,8 +1062,10 @@ const makeThreads: Effect.Effect<
     spawn,
     cancel,
     send,
+    describe,
     wait,
     get: (threadId: string): ThreadView | null => threads.get(threadId) ?? null,
+    byName,
     list: (): ReadonlyArray<ThreadView> => [...threads.values()],
     /** The tool names a thread may be given. */
     toolNames,

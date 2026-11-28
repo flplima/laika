@@ -254,6 +254,14 @@ export interface ThreadsCapability {
   /** Start a thread; resolves once it is logged, not when it ends. */
   spawn(opts: {
     title: string;
+    /**
+     * The thread's `#name` (`a-z0-9` and dashes; free text is made into
+     * one). Refused when another thread has it. Default: from the title,
+     * with `-2`, `-3`… when taken.
+     */
+    name?: string;
+    /** One line on what it is about; default the title. */
+    description?: string;
     /** Self-contained: the thread sees nothing else. */
     goal: string;
     context?: string;

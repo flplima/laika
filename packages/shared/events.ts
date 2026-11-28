@@ -337,7 +337,13 @@ export class PushSubscriptionChangedEvent extends BaseEvent<PushSubscriptionChan
 // after it ended. Each message starts one more RUN of the same thread:
 // ThreadResumedEvent → more steps (index continues) → a terminal event again.
 // Run 0 is the first one, the one ThreadStartedEvent began; run N is the
-// N-th ThreadResumedEvent. Only run 0 reports back to the main conversation.
+// N-th ThreadResumedEvent. Run 0 of a thread the conversation spawned reports
+// back to the main conversation, and so does a later run the main
+// conversation started (ThreadResumedData.reportsToMain).
+//
+// Every thread has a NAME (`trip-plan`, rules in `./thread-names.ts`), unique
+// over every thread ever, and is referred to as `#name`: Laika re-uses a
+// thread by name, and a `#name` in a chat message sends it to that thread.
 // ---------------------------------------------------------------------------
 
 /** Which LanguageModel a thread runs on; aliases, never raw model ids. */
@@ -348,6 +354,19 @@ export interface ThreadStartedData {
   parentId: string;
   /** 3–6 words for the UI. */
   title: string;
+  /**
+   * The thread's `#name` (see `./thread-names.ts`): unique over every thread,
+   * ended ones included. Always set on new threads; absent only in logs from
+   * before names, where `assignThreadNames` over the starts in log order gives
+   * it.
+   */
+  name?: string;
+  /**
+   * One line on what the thread is about, for choosing it again later.
+   * Always set on new threads; absent in older logs, where it is the title.
+   * A ThreadDescribedEvent replaces it.
+   */
+  description?: string;
   /** Self-contained: the thread cannot see the conversation. */
   goal: string;
   /** Facts from the conversation the thread needs. */
@@ -438,6 +457,16 @@ export interface ThreadMessageSentData {
   content: string;
   /** Which client posted it (see MessageCreatedData.clientId). */
   clientId?: string;
+  /**
+   * Who handed it to the thread. `"user"` (or absent): typed into the
+   * thread's sheet. `"main"`: the main conversation sent it (Laika re-using
+   * the thread, or a `#name` in a chat message); the run that takes it
+   * reports back to the main conversation. Only the server may say `"main"`:
+   * on a client-posted event it counts as `"user"`.
+   */
+  from?: "user" | "main";
+  /** The chat message that sent it here (a `#name` in it, or a hand-off). */
+  messageId?: string;
 }
 
 /**
@@ -460,6 +489,13 @@ export interface ThreadResumedData {
    * several that queued up while the previous run was going.
    */
   messageIds: string[];
+  /**
+   * True when the main conversation started this run (one of the messages is
+   * `from: "main"`): its terminal event then gets a main-thread turn, as a
+   * first run's does. Absent/false: a run answering sheet messages only, whose
+   * answer stays in the thread.
+   */
+  reportsToMain?: boolean;
 }
 
 /**
@@ -469,6 +505,20 @@ export interface ThreadResumedData {
  */
 export class ThreadResumedEvent extends BaseEvent<ThreadResumedData> {
   static readonly type = "ThreadResumedEvent";
+}
+
+export interface ThreadDescribedData {
+  threadId: string;
+  /** The new one-line description; replaces the started one. */
+  description: string;
+}
+
+/**
+ * Laika re-used a thread for a broader task and said so in a new
+ * description. Server-emitted, just before the message it hands over.
+ */
+export class ThreadDescribedEvent extends BaseEvent<ThreadDescribedData> {
+  static readonly type = "ThreadDescribedEvent";
 }
 
 export const THREAD_EVENT_TYPES: ReadonlySet<string> = new Set([
@@ -481,6 +531,7 @@ export const THREAD_EVENT_TYPES: ReadonlySet<string> = new Set([
   ThreadInterruptedEvent.type,
   ThreadMessageSentEvent.type,
   ThreadResumedEvent.type,
+  ThreadDescribedEvent.type,
 ]);
 
 // ---------------------------------------------------------------------------
@@ -513,6 +564,7 @@ export const CORE_EVENT_CLASSES: ReadonlyArray<EventClass<any>> = [
   ThreadInterruptedEvent,
   ThreadMessageSentEvent,
   ThreadResumedEvent,
+  ThreadDescribedEvent,
 ];
 
 for (const cls of CORE_EVENT_CLASSES) {

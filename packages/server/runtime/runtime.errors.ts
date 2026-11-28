@@ -113,4 +113,6 @@ export class ScheduleNotDeletable extends Data.TaggedError(
 export class ThreadError extends Data.TaggedError("ThreadError")<{
   readonly message: string;
   readonly cause?: unknown;
+  /** `name_taken`: a spawn asked for a name another thread has. */
+  readonly code?: "name_taken";
 }> {}
