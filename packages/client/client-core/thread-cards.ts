@@ -27,6 +27,8 @@ import {
   ThreadStartedEvent,
   ThreadStepEvent,
   type ThreadCompletedData,
+  ThreadDescribedEvent,
+  type ThreadDescribedData,
   type ThreadFailedData,
   type ThreadMessageSentData,
   type ThreadResumedData,
@@ -34,23 +36,6 @@ import {
   type ThreadStepData,
 } from "@laika/shared/events";
 import { assignThreadNames, isThreadName } from "@laika/shared/thread-names";
-
-// TODO(stack): the server change adds these to `@laika/shared/events`
-// (ThreadStartedData.name/description, ThreadMessageSentData.from and
-// ThreadDescribedEvent); import them from there once both are in.
-/** `ThreadDescribedEvent.type`: Laika updated a thread's description. */
-export const THREAD_DESCRIBED_TYPE = "ThreadDescribedEvent";
-type NamedThreadStartedData = ThreadStartedData & {
-  readonly name?: string;
-  readonly description?: string;
-};
-type SenderThreadMessageData = ThreadMessageSentData & {
-  readonly from?: "user" | "main";
-};
-interface ThreadDescribedData {
-  readonly threadId: string;
-  readonly description: string;
-}
 
 export type ThreadCardState =
   | "running"
@@ -291,7 +276,7 @@ export const applyThreadEvent = (
 ): ReadonlyArray<ThreadCard> => {
   if (event.eventType === ThreadStartedEvent.type) {
     if (cards.some((c) => c.id === event.eventId)) return cards;
-    const d = event.data as NamedThreadStartedData | null;
+    const d = event.data as ThreadStartedData | null;
     const name = d?.name && isThreadName(d.name) ? d.name : undefined;
     const description = d?.description?.trim();
     return nameThreadCards([
@@ -320,7 +305,7 @@ export const applyThreadEvent = (
     cards.map((c) => (c.id === card.id ? { ...c, ...next } : c));
   const run = card.run ?? 0;
   switch (event.eventType) {
-    case THREAD_DESCRIBED_TYPE: {
+    case ThreadDescribedEvent.type: {
       const d = event.data as Partial<ThreadDescribedData>;
       const said = typeof d.description === "string" ? d.description.trim() : "";
       // An older one, sent again, doesn't undo a newer one.
@@ -392,7 +377,7 @@ export const applyThreadEvent = (
       });
     }
     case ThreadMessageSentEvent.type: {
-      const d = event.data as Partial<SenderThreadMessageData>;
+      const d = event.data as Partial<ThreadMessageSentData>;
       const fromMain = d.from === "main";
       const content = typeof d.content === "string" ? d.content : "";
       // The server ignores blank content, so the card does too.
