@@ -21,7 +21,6 @@ import {
   ThreadCancelRequestedEvent,
   ThreadMessageSentEvent,
 } from "@laika/shared/events";
-import { THREAD_DESCRIBED_TYPE } from "./thread-cards";
 import type { BaseEventJSON } from "@laika/shared/base-event.class";
 import { isUuidV7 } from "@laika/shared/uuid-v7";
 
@@ -440,10 +439,7 @@ export class ServerEventsConnection {
   }
 
   private translate(event: BaseEventJSON<any>): void {
-    if (
-      THREAD_EVENT_TYPES.has(event.type) ||
-      event.type === THREAD_DESCRIBED_TYPE
-    ) {
+    if (THREAD_EVENT_TYPES.has(event.type)) {
       this.dispatch(
         new ThreadEventReceivedEvent(
           {
