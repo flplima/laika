@@ -15,7 +15,16 @@ export interface ThreadsApi {
   ) => Effect.Effect<{ threadId: string }, ThreadError>;
   /** Ask a running thread to stop. Resolves false for one that already ended. */
   readonly cancel: (threadId: string) => Effect.Effect<boolean, ThreadError>;
-  /** Resolves with the thread's final view once it has ended. */
+  /**
+   * Write to a thread as the user. An ended thread runs again on it; a
+   * running one answers it once the current run ends. Refused for an
+   * unknown thread or a blank message.
+   */
+  readonly send: (
+    threadId: string,
+    content: string,
+  ) => Effect.Effect<{ messageId: string }, ThreadError>;
+  /** Resolves with the thread's final view once its current run has ended. */
   readonly wait: (threadId: string) => Effect.Effect<ThreadView, ThreadError>;
   readonly get: (threadId: string) => ThreadView | null;
   readonly list: () => ReadonlyArray<ThreadView>;

@@ -8,6 +8,7 @@ import {
   MessageCreatedEvent,
   SkillFailedEvent,
   ThreadCancelRequestedEvent,
+  ThreadMessageSentEvent,
 } from "@laika/shared/events";
 
 const MessageRoleSchema = Schema.Literals(["user", "assistant", "system"]);
@@ -87,6 +88,12 @@ export const ThreadCancelRequestedDataSchema = Schema.Struct({
   threadId: Schema.String,
 });
 
+export const ThreadMessageSentDataSchema = Schema.Struct({
+  threadId: Schema.String,
+  content: Schema.String,
+  clientId: Schema.optional(Schema.String),
+});
+
 /**
  * Maps core event type → data schema. Consumed by {@link EventSchemaRegistry}
  * at construction; skill-defined schemas are added at load time via
@@ -101,6 +108,7 @@ export const CORE_DATA_SCHEMAS = new Map<string, Schema.Top>([
   [CronFiredEvent.type, CronFiredDataSchema],
   [AppStateResetRequestedEvent.type, AppStateResetRequestedDataSchema],
   [ThreadCancelRequestedEvent.type, ThreadCancelRequestedDataSchema],
+  [ThreadMessageSentEvent.type, ThreadMessageSentDataSchema],
 ]);
 
 export const BaseEventJSONSchema = Schema.Struct({

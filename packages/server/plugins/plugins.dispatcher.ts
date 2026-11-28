@@ -15,7 +15,7 @@ import { MessagesRead } from "../projections/messages.read";
 import { ConversationGate } from "../gate/gate.service";
 import { Agent } from "../core/agent.service";
 import { fromPromiseTool } from "../core/agent.tool";
-import { Threads } from "../threads/threads.service";
+import { reportsToMain, Threads } from "../threads/threads.service";
 import { makeThreadTools, THREADS_PROMPT } from "../threads/threads.tools";
 import { Assets } from "../core/assets.service";
 import { Memory } from "../core/memory.service";
@@ -451,13 +451,15 @@ export const FallbackResponderLive = Layer.effectDiscard(
       }).pipe(Effect.ensuring(Thinking.use((t) => t.clear())));
 
     // ── A main-thread thread ended: run a turn with its result. ────────────
-    const mainThread = (threadId: string) => {
+    // Only a thread's first run reports here: a later run answers a message
+    // the user sent to the thread itself, and that answer stays in it.
+    const mainThread = (threadId: string, run: number | undefined) => {
       const view = threads.get(threadId);
-      return view && view.parentId === "main" ? view : null;
+      return reportsToMain(view, run) ? view : null;
     };
     yield* Effect.forkScoped(
       subscribeWithCausation(ThreadCompletedEvent, (event) => {
-        const view = mainThread(event.data.threadId);
+        const view = mainThread(event.data.threadId, event.data.run);
         if (!view) return Effect.void;
         const how =
           event.data.stopReason === "completed"
@@ -470,7 +472,7 @@ export const FallbackResponderLive = Layer.effectDiscard(
     );
     yield* Effect.forkScoped(
       subscribeWithCausation(ThreadFailedEvent, (event) => {
-        const view = mainThread(event.data.threadId);
+        const view = mainThread(event.data.threadId, event.data.run);
         if (!view) return Effect.void;
         return handle(
           `thread "${view.title}" failed: ${event.data.error}`,
@@ -480,7 +482,7 @@ export const FallbackResponderLive = Layer.effectDiscard(
 
     // Threads cut off by a restart: say so once, without a model call.
     const interrupted = threads.interruptedAtBoot.filter(
-      (t) => t.parentId === "main",
+      (t) => t.parentId === "main" && t.run === 0,
     );
     if (interrupted.length > 0) {
       yield* events

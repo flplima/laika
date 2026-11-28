@@ -906,7 +906,12 @@ bigger budget (`THREAD_MAX_STEPS`, `THREAD_TIMEOUT_MS`). Its lifecycle is in
 the log (`ThreadStartedEvent` → `ThreadStepEvent`s → completed | failed |
 cancelled | interrupted); when it ends, the main thread runs again with the
 result and tells the user. A thread the log shows running at boot is marked
-interrupted and announced, never resumed. Spec and decisions:
+interrupted and announced, never resumed. The user can also write to a thread
+straight (`ThreadMessageSentEvent`, client-emittable), even after it ended:
+the message queues while a run is going, then a `ThreadResumedEvent` starts
+another run on the thread's whole conversation rebuilt from the log, and its
+answer stays in the thread (the main thread hears only the first run). Spec
+and decisions:
 [`docs/agent-threads.md`](./docs/agent-threads.md).
 
 ---

@@ -332,6 +332,12 @@ export class PushSubscriptionChangedEvent extends BaseEvent<PushSubscriptionChan
 // whole lifecycle is in the log: started → steps → one terminal event
 // (completed | failed | cancelled | interrupted). The id of its
 // ThreadStartedEvent IS the thread id.
+//
+// The user can write to a thread straight (ThreadMessageSentEvent), even
+// after it ended. Each message starts one more RUN of the same thread:
+// ThreadResumedEvent → more steps (index continues) → a terminal event again.
+// Run 0 is the first one, the one ThreadStartedEvent began; run N is the
+// N-th ThreadResumedEvent. Only run 0 reports back to the main conversation.
 // ---------------------------------------------------------------------------
 
 /** Which LanguageModel a thread runs on; aliases, never raw model ids. */
@@ -384,8 +390,11 @@ export type ThreadStopReason =
 
 export interface ThreadCompletedData {
   threadId: string;
+  /** Never truncated. */
   answer: string;
   stopReason: ThreadStopReason;
+  /** Which run ended: 0 for the first, N after the N-th resume. Absent = 0. */
+  run?: number;
 }
 
 export class ThreadCompletedEvent extends BaseEvent<ThreadCompletedData> {
@@ -395,6 +404,8 @@ export class ThreadCompletedEvent extends BaseEvent<ThreadCompletedData> {
 export interface ThreadFailedData {
   threadId: string;
   error: string;
+  /** Which run failed (see ThreadCompletedData.run). Absent = 0. */
+  run?: number;
 }
 
 /** The run itself broke (a provider error, a crash), not the task. */
@@ -421,6 +432,45 @@ export class ThreadInterruptedEvent extends BaseEvent<ThreadRefData> {
   static readonly type = "ThreadInterruptedEvent";
 }
 
+export interface ThreadMessageSentData {
+  threadId: string;
+  /** What the user wrote to the thread. Blank content is ignored. */
+  content: string;
+  /** Which client posted it (see MessageCreatedData.clientId). */
+  clientId?: string;
+}
+
+/**
+ * The user writes to a thread straight, not to the main conversation.
+ * Client-emittable. On an ended thread it starts a new run at once (or as
+ * soon as a slot frees, see THREADS_MAX); on a running one it waits until
+ * the current run ends. Either way a ThreadResumedEvent marks the run that
+ * takes it. Unknown thread ids are ignored.
+ */
+export class ThreadMessageSentEvent extends BaseEvent<ThreadMessageSentData> {
+  static readonly type = "ThreadMessageSentEvent";
+}
+
+export interface ThreadResumedData {
+  threadId: string;
+  /** This run's number: 1 for the first resume, 2 for the next… */
+  run: number;
+  /**
+   * The ThreadMessageSentEvent ids this run answers, oldest first: one, or
+   * several that queued up while the previous run was going.
+   */
+  messageIds: string[];
+}
+
+/**
+ * An ended thread runs again (state → running), to answer the messages in
+ * `messageIds`. Its model sees the thread's whole conversation rebuilt from
+ * the log. Server-emitted; `causationId` = the last of those messages.
+ */
+export class ThreadResumedEvent extends BaseEvent<ThreadResumedData> {
+  static readonly type = "ThreadResumedEvent";
+}
+
 export const THREAD_EVENT_TYPES: ReadonlySet<string> = new Set([
   ThreadStartedEvent.type,
   ThreadStepEvent.type,
@@ -429,6 +479,8 @@ export const THREAD_EVENT_TYPES: ReadonlySet<string> = new Set([
   ThreadCancelRequestedEvent.type,
   ThreadCancelledEvent.type,
   ThreadInterruptedEvent.type,
+  ThreadMessageSentEvent.type,
+  ThreadResumedEvent.type,
 ]);
 
 // ---------------------------------------------------------------------------
@@ -459,6 +511,8 @@ export const CORE_EVENT_CLASSES: ReadonlyArray<EventClass<any>> = [
   ThreadCancelRequestedEvent,
   ThreadCancelledEvent,
   ThreadInterruptedEvent,
+  ThreadMessageSentEvent,
+  ThreadResumedEvent,
 ];
 
 for (const cls of CORE_EVENT_CLASSES) {
@@ -478,6 +532,8 @@ export const CLIENT_EMITTABLE: Set<string> = new Set([
   MessageActionSelectedEvent.type,
   // The ✕ on a thread's card.
   ThreadCancelRequestedEvent.type,
+  // The user writing to a thread straight, from its card.
+  ThreadMessageSentEvent.type,
 ]);
 
 export const registerClientEmittable = (type: string): void => {

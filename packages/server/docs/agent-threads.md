@@ -11,6 +11,7 @@ Status: v1 core built, 2026-11-12.
 | result → main-thread turn (§7) | built | `FallbackResponderLive` |
 | `ctx.threads` for skills (§7) | built | `threads/threads.handle.ts` (late-bound: Threads depends on SkillRegistry), `plugins/plugins.context.ts` |
 | UI card (§10) | built | `client/client-core/thread-cards.ts` (fold), `chat.ui.ts` `threadCard`, web and iOS cards with ✕ |
+| follow-up messages to a thread (§5, §6, §9) | server built 2026-11-28; UI to come | `ThreadMessageSentEvent` / `ThreadResumedEvent`, `threads/threads.service.ts` (`threadConversation`, `drain`) |
 
 ## 1. The idea
 
@@ -27,6 +28,10 @@ Same shape as Claude Code subagents:
 - it gets a **subset of the main thread's tools**, never more;
 - the main thread sees only the thread's **final answer**, not its transcript,
   so its own context stays small.
+
+The user can also write to a thread straight, even after it ended (§5): the
+thread runs again on its own conversation, and its answer stays in the
+thread.
 
 ## 2. What exists today
 
@@ -119,44 +124,102 @@ don't care keep working.
   time against the parent's tools. A name the parent doesn't have is rejected
   at spawn.
 - **Budget**: `maxSteps`, `timeoutMs`, optional `maxTokens`. Defaults much
-  larger than `Agent.run`'s (say 40 steps, 15 min).
+  larger than `Agent.run`'s (say 40 steps, 15 min). Per run: a follow-up
+  run gets the whole budget again.
+- **Run**: one pass of the agent loop over a thread. Run 0 starts with the
+  thread; run N with its N-th `ThreadResumedEvent`. A thread is in one run at
+  a time.
 
 ## 5. Lifecycle
 
 ```
             spawn                      tool calls…
- (none) ───────────▶ running ─────────────────────────┐
-                       │  │                            │
-             cancel    │  │ answer / max_steps /       │
-         ┌─────────────┘  │ timeout / tool_error       │
-         ▼                ▼                            │
-     cancelled        completed | failed               │
-                                                       │
-   server restart while running ──▶ interrupted ◀──────┘
+ (none) ───────────▶ running ◀───────────────────────────┐
+                       │  │                               │
+             cancel    │  │ answer / max_steps /          │ resumed
+         ┌─────────────┘  │ timeout / tool_error          │ (a user message
+         ▼                ▼                               │  was queued)
+     cancelled        completed | failed  ────────────────┤
+                                                          │
+   server restart while running ──▶ interrupted ──────────┘
 ```
 
 `foldThreads` / `applyThreadEvent` (`threads/threads.service.ts`) fold these
 events into a table. Like the gate, it is a projection of the log, rebuilt at
-boot; no snapshot is stored. A plain fold, not a statechart: five states, one
-way through, and a terminal state is final.
+boot; no snapshot is stored. A plain fold, not a statechart: five states, and
+an ended run stays ended (a late cancel can't relabel it). The only way out of
+an end state is a `ThreadResumedEvent`, which starts the next run.
 
-On boot, any thread with a `ThreadStartedEvent` and no terminal event is
-`interrupted`: the server emits `ThreadInterruptedEvent` and the main thread
-tells the user. (Resuming is v2, see §11.)
+On boot, any thread with a run going (no terminal event since its start or
+its last resume) is `interrupted`: the server emits `ThreadInterruptedEvent`,
+and for a first run the main thread tells the user. An interrupted run is
+never picked up where it stopped (§11).
+
+### Follow-up messages
+
+The user can write to a thread straight (`ThreadMessageSentEvent`, from its
+card), whatever its state. Every message goes into the thread's **queue**,
+which is part of the fold (`ThreadView.queued`): the messages no
+`ThreadResumedEvent` has taken yet.
+
+- **Ended thread** (completed, failed, cancelled, interrupted): it runs again
+  at once. The server emits `ThreadResumedEvent { run, messageIds }`, taking
+  every queued message, and the thread is `running` again.
+- **Running thread**: the message waits. Nothing interrupts the run; when it
+  ends, the next run starts on everything that queued up meanwhile (one run
+  for several messages, joined into one user turn).
+- **Cap**: a resumed run counts against `THREADS_MAX` like any other. Past the
+  cap the follow-up **waits** (it is not refused): the thread keeps its queue
+  and resumes when a slot frees, oldest message first.
+- **✕ on a running thread** stops the current run only; messages already
+  queued are then answered by the next run. To drop them, cancel that run too.
+- **Restart**: the queue is in the log, so a message no run took is answered
+  after boot, even one sent to a run the restart cut off.
+- **Unknown thread id, blank content**: ignored and logged; the fold skips
+  them, so they never reach a queue. (`ingest` accepts the event: it does not
+  know threads.)
+
+A resumed run uses the thread's own model, toolset and a fresh budget. Its
+model context is the thread's **whole conversation, rebuilt from the log**
+(`threadConversation`): one user turn per run (goal and context for run 0,
+the messages taken for each resume) and one assistant turn per ended run
+(what the model said, each tool call with its stored result or error, then
+the answer or how the run ended), and last the new messages. Past tool calls
+are replayed as bracketed text, not as structured tool calls: every provider
+takes that, where a replayed call without its continuation token (Gemini's
+thought signature) is refused. Tool results are the truncated ones from
+`ThreadStepEvent`; the model is told to call the tool again for the full
+result.
 
 ## 6. Events (`@laika/shared/events`)
 
-All server-emitted; none client-emittable except cancel.
+All server-emitted except the two the client may post: cancel and a
+follow-up message.
 
 | event | data | notes |
 | --- | --- | --- |
 | `ThreadStartedEvent` | `parentId`, `goal`, `context?`, `tools: string[]`, `model`, `budget`, `title` | `causationId` = the message that triggered it. `title` is a 3–6 word label for the UI |
 | `ThreadStepEvent` | `threadId`, `index`, `assistantText?`, `toolCalls: {name, args, result?, error?}[]` | one per loop turn (today's `AgentStep`). Results truncated to N KB |
-| `ThreadCompletedEvent` | `threadId`, `answer`, `stopReason` | `stopReason`: `completed`, `max_steps`, `timeout`, `tool_error` |
-| `ThreadFailedEvent` | `threadId`, `error` | provider error, crash |
+| `ThreadCompletedEvent` | `threadId`, `answer`, `stopReason`, `run?` | `stopReason`: `completed`, `max_steps`, `timeout`, `tool_error`. `run`: which run ended (absent = 0, in older logs) |
+| `ThreadFailedEvent` | `threadId`, `error`, `run?` | provider error, crash |
 | `ThreadCancelRequestedEvent` | `threadId` | client-emittable (a ✕ in the UI) or from the main thread |
 | `ThreadCancelledEvent` | `threadId` | the fiber was interrupted |
 | `ThreadInterruptedEvent` | `threadId` | emitted at boot for orphans |
+| `ThreadMessageSentEvent` | `threadId`, `content`, `clientId?` | **client-emittable**: the user writing to the thread. Queued (§5) |
+| `ThreadResumedEvent` | `threadId`, `run`, `messageIds: string[]` | an ended thread runs again (`running`), answering those messages, oldest first. `run` = 1, 2, …; `causationId` = the last message |
+
+**Reading a thread's conversation from the events** (what a UI needs): the
+goal and context are on `ThreadStartedEvent`; each user follow-up is a
+`ThreadMessageSentEvent` (its run is the `ThreadResumedEvent` whose
+`messageIds` holds it; one still queued is in none); each step's assistant
+text and tool calls (name, args, result or error) are on `ThreadStepEvent`,
+`index` counting on across runs; each run's answer is on its
+`ThreadCompletedEvent` (`run`). Steps and the terminal event of a run come
+between its `ThreadResumedEvent` (or the start, for run 0) and the next one.
+Only tool **results** are truncated (2 000 chars, `MAX_STEP_RESULT_CHARS`):
+`assistantText`, `answer` and the message `content` are stored whole. A
+message's id is made by the client, so place it by `messageIds`, not by id
+order.
 
 Every event a thread's tools emit carries the `ThreadStartedEvent` as its
 causation root, so a chain reads: user message → thread started → steps →
@@ -196,6 +259,12 @@ answer: …
 The main model decides what to tell the user: relay it, summarize it, or
 follow up with another thread. The thread never posts to the chat itself.
 
+Only a thread's **first run** reports to the main thread
+(`reportsToMain`): a later run answers a message the user sent to the
+thread itself, so its answer stays in the thread, and the main conversation
+gets no turn for it. The same holds for the "I restarted" notice: it names
+only first runs.
+
 Skills get the same power without the main agent:
 
 ```ts
@@ -229,12 +298,23 @@ tools; a **`Toolbox` service** maps names to `AgentTool`s:
   fiber interrupted before it starts runs no finalizer of its own);
 - `spawn`, `cancel` and terminal events apply to the table at once, so
   `wait` right after `spawn` works; the bus copy is skipped;
-- caps concurrency (`THREADS_MAX`, 3); a spawn past it is refused;
-- wraps everything in `withCausation(threadStartedEvent.id)`.
+- caps concurrency (`THREADS_MAX`, 3); a spawn past it is refused, a
+  follow-up past it waits (§5);
+- wraps run 0 in `withCausation(threadStartedEvent.id)`, a resumed run in
+  `withCausation(threadResumedEvent.id)`;
+- on a `ThreadMessageSentEvent` for an ended thread, or on any run's end,
+  `drain` resumes the ended threads with queued messages while there is
+  room. One drain at a time (a semaphore), so a thread can't resume twice;
+- a resumed run reads the thread's events back from the log
+  (`log.streamFrom(threadId)`, plus `getById` for a message whose
+  client-made id sorts earlier), folds them with `threadConversation` and
+  passes them to `Agent.run` as `history`, with the new messages as `goal`
+  and `FOLLOW_UP_PREAMBLE` as the system prompt;
+- `ThreadsApi.send(threadId, content)` writes to a thread as the user, for
+  skills and tests; `wait` resolves when the current run ends.
 
 `Agent.run` takes a `languageModel` now (`LanguageModels.get(alias)`).
-Budget: `THREAD_MAX_STEPS` (40), `THREAD_TIMEOUT_MS` (15 min). v2 resume
-still needs the loop to expose its message history.
+Budget: `THREAD_MAX_STEPS` (40), `THREAD_TIMEOUT_MS` (15 min), per run.
 
 ## 10. UI
 
@@ -264,10 +344,13 @@ still needs the loop to expose its message history.
 ## 11. Not in v1
 
 - threads spawning threads (depth > 1);
-- resuming an interrupted thread from its `ThreadStepEvent`s;
+- picking an interrupted run up where it stopped (a follow-up message runs
+  the thread again on its logged conversation, but nothing resumes a run on
+  its own);
+- answering a follow-up in the middle of a run: it waits for the run to end
+  (§5);
 - a thread asking the user a question mid-run (would route through the gate:
   thread → `awaitingUser` → the answer goes to the thread, not the classifier);
-- sending a running thread a follow-up message ("also check prices");
 - per-thread cost accounting.
 
 ## 12. Decisions

@@ -28,6 +28,8 @@ const summary = (t: ThreadView) => ({
   title: t.title,
   state: t.state,
   steps: t.steps,
+  ...(t.run > 0 ? { run: t.run } : {}),
+  ...(t.queued.length > 0 ? { queuedMessages: t.queued.length } : {}),
   ...(t.lastProgress ? { lastProgress: t.lastProgress } : {}),
 });
 
