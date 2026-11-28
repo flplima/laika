@@ -13,6 +13,7 @@ Status: v1 core built, 2026-11-12.
 | UI card (§10) | built | `client/client-core/thread-cards.ts` (fold), `chat.ui.ts` `threadCard`, web and iOS cards with ✕ |
 | follow-up messages to a thread (§5, §6, §9) | built 2026-11-28 | `ThreadMessageSentEvent` / `ThreadResumedEvent`, `threads/threads.service.ts` (`threadConversation`, `drain`) |
 | thread sheet: conversation + composer (§10) | built 2026-11-28 | `chat.ui.ts` `viewThreadSheet`, `thread-cards.ts` (`threadSheetEntries`), web, iOS and macOS |
+| thread names, re-use, `#hashtags` (§4, §7) | built 2026-11-28 (server) | `@laika/shared/thread-names`, `threads/threads.tools.ts` (`list_threads`, `send_to_thread`), `threads/threads.hashtags.ts` |
 
 ## 1. The idea
 
@@ -33,6 +34,10 @@ Same shape as Claude Code subagents:
 The user can also write to a thread straight, even after it ended (§5): the
 thread runs again on its own conversation, and its answer stays in the
 thread.
+
+Every thread has a **name** (`#trip-plan`). Laika re-uses a thread whose
+description fits a new task instead of spawning another, and a `#name` in a
+chat message sends that message to the thread (§7).
 
 ## 2. What exists today
 
@@ -117,6 +122,17 @@ don't care keep working.
 
 - **Thread**: one agent run. Id = the id of its `ThreadStartedEvent`
   (UUIDv7, like every event).
+- **Name**: what the user and Laika call a thread, written `#name`:
+  `a-z0-9` with single dashes, at most 40 characters, unique over every
+  thread ever (ended ones and a peer server's included), so a `#name` always
+  means one thread. Case-insensitive (`#Trip-Plan` is `trip-plan`). The
+  rules are one module, `@laika/shared/thread-names`, shared by the server
+  and the clients. A thread from before names gets its title made into one
+  (`assignThreadNames` over the starts in log order, `-2`, `-3`… on a
+  clash); server and clients compute the same names.
+- **Description**: one line on what the thread is about, for choosing it
+  again. Set at spawn; Laika may widen it when re-using the thread
+  (`ThreadDescribedEvent`). A thread from before names: its title.
 - **Main thread**: the conversation itself. Id `"main"`. Not a row anywhere;
   it is the parent every first-level thread points to.
 - **Parent**: the thread that spawned it. v1: always `"main"` (depth 1, threads
@@ -130,6 +146,10 @@ don't care keep working.
 - **Run**: one pass of the agent loop over a thread. Run 0 starts with the
   thread; run N with its N-th `ThreadResumedEvent`. A thread is in one run at
   a time.
+- **Reports to main**: whether a run's end becomes a main-thread turn (§7).
+  Run 0 of a thread the main thread spawned does; so does a later run the
+  main conversation started (`ThreadResumedData.reportsToMain`). A run that
+  answers only sheet messages does not.
 
 ## 5. Lifecycle
 
@@ -159,7 +179,9 @@ never picked up where it stopped (§11).
 ### Follow-up messages
 
 The user can write to a thread straight (`ThreadMessageSentEvent`, from the
-sheet its card opens, §10), whatever its state. Every message goes into the thread's **queue**,
+sheet its card opens, §10), whatever its state. So can the main
+conversation (`from: "main"`: `send_to_thread`, or a `#name` in a chat
+message, §7); everything below holds for both. Every message goes into the thread's **queue**,
 which is part of the fold (`ThreadView.queued`): the messages no
 `ThreadResumedEvent` has taken yet.
 
@@ -176,6 +198,14 @@ which is part of the fold (`ThreadView.queued`): the messages no
   queued are then answered by the next run. To drop them, cancel that run too.
 - **Restart**: the queue is in the log, so a message no run took is answered
   after boot, even one sent to a run the restart cut off.
+- **Who sent it**: a run that takes at least one `from: "main"` message
+  reports to main (`reportsToMain: true` on its resume) and runs with a
+  preamble saying its answer goes to the main conversation; one that takes
+  only sheet messages answers in the thread. In the rebuilt conversation a
+  hand-off from main is a user turn like a sheet message, headed
+  `[From Laika's main conversation, on the user's behalf]`. Only the
+  server can write `from: "main"`: on a client-posted event it counts as the
+  user's.
 - **Unknown thread id, blank content**: ignored and logged; the fold skips
   them, so they never reach a queue. (`ingest` accepts the event: it does not
   know threads.)
@@ -199,15 +229,16 @@ follow-up message.
 
 | event | data | notes |
 | --- | --- | --- |
-| `ThreadStartedEvent` | `parentId`, `goal`, `context?`, `tools: string[]`, `model`, `budget`, `title` | `causationId` = the message that triggered it. `title` is a 3–6 word label for the UI |
+| `ThreadStartedEvent` | `parentId`, `goal`, `context?`, `tools: string[]`, `model`, `budget`, `title`, `name?`, `description?` | `causationId` = the message that triggered it. `title` is a 3–6 word label for the UI. `name`, `description`: always on new threads; absent in older logs (§4 gives them) |
 | `ThreadStepEvent` | `threadId`, `index`, `assistantText?`, `toolCalls: {name, args, result?, error?}[]` | one per loop turn (today's `AgentStep`). Results truncated to N KB |
 | `ThreadCompletedEvent` | `threadId`, `answer`, `stopReason`, `run?` | `stopReason`: `completed`, `max_steps`, `timeout`, `tool_error`. `run`: which run ended (absent = 0, in older logs) |
 | `ThreadFailedEvent` | `threadId`, `error`, `run?` | provider error, crash |
 | `ThreadCancelRequestedEvent` | `threadId` | client-emittable (a ✕ in the UI) or from the main thread |
 | `ThreadCancelledEvent` | `threadId` | the fiber was interrupted |
 | `ThreadInterruptedEvent` | `threadId` | emitted at boot for orphans |
-| `ThreadMessageSentEvent` | `threadId`, `content`, `clientId?` | **client-emittable**: the user writing to the thread. Queued (§5) |
-| `ThreadResumedEvent` | `threadId`, `run`, `messageIds: string[]` | an ended thread runs again (`running`), answering those messages, oldest first. `run` = 1, 2, …; `causationId` = the last message |
+| `ThreadMessageSentEvent` | `threadId`, `content`, `clientId?`, `from?: "user" \| "main"`, `messageId?` | **client-emittable**: the user writing to the thread (`from` absent = `"user"`). Server-emitted with `from: "main"` for a hand-off from the main conversation; `messageId` = the chat message that sent it. Queued (§5) |
+| `ThreadResumedEvent` | `threadId`, `run`, `messageIds: string[]`, `reportsToMain?` | an ended thread runs again (`running`), answering those messages, oldest first. `run` = 1, 2, …; `causationId` = the last message. `reportsToMain`: one of them is `from: "main"`, so this run's end gets a main-thread turn |
+| `ThreadDescribedEvent` | `threadId`, `description` | Laika gave a re-used thread a new one-line description; emitted just before the message it hands over |
 
 **Reading a thread's conversation from the events** (what a UI needs): the
 goal and context are on `ThreadStartedEvent`; each user follow-up is a
@@ -231,40 +262,91 @@ Progress text (`"reading 12 notes…"`) stays broadcast-only, like
 
 ## 7. The main thread's side
 
-The main agent gets three tools:
+The main agent gets five tools (`threads/threads.tools.ts`):
 
 ```ts
+list_threads({ query?: string })
+  → { threads: { name, description, title, state, steps, lastActivity }[],
+      totalThreads? }   // newest activity first, ≤ 50; ended ones too
+
 spawn_thread({
+  name: string,          // short, specific: "trip-plan"; free text is slugified
+  description: string,   // one line on what it is about
+  title: string,
   goal: string,          // self-contained: the thread can't see the chat
   context?: string,      // facts from the chat the thread needs
-  tools: string[],       // names, ⊆ the main thread's tools
-  model?: "fast" | "smart",  // LanguageModels aliases (§3), never raw model ids
-  title: string,
-}) → { threadId }
+  tools?: string[],      // names, ⊆ the main thread's tools; default all
+  model?: "default" | "fast" | "smart",  // LanguageModels aliases (§3)
+}) → { name, threadId, status: "started" }
 
-thread_status({ threadId }) → { state, steps, lastProgress }
-cancel_thread({ threadId }) → { ok }
+send_to_thread({ name: string, message: string, description?: string })
+  → { name, status: "sent" | "queued" }
+
+thread_status({ name? , threadId? }) → { name, state, steps, lastProgress, … }
+  // neither: every running thread
+cancel_thread({ name?, threadId? }) → { name, threadId, stopped }
 ```
 
-`spawn_thread` returns at once. The main thread then answers the user in the
-same turn ("on it, I'll look through your notes"), and the turn ends.
+- **Re-use or new.** `THREADS_PROMPT` tells the main agent to call
+  `list_threads` before spawning, re-use with `send_to_thread` a thread
+  whose description fits, even one that ended long ago (it keeps its whole
+  conversation), and spawn only for a new topic, with a short specific name
+  and a one-line description. Replies name threads as `#name`.
+- **`list_threads`' query** keeps threads matching any of its words (a word
+  of the name, description or title starting with it), most words matched
+  first, then newest activity.
+- **A taken name** fails `spawn_thread` with a tool error that names the
+  thread holding it and says `send_to_thread` re-uses it, or to pick
+  another name. An invalid one is slugified (`Trip Plan!` → `trip-plan`). A
+  skill's `ctx.threads.spawn` may leave `name` out: it gets the title
+  slugified, made unique.
+- **`send_to_thread`** works in any state: a `ThreadDescribedEvent` first
+  when `description` is given, then a `ThreadMessageSentEvent` with
+  `from: "main"` and `messageId` = the chat message this turn answers. The
+  run it starts (at once, after the current run, or when a slot frees, §5)
+  reports to main.
+
+`spawn_thread` and `send_to_thread` return at once. The main thread then
+answers the user in the same turn ("on it, I'll look through your notes"),
+and the turn ends.
 
 When the thread ends, a **thread-subscriber** (like `classifier-subscriber`)
 sees the terminal event and runs a main-thread turn with the result injected:
 
 ```
-system: thread "Compare NAS options" completed.
-answer: …
+system: thread #nas-compare ("Compare NAS options") completed. Its answer:
+…
 ```
 
 The main model decides what to tell the user: relay it, summarize it, or
 follow up with another thread. The thread never posts to the chat itself.
 
-Only a thread's **first run** reports to the main thread
-(`reportsToMain`): a later run answers a message the user sent to the
-thread itself, so its answer stays in the thread, and the main conversation
-gets no turn for it. The same holds for the "I restarted" notice: it names
-only first runs.
+A run **reports to the main thread** (`reportsToMain`) when the main
+conversation started it: a thread's first run, and a run that took a
+`from: "main"` message. A run that answers only messages the user wrote in
+the thread's sheet keeps its answer in the thread, and the main
+conversation gets no turn for it. The same holds for the "I restarted"
+notice: it names only runs that report to main.
+
+### Hashtags
+
+A `#name` in a chat message (`parseThreadHashtags`) is routed in
+`classifier-subscriber.ts`, after the pending-secret and pending-question
+gates and the command prefix, before the intent chip and the router
+(`threads/threads.hashtags.ts`):
+
+- **names of existing threads**: the message goes to each of them, once per
+  thread however often it is named: a `ThreadMessageSentEvent`
+  (`from: "main"`, `messageId` = the chat message, content = the message
+  text). No skill is classified, no `Intention*` event is emitted. Laika
+  answers with one assistant line, `→ #trip-plan, #nas`, chained off the
+  message. Each thread's answer comes back through the main thread like a
+  first run's, so "summarize #trip-plan" puts the summary in the chat.
+- **a `#name` no thread has**: routed as usual. If it reaches the main agent,
+  its transcript gets a system line saying the user wrote `#x` and no
+  thread has that name, so it can spawn one with it when the task fits.
+- a message naming both kinds goes to the existing threads; the unknown
+  names are dropped.
 
 Skills get the same power without the main agent:
 
@@ -311,8 +393,13 @@ tools; a **`Toolbox` service** maps names to `AgentTool`s:
   client-made id sorts earlier), folds them with `threadConversation` and
   passes them to `Agent.run` as `history`, with the new messages as `goal`
   and `FOLLOW_UP_PREAMBLE` as the system prompt;
-- `ThreadsApi.send(threadId, content)` writes to a thread as the user, for
-  skills and tests; `wait` resolves when the current run ends.
+- `ThreadsApi.send(threadId, content, { from?, messageId? })` writes to a
+  thread as the user or (`from: "main"`) as the main conversation;
+  `describe` logs a `ThreadDescribedEvent`; `byName("#trip-plan")` finds a
+  thread; `wait` resolves when the current run ends;
+- the fold is over this server's own threads, but names are folded over
+  every server's (`threadNames` over the whole log, plus a peer's new
+  starts as they replicate), so a new name is checked against all of them.
 
 `Agent.run` takes a `languageModel` now (`LanguageModels.get(alias)`).
 Budget: `THREAD_MAX_STEPS` (40), `THREAD_TIMEOUT_MS` (15 min), per run.
@@ -384,7 +471,12 @@ Budget: `THREAD_MAX_STEPS` (40), `THREAD_TIMEOUT_MS` (15 min), per run.
   (§5);
 - a thread asking the user a question mid-run (would route through the gate:
   thread → `awaitingUser` → the answer goes to the thread, not the classifier);
-- per-thread cost accounting.
+- per-thread cost accounting;
+- `#name` routing in a thread's own sheet (a sheet message is the thread's,
+  whatever it names), and threads talking to each other by name;
+- `list_threads` over a peer server's threads: each server lists, re-uses
+  and routes to the threads it runs (names are still unique over all of
+  them).
 
 ## 12. Decisions
 
@@ -402,3 +494,18 @@ Taken as recommended for v1 (2026-11-12); revisit any of them.
 5. **Where does the main thread live?** Today it is the fallback responder,
    which only runs when no skill matched. Should a matched skill's reply also
    be able to spawn (via `ctx.threads`), or only the fallback agent?
+6. **Names: who picks them?** The main agent, at spawn (`name` required,
+   a taken one refused, so it either re-uses or picks another). Not
+   auto-suffixed for the agent: a silent `trip-plan-2` would hide that a
+   fitting thread already exists. Skills get the suffix (`name` optional).
+7. **Re-use or new?** The main agent decides, from `list_threads`
+   (description, state, last activity). No embedding match on the server:
+   the model reads the descriptions; the list is capped at 50 and filtered
+   by words.
+8. **Does a re-used run report to main?** Yes, when the main conversation
+   sent the message (`from: "main"`, `reportsToMain` on the resume); a sheet
+   message still does not. A batch mixing both reports.
+9. **Hashtag routing.** Before the intent chip and the router, and without
+   an `Intention*` event: the gate and the clients need none, and the
+   `→ #name` line is the reply. Only the server writes `from: "main"`; a
+   client posting it is counted as the user.

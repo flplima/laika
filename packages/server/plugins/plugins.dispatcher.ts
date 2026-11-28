@@ -22,6 +22,7 @@ import { Memory } from "../core/memory.service";
 import { Thinking } from "../core/thinking.service";
 import { makeSkillDocTools, skillSystemPrompt } from "./plugin-docs";
 import { withOrigin } from "../runtime/runtime.causation";
+import { parseThreadHashtags } from "@laika/shared/thread-names";
 import { RemoteDispatch } from "./plugins.remote-dispatch";
 
 /**
@@ -384,9 +385,28 @@ export const FallbackResponderLive = Layer.effectDiscard(
                 .map((m) => `- ${m.content}`)
                 .join("\n")}\n`
             : "";
+        // A #name in the request that no thread has: the user may want a
+        // thread by that name (a #name of an existing thread never gets here,
+        // see classifier-subscriber.ts).
+        const unknownTags = lastUser
+          ? [
+              ...new Set(
+                parseThreadHashtags(lastUser.content)
+                  .map((t) => t.name)
+                  .filter((name) => !threads.byName(name)),
+              ),
+            ]
+          : [];
         const transcript = [
           ...history.map((m) => `${m.role}: ${m.content}`),
           ...(note ? [`system: ${note}`] : []),
+          ...(!note && unknownTags.length > 0
+            ? [
+                `system: the user wrote ${unknownTags.map((n) => `#${n}`).join(", ")}, ` +
+                  "and no thread has that name. If the request is a thread's kind " +
+                  "of task, spawn_thread with that name.",
+              ]
+            : []),
         ].join("\n");
 
         const generated = yield* Effect.gen(function* () {
@@ -405,7 +425,7 @@ export const FallbackResponderLive = Layer.effectDiscard(
             ...makeSkillDocTools(docs, {
               search: registry.searchDocs(runtime),
             }).map(fromPromiseTool),
-            ...makeThreadTools(threads),
+            ...makeThreadTools(threads, lastUser ? { messageId: lastUser.id } : {}),
           ];
           const r = yield* agent.run({
             goal: `
@@ -451,8 +471,9 @@ export const FallbackResponderLive = Layer.effectDiscard(
       }).pipe(Effect.ensuring(Thinking.use((t) => t.clear())));
 
     // ── A main-thread thread ended: run a turn with its result. ────────────
-    // Only a thread's first run reports here: a later run answers a message
-    // the user sent to the thread itself, and that answer stays in it.
+    // A thread's first run reports here, and so does any run the main
+    // conversation started (send_to_thread, a #name in a chat message). A
+    // run that answers the thread's own sheet keeps its answer there.
     const mainThread = (threadId: string, run: number | undefined) => {
       const view = threads.get(threadId);
       return reportsToMain(view, run) ? view : null;
@@ -466,7 +487,7 @@ export const FallbackResponderLive = Layer.effectDiscard(
             ? "completed"
             : `stopped early (${event.data.stopReason})`;
         return handle(
-          `thread "${view.title}" ${how}. Its answer:\n${event.data.answer}`,
+          `thread #${view.name} ("${view.title}") ${how}. Its answer:\n${event.data.answer}`,
         );
       }),
     );
@@ -475,14 +496,14 @@ export const FallbackResponderLive = Layer.effectDiscard(
         const view = mainThread(event.data.threadId, event.data.run);
         if (!view) return Effect.void;
         return handle(
-          `thread "${view.title}" failed: ${event.data.error}`,
+          `thread #${view.name} ("${view.title}") failed: ${event.data.error}`,
         );
       }),
     );
 
     // Threads cut off by a restart: say so once, without a model call.
-    const interrupted = threads.interruptedAtBoot.filter(
-      (t) => t.parentId === "main" && t.run === 0,
+    const interrupted = threads.interruptedAtBoot.filter((t) =>
+      reportsToMain(t, t.run),
     );
     if (interrupted.length > 0) {
       yield* events
@@ -491,7 +512,7 @@ export const FallbackResponderLive = Layer.effectDiscard(
           data: {
             content:
               `I restarted, so I stopped working on ${interrupted
-                .map((t) => `"${t.title}"`)
+                .map((t) => `#${t.name}`)
                 .join(", ")}. Ask me again if you still need it.`,
             role: "assistant",
             type: "text",

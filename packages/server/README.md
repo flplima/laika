@@ -84,7 +84,8 @@ packages/server/
 │   └── index.ts                    # re-exports for the `laika/plugins` import alias
 ├── threads/                        # agent threads: long tasks the main conversation hands off
 │   ├── threads.service.ts          # fold of the thread events + the runner (one fiber per thread)
-│   └── threads.tools.ts            # spawn_thread / thread_status / cancel_thread for the main thread
+│   ├── threads.tools.ts            # list_threads / spawn_thread / send_to_thread / thread_status / cancel_thread
+│   └── threads.hashtags.ts         # a chat message's #names go to those threads
 ├── projections/                    # event fold → in-memory snapshots
 │   ├── messages.projection.ts
 │   └── messages.read.ts
@@ -910,8 +911,18 @@ interrupted and announced, never resumed. The user can also write to a thread
 straight (`ThreadMessageSentEvent`, client-emittable), even after it ended:
 the message queues while a run is going, then a `ThreadResumedEvent` starts
 another run on the thread's whole conversation rebuilt from the log, and its
-answer stays in the thread (the main thread hears only the first run). Spec
-and decisions:
+answer stays in the thread.
+
+Every thread has a **name**, written `#trip-plan` (rules in
+`@laika/shared/thread-names`), unique over every thread ever, and a one-line
+description. Before spawning, the main agent calls `list_threads` and
+re-uses a thread whose description fits with `send_to_thread`, even one
+that ended long ago; it spawns only for a new topic. A `#name` of an
+existing thread in a chat message sends the message to that thread
+(`threads/threads.hashtags.ts`, called from the classifier before any skill
+routing) and Laika answers `→ #name`. A run the main conversation started
+(the first one, `send_to_thread`, a `#name`) reports back to it; a run that
+answers the thread's own sheet does not. Spec and decisions:
 [`docs/agent-threads.md`](./docs/agent-threads.md).
 
 ---
