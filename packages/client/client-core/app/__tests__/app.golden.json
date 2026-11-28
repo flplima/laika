@@ -896,7 +896,7 @@
     "frame replay {\"total\":0}",
     "frame live {\"at\":1782909999000}",
     "frame event {\"causationId\":null,\"data\":{\"budget\":{\"maxSteps\":40,\"timeoutMs\":900000},\"goal\":\"Compare NAS options\"",
-    "frame event {\"causationId\":null,\"data\":{\"budget\":{\"maxSteps\":40,\"timeoutMs\":900000},\"goal\":\"Read my Ágora notes\"",
+    "frame event {\"causationId\":null,\"data\":{\"budget\":{\"maxSteps\":40,\"timeoutMs\":900000},\"goal\":\"Read my travel notes",
     "frame event {\"causationId\":null,\"data\":{\"budget\":{\"maxSteps\":40,\"timeoutMs\":900000},\"goal\":\"Plan the robot BOM\",",
     "frame event {\"causationId\":null,\"data\":{\"index\":0,\"threadId\":\"#2\",\"toolCalls\":[{\"args\":{},\"name\":\"load_skill\"}]}",
     "frame event {\"causationId\":null,\"data\":{\"threadId\":\"#0\"},\"id\":\"#4\",\"source\":\"server\",\"timestamp\":1782900014000,\"",
@@ -911,24 +911,24 @@
     "frame live {\"at\":1782909999000}"
    ],
    "hashes": [
-    "69030973483ae5c3",
-    "0d58d6099bce3e68",
-    "0d58d6099bce3e68",
-    "210c66bd209d25e2",
-    "3976620c20af8c51",
-    "1a266ba79204abdf",
-    "7d346efc621a50c0",
-    "4c45bf3733bdc396",
-    "a2acf4e11e86aaf5",
-    "84022e775459c147",
-    "391d049d603f5db6",
-    "6ed60e41cb772a9b",
-    "6c72ffa091441648",
-    "77cc78e56fa4ed43",
-    "8b9f9ace2cb71975",
-    "8b02b7101d8ebad3",
-    "8b02b7101d8ebad3",
-    "8b71fe30bb9dcd7d"
+    "0e5ae54ce2069312",
+    "8eff51de54da12c8",
+    "8eff51de54da12c8",
+    "286b2758079e4581",
+    "49bc461bcf397f1e",
+    "c8583f6e1d239024",
+    "378885daa8159993",
+    "e1a5584cab841ee4",
+    "e2a9d8a5cbc9d871",
+    "aee195f1b9d8ee0e",
+    "8247acee1613c7df",
+    "e4289adf69027ad1",
+    "b82b5f9f19472872",
+    "d618537cdca6b9d6",
+    "bcdc001cc09c954a",
+    "e8d534592cdbdf7c",
+    "e8d534592cdbdf7c",
+    "ad3128c1d7e8938e"
    ],
    "final": {
     "activeSheet": null,
@@ -963,7 +963,7 @@
       "type": "text"
      },
      {
-      "content": "compare NAS options, read my Ágora notes, and plan the robot BOM",
+      "content": "compare NAS options, read my travel notes, and plan the robot BOM",
       "createdAt": "2026-07-01T10:00:01.000Z",
       "id": "#1",
       "role": "user",
@@ -1018,7 +1018,7 @@
      },
      {
       "conversation": {
-       "brief": "Read my Ágora notes",
+       "brief": "Read my travel notes",
        "entries": []
       },
       "id": "#3",
@@ -1028,7 +1028,7 @@
       "startedAt": 1782900011000,
       "state": "cancelling",
       "steps": 0,
-      "title": "Read my Ágora notes"
+      "title": "Read my travel notes"
      },
      {
       "conversation": {

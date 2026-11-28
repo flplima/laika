@@ -210,12 +210,12 @@ describe('full-app iOS Native scenarios', () => {
 
     await vi.waitFor(() => {
       expect(app.getScreenText()).toContain('✓ done · 0 steps');
-      expect(app.getScreenText()).toContain('🧵 Read my Ágora notes');
+      expect(app.getScreenText()).toContain('🧵 Read my travel notes');
       expect(app.getScreenText()).toContain('🧵 Plan the robot BOM');
     });
     // Only a running thread can be stopped; an ended card still opens.
     expect(app.tapByLabel('Stop Compare NAS options')).toBe(false);
-    expect(app.tapByLabel('Stop Read my Ágora notes')).toBe(true);
+    expect(app.tapByLabel('Stop Read my travel notes')).toBe(true);
     expect(app.tapByLabel('🧵 Compare NAS options')).toBe(true);
     await vi.waitFor(() => expect(threadSheetOf(app.getRoot())).not.toBeNull());
     expect(threadSheetOf(app.getRoot())!.onCancelHandlerId).toBeNull();
