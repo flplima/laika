@@ -114,6 +114,7 @@ const ThreadEntrySchema = Schema.Union([
     text: Schema.String,
     pending: Schema.Boolean,
     run: Schema.NullOr(Schema.Number),
+    from: Schema.optional(Schema.Literals(["main"])),
   }),
   Schema.Struct({
     kind: Schema.tag("resumed"),
@@ -143,8 +144,12 @@ export const ThreadCardSchema = Schema.Struct({
   steps: Schema.Number,
   progress: Schema.NullOr(Schema.String),
   startedAt: Schema.Number,
-  // Optional: cards saved before the sheet existed still decode (and an
-  // old `stepLines` is ignored).
+  // Optional: cards saved before names, descriptions or the sheet existed
+  // still decode (and an old `stepLines` is ignored).
+  name: Schema.optional(Schema.String),
+  derivedName: Schema.optional(Schema.Boolean),
+  description: Schema.optional(Schema.String),
+  describedAt: Schema.optional(Schema.Number),
   run: Schema.optional(Schema.Number),
   replies: Schema.optional(Schema.Number),
   conversation: Schema.optional(ThreadConversationSchema),

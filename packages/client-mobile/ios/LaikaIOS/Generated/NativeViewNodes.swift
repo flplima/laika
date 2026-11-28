@@ -39,6 +39,19 @@ public struct NativeAttachmentChip: Decodable, Equatable {
     public let onOpenHandlerId: Int?
 }
 
+public struct NativeThreadLink: Decodable, Equatable {
+    /// Without the `#`.
+    public let name: String
+    public let onOpenHandlerId: Int
+}
+
+public struct NativeThreadSuggestion: Decodable, Equatable {
+    /// Without the `#`.
+    public let name: String
+    public let title: String
+    public let onSelectHandlerId: Int
+}
+
 public struct NativeThreadToolCall: Decodable, Equatable {
     public let key: String
     /// `find_skills ✓`
@@ -57,10 +70,11 @@ public indirect enum NativeMarkdownInline: Decodable, Equatable {
     case delete([NativeMarkdownInline])
     case inlineCode(String)
     case link(url: String, children: [NativeMarkdownInline])
+    case thread(name: String, value: String)
     case lineBreak
 
     private enum CodingKeys: String, CodingKey {
-        case type, value, children, url
+        case type, value, children, url, name
     }
 
     public init(from decoder: Decoder) throws {
@@ -86,6 +100,10 @@ public indirect enum NativeMarkdownInline: Decodable, Equatable {
             let url = (try? c.decode(String.self, forKey: .url)) ?? ""
             let children = (try? c.decode([NativeMarkdownInline].self, forKey: .children)) ?? []
             self = .link(url: url, children: children)
+        case "thread":
+            let name = (try? c.decode(String.self, forKey: .name)) ?? ""
+            let value = (try? c.decode(String.self, forKey: .value)) ?? ""
+            self = .thread(name: name, value: value)
         default:
             self = .lineBreak
         }
@@ -158,6 +176,7 @@ public indirect enum IosNativeNode: Decodable, Equatable {
         fractionCompleted: Double
     )
     case emptyNotice(text: String)
+    /// - `threadLinks`: The threads the content mentions: a `thread` markdown node's name taps its handler.
     case bubble(
         id: String,
         role: String,
@@ -168,7 +187,8 @@ public indirect enum IosNativeNode: Decodable, Equatable {
         isSecret: Bool,
         groupedWithPrev: Bool,
         groupedWithNext: Bool,
-        attachments: [NativeAttachmentChip]
+        attachments: [NativeAttachmentChip],
+        threadLinks: [NativeThreadLink]
     )
     case modalSheet(
         title: String,
@@ -186,6 +206,7 @@ public indirect enum IosNativeNode: Decodable, Equatable {
     /// - `onOpenHandlerId`: Tapping the card opens its conversation (`ThreadSheet`).
     case threadCard(
         id: String,
+        name: String?,
         title: String,
         meta: String,
         isStopping: Bool,
@@ -201,7 +222,9 @@ public indirect enum IosNativeNode: Decodable, Equatable {
     /// - `onCollapseHandlerId`: Dragged down from full screen.
     case threadSheet(
         threadId: String,
+        name: String?,
         title: String,
+        description: String?,
         meta: String,
         isFull: Bool,
         items: [IosNativeNode],
@@ -234,6 +257,7 @@ public indirect enum IosNativeNode: Decodable, Equatable {
     )
     case intentRail(candidates: [NativeIntentChip], onCloseHandlerId: Int)
     /// - `highlightSpans`: Native `NSRange` highlight spans for `UITextView.attributedText`.
+    /// - `threadSuggestions`: Names offered while a `#…` is typed.
     case attributedComposer(
         draft: String,
         placeholder: String,
@@ -247,7 +271,8 @@ public indirect enum IosNativeNode: Decodable, Equatable {
         onToggleRailHandlerId: Int,
         onInputHandlerId: Int,
         onSubmitHandlerId: Int,
-        canSubmit: Bool
+        canSubmit: Bool,
+        threadSuggestions: [NativeThreadSuggestion]
     )
 
     private enum CodingKeys: String, CodingKey {
@@ -255,12 +280,13 @@ public indirect enum IosNativeNode: Decodable, Equatable {
         case serverLabel, replayNotice, emptyNotice, items, thinkingIndicator, loaded, total
         case remaining, label, fractionCompleted, text, id, role, content, displayText
         case markdownBlocks, isPending, isSecret, groupedWithPrev, groupedWithNext, attachments
-        case title, status, error, onCloseHandlerId, meta, isStopping, onCancelHandlerId
-        case onOpenHandlerId, threadId, isFull, runningIndicator, draft, placeholder, canSubmit
-        case onInputHandlerId, onSubmitHandlerId, onExpandHandlerId, onCollapseHandlerId, toolCalls
-        case messageId, prompt, options, onDismissHandlerId, candidates, highlightSpans
-        case predictedIntentSkill, predictedIntentLabel, predictedIntentScorePercent
-        case predictedIntentIsPicked, intentRail, showRailToggle, onToggleRailHandlerId
+        case threadLinks, title, status, error, onCloseHandlerId, name, meta, isStopping
+        case onCancelHandlerId, onOpenHandlerId, threadId, description, isFull, runningIndicator
+        case draft, placeholder, canSubmit, onInputHandlerId, onSubmitHandlerId, onExpandHandlerId
+        case onCollapseHandlerId, toolCalls, messageId, prompt, options, onDismissHandlerId
+        case candidates, highlightSpans, predictedIntentSkill, predictedIntentLabel
+        case predictedIntentScorePercent, predictedIntentIsPicked, intentRail, showRailToggle
+        case onToggleRailHandlerId, threadSuggestions
     }
 
     public init(from decoder: Decoder) throws {
@@ -322,6 +348,7 @@ public indirect enum IosNativeNode: Decodable, Equatable {
             let groupedWithPrev = (try? c.decode(Bool.self, forKey: .groupedWithPrev)) ?? false
             let groupedWithNext = (try? c.decode(Bool.self, forKey: .groupedWithNext)) ?? false
             let attachments = (try? c.decode([NativeAttachmentChip].self, forKey: .attachments)) ?? []
+            let threadLinks = (try? c.decode([NativeThreadLink].self, forKey: .threadLinks)) ?? []
             self = .bubble(
                 id: id,
                 role: role,
@@ -332,7 +359,8 @@ public indirect enum IosNativeNode: Decodable, Equatable {
                 isSecret: isSecret,
                 groupedWithPrev: groupedWithPrev,
                 groupedWithNext: groupedWithNext,
-                attachments: attachments
+                attachments: attachments,
+                threadLinks: threadLinks
             )
         case "ModalSheet":
             let title = try c.decode(String.self, forKey: .title)
@@ -356,6 +384,7 @@ public indirect enum IosNativeNode: Decodable, Equatable {
             self = .thinkingIndicator(text: text)
         case "ThreadCard":
             let id = try c.decode(String.self, forKey: .id)
+            let name = try? c.decodeIfPresent(String.self, forKey: .name)
             let title = try c.decode(String.self, forKey: .title)
             let meta = (try? c.decode(String.self, forKey: .meta)) ?? ""
             let isStopping = (try? c.decode(Bool.self, forKey: .isStopping)) ?? false
@@ -363,6 +392,7 @@ public indirect enum IosNativeNode: Decodable, Equatable {
             let onOpenHandlerId = try c.decode(Int.self, forKey: .onOpenHandlerId)
             self = .threadCard(
                 id: id,
+                name: name,
                 title: title,
                 meta: meta,
                 isStopping: isStopping,
@@ -371,7 +401,9 @@ public indirect enum IosNativeNode: Decodable, Equatable {
             )
         case "ThreadSheet":
             let threadId = try c.decode(String.self, forKey: .threadId)
+            let name = try? c.decodeIfPresent(String.self, forKey: .name)
             let title = try c.decode(String.self, forKey: .title)
+            let description = try? c.decodeIfPresent(String.self, forKey: .description)
             let meta = (try? c.decode(String.self, forKey: .meta)) ?? ""
             let isFull = (try? c.decode(Bool.self, forKey: .isFull)) ?? false
             let items = (try? c.decode([IosNativeNode].self, forKey: .items)) ?? []
@@ -387,7 +419,9 @@ public indirect enum IosNativeNode: Decodable, Equatable {
             let onCollapseHandlerId = try c.decode(Int.self, forKey: .onCollapseHandlerId)
             self = .threadSheet(
                 threadId: threadId,
+                name: name,
                 title: title,
+                description: description,
                 meta: meta,
                 isFull: isFull,
                 items: items,
@@ -446,6 +480,7 @@ public indirect enum IosNativeNode: Decodable, Equatable {
             let onInputHandlerId = try c.decode(Int.self, forKey: .onInputHandlerId)
             let onSubmitHandlerId = try c.decode(Int.self, forKey: .onSubmitHandlerId)
             let canSubmit = try c.decode(Bool.self, forKey: .canSubmit)
+            let threadSuggestions = (try? c.decode([NativeThreadSuggestion].self, forKey: .threadSuggestions)) ?? []
             self = .attributedComposer(
                 draft: draft,
                 placeholder: placeholder,
@@ -459,7 +494,8 @@ public indirect enum IosNativeNode: Decodable, Equatable {
                 onToggleRailHandlerId: onToggleRailHandlerId,
                 onInputHandlerId: onInputHandlerId,
                 onSubmitHandlerId: onSubmitHandlerId,
-                canSubmit: canSubmit
+                canSubmit: canSubmit,
+                threadSuggestions: threadSuggestions
             )
         default:
             throw DecodingError.dataCorruptedError(

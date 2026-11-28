@@ -14,7 +14,8 @@ client-core/
                             ServerDirectory (which server), clientLayer
   server-events.ts          the /api/events client: SSE stream and POSTs
   local-events.ts           app-internal events, never on the wire
-  order-messages.ts, message.ts, markdown.ts, classify.ts, thread-cards.ts
+  order-messages.ts, message.ts, markdown.ts, classify.ts
+  thread-cards.ts, thread-hashtags.ts
   scenarios.ts              a fake server as data, shared by the web and iOS tests
   journey/                  journey.machine.ts: a test model both clients walk
 view/
@@ -46,7 +47,7 @@ The app machine (`client-core/app/`) is the only state runtime the web and iOS a
 - Every Msg the view emits is an event (`MESSAGE_EVENT_TYPES` and `messageToAppEvent` in `app/app.events.ts`, the one mapping both clients use). User input also shows in the same frame: `startAppHost` applies it with XState's pure `transition` until the actor has applied it itself.
 - Every side effect is an effect in `app/app.effects.ts`. The timers are delayed sends in the spec (10 s connect timeout, 3 s reconnect, the 300 ms classify debounce), and foregrounding is a platform event (`APP_FOREGROUNDED`).
 - Only the latest answer lands: a classify result counts only for the draft on screen (so a late one never brings the chip back after a send), and an attachment only for the newest fetch of the open sheet.
-- Agent threads: `thread-cards.ts` folds the `Thread*Event`s into cards, each with its conversation for the sheet a card opens (`threadSheet` in the context: which thread, half or full height, its own draft, the tool calls opened). The sheet's composer posts a `ThreadMessageSentEvent` (`postThreadMessage`) under the id of the pending message it shows at once; the server's copy clears the pending mark. The fold drops a replayed event (by event id, step index and run number), clips tool args and results to 500 characters, keeps 60 entries per card and the conversation of the newest 20 cards only. See [`agent-threads.md` §10](../server/docs/agent-threads.md#10-ui).
+- Agent threads: `thread-cards.ts` folds the `Thread*Event`s into cards, each with its conversation for the sheet a card opens (`threadSheet` in the context: which thread, half or full height, its own draft, the tool calls opened). The sheet's composer posts a `ThreadMessageSentEvent` (`postThreadMessage`) under the id of the pending message it shows at once; the server's copy clears the pending mark. The fold drops a replayed event (by event id, step index and run number), clips tool args and results to 500 characters, keeps 60 entries per card and the conversation of the newest 20 cards only. Each card has a `#name` and a description; `thread-hashtags.ts` links the known names in chat bubbles (a `thread` markdown node, which the parser never makes itself) and completes one being typed in the composer. See [`agent-threads.md` §10](../server/docs/agent-threads.md#10-ui).
 
 The services in `client-core/services/` carry no UI: `LocalDatabase` (`load`, `loadOlder`, `save`, `loadThreads`, `saveThreads`, `reset`; thread cards are stored through `ThreadCardSchema`, only by an adapter that keeps a cursor across restarts, so iOS and macOS but not the web), `ServerEvents` (the SSE stream as domain events, the posts (messages, cancellations, a thread's ✕ and follow-ups), draft classification, attachment documents), and `clientLayer({ database, serverEvents })` that builds both.
 

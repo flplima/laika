@@ -104,6 +104,19 @@ export const NativeAttachmentChip = Schema.Struct({
 }).annotate({ identifier: "NativeAttachmentChip" });
 export type NativeAttachmentChip = typeof NativeAttachmentChip.Type;
 
+export const NativeThreadLink = Schema.Struct({
+  name: Schema.String.annotate({ description: "Without the `#`." }),
+  onOpenHandlerId: Schema.Int,
+}).annotate({ identifier: "NativeThreadLink" });
+export type NativeThreadLink = typeof NativeThreadLink.Type;
+
+export const NativeThreadSuggestion = Schema.Struct({
+  name: Schema.String.annotate({ description: "Without the `#`." }),
+  title: Schema.String,
+  onSelectHandlerId: Schema.Int,
+}).annotate({ identifier: "NativeThreadSuggestion" });
+export type NativeThreadSuggestion = typeof NativeThreadSuggestion.Type;
+
 export const NativeThreadToolCall = Schema.Struct({
   key: Schema.String,
   label: Schema.String.annotate({ description: "`find_skills ✓`" }),
@@ -149,6 +162,11 @@ const MarkdownLink = Schema.Struct({
   url: Schema.String.annotate(swiftOr('""')),
   children: inlines.annotate(swiftOr("[]")),
 });
+const MarkdownThread = Schema.Struct({
+  type: Schema.tag("thread"),
+  name: Schema.String.annotate(swiftOr('""')),
+  value: Schema.String.annotate(swiftOr('""')),
+});
 const MarkdownBreak = Schema.Struct({ type: Schema.tag("break") }).annotate({
   swiftCase: "lineBreak",
 });
@@ -171,6 +189,9 @@ export interface NativeMarkdownInlineCode extends Schema.Struct.Type<
 export interface NativeMarkdownLink extends Schema.Struct.Type<
   typeof MarkdownLink.fields
 > {}
+export interface NativeMarkdownThread extends Schema.Struct.Type<
+  typeof MarkdownThread.fields
+> {}
 export interface NativeMarkdownBreak extends Schema.Struct.Type<
   typeof MarkdownBreak.fields
 > {}
@@ -182,6 +203,7 @@ export type NativeMarkdownInline =
   | NativeMarkdownDelete
   | NativeMarkdownInlineCode
   | NativeMarkdownLink
+  | NativeMarkdownThread
   | NativeMarkdownBreak;
 
 export const NativeMarkdownInline: Schema.Codec<NativeMarkdownInline> =
@@ -192,6 +214,7 @@ export const NativeMarkdownInline: Schema.Codec<NativeMarkdownInline> =
     MarkdownDelete,
     MarkdownInlineCode,
     MarkdownLink,
+    MarkdownThread,
     MarkdownBreak,
   ]).annotate({
     identifier: "NativeMarkdownInline",
@@ -337,6 +360,11 @@ const Bubble = Schema.Struct({
   groupedWithPrev: Schema.Boolean.annotate(swiftOr("false")),
   groupedWithNext: Schema.Boolean.annotate(swiftOr("false")),
   attachments: Schema.Array(NativeAttachmentChip).annotate(swiftOr("[]")),
+  threadLinks: Schema.Array(NativeThreadLink).annotate({
+    ...swiftOr("[]"),
+    description:
+      "The threads the content mentions: a `thread` markdown node's name taps its handler.",
+  }),
 });
 
 const ModalSheet = Schema.Struct({
@@ -358,6 +386,7 @@ const ThinkingIndicator = Schema.Struct({
 const ThreadCard = Schema.Struct({
   _tag: Schema.tag("ThreadCard"),
   id: Schema.String,
+  name: Schema.NullOr(Schema.String).annotate(swiftNilIfInvalid),
   title: Schema.String,
   meta: Schema.String.annotate({
     ...swiftOr('""'),
@@ -379,7 +408,9 @@ const ThreadCard = Schema.Struct({
 const ThreadSheet = Schema.Struct({
   _tag: Schema.tag("ThreadSheet"),
   threadId: Schema.String,
+  name: Schema.NullOr(Schema.String).annotate(swiftNilIfInvalid),
   title: Schema.String,
+  description: Schema.NullOr(Schema.String).annotate(swiftNilIfInvalid),
   meta: Schema.String.annotate({
     ...swiftOr('""'),
     description: "The same status line as the card.",
@@ -471,6 +502,10 @@ const AttributedComposer = Schema.Struct({
   onInputHandlerId: Schema.Int,
   onSubmitHandlerId: Schema.Int,
   canSubmit: Schema.Boolean,
+  threadSuggestions: Schema.Array(NativeThreadSuggestion).annotate({
+    ...swiftOr("[]"),
+    description: "Names offered while a `#…` is typed.",
+  }),
 });
 
 export interface IosNativeScreen extends Schema.Struct.Type<
@@ -555,6 +590,8 @@ export const SWIFT_NODE_TYPES: ReadonlyArray<Schema.Top> = [
   NativeQuestionOption,
   NativeIntentChip,
   NativeAttachmentChip,
+  NativeThreadLink,
+  NativeThreadSuggestion,
   NativeThreadToolCall,
   NativeMarkdownInline,
   NativeMarkdownBlock,

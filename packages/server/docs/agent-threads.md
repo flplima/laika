@@ -408,7 +408,19 @@ Budget: `THREAD_MAX_STEPS` (40), `THREAD_TIMEOUT_MS` (15 min), per run.
 
 - A thread shows as a **card in the transcript**, among the message bubbles at
   the time it started (after the message that set it off), and scrolls with the
-  history: title, then a status line, and ✕ to cancel.
+  history: `🧵 #name` with the title beside it, then a status line, and ✕ to
+  cancel.
+- **Names**: the card takes `ThreadStartedEvent.name`. A thread from an older
+  log has none, so the fold gives it the one `assignThreadNames` makes over
+  the started events in log order (`@laika/shared/thread-names`); cards an app
+  stored before names existed are named when loaded. A name once made is kept,
+  so pruning old cards renames nothing.
+- **`#name` in the chat**: in a user or assistant bubble, the `#name` of a
+  known thread is a chip (a tappable run on iOS and macOS) that opens its
+  sheet (`client-core/thread-hashtags.ts`, syntax from `parseThreadHashtags`).
+  Unknown names stay plain text, and nothing is linked inside code or a link.
+- While a `#…` is typed at the end of the chat's draft, the composer offers up
+  to 5 matching names, newest thread first.
 - It **stays after the thread ends**, saying how: `✓ done · N steps`,
   `✗ failed`, `stopped` (cancelled) or `interrupted`. While running it reads
   `N steps · <latest progress>`; only then is there a ✕.
@@ -423,6 +435,9 @@ Budget: `THREAD_MAX_STEPS` (40), `THREAD_TIMEOUT_MS` (15 min), per run.
 - **Tapping a card opens its conversation in a sheet** (`viewThreadSheet`
   in `chat.ui.ts`, one view for the three clients), oldest first:
   - the brief (goal, then context) as the user's first bubble;
+  - a message Laika handed over from the main conversation
+    (`ThreadMessageSentEvent.from: "main"`) as `Laika: <text>` on the
+    thread's side; it does not count as a reply;
   - each step: what the model said, as a bubble renders markdown, and its
     tool calls as compact rows (`name ✓` / `name ✗`); a tapped row shows
     the args and the result or error, clipped to 500 characters;
@@ -435,8 +450,9 @@ Budget: `THREAD_MAX_STEPS` (40), `THREAD_TIMEOUT_MS` (15 min), per run.
     sends it back under the same id;
   - "working · <progress>" while the thread runs.
 
-  Its header has 🧵 title, the card's status line, ✕ stop while running and
-  Close. At the bottom a composer writes to the thread in any state, ended
+  Its header has 🧵 `#name`, the title, the description (when it says more
+  than the title; a `ThreadDescribedEvent` updates it, the newest one wins),
+  the card's status line, ✕ stop while running and Close. At the bottom a composer writes to the thread in any state, ended
   included: `SubmittedThreadDraft` → `postThreadMessage` → wire
   `ThreadMessageSentEvent { threadId, content, clientId }`.
 - The sheet opens at half height. Dragging its handle up makes it full

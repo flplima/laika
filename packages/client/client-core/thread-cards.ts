@@ -10,6 +10,10 @@
  * Each card also keeps the thread's conversation (the brief, the steps, the
  * answers, the user's follow-ups), clipped and capped, for the sheet the
  * card opens; `threadSheetEntries` puts it in reading order.
+ *
+ * Every card has a `#name` (`@laika/shared/thread-names`): the one its
+ * start event carries or, for a thread started before names existed, the one
+ * `assignThreadNames` gives it in log order.
  */
 
 import {
@@ -29,6 +33,24 @@ import {
   type ThreadStartedData,
   type ThreadStepData,
 } from "@laika/shared/events";
+import { assignThreadNames, isThreadName } from "@laika/shared/thread-names";
+
+// TODO(stack): the server change adds these to `@laika/shared/events`
+// (ThreadStartedData.name/description, ThreadMessageSentData.from and
+// ThreadDescribedEvent); import them from there once both are in.
+/** `ThreadDescribedEvent.type`: Laika updated a thread's description. */
+export const THREAD_DESCRIBED_TYPE = "ThreadDescribedEvent";
+type NamedThreadStartedData = ThreadStartedData & {
+  readonly name?: string;
+  readonly description?: string;
+};
+type SenderThreadMessageData = ThreadMessageSentData & {
+  readonly from?: "user" | "main";
+};
+interface ThreadDescribedData {
+  readonly threadId: string;
+  readonly description: string;
+}
 
 export type ThreadCardState =
   | "running"
@@ -72,8 +94,9 @@ export type ThreadEntry =
   /** A run stopped (✕) or cut off by a restart: a short note. */
   | { readonly kind: "ended"; readonly id: string; readonly text: string }
   /**
-   * The user writing to the thread. `pending` until the server sends it
-   * back; `run` once a `ThreadResumedEvent` took it (null: still queued).
+   * A message to the thread: the user's, from its sheet, or (`from: "main"`)
+   * one Laika handed over from the main conversation. `pending` until the
+   * server sends it back; `run` once a `ThreadResumedEvent` took it (null: still queued).
    */
   | {
       readonly kind: "message";
@@ -81,6 +104,7 @@ export type ThreadEntry =
       readonly text: string;
       readonly pending: boolean;
       readonly run: number | null;
+      readonly from?: "main";
     }
   /** A run that answers these messages starts here. */
   | {
@@ -101,6 +125,17 @@ export interface ThreadConversation {
 export interface ThreadCard {
   readonly id: string;
   readonly title: string;
+  /**
+   * What `#name` refers to it by. Absent only on a stored card that has not
+   * been through {@link nameThreadCards} yet.
+   */
+  readonly name?: string;
+  /** `name` was made from the title: the thread's start carried none. */
+  readonly derivedName?: boolean;
+  /** One line on what the thread is about; absent in old logs (the title). */
+  readonly description?: string;
+  /** When the `ThreadDescribedEvent` that set `description` was sent. */
+  readonly describedAt?: number;
   readonly state: ThreadCardState;
   readonly steps: number;
   /** The latest step, as a short line: tool names, or what the model said. */
@@ -108,7 +143,7 @@ export interface ThreadCard {
   readonly startedAt: number;
   /** The run going or last ended: 0 until a follow-up resumes the thread. */
   readonly run?: number;
-  /** How many messages the user wrote to the thread. */
+  /** How many messages the user wrote to the thread (Laika's don't count). */
   readonly replies?: number;
   /**
    * For the sheet. Absent on cards saved before it existed, and dropped
@@ -214,6 +249,36 @@ const STOP_NOTES: Record<string, string> = {
   tool_error: "stopped: a tool failed",
 };
 
+/** The title of a card whose start carried none. */
+const UNTITLED = "Working on it";
+
+/**
+ * `cards` (in log order) with every one named. A name already there is kept,
+ * so pruning older cards never renames the rest; only a made-up name that a
+ * start event later claims is made again, as the server reserves those first.
+ * Cards that don't change keep their identity.
+ */
+export const nameThreadCards = (
+  cards: ReadonlyArray<ThreadCard>,
+): ReadonlyArray<ThreadCard> => {
+  const given = new Set(
+    cards.flatMap((c) => (c.name && !c.derivedName ? [c.name] : [])),
+  );
+  const keeps = (c: ThreadCard): boolean =>
+    Boolean(c.name) && !(c.derivedName && given.has(c.name!));
+  if (cards.every(keeps)) return cards;
+  const names = assignThreadNames(
+    cards.map((c) => ({
+      id: c.id,
+      name: keeps(c) ? c.name : undefined,
+      title: c.title === UNTITLED ? "" : c.title,
+    })),
+  );
+  return cards.map((c) =>
+    keeps(c) ? c : { ...c, name: names.get(c.id)!, derivedName: true },
+  );
+};
+
 /**
  * Apply one thread event. Unknown threads and repeats leave the list as is:
  * every entry keeps its event id, a step its index and a run its number, so
@@ -226,12 +291,18 @@ export const applyThreadEvent = (
 ): ReadonlyArray<ThreadCard> => {
   if (event.eventType === ThreadStartedEvent.type) {
     if (cards.some((c) => c.id === event.eventId)) return cards;
-    const d = event.data as ThreadStartedData | null;
-    return [
+    const d = event.data as NamedThreadStartedData | null;
+    const name = d?.name && isThreadName(d.name) ? d.name : undefined;
+    const description = d?.description?.trim();
+    return nameThreadCards([
       ...cards,
       {
         id: event.eventId,
-        title: d?.title || "Working on it",
+        title: d?.title || UNTITLED,
+        ...(name ? { name } : {}),
+        ...(description
+          ? { description: clip(description, MAX_TEXT_CHARS) }
+          : {}),
         state: "running",
         steps: 0,
         progress: null,
@@ -240,7 +311,7 @@ export const applyThreadEvent = (
         replies: 0,
         conversation: { brief: briefOf(d), entries: [] },
       },
-    ];
+    ]);
   }
   const threadId = (event.data as { threadId?: string } | null)?.threadId;
   const card = threadId ? cards.find((c) => c.id === threadId) : undefined;
@@ -249,6 +320,20 @@ export const applyThreadEvent = (
     cards.map((c) => (c.id === card.id ? { ...c, ...next } : c));
   const run = card.run ?? 0;
   switch (event.eventType) {
+    case THREAD_DESCRIBED_TYPE: {
+      const d = event.data as Partial<ThreadDescribedData>;
+      const said = typeof d.description === "string" ? d.description.trim() : "";
+      // An older one, sent again, doesn't undo a newer one.
+      if (!said || event.timestamp < (card.describedAt ?? 0)) return cards;
+      const description = clip(said, MAX_TEXT_CHARS);
+      if (
+        description === card.description &&
+        event.timestamp === card.describedAt
+      ) {
+        return cards;
+      }
+      return patch({ description, describedAt: event.timestamp });
+    }
     case ThreadStepEvent.type: {
       const step = event.data as ThreadStepData;
       // A client that kept its cards across a restart can be sent a step
@@ -307,7 +392,8 @@ export const applyThreadEvent = (
       });
     }
     case ThreadMessageSentEvent.type: {
-      const d = event.data as Partial<ThreadMessageSentData>;
+      const d = event.data as Partial<SenderThreadMessageData>;
+      const fromMain = d.from === "main";
       const content = typeof d.content === "string" ? d.content : "";
       // The server ignores blank content, so the card does too.
       if (!content.trim()) return cards;
@@ -330,13 +416,14 @@ export const applyThreadEvent = (
         (e) => e.kind === "resumed" && e.messageIds.includes(event.eventId),
       );
       return patch({
-        replies: (card.replies ?? 0) + 1,
+        replies: (card.replies ?? 0) + (fromMain ? 0 : 1),
         conversation: withEntry(card, {
           kind: "message",
           id: event.eventId,
           text: clip(content, MAX_TEXT_CHARS),
           pending: false,
           run: takenBy?.kind === "resumed" ? takenBy.run : null,
+          ...(fromMain ? { from: "main" as const } : {}),
         }),
       });
     }
@@ -419,6 +506,8 @@ export type ThreadSheetEntry =
       readonly text: string;
       /** `pending` until the server has it, then `queued` until a run takes it. */
       readonly status: "pending" | "queued" | "taken";
+      /** Handed over by Laika from the main conversation. */
+      readonly from?: "main";
     };
 
 /**
@@ -449,6 +538,7 @@ export const threadSheetEntries = (
     id: m.id,
     text: m.text,
     status: m.pending ? "pending" : m.run === null ? "queued" : "taken",
+    ...(m.from ? { from: m.from } : {}),
   });
   for (const e of entries) {
     switch (e.kind) {
@@ -516,11 +606,18 @@ const threadCardStatus = (card: ThreadCard): string => {
 };
 
 /**
+ * What a card and its sheet are headed by: `#nas-options`, or the title for
+ * a card with no name.
+ */
+export const threadCardHandle = (card: ThreadCard): string =>
+  card.name ? `#${card.name}` : card.title;
+
+/**
  * One line for a card, for surfaces that render text only (a screen reader):
- * `🧵 Compare NAS options · 3 steps · find_skills`.
+ * `🧵 #nas-options Compare NAS options · 3 steps · find_skills`.
  */
 export const threadCardLine = (card: ThreadCard): string =>
-  `🧵 ${card.title} · ${threadCardMeta(card)}`;
+  `🧵 ${card.name ? `#${card.name} ` : ""}${card.title} · ${threadCardMeta(card)}`;
 
 export type TranscriptEntry<M> =
   | { readonly kind: "message"; readonly message: M }

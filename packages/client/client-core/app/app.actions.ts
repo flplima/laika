@@ -29,6 +29,7 @@ import {
   addPendingThreadMessage,
   applyThreadEvent,
   markCancelling,
+  nameThreadCards,
   pruneThreadCards,
 } from "../thread-cards";
 import type { AppActions, AppGuards, AppInputs, AppContextPatch } from "./app.machine";
@@ -423,7 +424,8 @@ export const actions: AppActions = {
       messages: event.data.messages,
       lastMessageId: event.data.maxMessageId,
       ...(!context.threads && event.data.threads
-        ? { threads: event.data.threads }
+        ? // Cards saved before names existed get theirs here.
+          { threads: nameThreadCards(event.data.threads) }
         : {}),
     }),
 

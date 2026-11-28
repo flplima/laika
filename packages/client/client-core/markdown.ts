@@ -13,6 +13,8 @@ export type InlineNode =
   | { type: "delete"; children: InlineNode[] }
   | { type: "inlineCode"; value: string }
   | { type: "link"; url: string; children: InlineNode[] }
+  /** A known thread's `#name`; added by `thread-hashtags.ts`, not parsed. */
+  | { type: "thread"; name: string; value: string }
   | { type: "break" };
 
 export type BlockNode =

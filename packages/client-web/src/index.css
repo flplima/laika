@@ -258,6 +258,14 @@ p {
 .thread-card__title {
   font-size: 0.8125rem;
   color: var(--laika-foreground);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.thread-card__subtitle {
+  margin-left: 0.5rem;
+  color: var(--laika-muted);
 }
 
 .thread-card__meta {
@@ -673,6 +681,17 @@ p {
   text-overflow: ellipsis;
 }
 
+.thread-sheet__title {
+  font-size: 0.8125rem;
+  color: var(--laika-foreground);
+}
+
+.thread-sheet__description {
+  font-size: 0.75rem;
+  color: var(--laika-muted);
+  overflow-wrap: anywhere;
+}
+
 .thread-sheet__meta {
   font-size: 11px;
   color: var(--laika-muted);
@@ -1072,6 +1091,30 @@ p {
   /* Long URLs are the reason this component exists; let them break anywhere
      rather than push the bubble wider than the column. */
   overflow-wrap: anywhere;
+}
+
+/* A known thread's #name: a chip that opens its sheet. */
+.md-thread {
+  display: inline;
+  padding: 0 0.35rem;
+  border: 1px solid var(--laika-primary);
+  border-radius: 9999px;
+  background: transparent;
+  font: inherit;
+  line-height: inherit;
+  color: var(--laika-primary);
+  cursor: pointer;
+}
+
+.composer__threads {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  padding-bottom: 0.375rem;
+}
+
+.composer__thread {
+  cursor: pointer;
 }
 
 .md-inline-code {

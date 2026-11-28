@@ -87,7 +87,7 @@ describe('full-app iOS Native scenarios', () => {
     const app = await boot('thread-running');
 
     await vi.waitFor(() => {
-      expect(app.getScreenText()).toContain('🧵 Compare NAS options');
+      expect(app.getScreenText()).toContain('🧵 #compare-nas-options');
       expect(app.getScreenText()).toContain('1 step · find_skills');
     });
 
@@ -112,7 +112,7 @@ describe('full-app iOS Native scenarios', () => {
     const app = await boot('thread-running');
 
     await vi.waitFor(() =>
-      expect(app.getScreenText()).toContain('🧵 Compare NAS options'),
+      expect(app.getScreenText()).toContain('🧵 #compare-nas-options'),
     );
     expect(threadSheetOf(app.getRoot())).toBeNull();
 
@@ -197,7 +197,7 @@ describe('full-app iOS Native scenarios', () => {
     await vi.waitFor(() => {
       const text = app.getScreenText();
       const request = text.indexOf('compare the 3 best NAS options');
-      const card = text.indexOf('🧵 Compare NAS options');
+      const card = text.indexOf('🧵 #compare-nas-options');
       const reply = text.indexOf('On it, I');
       expect(request).toBeGreaterThanOrEqual(0);
       expect(card).toBeGreaterThan(request);
@@ -205,13 +205,72 @@ describe('full-app iOS Native scenarios', () => {
     });
   });
 
+  test('thread-hashtags: a known #name in a bubble opens its thread sheet', async () => {
+    const app = await boot('thread-hashtags');
+    const bubbles = () => {
+      const root = app.getRoot();
+      return root._tag === 'Screen' && root.transcript._tag === 'Transcript'
+        ? root.transcript.items.flatMap((n) => (n._tag === 'Bubble' ? [n] : []))
+        : [];
+    };
+    await vi.waitFor(() => expect(bubbles()).toHaveLength(3));
+
+    const [plain, mine, reply] = bubbles();
+    expect(plain!.threadLinks).toEqual([]);
+    expect(mine!.threadLinks.map((l) => l.name)).toEqual(['nas-options']);
+    // The user's text is one paragraph, as written, with only the tag linked.
+    expect(mine!.markdownBlocks).toEqual([
+      {
+        type: 'paragraph',
+        children: [
+          { type: 'text', value: 'ask ' },
+          { type: 'thread', name: 'nas-options', value: '#NAS-Options' },
+          { type: 'text', value: ' about backups, not #unknown or `#nas-options`' },
+        ],
+      },
+    ]);
+    expect(mine!.displayText).toBe(mine!.content);
+    expect(JSON.stringify(reply!.markdownBlocks).match(/"type":"thread"/g)).toHaveLength(1);
+
+    expect(app.tapByLabel('#nas-options')).toBe(true);
+    await vi.waitFor(() => expect(threadSheetOf(app.getRoot())).not.toBeNull());
+    const sheet = threadSheetOf(app.getRoot())!;
+    expect([sheet.name, sheet.title, sheet.description]).toEqual([
+      'nas-options',
+      'Compare NAS options',
+      'Home NAS and backup options',
+    ]);
+    expect(
+      sheet.items.flatMap((n) => (n._tag === 'Bubble' ? [[n.role, n.displayText]] : [])),
+    ).toContainEqual(['assistant', 'Laika: Compare backup tools too']);
+  });
+
+  test('thread-hashtags: typing # offers the thread name in the composer', async () => {
+    const app = await boot('thread-hashtags');
+    const composerOf = () => {
+      const root = app.getRoot();
+      return root._tag === 'Screen' && root.footer._tag === 'AttributedComposer'
+        ? root.footer
+        : null;
+    };
+    await vi.waitFor(() => expect(composerOf()).not.toBeNull());
+    const input = composerOf()!.onInputHandlerId;
+    expect(app.dispatchInput(input, 'more on #na')).toBe(true);
+    await vi.waitFor(() =>
+      expect(composerOf()!.threadSuggestions.map((s) => s.name)).toEqual(['nas-options']),
+    );
+    expect(app.tapByLabel('Insert #nas-options')).toBe(true);
+    await vi.waitFor(() => expect(composerOf()!.draft).toBe('more on #nas-options '));
+    expect(composerOf()!.threadSuggestions).toEqual([]);
+  });
+
   test('threads-parallel: every card stays in the transcript, an ended one with how it ended', async () => {
     const app = await boot('threads-parallel');
 
     await vi.waitFor(() => {
       expect(app.getScreenText()).toContain('✓ done · 0 steps');
-      expect(app.getScreenText()).toContain('🧵 Read my travel notes');
-      expect(app.getScreenText()).toContain('🧵 Plan the robot BOM');
+      expect(app.getScreenText()).toContain('🧵 #read-my-travel-notes');
+      expect(app.getScreenText()).toContain('🧵 #plan-the-robot-bom');
     });
     // Only a running thread can be stopped; an ended card still opens.
     expect(app.tapByLabel('Stop Compare NAS options')).toBe(false);

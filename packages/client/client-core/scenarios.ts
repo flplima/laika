@@ -347,6 +347,58 @@ export const SCENARIOS: Scenario[] = [
   },
 
   {
+    id: "thread-hashtags",
+    title: "A thread by its #name",
+    description:
+      "A named thread that Laika re-used for a broader task: its card and sheet show #name, title and the new description, the hand-off sits as Laika's, and #name in a chat bubble opens the sheet. An unknown name, or one in a code span or a URL, stays plain.",
+    seed: [
+      { content: "research NAS options", role: "user" },
+    ],
+    push: [
+      wireThread(10, "ThreadStartedEvent", {
+        parentId: "main",
+        name: "nas-options",
+        title: "Compare NAS options",
+        description: "Which home NAS to buy",
+        goal: "Compare the three best NAS options for a home lab",
+        tools: [],
+        model: "default",
+        budget: { maxSteps: 40, timeoutMs: 900000 },
+      }),
+      wireThread(11, "ThreadCompletedEvent", {
+        threadId: scenarioId(10),
+        answer: "The DS224+ fits.",
+        stopReason: "completed",
+      }),
+      wireThread(12, "ThreadDescribedEvent", {
+        threadId: scenarioId(10),
+        description: "Home NAS and backup options",
+      }),
+      wireMessage(13, {
+        content: "ask #NAS-Options about backups, not #unknown or `#nas-options`",
+        role: "user",
+      }),
+      wireThread(14, "ThreadMessageSentEvent", {
+        threadId: scenarioId(10),
+        content: "Compare backup tools too",
+        from: "main",
+        messageId: scenarioId(13),
+      }),
+      wireThread(15, "ThreadResumedEvent", {
+        threadId: scenarioId(10),
+        run: 1,
+        messageIds: [scenarioId(14)],
+        reportsToMain: true,
+      }),
+      wireMessage(16, {
+        content:
+          "Handed to **#nas-options**. See https://example.com/#nas-options and `#nas-options`.",
+        role: "assistant",
+      }),
+    ],
+  },
+
+  {
     id: "threads-parallel",
     title: "Three agent threads",
     description:
