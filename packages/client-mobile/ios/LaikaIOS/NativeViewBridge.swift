@@ -738,32 +738,39 @@ public struct NativeGlassBackground: UIViewRepresentable {
     public func updateUIView(_ uiView: UIVisualEffectView, context: Context) {}
 }
 
+/// The composer's bar: flat, edge to edge, touching the bottom of the
+/// screen. The bottom safe area goes inside it, so the glass reaches the
+/// edge while the field stays above the home indicator.
 private struct LaikaComposerGlassModifier: ViewModifier {
+    @Environment(\.composerBottomInset) private var bottomInset
+
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
             content
+                .padding(.bottom, bottomInset)
                 .glassEffect(
                     .regular.tint(Gruvbox.composer),
-                    in: .rect(cornerRadius: 24)
+                    in: .rect
                 )
                 .environment(\.colorScheme, .dark)
         } else {
             content
+                .padding(.bottom, bottomInset)
                 .background(
                     NativeGlassBackground(
                         tint: Gruvbox.uiComposer,
                         useNativeGlass: true
                     )
                     .background(Gruvbox.composer)
-                    .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                     .allowsHitTesting(false)
                 )
-                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .stroke(Color.white.opacity(0.14), lineWidth: 1)
+                .clipShape(Rectangle())
+                .overlay(alignment: .top) {
+                    Rectangle()
+                        .fill(Color.white.opacity(0.14))
+                        .frame(height: 1)
                         .allowsHitTesting(false)
-                )
+                }
         }
     }
 }
@@ -1064,37 +1071,56 @@ public struct NativeGlassBackground: NSViewRepresentable {
     public func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
 }
 
+/// The composer's bar: flat, edge to edge, touching the bottom of the
+/// screen. The bottom safe area goes inside it, so the glass reaches the
+/// edge while the field stays above the home indicator.
 private struct LaikaComposerGlassModifier: ViewModifier {
+    @Environment(\.composerBottomInset) private var bottomInset
+
     func body(content: Content) -> some View {
         if #available(macOS 26.0, *) {
             content
+                .padding(.bottom, bottomInset)
                 .glassEffect(
                     .regular.tint(Gruvbox.composer),
-                    in: .rect(cornerRadius: 24)
+                    in: .rect
                 )
                 .environment(\.colorScheme, .dark)
         } else {
             content
+                .padding(.bottom, bottomInset)
                 .background(
                     NativeGlassBackground(
                         tint: Gruvbox.uiComposer,
                         useNativeGlass: true
                     )
                     .background(Gruvbox.composer)
-                    .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                     .allowsHitTesting(false)
                 )
-                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .stroke(Color.white.opacity(0.14), lineWidth: 1)
+                .clipShape(Rectangle())
+                .overlay(alignment: .top) {
+                    Rectangle()
+                        .fill(Color.white.opacity(0.14))
+                        .frame(height: 1)
                         .allowsHitTesting(false)
-                )
+                }
         }
     }
 }
 
 #endif
+
+/// The bottom safe area the footer's composer bar draws inside itself.
+private struct ComposerBottomInsetKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 0
+}
+
+extension EnvironmentValues {
+    fileprivate var composerBottomInset: CGFloat {
+        get { self[ComposerBottomInsetKey.self] }
+        set { self[ComposerBottomInsetKey.self] = newValue }
+    }
+}
 
 // MARK: - 5. SwiftUI Declarative View Renderer (`NativeChatView`)
 
@@ -2588,7 +2614,7 @@ public struct NativeChatView: View {
     @ViewBuilder
     private func renderFooter(_ node: IosNativeNode, bottomInset: CGFloat) -> some View {
         renderNode(node)
-            .padding(.bottom, bottomInset > 0 ? max(bottomInset - 10, 12) : 10)
+            .environment(\.composerBottomInset, max(bottomInset - 10, 0))
             .frame(maxWidth: .infinity)
     }
 
@@ -2808,9 +2834,8 @@ public struct NativeChatView: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
-            .modifier(LaikaComposerGlassModifier())
             .frame(maxWidth: .infinity)
-            .padding(.horizontal, 16)
+            .modifier(LaikaComposerGlassModifier())
             .padding(.top, 4)
 
         case let .intentRail(candidates, onCloseId):
@@ -2863,6 +2888,7 @@ public struct NativeChatView: View {
                             }
                         }
                     }
+                    .padding(.horizontal, 16)
                     .padding(.bottom, 6)
                 }
                 HStack(alignment: .bottom, spacing: 8) {
@@ -2921,7 +2947,7 @@ public struct NativeChatView: View {
                 .padding(.vertical, 11)
                 .background(
                     Color.clear
-                        .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                        .contentShape(Rectangle())
                         .onTapGesture {
                             runtime.composerTextView?.focusComposer()
                         }
@@ -2929,7 +2955,6 @@ public struct NativeChatView: View {
                 .modifier(LaikaComposerGlassModifier())
             }
             .frame(maxWidth: .infinity)
-            .padding(.horizontal, 16)
             .padding(.top, 4)
         }
     }
