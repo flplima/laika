@@ -15,6 +15,7 @@ Status: v1 core built, 2026-11-12.
 | thread sheet: conversation + composer (§10) | built 2026-11-28 | `chat.ui.ts` `viewThreadSheet`, `thread-cards.ts` (`threadSheetEntries`), web, iOS and macOS |
 | thread names, re-use, `#hashtags` (§4, §7) | built 2026-11-28 (server) | `@laika/shared/thread-names`, `threads/threads.tools.ts` (`list_threads`, `send_to_thread`), `threads/threads.hashtags.ts` |
 | plugin tools in the toolbox (§8) | built 2026-11-28 | `registerPlugin(..., { tools })`, `plugins/plugin-tools.ts`, `plugins/plugins.toolbox.ts` |
+| threads started for later (`waiting`), a thread's own follow-ups (§5, §13) | built 2026-11-28 | `ThreadStartedData.deferred`, `threads/threads.service.ts`, `threads/threads.tools.ts` (`makeThreadRunTools`), `client-core/thread-cards.ts` |
 | follow-ups: wake a thread at a time, once or every N (§13) | built 2026-11-28 (server) | `threads/threads.followups.ts` (fold, next fire, time parsing), `threads/threads.service.ts` (timer, firing), `threads/threads.tools.ts` (`schedule_followup`, `list_followups`, `cancel_followup`, `notify_user`, `stop_followup`) |
 
 ## 1. The idea
@@ -152,12 +153,16 @@ don't care keep working.
   run gets the whole budget again.
 - **Run**: one pass of the agent loop over a thread. Run 0 starts with the
   thread; run N with its N-th `ThreadResumedEvent`. A thread is in one run at
-  a time.
+  a time. A thread **started for later** (`spawn_thread({ run: "later" })`)
+  is `waiting`: it has no run until a follow-up fires or a message comes,
+  and that first run, started by a `ThreadResumedEvent { run: 0 }`, is run 0.
 - **Reports to main**: whether a run's end becomes a main-thread turn (§7).
   Run 0 of a thread the main thread spawned does; so does a later run the
   main conversation started (`ThreadResumedData.reportsToMain`), and one a
   non-quiet follow-up woke (§13). A run that answers only sheet messages, or
-  only quiet follow-ups, does not.
+  only quiet follow-ups, does not. Run 0 of a thread started for later
+  reports by the same rule as a resume: a hand-off or a loud fire woke it,
+  yes; a quiet fire or a sheet message, no.
 - **Follow-up**: a timer on a thread: at a time, once or every N, it sends
   the thread a message (§13). Id = the id of its
   `ThreadFollowupScheduledEvent`.
@@ -165,8 +170,13 @@ don't care keep working.
 ## 5. Lifecycle
 
 ```
-            spawn                      tool calls…
- (none) ───────────▶ running ◀───────────────────────────┐
+     spawn (run: "later")
+ (none) ──────────────▶ waiting ── cancel ──▶ cancelled
+   │                       │
+   │                       │ a follow-up fires or a message comes:
+   │                       │ resumed, run 0
+   │        spawn          ▼                tool calls…
+   └─────────────────▶ running ◀───────────────────────────┐
                        │  │                               │
              cancel    │  │ answer / max_steps /          │ resumed
          ┌─────────────┘  │ timeout / tool_error          │ (a user message
@@ -178,14 +188,27 @@ don't care keep working.
 
 `foldThreads` / `applyThreadEvent` (`threads/threads.service.ts`) fold these
 events into a table. Like the gate, it is a projection of the log, rebuilt at
-boot; no snapshot is stored. A plain fold, not a statechart: five states, and
+boot; no snapshot is stored. A plain fold, not a statechart: six states, and
 an ended run stays ended (a late cancel can't relabel it). The only way out of
 an end state is a `ThreadResumedEvent`, which starts the next run.
+
+**Waiting** (`ThreadStartedData.deferred`): a thread spawned with
+`run: "later"`, for a job at a later time ("at 23:20", "in an hour", "every
+5 min"). It is neither running nor ended, takes no `THREADS_MAX` slot, and
+runs for the first time when a follow-up fires or any message comes: the
+drain emits `ThreadResumedEvent { run: 0 }` and run 0 reads the brief and
+what woke it as one user turn, on the thread's own model (a follow-up round
+after it runs on `fast`, §13). It reports to main when what woke it does
+(§4). Cancelling a waiting thread ends it (`cancelled`, "cancelled before it
+ever ran") **and cancels its follow-ups** (`by: "main"`, or `"user"` for a
+client's request): it lived only for them. Cancelling a running thread
+stops that run only and keeps them (§12, decision 13).
 
 On boot, any thread with a run going (no terminal event since its start or
 its last resume) is `interrupted`: the server emits `ThreadInterruptedEvent`,
 and for a first run the main thread tells the user. An interrupted run is
-never picked up where it stopped (§11).
+never picked up where it stopped (§11). A waiting thread has no run going: it
+stays waiting.
 
 ### Follow-up messages
 
@@ -199,6 +222,7 @@ which is part of the fold (`ThreadView.queued`): the messages no
 - **Ended thread** (completed, failed, cancelled, interrupted): it runs again
   at once. The server emits `ThreadResumedEvent { run, messageIds }`, taking
   every queued message, and the thread is `running` again.
+- **Waiting thread**: the same, as its first run (`run: 0`).
 - **Running thread**: the message waits. Nothing interrupts the run; when it
   ends, the next run starts on everything that queued up meanwhile (one run
   for several messages, joined into one user turn).
@@ -240,7 +264,7 @@ message to the thread, and a follow-up's cancel request.
 
 | event | data | notes |
 | --- | --- | --- |
-| `ThreadStartedEvent` | `parentId`, `goal`, `context?`, `tools: string[]`, `model`, `budget`, `title`, `name?`, `description?` | `causationId` = the message that triggered it. `title` is a 3–6 word label for the UI. `name`, `description`: always on new threads; absent in older logs (§4 gives them) |
+| `ThreadStartedEvent` | `parentId`, `goal`, `context?`, `tools: string[]`, `model`, `budget`, `title`, `name?`, `description?`, `deferred?` | `causationId` = the message that triggered it. `title` is a 3–6 word label for the UI. `name`, `description`: always on new threads; absent in older logs (§4 gives them). `deferred: true`: started for later, `waiting` (§5); absent = false |
 | `ThreadStepEvent` | `threadId`, `index`, `assistantText?`, `toolCalls: {name, args, result?, error?}[]` | one per loop turn (today's `AgentStep`). Results truncated to N KB |
 | `ThreadCompletedEvent` | `threadId`, `answer`, `stopReason`, `run?` | `stopReason`: `completed`, `max_steps`, `timeout`, `tool_error`. `run`: which run ended (absent = 0, in older logs) |
 | `ThreadFailedEvent` | `threadId`, `error`, `run?` | provider error, crash |
@@ -248,9 +272,9 @@ message to the thread, and a follow-up's cancel request.
 | `ThreadCancelledEvent` | `threadId` | the fiber was interrupted |
 | `ThreadInterruptedEvent` | `threadId` | emitted at boot for orphans |
 | `ThreadMessageSentEvent` | `threadId`, `content`, `clientId?`, `from?: "user" \| "main" \| "schedule"`, `messageId?`, `followupId?` | **client-emittable**: the user writing to the thread (`from` absent = `"user"`). Server-emitted with `from: "main"` for a hand-off from the main conversation; `messageId` = the chat message that sent it. With `from: "schedule"`, a follow-up fired: `messageId` = the `ThreadFollowupFiredEvent`, `followupId` = the follow-up. Queued (§5) |
-| `ThreadResumedEvent` | `threadId`, `run`, `messageIds: string[]`, `reportsToMain?`, `quiet?` | an ended thread runs again (`running`), answering those messages, oldest first. `run` = 1, 2, …; `causationId` = the last message. `reportsToMain`: one of them is `from: "main"` or a non-quiet follow-up's fire, so this run's end gets a main-thread turn. `quiet`: every one of them is a quiet follow-up's fire |
+| `ThreadResumedEvent` | `threadId`, `run`, `messageIds: string[]`, `reportsToMain?`, `quiet?` | an ended thread runs again (`running`), answering those messages, oldest first. `run` = 1, 2, …; `0` for a waiting thread's first run; `causationId` = the last message. `reportsToMain`: one of them is `from: "main"` or a non-quiet follow-up's fire, so this run's end gets a main-thread turn. `quiet`: every one of them is a quiet follow-up's fire |
 | `ThreadDescribedEvent` | `threadId`, `description` | Laika gave a re-used thread a new one-line description; emitted just before the message it hands over |
-| `ThreadFollowupScheduledEvent` | `threadId`, `message`, `at`, `everyMs?`, `until?`, `maxRuns?`, `quiet`, `by: "user" \| "main" \| "thread"` | a follow-up (§13); its id is the follow-up id. Times are epoch ms; `everyMs` absent = a one-off |
+| `ThreadFollowupScheduledEvent` | `threadId`, `message`, `at`, `everyMs?`, `until?`, `maxRuns?`, `quiet`, `by: "user" \| "main" \| "thread"` | a follow-up (§13); its id is the follow-up id. Times are epoch ms; `everyMs` absent = a one-off. `by: "thread"`: the thread scheduled it itself |
 | `ThreadFollowupFiredEvent` | `followupId`, `threadId`, `n`, `scheduledAt`, `lateMs?` | the n-th fire (1-based), due at `scheduledAt`; `lateMs` when it went more than 30 s late (the server was down). The `ThreadMessageSentEvent` (`from: "schedule"`) follows, caused by it |
 | `ThreadFollowupCancelledEvent` | `followupId`, `threadId`, `by` | it ended: `user`, `main`, `thread` (someone stopped it), `until`, `cap`, `max_runs`. A one-off that fired ends without one |
 | `ThreadFollowupCancelRequestedEvent` | `followupId` | **client-emittable** (✕ in the sheet); the thread's server answers with `ThreadFollowupCancelledEvent` (`by: "user"`) |
@@ -282,7 +306,8 @@ the three follow-up tools of §13:
 
 ```ts
 list_threads({ query?: string })
-  → { threads: { name, description, title, state, steps, lastActivity }[],
+  → { threads: { name, description, title, state, steps, lastActivity,
+                 nextFollowup? }[],
       totalThreads? }   // newest activity first, ≤ 50; ended ones too
 
 spawn_thread({
@@ -293,15 +318,23 @@ spawn_thread({
   context?: string,      // facts from the chat the thread needs
   tools?: string[],      // names, ⊆ the main thread's tools; default all
   model?: "default" | "fast" | "smart",  // LanguageModels aliases (§3)
-}) → { name, threadId, status: "started" }
+  run?: "now" | "later", // later: created waiting, runs when a follow-up fires (§5)
+}) → { name, threadId, status: "started" | "waiting" }
 
 send_to_thread({ name: string, message: string, description?: string })
   → { name, status: "sent" | "queued" }
 
-thread_status({ name? , threadId? }) → { name, state, steps, lastProgress, … }
-  // neither: every running thread
+thread_status({ name? , threadId? }) → { name, state, steps, lastProgress,
+                                         nextFollowup?, … }
+  // neither: every running or waiting thread
 cancel_thread({ name?, threadId? }) → { name, threadId, stopped }
+  // running: stops this run, keeps its follow-ups;
+  // waiting: ends it and cancels its follow-ups
 ```
+
+`state` is one of `waiting`, `running`, `completed`, `failed`, `cancelled`,
+`interrupted`; `nextFollowup` is the soonest active follow-up's next fire, in
+the user's time zone.
 
 - **Re-use or new.** `THREADS_PROMPT` tells the main agent to call
   `list_threads` before spawning, re-use with `send_to_thread` a thread
@@ -398,8 +431,10 @@ the `AgentTool`s for one run from those names, fresh each time:
   tool names included); a thread spawned without `tools` gets all of them;
   the runner resolves the names when the fiber starts;
 - the thread's own toolbox never contains `spawn_thread` (v1, depth 1);
-- every thread run also gets two tools the main thread never has:
-  `notify_user` and `stop_followup` (§13);
+- every thread run also gets tools the main thread never has:
+  `notify_user`, `stop_followup`, and its own `schedule_followup`,
+  `list_followups` and `cancel_followup`, which act on that thread only
+  (§13);
 - a tool that disappeared between spawn and run (plugin removed) is just
   missing from that run; a tool that throws becomes that call's error
   result, it doesn't crash the thread.
@@ -483,6 +518,12 @@ Budget: `THREAD_MAX_STEPS` (40), `THREAD_TIMEOUT_MS` (15 min), per run.
 - It **stays after the thread ends**, saying how: `✓ done · N steps`,
   `✗ failed`, `stopped` (cancelled) or `interrupted`. While running it reads
   `N steps · <latest progress>`; only then is there a ✕.
+- A thread **started for later** (`ThreadStartedData.deferred`) folds to
+  `waiting`: the card reads `⏰ waiting · 23:20` (its soonest follow-up's
+  next fire, local time; `⏰ waiting` with none), has no ✕, and is never
+  pruned. Its sheet's header says the same and its composer writes to it
+  (which runs it). The first `ThreadResumedEvent` (run 0) makes it running;
+  a cancel makes it `stopped`, noted "cancelled before it ran".
 - A card older than the messages on screen shows once the user scrolls up to
   its time. The app keeps the last 200 finished cards.
 - The fold is `client-core/thread-cards.ts`, shared by web and iOS. The ✕ goes
@@ -584,8 +625,7 @@ message. The clients read its events and can cancel one
 - `list_threads` over a peer server's threads: each server lists, re-uses
   and routes to the threads it runs (names are still unique over all of
   them);
-- follow-ups: a thread scheduling its own (it can only stop one), cron-like
-  rules ("weekdays at 9"; that is a custom schedule's job), editing a
+- follow-ups: cron-like rules ("weekdays at 9"; that is a custom schedule's job), editing a
   follow-up (cancel it and schedule another), and moving a follow-up to
   another server when its thread's server is gone for good.
 
@@ -634,7 +674,17 @@ Taken as recommended for v1 (2026-11-12); revisit any of them.
 13. **Cancelling a thread keeps its follow-ups.** ✕ stops the current run;
     the next fire runs the thread again. Stopping the watch is
     `cancel_followup`, the follow-up's own ✕, or the thread's
-    `stop_followup`.
+    `stop_followup`. Except a **waiting** thread (started for later): it
+    never ran and lives only for its follow-ups, so cancelling it ends it
+    and cancels them.
+14. **A job for later doesn't run now.** `spawn_thread({ run: "later" })`
+    creates the thread waiting; its first run is run 0 whenever a fire or a
+    message wakes it. A job for now and also later is `run: "now"` plus a
+    follow-up.
+15. **A thread schedules its own checks** only on itself (no `thread`
+    argument), at most 3 active follow-ups per thread, whoever scheduled
+    them. A `#name` hand-off ("check again in 5 min") lands in a run that
+    reports to main, so its confirmation reaches the chat.
 
 ## 13. Follow-ups
 
@@ -674,12 +724,15 @@ cancel_followup({ id } | { thread }) → { cancelled: string[] }
   the tools show them back in it (`2026-11-28 23:20`).
 - `THREADS_PROMPT` tells the main agent: spawn or re-use the thread with the
   facts in its context, then schedule; confirm in one line with the time(s).
+  A job only for later ("at 23:20", "in an hour", "every 5 min") is spawned
+  with `run: "later"` (the thread waits, §5), then scheduled; a job for now
+  and also later is `run: "now"` plus the schedule.
 - A skill can do the same through `ThreadsApi.scheduleFollowup` (epoch ms,
   not words).
 
 ### A thread run's tools
 
-Every thread run gets two tools the main agent never has:
+Every thread run gets tools the main agent never has:
 
 - `notify_user({ text })` posts an assistant `MessageCreatedEvent` in the
   main chat: content `#<thread-name> <text>`, `metadata: { threadId,
@@ -688,6 +741,17 @@ Every thread run gets two tools the main agent never has:
 - `stop_followup({ id? })` ends one of the thread's follow-ups
   (`by: "thread"`); default, the one that woke this run. The thread calls it
   when the job is done ("the build is green, nothing left to watch").
+- `schedule_followup({ message, at?, in?, every?, until?, max_runs?,
+  quiet? })`, `list_followups({})`, `cancel_followup({ id? })`: the main
+  agent's tools, scoped to this thread (no `thread` argument; `by:
+  "thread"`; `cancel_followup` without `id` cancels all of the thread's).
+  At most 3 active follow-ups per thread (`MAX_THREAD_FOLLOWUPS`), whoever
+  scheduled them; the 1 min interval and the 6 h cap apply. A refusal is
+  the tool's error, with the reason. Every run's system prompt says it may
+  schedule its own checks when asked ("check again in 5 min") and should
+  say the time(s) in its answer. "`#build-watch` check again in 5 min" is a
+  hand-off (§7): that run reports to main, so the confirmation reaches the
+  chat; the one-off it schedules is loud, so its fire reports too.
 
 ### Firing
 
@@ -715,7 +779,9 @@ Every thread run gets two tools the main agent never has:
   and a system prompt for follow-up runs (`SCHEDULED_PREAMBLE`).
 - **Model**: a run woken only by follow-ups uses the `fast` model, unless
   the thread was spawned with a model of its own (`fast` or `smart`); a
-  thread on `default` runs its follow-up rounds on `fast` (`runModel`).
+  thread on `default` runs its follow-up rounds on `fast` (`runModel`). The first
+  run of a thread started for later is its real job, not a round: it uses
+  the thread's own model.
 
 ### Which server fires
 
@@ -741,17 +807,19 @@ cap) passed while the server was down ends without firing.
 | past `until`: the next slot is after it | `until` |
 | fired `maxRuns` times (said right after the last fire) | `max_runs` |
 | repeating with neither `until` nor `maxRuns`: the next slot is more than 6 h after `at` | `cap` |
-| the thread's `stop_followup` | `thread` |
+| the thread's `stop_followup` or its own `cancel_followup` | `thread` |
+| cancelling a waiting thread (§5) | `main` (or `user` for a client's request) |
 | the main agent's `cancel_followup` | `main` |
 | the client's `ThreadFollowupCancelRequestedEvent` (✕ in the sheet) | `user` |
 
 A one-off that fired is done (`FollowupView.state: "done"`) with no event.
-**Cancelling the thread (✕ on its card) does not cancel its follow-ups**:
-it stops the current run only, and the next fire runs the thread again.
+**Cancelling a running thread (✕ on its card) does not cancel its
+follow-ups**: it stops the current run only, and the next fire runs the
+thread again. Cancelling a waiting one does (§5).
 
 Limits, enforced by the server whoever schedules: `everyMs` ≥ 60 000;
 `at` not in the past; `until` after `at`; `maxRuns` a whole number ≥ 1; the
-6 h cap above.
+6 h cap above. A thread scheduling its own: at most 3 active per thread.
 
 ### Context cap
 

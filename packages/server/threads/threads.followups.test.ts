@@ -790,4 +790,287 @@ describe("Threads, follow-ups", () => {
     expect(new Date(out.f.at).getUTCHours()).toBe(14);
     expect(new Date(out.f.at).getUTCMinutes()).toBe(20);
   });
+
+  // ── Started for later; a thread's own follow-ups ────────────────────────
+
+  /** Spawn #build-watch for later: it waits, no run. */
+  const spawnedLater = Effect.gen(function* () {
+    const threads = yield* Threads;
+    const { threadId } = yield* threads.spawn({
+      name: "build-watch",
+      title: "Watch the build",
+      goal: "Look at the build pane",
+      context: "pane 3 on the desktop",
+      run: "later",
+    });
+    return threadId;
+  });
+
+  it("run: later creates a waiting thread; its first fire runs it as run 0 and reports", async () => {
+    const agent = scriptedAgent();
+    const out = await run(
+      Effect.gen(function* () {
+        const threads = yield* Threads;
+        const log = yield* EventLog;
+        const threadId = yield* spawnedLater;
+        yield* Effect.sleep("20 millis");
+        const before = { state: threads.get(threadId)!.state, calls: agent.calls.length };
+        const listed = (yield* tool(threads, "list_threads").execute({})) as {
+          threads: Array<{ name: string; state: string; nextFollowup?: string }>;
+        };
+        const f = yield* threads.scheduleFollowup({
+          threadId, message: "is it green?", at: Date.now() + 60 * MIN, quiet: false, by: "main",
+        });
+        const status = (yield* tool(threads, "thread_status").execute({})) as Array<{
+          name: string; state: string; nextFollowup?: string;
+        }>;
+        yield* threads.fireDueFollowups(f.at);
+        const view = yield* threads.wait(threadId);
+        return { before, listed, status, view, f, all: yield* log.all() };
+      }),
+      agent.layer,
+    );
+    expect(out.before).toEqual({ state: "waiting", calls: 0 });
+    expect(out.listed.threads[0]).toMatchObject({ name: "build-watch", state: "waiting" });
+    expect(out.status).toEqual([
+      expect.objectContaining({ name: "build-watch", state: "waiting", nextFollowup: expect.any(String) }),
+    ]);
+    const started = ofType(out.all, ThreadStartedEvent.type)[0]!;
+    expect((started.data as ThreadStartedData).deferred).toBe(true);
+    const resumes = ofType(out.all, ThreadResumedEvent.type).map((e) => e.data);
+    expect(resumes).toEqual([expect.objectContaining({ run: 0, reportsToMain: true })]);
+    expect(out.view).toMatchObject({ state: "completed", run: 0, mainRuns: [0], answer: "answer 0" });
+    expect(agent.calls.length).toBe(1);
+    // One user turn: the brief, then what woke it; on the thread's own model.
+    const call = agent.calls[0]!;
+    expect(call.history ?? []).toEqual([]);
+    expect(call.goal).toContain("Look at the build pane");
+    expect(call.goal).toContain("pane 3 on the desktop");
+    expect(call.goal).toContain(`[Follow-up ${out.f.id} fired (fire 1, a one-off)`);
+    expect(call.goal).toContain("is it green?");
+    expect(call.system).toContain("you have not run yet");
+  });
+
+  it("a quiet first fire runs a waiting thread without reporting to main", async () => {
+    const agent = scriptedAgent();
+    const out = await run(
+      Effect.gen(function* () {
+        const threads = yield* Threads;
+        const threadId = yield* spawnedLater;
+        const at = Date.now() + 60 * MIN;
+        yield* threads.scheduleFollowup({
+          threadId, message: "stuck?", at, everyMs: 5 * MIN, quiet: true, by: "main",
+        });
+        yield* threads.fireDueFollowups(at);
+        return yield* threads.wait(threadId);
+      }),
+      agent.layer,
+    );
+    expect(out).toMatchObject({ state: "completed", run: 0, mainRuns: [] });
+  });
+
+  it("a message wakes a waiting thread: a hand-off reports, a sheet message doesn't", async () => {
+    const agent = scriptedAgent();
+    const out = await run(
+      Effect.gen(function* () {
+        const threads = yield* Threads;
+        const a = yield* spawnedLater;
+        const { threadId: b } = yield* threads.spawn({
+          name: "sheet-one", title: "Sheet", goal: "Later", run: "later",
+        });
+        yield* threads.send(a, "look now", { from: "main" });
+        yield* threads.send(b, "look now");
+        return { a: yield* threads.wait(a), b: yield* threads.wait(b) };
+      }),
+      agent.layer,
+    );
+    expect(out.a).toMatchObject({ state: "completed", run: 0, mainRuns: [0] });
+    expect(out.b).toMatchObject({ state: "completed", run: 0, mainRuns: [] });
+    expect(agent.calls.length).toBe(2);
+  });
+
+  it("a spawn for later takes no slot", async () => {
+    const agent = scriptedAgent(undefined, true);
+    const out = await run(
+      Effect.gen(function* () {
+        const threads = yield* Threads;
+        for (const n of [1, 2, 3]) {
+          yield* threads.spawn({ name: `busy-${n}`, title: "Busy", goal: "x" });
+        }
+        const later = yield* Effect.result(
+          threads.spawn({ name: "later-one", title: "Later", goal: "x", run: "later" }),
+        );
+        const now = yield* Effect.result(threads.spawn({ name: "now-one", title: "Now", goal: "x" }));
+        return { later: later._tag, now: now._tag };
+      }),
+      agent.layer,
+    );
+    expect(out).toEqual({ later: "Success", now: "Failure" });
+  });
+
+  it("boot leaves a waiting thread waiting, not interrupted", async () => {
+    const db = tmp();
+    try {
+      const threadId = await withThreads(db, spawnedLater, scriptedAgent().layer);
+      const out = await withThreads(
+        db,
+        Effect.gen(function* () {
+          const threads = yield* Threads;
+          const log = yield* EventLog;
+          return {
+            state: threads.get(threadId)!.state,
+            interrupted: threads.interruptedAtBoot.length,
+            events: ofType(yield* log.all(), "ThreadInterruptedEvent").length,
+          };
+        }),
+        scriptedAgent().layer,
+      );
+      expect(out).toEqual({ state: "waiting", interrupted: 0, events: 0 });
+    } finally {
+      cleanup(db);
+    }
+  });
+
+  it("cancelling a waiting thread ends it and cancels its follow-ups", async () => {
+    const agent = scriptedAgent();
+    const out = await run(
+      Effect.gen(function* () {
+        const threads = yield* Threads;
+        const events = yield* Events;
+        const a = yield* spawnedLater;
+        const { threadId: b } = yield* threads.spawn({
+          name: "other", title: "Other", goal: "x", run: "later",
+        });
+        const at = Date.now() + 60 * MIN;
+        const fa = yield* threads.scheduleFollowup({ threadId: a, message: "m", at, quiet: false, by: "main" });
+        const fb = yield* threads.scheduleFollowup({ threadId: b, message: "m", at, quiet: false, by: "main" });
+        const tool_ = (yield* tool(threads, "cancel_thread").execute({ name: "build-watch" })) as {
+          stopped: boolean;
+        };
+        // The client's ✕ (no button on a waiting card, but the event is
+        // allowed), stored and published as POST /api/events does.
+        const log = yield* EventLog;
+        const request = ev(
+          "01a1d0cc-0000-7000-a000-0000000000cc",
+          "ThreadCancelRequestedEvent",
+          { threadId: b },
+          Date.now(),
+          { source: "client" },
+        );
+        const stored = yield* log.append(request, null);
+        yield* events.publish({ ...request, origin: stored.origin, seq: stored.seq });
+        yield* until(() => threads.get(b)!.state === "cancelled");
+        yield* until(() => threads.getFollowup(fb.id)!.state === "cancelled");
+        yield* threads.fireDueFollowups(at);
+        return {
+          stopped: tool_.stopped,
+          a: threads.get(a)!.state,
+          fa: threads.getFollowup(fa.id)!,
+          fb: threads.getFollowup(fb.id)!,
+        };
+      }),
+      agent.layer,
+    );
+    expect(out.stopped).toBe(true);
+    expect(out.a).toBe("cancelled");
+    expect(out.fa).toMatchObject({ state: "cancelled", cancelledBy: "main", fired: 0 });
+    expect(out.fb).toMatchObject({ state: "cancelled", cancelledBy: "user", fired: 0 });
+    expect(agent.calls.length).toBe(0);
+  });
+
+  it("a thread run schedules, lists and cancels only its own follow-ups, at most 3 active", async () => {
+    const results: Record<string, unknown> = {};
+    const agent = scriptedAgent((opts, n) =>
+      n !== 2
+        ? Effect.void
+        : Effect.gen(function* () {
+            const sched = (args: Record<string, unknown>) =>
+              callTool(opts, "schedule_followup", { message: "look again", ...args });
+            results.first = yield* sched({ in: "5m" });
+            yield* sched({ every: "10m" });
+            results.tooFast = (yield* Effect.flip(sched({ every: "10s" }))).message;
+            yield* sched({ at: "23:59" });
+            results.fourth = (yield* Effect.flip(sched({ in: "20m" }))).message;
+            results.listed = yield* callTool(opts, "list_followups", {});
+            results.notMine = (yield* Effect.flip(
+              callTool(opts, "cancel_followup", { id: results.otherId as string }),
+            )).message;
+            results.one = yield* callTool(opts, "cancel_followup", {
+              id: (results.first as { id: string }).id,
+            });
+            results.all = yield* callTool(opts, "cancel_followup", {});
+          }),
+    );
+    const out = await run(
+      Effect.gen(function* () {
+        const threads = yield* Threads;
+        const threadId = yield* spawned;
+        const { threadId: other } = yield* threads.spawn({ name: "other", title: "Other", goal: "x" });
+        yield* threads.wait(other);
+        const theirs = yield* threads.scheduleFollowup({
+          threadId: other, message: "m", at: Date.now() + 60 * MIN, quiet: false, by: "main",
+        });
+        results.otherId = theirs.id;
+        // Run 1 of #build-watch (the agent's third call), from the user's sheet.
+        yield* threads.send(threadId, "keep an eye on it");
+        yield* until(() => agent.calls.length === 3);
+        yield* idle(threads, threadId);
+        return {
+          mine: threads.followups(threadId),
+          theirs: threads.getFollowup(theirs.id)!,
+          system: agent.calls[2]!.system,
+        };
+      }),
+      agent.layer,
+    );
+    expect(out.mine.map((f) => [f.by, f.state, f.cancelledBy])).toEqual([
+      ["thread", "cancelled", "thread"],
+      ["thread", "cancelled", "thread"],
+      ["thread", "cancelled", "thread"],
+    ]);
+    expect(results.first).toMatchObject({ thread: "#build-watch", message: "look again", quiet: false });
+    expect(results.fourth).toContain("at most 3");
+    expect(results.tooFast).toContain("at least 1 min");
+    expect((results.listed as { followups: unknown[] }).followups).toHaveLength(3);
+    expect(results.notMine).toContain("no follow-up");
+    expect((results.one as { cancelled: string[] }).cancelled).toHaveLength(1);
+    expect((results.all as { cancelled: string[] }).cancelled).toHaveLength(2);
+    expect(out.theirs.state).toBe("active");
+    expect(out.system).toContain("You can schedule your own later checks");
+  });
+
+  it("a #name hand-off run schedules its own check, and its answer goes to main", async () => {
+    let scheduled: { id: string; next: string } | undefined;
+    const agent = scriptedAgent((opts, n) =>
+      n === 1
+        ? callTool(opts, "schedule_followup", { message: "check the pane again", in: "5m" }).pipe(
+            Effect.map((r) => {
+              scheduled = r as { id: string; next: string };
+            }),
+          )
+        : Effect.void,
+    );
+    const out = await run(
+      Effect.gen(function* () {
+        const threads = yield* Threads;
+        const log = yield* EventLog;
+        const threadId = yield* spawned;
+        // What a "#build-watch check again in 5 min" chat message does.
+        yield* threads.send(threadId, "check again in 5 min", { from: "main" });
+        yield* until(() => agent.calls.length === 2);
+        const view = yield* threads.wait(threadId);
+        const f = threads.getFollowup(scheduled!.id)!;
+        // When it fires, the one-off is loud: that run reports too.
+        yield* threads.fireDueFollowups(f.at);
+        yield* until(() => agent.calls.length === 3);
+        const after = yield* threads.wait(threadId);
+        return { view, f, after, all: yield* log.all() };
+      }),
+      agent.layer,
+    );
+    expect(out.view.mainRuns).toEqual([0, 1]);
+    expect(out.f).toMatchObject({ by: "thread", quiet: false, message: "check the pane again" });
+    expect(scheduled!.next).toMatch(/\d\d:\d\d$/);
+    expect(out.after.mainRuns).toEqual([0, 1, 2]);
+  });
 });

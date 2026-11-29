@@ -86,7 +86,7 @@ packages/server/
 │   └── index.ts                    # re-exports for the `laika/plugins` import alias
 ├── threads/                        # agent threads: long tasks the main conversation hands off
 │   ├── threads.service.ts          # fold of the thread events + the runner (one fiber per thread)
-│   ├── threads.tools.ts            # list_threads / spawn_thread / send_to_thread / thread_status / cancel_thread, the follow-up tools, a run's notify_user / stop_followup
+│   ├── threads.tools.ts            # list_threads / spawn_thread / send_to_thread / thread_status / cancel_thread, the follow-up tools, a run's notify_user / stop_followup and its own follow-up tools
 │   ├── threads.followups.ts        # follow-ups: fold, next-fire rule, time parsing, a fired run's header
 │   └── threads.hashtags.ts         # a chat message's #names: to those threads, or the main agent spawns them
 ├── projections/                    # event fold → in-memory snapshots
@@ -970,7 +970,11 @@ A **follow-up** wakes a thread later, once or every few minutes
 (`schedule_followup`, `list_followups`, `cancel_followup`): the thread's
 server fires it as a message (`from: "schedule"`). A repeating one is quiet
 by default: its runs speak to the chat only through `notify_user`, a tool
-only threads get, and the thread may end it with `stop_followup`. Spec and decisions:
+only threads get, and the thread may end it with `stop_followup`. A thread
+run can schedule, list and cancel its own follow-ups too (at most 3 active).
+A job only for later is spawned with `run: "later"`: the thread is
+`waiting` and its first run comes when a follow-up fires or a message
+arrives. Spec and decisions:
 [`docs/agent-threads.md`](./docs/agent-threads.md).
 
 ---

@@ -192,6 +192,72 @@ describe("foldThreads, follow-ups", () => {
   });
 });
 
+describe("foldThreads, a thread started for later", () => {
+  const msg = (id: string, from?: string) =>
+    ev(id, ThreadMessageSentEvent.type, {
+      threadId: "t1",
+      content: "look now",
+      ...(from ? { from } : {}),
+    });
+
+  it("waits, then its first run is run 0, reporting only if what woke it does", () => {
+    expect(foldThreads([started("t1", { deferred: true })]).get("t1")).toMatchObject({
+      state: "waiting",
+      run: 0,
+      mainRuns: [],
+    });
+    const woken = foldThreads([
+      started("t1", { deferred: true }),
+      msg("m1", "main"),
+      ev("r0", ThreadResumedEvent.type, { threadId: "t1", run: 0, messageIds: ["m1"], reportsToMain: true }),
+    ]).get("t1")!;
+    expect(woken).toMatchObject({ state: "running", run: 0, queued: [], mainRuns: [0] });
+    expect(reportsToMain(woken, 0)).toBe(true);
+    const sheet = foldThreads([
+      started("t1", { deferred: true }),
+      msg("m1"),
+      ev("r0", ThreadResumedEvent.type, { threadId: "t1", run: 0, messageIds: ["m1"] }),
+    ]).get("t1")!;
+    expect(reportsToMain(sheet, 0)).toBe(false);
+    // A resume numbered 1 can't be a waiting thread's first run.
+    expect(
+      foldThreads([
+        started("t1", { deferred: true }),
+        ev("r1", ThreadResumedEvent.type, { threadId: "t1", run: 1, messageIds: [] }),
+      ]).get("t1")!.state,
+    ).toBe("waiting");
+  });
+
+  it("a cancel ends a waiting thread", () => {
+    expect(
+      foldThreads([
+        started("t1", { deferred: true }),
+        ev("x", ThreadCancelledEvent.type, { threadId: "t1" }),
+      ]).get("t1")!.state,
+    ).toBe("cancelled");
+  });
+
+  it("its conversation: the brief and what woke it are one user turn", () => {
+    const turns = threadConversation(
+      [
+        started("t1", { deferred: true, goal: "Look at the pane" }),
+        ev("r0", ThreadResumedEvent.type, { threadId: "t1", run: 0, messageIds: ["m1"] }),
+        ev("c0", ThreadCompletedEvent.type, { threadId: "t1", answer: "all green", stopReason: "completed", run: 0 }),
+        ev("r1", ThreadResumedEvent.type, { threadId: "t1", run: 1, messageIds: ["m2"] }),
+      ],
+      new Map([
+        ["m1", "check now"],
+        ["m2", "and again"],
+      ]),
+    );
+    expect(turns).toEqual([
+      { role: "user", content: "Look at the pane\n\ncheck now" },
+      { role: "assistant", content: "all green" },
+      { role: "user", content: "and again" },
+    ]);
+  });
+});
+
 describe("foldThreads, names", () => {
   it("keeps a started name and description", () => {
     const view = foldThreads([

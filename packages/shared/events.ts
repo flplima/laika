@@ -375,6 +375,12 @@ export interface ThreadStartedData {
   tools: string[];
   model: ThreadModel;
   budget: { maxSteps: number; timeoutMs: number };
+  /**
+   * Started for later (`spawn_thread({ run: "later" })`): the thread is
+   * created `waiting` and does not run until a follow-up fires or a message
+   * comes; that first run is run 0. Absent = false (older logs).
+   */
+  deferred?: boolean;
 }
 
 export class ThreadStartedEvent extends BaseEvent<ThreadStartedData> {

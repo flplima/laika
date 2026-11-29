@@ -5,9 +5,12 @@ import type { ThreadError } from "../runtime/runtime.errors";
 import {
   formatDuration,
   formatLocal,
+  MAX_THREAD_FOLLOWUPS,
   parseFollowupTimes,
+  type FollowupTimeInput,
   type FollowupView,
 } from "./threads.followups";
+import type { ThreadsApi } from "./threads.handle";
 import type { Threads, ThreadView } from "./threads.service";
 
 /**
@@ -43,12 +46,15 @@ export const THREADS_PROMPT = `
   To check on something later ("check X at 23:20", "every 5 min, tell me if
   it's stuck"): spawn or re-use the thread for it, with the facts it needs in
   its goal or message, then schedule_followup on it (at a time, in a while,
-  or every few minutes, until a time or for a number of runs). A repeating
-  follow-up is quiet by default: the thread tells the user only when
-  something needs them. Confirm in one line, with the time(s), like "OK,
-  #build-watch checks every 5 min until 23:00". list_followups and
-  cancel_followup see and stop them; cancelling a thread does not cancel its
-  follow-ups.
+  or every few minutes, until a time or for a number of runs). A job that is
+  only for later ("at 23:20", "in an hour", "every 5 min") is spawned with
+  run: "later": the thread waits and does nothing until its follow-up fires.
+  A job for now and also later is spawned with run: "now" (the default),
+  then scheduled. A repeating follow-up is quiet by default: the thread tells
+  the user only when something needs them. Confirm in one line, with the
+  time(s), like "OK, #build-watch checks every 5 min until 23:00".
+  list_followups and cancel_followup see and stop them; cancelling a running
+  thread does not cancel its follow-ups, cancelling a waiting one does.
 `;
 
 /** Most threads list_threads returns. */
@@ -57,17 +63,35 @@ const LIST_LIMIT = 50;
 const toolError = (tool: string) => (err: { message: string }) =>
   new AgentToolError({ tool, message: err.message, cause: err });
 
-const summary = (t: ThreadView) => ({
-  name: t.name,
-  threadId: t.id,
-  title: t.title,
-  description: t.description,
-  state: t.state,
-  steps: t.steps,
-  ...(t.run > 0 ? { run: t.run } : {}),
-  ...(t.queued.length > 0 ? { queuedMessages: t.queued.length } : {}),
-  ...(t.lastProgress ? { lastProgress: t.lastProgress } : {}),
-});
+/** When the thread's soonest active follow-up fires, in the user's time zone. */
+const nextFollowupOf = (
+  t: ThreadView,
+  threads: Pick<ThreadsApi, "followups" | "nextFollowupFire" | "timeZone">,
+): string | undefined => {
+  let soonest = Infinity;
+  for (const f of threads.followups(t.id)) {
+    if (f.state !== "active") continue;
+    const at = threads.nextFollowupFire(f.id);
+    if (at !== null) soonest = Math.min(soonest, at);
+  }
+  return soonest === Infinity ? undefined : formatLocal(soonest, threads.timeZone);
+};
+
+const summary = (t: ThreadView, threads: typeof Threads.Service) => {
+  const next = nextFollowupOf(t, threads);
+  return {
+    name: t.name,
+    threadId: t.id,
+    title: t.title,
+    description: t.description,
+    state: t.state,
+    steps: t.steps,
+    ...(t.run > 0 ? { run: t.run } : {}),
+    ...(t.queued.length > 0 ? { queuedMessages: t.queued.length } : {}),
+    ...(t.lastProgress ? { lastProgress: t.lastProgress } : {}),
+    ...(next ? { nextFollowup: next } : {}),
+  };
+};
 
 const words = (text: string): string[] =>
   text
@@ -99,10 +123,16 @@ export const listThreads = (
     .map((x) => x.t);
 };
 
+/** What {@link followupSummary} reads of the Threads service. */
+export type FollowupSummarySource = Pick<
+  ThreadsApi,
+  "timeZone" | "get" | "nextFollowupFire"
+>;
+
 /** A follow-up as the tools show it, times in the user's time zone. */
 export const followupSummary = (
   f: FollowupView,
-  threads: typeof Threads.Service,
+  threads: FollowupSummarySource,
 ) => {
   const tz = threads.timeZone;
   const next = threads.nextFollowupFire(f.id);
@@ -159,6 +189,7 @@ export const makeThreadTools = (
     context?: string;
     tools?: ReadonlyArray<string>;
     model?: "default" | "fast" | "smart";
+    run?: "now" | "later";
   }> = {
     name: "spawn_thread",
     description:
@@ -172,7 +203,10 @@ export const makeThreadTools = (
       "picks a subset of your tools " +
       `(${threads.toolNames.join(", ") || "none"}); default all of them. ` +
       "`model`: `fast` for simple legwork, `smart` for hard reasoning, " +
-      "`default` otherwise.",
+      "`default` otherwise. `run`: `now` (default) starts it at once; " +
+      "`later` creates it waiting, for a job at a later time: it does " +
+      "nothing until a follow-up fires (schedule_followup right after) or " +
+      "a message comes.",
     parameters: Schema.Struct({
       name: Schema.String,
       description: Schema.String,
@@ -181,15 +215,27 @@ export const makeThreadTools = (
       context: Schema.optional(Schema.String),
       tools: Schema.optional(Schema.Array(Schema.String)),
       model: Schema.optional(Schema.Literals(["default", "fast", "smart"])),
+      run: Schema.optional(Schema.Literals(["now", "later"])),
     }),
     execute: (args) =>
       threads.spawn(args).pipe(
-        Effect.map(({ threadId }) => ({
-          name: threads.get(threadId)?.name ?? args.name,
-          threadId,
-          status: "started",
-          note: "Reply briefly that you're on it (call it #name); the result comes back to you when the thread ends.",
-        })),
+        Effect.map(({ threadId }) =>
+          args.run === "later"
+            ? {
+                name: threads.get(threadId)?.name ?? args.name,
+                threadId,
+                status: "waiting",
+                note:
+                  "The thread waits and does nothing yet. Now schedule_followup on it " +
+                  "for when the job is due, then confirm to the user in one line, with the time.",
+              }
+            : {
+                name: threads.get(threadId)?.name ?? args.name,
+                threadId,
+                status: "started",
+                note: "Reply briefly that you're on it (call it #name); the result comes back to you when the thread ends.",
+              },
+        ),
         Effect.mapError((err) =>
           err.code === "name_taken"
             ? new AgentToolError({
@@ -208,7 +254,8 @@ export const makeThreadTools = (
     name: "list_threads",
     description:
       "Your threads, ended ones too (each keeps its whole conversation): " +
-      "name, description, title, state, steps and when it was last active, " +
+      "name, description, title, state (`waiting`: started for later, not " +
+      "run yet), steps, when it was last active and its next follow-up, " +
       `newest first, at most ${LIST_LIMIT}. \`query\`: a few words of the ` +
       "task, to find threads about it. Call this before spawn_thread.",
     parameters: Schema.Struct({ query: Schema.optional(Schema.String) }),
@@ -216,14 +263,18 @@ export const makeThreadTools = (
       const all = threads.list();
       const found = listThreads(all, query);
       return Effect.succeed({
-        threads: found.map((t) => ({
-          name: t.name,
-          description: t.description,
-          title: t.title,
-          state: t.state,
-          steps: t.steps,
-          lastActivity: new Date(t.lastActivityAt).toISOString(),
-        })),
+        threads: found.map((t) => {
+          const next = nextFollowupOf(t, threads);
+          return {
+            name: t.name,
+            description: t.description,
+            title: t.title,
+            state: t.state,
+            steps: t.steps,
+            lastActivity: new Date(t.lastActivityAt).toISOString(),
+            ...(next ? { nextFollowup: next } : {}),
+          };
+        }),
         ...(found.length < all.length ? { totalThreads: all.length } : {}),
       });
     },
@@ -269,7 +320,8 @@ export const makeThreadTools = (
     name: "thread_status",
     description:
       "How your threads are doing: one by `name` (or `threadId`), or every " +
-      "thread still running when both are omitted.",
+      "thread running or waiting (started for later) when both are omitted. " +
+      "Shows the next follow-up's time.",
     parameters: Schema.Struct({
       name: Schema.optional(Schema.String),
       threadId: Schema.optional(Schema.String),
@@ -279,19 +331,21 @@ export const makeThreadTools = (
         return Effect.succeed(
           threads
             .list()
-            .filter((t) => t.state === "running")
-            .map(summary),
+            .filter((t) => t.state === "running" || t.state === "waiting")
+            .map((t) => summary(t, threads)),
         );
       }
-      return find("thread_status", ref).pipe(Effect.map(summary));
+      return find("thread_status", ref).pipe(Effect.map((t) => summary(t, threads)));
     },
   };
 
   const cancel: AgentTool<{ name?: string; threadId?: string }> = {
     name: "cancel_thread",
     description:
-      "Stop a running thread, by `name` (or `threadId`), e.g. when the user " +
-      "changed their mind.",
+      "Stop a thread, by `name` (or `threadId`), e.g. when the user changed " +
+      "their mind. A running thread stops its current run and keeps its " +
+      "follow-ups; a waiting one (started for later) ends, and its " +
+      "follow-ups are cancelled with it.",
     parameters: Schema.Struct({
       name: Schema.optional(Schema.String),
       threadId: Schema.optional(Schema.String),
@@ -432,8 +486,21 @@ export const makeThreadTools = (
   ] as AgentTool[];
 };
 
+/** What a thread run's `schedule_followup` takes: no `thread`, it is its own. */
+export interface ThreadFollowupInput extends FollowupTimeInput {
+  readonly message: string;
+}
+
 /** What a thread run's own tools do; the Threads service supplies them. */
 export interface ThreadRunToolDeps {
+  /** Schedule a follow-up on this thread (`by: "thread"`). */
+  readonly schedule: (input: ThreadFollowupInput) => Effect.Effect<unknown, ThreadError>;
+  /** This thread's active follow-ups. */
+  readonly list: () => Effect.Effect<unknown, ThreadError>;
+  /** Cancel one of this thread's follow-ups, or (no id) all of them. */
+  readonly cancel: (
+    followupId: string | undefined,
+  ) => Effect.Effect<{ cancelled: string[] }, ThreadError>;
   /** Post `text` in the main chat, headed by the thread's #name. */
   readonly notify: (text: string) => Effect.Effect<unknown, ThreadError>;
   /** End a follow-up of this thread; default the one that woke this run. */
@@ -444,7 +511,10 @@ export interface ThreadRunToolDeps {
 
 /**
  * Tools only a thread run gets (never the main agent): speaking to the user
- * (a quiet follow-up's only voice) and ending its own follow-up.
+ * (a quiet follow-up's only voice), ending its own follow-up, and
+ * scheduling, listing and cancelling its own follow-ups. The last three
+ * share the main agent's names but take no `thread`: they act on this
+ * thread only.
  */
 export const makeThreadRunTools = (deps: ThreadRunToolDeps): AgentTool[] => {
   const notify: AgentTool<{ text: string }> = {
@@ -470,5 +540,51 @@ export const makeThreadRunTools = (deps: ThreadRunToolDeps): AgentTool[] => {
     parameters: Schema.Struct({ id: Schema.optional(Schema.String) }),
     execute: ({ id }) => deps.stop(id).pipe(Effect.mapError(toolError("stop_followup"))),
   };
-  return [notify, stop] as AgentTool[];
+  const schedule: AgentTool<ThreadFollowupInput> = {
+    name: "schedule_followup",
+    description:
+      "Wake THIS thread later by sending it `message` (what to do then; " +
+      "it must stand on its own). Once: `at` \"23:20\" or an ISO " +
+      "date-time, in the user's time zone, or `in` \"5m\". Repeating: " +
+      "`every` \"5m\" (at least 1 min), ended by `until` (a time or a " +
+      "duration) or `max_runs`, else after 6 h. `quiet` (default true when " +
+      "`every` is set): the run speaks only through notify_user; otherwise " +
+      "its answer goes to the main conversation. At most " +
+      `${MAX_THREAD_FOLLOWUPS} active at once. Use it when asked ` +
+      "(\"check again in 5 min\"), then say the time in your answer.",
+    parameters: Schema.Struct({
+      message: Schema.String,
+      at: Schema.optional(Schema.String),
+      in: Schema.optional(Schema.String),
+      every: Schema.optional(Schema.String),
+      until: Schema.optional(Schema.String),
+      max_runs: Schema.optional(Schema.Number),
+      quiet: Schema.optional(Schema.Boolean),
+    }),
+    execute: (input) =>
+      deps.schedule(input).pipe(
+        Effect.map((summary) => ({
+          ...(summary as object),
+          note: "Say the time(s) in your answer.",
+        })),
+        Effect.mapError(toolError("schedule_followup")),
+      ),
+  };
+  const list: AgentTool<Record<string, never>> = {
+    name: "list_followups",
+    description:
+      "This thread's follow-ups still going: id, message, next fire, " +
+      "interval, end. Times in the user's time zone.",
+    parameters: Schema.Struct({}),
+    execute: () => deps.list().pipe(Effect.mapError(toolError("list_followups"))),
+  };
+  const cancel: AgentTool<{ id?: string }> = {
+    name: "cancel_followup",
+    description:
+      "Cancel one of this thread's follow-ups by `id` (list_followups has " +
+      "them), or every one of them when `id` is omitted.",
+    parameters: Schema.Struct({ id: Schema.optional(Schema.String) }),
+    execute: ({ id }) => deps.cancel(id).pipe(Effect.mapError(toolError("cancel_followup"))),
+  };
+  return [notify, stop, schedule, list, cancel] as AgentTool[];
 };
