@@ -17,8 +17,11 @@ export const THREAD_NAME_MAX = 40;
 /** A valid thread name: `a-z0-9`, dashes only between them. */
 export const THREAD_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
+/** Digits alone (`#1`, `#2027`) are an issue number or a year, not a thread. */
+const hasLetter = (name: string): boolean => /[a-z]/.test(name);
+
 export const isThreadName = (name: string): boolean =>
-  name.length <= THREAD_NAME_MAX && THREAD_NAME_RE.test(name);
+  name.length <= THREAD_NAME_MAX && THREAD_NAME_RE.test(name) && hasLetter(name);
 
 /** Lowercase, and nothing else: `#Trip-Plan` → `trip-plan`. */
 export const normalizeThreadName = (name: string): string =>
@@ -37,7 +40,8 @@ export const slugifyThreadName = (text: string): string => {
     .replace(/^-+|-+$/g, "")
     .slice(0, THREAD_NAME_MAX)
     .replace(/-+$/g, "");
-  return slug || "thread";
+  if (!slug) return "thread";
+  return hasLetter(slug) ? slug : `thread-${slug}`.slice(0, THREAD_NAME_MAX);
 };
 
 /**
@@ -107,7 +111,7 @@ export const parseThreadHashtags = (text: string): ThreadHashtag[] => {
   const tags: ThreadHashtag[] = [];
   for (const m of text.matchAll(HASHTAG_RE)) {
     const name = m[2]!.toLowerCase();
-    if (name.length > THREAD_NAME_MAX) continue;
+    if (name.length > THREAD_NAME_MAX || !hasLetter(name)) continue;
     tags.push({
       name,
       index: (m.index ?? 0) + m[1]!.length,
