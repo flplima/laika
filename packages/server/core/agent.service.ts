@@ -10,6 +10,11 @@ import type {
 import type { AgentTool } from "./agent.tool";
 import { BRIEF_REPLY } from "./reply-style";
 import { toJSONSchema } from "./agent.tool";
+import {
+  WRITTEN_CALL_FAILURE,
+  WRITTEN_CALL_NUDGE,
+  writtenToolCall,
+} from "./agent.written-call";
 
 export interface AgentStepToolCall {
   readonly name: string;
@@ -183,6 +188,10 @@ const makeAgent = Effect.gen(function* () {
         const messages: AiMessage[] = [...(opts.history ?? [])];
         messages.push({ role: "user", content: opts.goal });
         let consecutiveErrors = 0;
+        // A turn that wrote a tool call as text gets one nudge; a second one
+        // ends the run (see agent.written-call.ts).
+        let nudged = false;
+        const toolNames = opts.tools.map((t) => t.name);
 
         for (let i = 0; i < maxSteps; i++) {
           const resp: AiChatResponse = yield* ai.chat({
@@ -200,10 +209,28 @@ const makeAgent = Effect.gen(function* () {
             content: resp.text,
             toolCalls: resp.toolCalls.length > 0 ? resp.toolCalls : undefined,
           });
-          if (resp.text) lastAssistantText = resp.text;
-
           const done =
             resp.stopReason !== "tool_use" || resp.toolCalls.length === 0;
+          if (
+            done &&
+            resp.toolCalls.length === 0 &&
+            writtenToolCall(resp.text, toolNames)
+          ) {
+            // Recorded, but never the answer: what it confirms never ran.
+            yield* pushStep({ index: i, assistantText: resp.text });
+            if (nudged) {
+              return {
+                answer: WRITTEN_CALL_FAILURE,
+                steps,
+                stopReason: "tool_error" as const,
+              };
+            }
+            nudged = true;
+            messages.push({ role: "user", content: WRITTEN_CALL_NUDGE });
+            continue;
+          }
+          if (resp.text) lastAssistantText = resp.text;
+
           if (done) {
             yield* pushStep({
               index: i,

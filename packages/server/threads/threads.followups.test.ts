@@ -4,6 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import {
   MessageCreatedEvent,
+  ThreadCompletedEvent,
   ThreadFollowupCancelledEvent,
   ThreadFollowupCancelRequestedEvent,
   ThreadFollowupFiredEvent,
@@ -26,13 +27,14 @@ import {
   FOLLOWUP_CAP_MS,
   foldFollowups,
   nextFire,
+  nowLine,
   parseClockTime,
   parseDuration,
   parseFollowupTimes,
   zonedTime,
 } from "./threads.followups";
 import { ThreadsHandle } from "./threads.handle";
-import { runModel, threadConversation, Threads } from "./threads.service";
+import { endReportsToMain, runModel, threadConversation, Threads } from "./threads.service";
 import { makeThreadTools } from "./threads.tools";
 
 const MIN = 60_000;
@@ -43,6 +45,13 @@ const TZ = "Asia/Tokyo"; // UTC+9, no DST
 describe("follow-up times", () => {
   // 2026-11-28 23:00 UTC = 2026-11-29 08:00 in Tokyo.
   const now = Date.UTC(2026, 10, 28, 23, 0);
+
+  it("says the current local time, 24 h, with its zone", () => {
+    expect(nowLine(now, TZ)).toBe("Now: Sunday 2026-11-29 08:00 (Asia/Tokyo).");
+    expect(nowLine(Date.UTC(2026, 10, 28, 14, 24), TZ)).toBe(
+      "Now: Saturday 2026-11-28 23:24 (Asia/Tokyo).",
+    );
+  });
 
   it("parses durations", () => {
     expect(parseDuration("10m")).toBe(10 * MIN);
@@ -1072,5 +1081,69 @@ describe("Threads, follow-ups", () => {
     expect(out.f).toMatchObject({ by: "thread", quiet: false, message: "check the pane again" });
     expect(scheduled!.next).toMatch(/\d\d:\d\d$/);
     expect(out.after.mainRuns).toEqual([0, 1, 2]);
+  });
+  it("a loud run that calls notify_user posts once: its end gets no main turn", async () => {
+    const agent = scriptedAgent((opts, n) =>
+      n === 1 ? callTool(opts, "notify_user", { text: "the build is green" }) : Effect.void,
+    );
+    const out = await run(
+      Effect.gen(function* () {
+        const threads = yield* Threads;
+        const log = yield* EventLog;
+        const threadId = yield* spawned;
+        const at = Date.now() + 60 * MIN;
+        yield* threads.scheduleFollowup({ threadId, message: "green?", at, quiet: false, by: "main" });
+        yield* threads.fireDueFollowups(at);
+        yield* until(() => agent.calls.length === 2);
+        const notified = yield* threads.wait(threadId);
+        // A second loud fire whose run does not notify: it reports as before.
+        const at2 = at + 10 * MIN;
+        yield* threads.scheduleFollowup({ threadId, message: "still green?", at: at2, quiet: false, by: "main" });
+        yield* threads.fireDueFollowups(at2);
+        yield* until(() => agent.calls.length === 3);
+        const plain = yield* threads.wait(threadId);
+        return { notified, plain, all: yield* log.all() };
+      }),
+      agent.layer,
+    );
+    const ends = ofType(out.all, ThreadCompletedEvent.type).map(
+      (e) => e.data as { run: number; notified?: boolean },
+    );
+    expect(ends).toEqual([
+      expect.not.objectContaining({ notified: true }),
+      expect.objectContaining({ run: 1, notified: true }),
+      expect.not.objectContaining({ notified: true }),
+    ]);
+    // Both runs report to main by their resume, but the notified one's end
+    // gets no turn; the other's does.
+    expect(out.plain.mainRuns).toEqual([0, 1, 2]);
+    expect(endReportsToMain(out.plain, ends[1]!)).toBe(false);
+    expect(endReportsToMain(out.plain, ends[2]!)).toBe(true);
+    // The post is there once, and the run was told notify_user is for quiet runs.
+    expect(ofType(out.all, MessageCreatedEvent.type)).toHaveLength(1);
+    expect(agent.calls[1]!.system).toContain("Your answer reaches the user anyway");
+    expect(agent.calls[1]!.system).not.toContain("This run is quiet");
+  });
+
+  it("every run's system prompt starts with the local time, in TZ", async () => {
+    const agent = scriptedAgent();
+    const out = await run(
+      Effect.gen(function* () {
+        const threads = yield* Threads;
+        const threadId = yield* spawned;
+        yield* threads.send(threadId, "and now?", { from: "main" });
+        yield* until(() => agent.calls.length === 2);
+        yield* threads.wait(threadId);
+        return agent.calls.map((c) => c.system ?? "");
+      }),
+      agent.layer,
+      TZ,
+    );
+    for (const system of out) {
+      expect(system).toMatch(
+        /^Now: [A-Z][a-z]+day \d{4}-\d\d-\d\d \d\d:\d\d \(Asia\/Tokyo\)\./,
+      );
+    }
+    expect(out[1]).not.toContain("bracket");
   });
 });

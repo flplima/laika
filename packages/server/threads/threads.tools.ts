@@ -411,7 +411,9 @@ export const makeThreadTools = (
             .pipe(
               Effect.map((f) => ({
                 ...followupSummary(f, threads),
-                note: "Confirm to the user in one line, with the time(s).",
+                note:
+                  "Confirm to the user in one line, with the local time(s) above " +
+                  "as they are, 24 h (\"checks again at 23:29\").",
               })),
               Effect.mapError(toolError("schedule_followup")),
             );
@@ -509,6 +511,15 @@ export interface ThreadRunToolDeps {
   ) => Effect.Effect<{ followupId: string; stopped: boolean }, ThreadError>;
 }
 
+/** The names of {@link makeThreadRunTools}' tools. */
+export const THREAD_RUN_TOOL_NAMES: ReadonlyArray<string> = [
+  "notify_user",
+  "stop_followup",
+  "schedule_followup",
+  "list_followups",
+  "cancel_followup",
+];
+
 /**
  * Tools only a thread run gets (never the main agent): speaking to the user
  * (a quiet follow-up's only voice), ending its own follow-up, and
@@ -565,7 +576,9 @@ export const makeThreadRunTools = (deps: ThreadRunToolDeps): AgentTool[] => {
       deps.schedule(input).pipe(
         Effect.map((summary) => ({
           ...(summary as object),
-          note: "Say the time(s) in your answer.",
+          note:
+            "These times are the user's local time, 24 h. Say them as they are " +
+            "in your answer (\"I'll check again at 23:29\").",
         })),
         Effect.mapError(toolError("schedule_followup")),
       ),

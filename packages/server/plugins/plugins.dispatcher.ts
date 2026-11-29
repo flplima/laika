@@ -14,7 +14,7 @@ import { SkillRegistry } from "./plugins.registry";
 import { MessagesRead } from "../projections/messages.read";
 import { ConversationGate } from "../gate/gate.service";
 import { Agent } from "../core/agent.service";
-import { reportsToMain, Threads } from "../threads/threads.service";
+import { endReportsToMain, reportsToMain, Threads } from "../threads/threads.service";
 import { makeThreadTools, THREADS_PROMPT } from "../threads/threads.tools";
 import { Assets } from "../core/assets.service";
 import { Memory } from "../core/memory.service";
@@ -462,14 +462,16 @@ export const FallbackResponderLive = Layer.effectDiscard(
     // ── A main-thread thread ended: run a turn with its result. ────────────
     // A thread's first run reports here, and so does any run the main
     // conversation started (send_to_thread, a #name in a chat message). A
-    // run that answers the thread's own sheet keeps its answer there.
-    const mainThread = (threadId: string, run: number | undefined) => {
-      const view = threads.get(threadId);
-      return reportsToMain(view, run) ? view : null;
+    // run that answers the thread's own sheet keeps its answer there, and a
+    // run that told the user itself (notify_user) gets no turn: one message
+    // per run.
+    const mainThread = (data: { threadId: string; run?: number; notified?: boolean }) => {
+      const view = threads.get(data.threadId);
+      return endReportsToMain(view, data) ? view : null;
     };
     yield* Effect.forkScoped(
       subscribeWithCausation(ThreadCompletedEvent, (event) => {
-        const view = mainThread(event.data.threadId, event.data.run);
+        const view = mainThread(event.data);
         if (!view) return Effect.void;
         const how =
           event.data.stopReason === "completed"
@@ -482,7 +484,7 @@ export const FallbackResponderLive = Layer.effectDiscard(
     );
     yield* Effect.forkScoped(
       subscribeWithCausation(ThreadFailedEvent, (event) => {
-        const view = mainThread(event.data.threadId, event.data.run);
+        const view = mainThread(event.data);
         if (!view) return Effect.void;
         return handle(
           `thread #${view.name} ("${view.title}") failed: ${event.data.error}`,

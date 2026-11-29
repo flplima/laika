@@ -1,0 +1,97 @@
+import { Effect, Layer, Schema } from "effect";
+import { describe, expect, it } from "vitest";
+import { TestConfigLayer } from "../tests/test-runtime";
+import { Agent } from "./agent.service";
+import type { AgentTool } from "./agent.tool";
+import { WRITTEN_CALL_FAILURE, WRITTEN_CALL_NUDGE } from "./agent.written-call";
+import type { LanguageModelShape } from "./language-model.service";
+import type { AiChatOptions, AiChatResponse } from "./language-model.types";
+
+/** A model that answers from a script, one response per chat call. */
+const scripted = (responses: ReadonlyArray<AiChatResponse>) => {
+  const seen: AiChatOptions[] = [];
+  const model = {
+    id: "fake:scripted",
+    vendor: "fake",
+    model: "scripted",
+    chat: (opts: AiChatOptions) => {
+      seen.push({ ...opts, messages: [...opts.messages] });
+      const next = responses[seen.length - 1];
+      return Effect.succeed(next ?? { text: "out of script", toolCalls: [], stopReason: "end_turn" });
+    },
+  } as unknown as LanguageModelShape;
+  return { model, seen };
+};
+
+const text = (t: string): AiChatResponse => ({ text: t, toolCalls: [], stopReason: "end_turn" });
+const call = (name: string, args: unknown): AiChatResponse => ({
+  text: "",
+  toolCalls: [{ id: `c-${name}`, name, args }],
+  stopReason: "tool_use",
+});
+
+const scheduleTool = (ran: string[]): AgentTool<{ in: string }> => ({
+  name: "schedule_followup",
+  description: "schedule",
+  parameters: Schema.Struct({ in: Schema.String }),
+  execute: (args) =>
+    Effect.sync(() => {
+      ran.push(args.in);
+      return { next: "2026-11-28 23:29" };
+    }),
+});
+
+const runAgent = (responses: ReadonlyArray<AiChatResponse>) => {
+  const ran: string[] = [];
+  const { model, seen } = scripted(responses);
+  const layer = Agent.Default.pipe(
+    Layer.provide(TestConfigLayer({ AI_PROVIDER: "fake", FAKE_AI_RESPONSE: "x" })),
+  );
+  return Effect.runPromise(
+    Effect.gen(function* () {
+      const agent = yield* Agent;
+      return yield* agent.run({
+        goal: "check again in 5 min",
+        tools: [scheduleTool(ran) as AgentTool],
+        languageModel: model,
+        brief: false,
+      });
+    }).pipe(Effect.provide(layer)),
+  ).then((result) => ({ result, ran, seen }));
+};
+
+describe("Agent.run, a tool call written as text", () => {
+  it("nudges once, then takes the real call", async () => {
+    const { result, ran, seen } = await runAgent([
+      text("[called schedule_followup{in:5m}]\n\nI'll check again at 13:33."),
+      call("schedule_followup", { in: "5m" }),
+      text("I'll check again at 23:29."),
+    ]);
+    expect(result).toMatchObject({ stopReason: "completed", answer: "I'll check again at 23:29." });
+    expect(ran).toEqual(["5m"]);
+    const nudge = seen[1]!.messages[seen[1]!.messages.length - 1]!;
+    expect(nudge).toEqual({ role: "user", content: WRITTEN_CALL_NUDGE });
+    // The written call is recorded as a step, never as the final answer.
+    expect(result.steps[0]).toMatchObject({ index: 0 });
+    expect(result.steps[0]!.final).toBeUndefined();
+  });
+
+  it("ends the run as failed when it writes one again", async () => {
+    const { result, ran } = await runAgent([
+      text("schedule_followup(in='5m')\nOK, checking again in 5 min."),
+      text("[called schedule_followup{in:5m}] Done, checking in 5 min."),
+    ]);
+    expect(result.stopReason).toBe("tool_error");
+    expect(result.answer).toBe(WRITTEN_CALL_FAILURE);
+    expect(result.answer).not.toContain("OK");
+    expect(ran).toEqual([]);
+  });
+
+  it("leaves prose that only names a tool alone", async () => {
+    const { result, seen } = await runAgent([
+      text("I can use schedule_followup if you want a later check."),
+    ]);
+    expect(result).toMatchObject({ stopReason: "completed" });
+    expect(seen).toHaveLength(1);
+  });
+});

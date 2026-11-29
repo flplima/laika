@@ -251,6 +251,17 @@ export const formatLocal = (epochMs: number, timeZone: string): string => {
   return `${w.y}-${p(w.mo)}-${p(w.d)} ${p(w.h)}:${p(w.mi)}`;
 };
 
+/**
+ * The current time line every thread run's system prompt starts with:
+ * "Now: Saturday 2026-11-28 23:24 (Asia/Tokyo)", 24 h, in `timeZone`.
+ */
+export const nowLine = (epochMs: number, timeZone: string): string => {
+  const weekday = new Intl.DateTimeFormat("en-US", { timeZone, weekday: "long" }).format(
+    new Date(epochMs),
+  );
+  return `Now: ${weekday} ${formatLocal(epochMs, timeZone)} (${timeZone}).`;
+};
+
 /** "5 min", "1 h 30 min", "45 s". */
 export const formatDuration = (ms: number): string => {
   if (ms % 86_400_000 === 0) return `${ms / 86_400_000} d`;

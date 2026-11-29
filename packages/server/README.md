@@ -44,6 +44,7 @@ packages/server/
 │   ├── decision-model.<vendor>.ts  # adapters: jev (TypeSafe), gemini (Gemini Decision)
 │   ├── transcriber.service.ts      # speech to text (Whisper / Gemini)
 │   ├── agent.service.ts            # tool-using agent loop (the routing-miss fallback)
+│   ├── agent.written-call.ts       # spots a tool call written as text instead of made; Agent.run nudges once, then fails the run
 │   ├── bash.service.ts             # safe `child_process.exec` for plugins
 │   ├── browser.service.ts          # browser automation (Stagehand over CDP)
 │   ├── classifier.service.ts       # Xenova MiniLM + cosine intent matching
@@ -972,6 +973,9 @@ server fires it as a message (`from: "schedule"`). A repeating one is quiet
 by default: its runs speak to the chat only through `notify_user`, a tool
 only threads get, and the thread may end it with `stop_followup`. A thread
 run can schedule, list and cancel its own follow-ups too (at most 3 active).
+A run that called `notify_user` gets no main-thread turn at its end, so its
+news is posted once. Every run's system prompt starts with the local time
+(`TZ`).
 A job only for later is spawned with `run: "later"`: the thread is
 `waiting` and its first run comes when a follow-up fires or a message
 arrives. Spec and decisions:

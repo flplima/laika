@@ -27,10 +27,17 @@ import {
   reportsToMain,
   threadConversation,
   Threads,
+  TOOL_ACTIVITY_LABEL,
 } from "./threads.service";
 import { ThreadsHandle } from "./threads.handle";
 import { routeHashtags } from "./threads.hashtags";
-import { listThreads, makeThreadTools } from "./threads.tools";
+import {
+  listThreads,
+  makeThreadRunTools,
+  makeThreadTools,
+  THREAD_RUN_TOOL_NAMES,
+} from "./threads.tools";
+import { writtenToolCall } from "../core/agent.written-call";
 import type { AgentTool } from "../core/agent.tool";
 
 const started = (
@@ -370,19 +377,96 @@ describe("threadConversation", () => {
     );
     expect(turns).toEqual([
       { role: "user", content: "Compare NAS options\n\nContext from the conversation:\nbudget 500" },
-      {
-        role: "assistant",
-        content: [
-          "Looking it up",
-          '[called search({"q":"nas"}) → 3 hits]',
-          "[called read({}) → error: gone]",
-          "Synology wins",
-        ].join("\n\n"),
-      },
+      { role: "assistant", content: "Looking it up\n\nSynology wins" },
       { role: "user", content: "and prices?" },
       { role: "assistant", content: "[this run failed: provider down]" },
-      { role: "user", content: "try again\n\nin BRL" },
+      {
+        role: "user",
+        content: [
+          TOOL_ACTIVITY_LABEL,
+          "Run 1:",
+          "- `search` (q: nas) returned: 3 hits",
+          "- `read` failed: gone",
+          "",
+          "The new message:",
+          "try again",
+          "",
+          "in BRL",
+        ].join("\n"),
+      },
     ]);
+    // Nothing in the replay looks like a call a model could copy.
+    const text = turns.map((t) => t.content).join("\n");
+    expect(text).not.toContain("[called");
+    expect(writtenToolCall(text, ["search", "read"])).toBe(false);
+  });
+
+  it("replays a step that wrote a call as text as a note that nothing ran", () => {
+    const turns = threadConversation(
+      [
+        started("t1", { goal: "Watch the pane", tools: ["tmuxy__read_pane"] }),
+        ev("s0", ThreadStepEvent.type, {
+          threadId: "t1",
+          index: 0,
+          toolCalls: [
+            { name: "tmuxy__read_pane", args: { machine: "box-1", pane: "%3" }, result: "ok" },
+          ],
+        }),
+        ev("s1", ThreadStepEvent.type, {
+          threadId: "t1",
+          index: 1,
+          assistantText: "[called schedule_followup{in:5m}]\n\nI'll check again soon.",
+          toolCalls: [],
+        }),
+        ev("c1", ThreadCompletedEvent.type, {
+          threadId: "t1",
+          answer: "Pane is fine.",
+          stopReason: "completed",
+        }),
+        ev("r1", ThreadResumedEvent.type, { threadId: "t1", run: 1, messageIds: ["m1"] }),
+      ],
+      new Map([["m1", "again?"]]),
+    );
+    expect(turns[1]).toEqual({
+      role: "assistant",
+      content:
+        "(Here I wrote a tool call as text instead of making it; nothing ran.)\n\nPane is fine.",
+    });
+    expect(turns[2]!.content).toContain(
+      '- `tmuxy__read_pane` (machine: box-1, pane: %3) returned: ok',
+    );
+    expect(turns[2]!.content.endsWith("The new message:\nagain?")).toBe(true);
+  });
+
+  it("a run with only tool calls still gets an assistant turn", () => {
+    const turns = threadConversation(
+      [
+        started("t1", { goal: "g" }),
+        ev("s0", ThreadStepEvent.type, {
+          threadId: "t1",
+          index: 0,
+          toolCalls: [{ name: "search", args: {}, result: "x" }],
+        }),
+        ev("c1", ThreadCompletedEvent.type, { threadId: "t1", answer: "", stopReason: "completed" }),
+        ev("r1", ThreadResumedEvent.type, { threadId: "t1", run: 1, messageIds: ["m1"] }),
+      ],
+      new Map([["m1", "more"]]),
+    );
+    expect(turns.map((t) => t.role)).toEqual(["user", "assistant", "user"]);
+    expect(turns[2]!.content).toContain("- `search` returned: x");
+  });
+});
+
+describe("thread run tools", () => {
+  it("THREAD_RUN_TOOL_NAMES names every run tool", () => {
+    const names = makeThreadRunTools({
+      schedule: () => Effect.void,
+      list: () => Effect.void,
+      cancel: () => Effect.succeed({ cancelled: [] }),
+      notify: () => Effect.void,
+      stop: () => Effect.succeed({ followupId: "f", stopped: true }),
+    }).map((t) => t.name);
+    expect([...names].sort()).toEqual([...THREAD_RUN_TOOL_NAMES].sort());
   });
 });
 

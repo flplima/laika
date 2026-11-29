@@ -249,13 +249,40 @@ A resumed run uses the thread's own model, toolset and a fresh budget. Its
 model context is the thread's **whole conversation, rebuilt from the log**
 (`threadConversation`): one user turn per run (goal and context for run 0,
 the messages taken for each resume) and one assistant turn per ended run
-(what the model said, each tool call with its stored result or error, then
-the answer or how the run ended), and last the new messages. Past tool calls
-are replayed as bracketed text, not as structured tool calls: every provider
-takes that, where a replayed call without its continuation token (Gemini's
-thought signature) is refused. Tool results are the truncated ones from
+(what the model said, then the answer or how the run ended), and last the
+new messages. **Past tool calls are not replayed as calls.** Structured ones
+are refused without their continuation token (Gemini's thought signature),
+and calls written as text get copied: a resumed run once answered
+`[called schedule_followup{…}] I'll check again in 5 min` as plain text,
+nothing was scheduled, and main confirmed it. So the earlier runs' tool
+activity goes in prose, in one labelled block at the head of the last user
+turn:
+
+```
+What earlier runs found (these tool calls already ran; results may be cut short; to run one again, call the tool):
+Run 1:
+- `search` (q: nas) returned: 3 hits
+- `read` failed: gone
+
+The new message:
+…
+```
+
+A step whose text was itself a written call is replayed as "(Here I wrote a
+tool call as text instead of making it; nothing ran.)". A run cut by the
+context cap (§13) loses its lines. Tool results are the truncated ones from
 `ThreadStepEvent`; the model is told to call the tool again for the full
 result.
+
+**A written call is no answer** (`core/agent.written-call.ts`, in `Agent.run`,
+so the main agent has it too): a step with no tool call whose text has a
+known tool name right before `(` or `{`, or the old `[called ` form, is
+recorded but not taken as the answer. The model gets one user turn, "You
+wrote a tool call as text; nothing ran. Call the tool itself…", and the loop
+goes on. A second one ends the run with `stopReason: "tool_error"` and an
+answer saying it failed and nothing ran, so main reports a failure instead
+of a confirmation. Prose that only names a tool ("I used notify_user") is
+not a call.
 
 ## 6. Events (`@laika/shared/events`)
 
@@ -266,8 +293,8 @@ message to the thread, and a follow-up's cancel request.
 | --- | --- | --- |
 | `ThreadStartedEvent` | `parentId`, `goal`, `context?`, `tools: string[]`, `model`, `budget`, `title`, `name?`, `description?`, `deferred?` | `causationId` = the message that triggered it. `title` is a 3–6 word label for the UI. `name`, `description`: always on new threads; absent in older logs (§4 gives them). `deferred: true`: started for later, `waiting` (§5); absent = false |
 | `ThreadStepEvent` | `threadId`, `index`, `assistantText?`, `toolCalls: {name, args, result?, error?}[]` | one per loop turn (today's `AgentStep`). Results truncated to N KB |
-| `ThreadCompletedEvent` | `threadId`, `answer`, `stopReason`, `run?` | `stopReason`: `completed`, `max_steps`, `timeout`, `tool_error`. `run`: which run ended (absent = 0, in older logs) |
-| `ThreadFailedEvent` | `threadId`, `error`, `run?` | provider error, crash |
+| `ThreadCompletedEvent` | `threadId`, `answer`, `stopReason`, `run?`, `notified?` | `stopReason`: `completed`, `max_steps`, `timeout`, `tool_error` (also: wrote a tool call as text twice, §5). `run`: which run ended (absent = 0, in older logs). `notified: true`: the run called `notify_user`, so its end gets no main-thread turn (§13) |
+| `ThreadFailedEvent` | `threadId`, `error`, `run?`, `notified?` | provider error, crash |
 | `ThreadCancelRequestedEvent` | `threadId` | client-emittable (a ✕ in the UI) or from the main thread |
 | `ThreadCancelledEvent` | `threadId` | the fiber was interrupted |
 | `ThreadInterruptedEvent` | `threadId` | emitted at boot for orphans |
@@ -370,7 +397,8 @@ system: thread #nas-compare ("Compare NAS options") completed. Its answer:
 
 The main model decides what to tell the user: relay it, summarize it, or
 follow up with another thread. The thread posts to the chat itself only
-through `notify_user` (§13), a quiet follow-up's only voice.
+through `notify_user` (§13), a quiet follow-up's only voice; a run that did
+gets no main-thread turn at its end, so the user hears the news once.
 
 A run **reports to the main thread** (`reportsToMain`) when the main
 conversation started it: a thread's first run, and a run that took a
@@ -480,7 +508,11 @@ the `AgentTool`s for one run from those names, fresh each time:
   (`log.streamFrom(threadId)`, plus `getById` for a message whose
   client-made id sorts earlier), folds them with `threadConversation` and
   passes them to `Agent.run` as `history`, with the new messages as `goal`
-  and `FOLLOW_UP_PREAMBLE` as the system prompt;
+  and a preamble picked by who woke it (`FOLLOW_UP_PREAMBLE`,
+  `MAIN_FOLLOW_UP_PREAMBLE`, `SCHEDULED_PREAMBLE`, …) as the system prompt;
+- every run's system prompt starts with the current local time, 24 h, in
+  `TZ` (`nowLine`: `Now: Saturday 2026-11-28 23:24 (Asia/Tokyo).`), so a
+  thread can say "I'll check again at 23:29" and be right;
 - `ThreadsApi.send(threadId, content, { from?, messageId? })` writes to a
   thread as the user or (`from: "main"`) as the main conversation;
   `describe` logs a `ThreadDescribedEvent`; `byName("#trip-plan")` finds a
@@ -737,7 +769,13 @@ Every thread run gets tools the main agent never has:
 - `notify_user({ text })` posts an assistant `MessageCreatedEvent` in the
   main chat: content `#<thread-name> <text>`, `metadata: { threadId,
   followupId? }` (`followupId` when a follow-up woke the run). It is a quiet
-  run's only way to speak.
+  run's only way to speak. **One message per run**: a run that called it
+  has `notified: true` on its terminal event, and that end gets no
+  main-thread turn (`endReportsToMain`), even when the run reports to main
+  (a loud fire, a hand-off); the event is still logged and the sheet shows
+  it. A run that did not call it reports as before. A loud follow-up run's
+  system prompt says its answer reaches the user anyway, so `notify_user`
+  is for quiet runs (`LOUD_RUN_NOTE`, `QUIET_RUN_NOTE`).
 - `stop_followup({ id? })` ends one of the thread's follow-ups
   (`by: "thread"`); default, the one that woke this run. The thread calls it
   when the job is done ("the build is green, nothing left to watch").
@@ -749,7 +787,9 @@ Every thread run gets tools the main agent never has:
   scheduled them; the 1 min interval and the 6 h cap apply. A refusal is
   the tool's error, with the reason. Every run's system prompt says it may
   schedule its own checks when asked ("check again in 5 min") and should
-  say the time(s) in its answer. "`#build-watch` check again in 5 min" is a
+  say the time(s) in its answer as absolute local times, 24 h ("I'll check
+  again at 23:29"), worked out from the `Now:` line (§9); the tool's result
+  carries them already, in `TZ`. "`#build-watch` check again in 5 min" is a
   hand-off (§7): that run reports to main, so the confirmation reaches the
   chat; the one-off it schedules is loud, so its fire reports too.
 

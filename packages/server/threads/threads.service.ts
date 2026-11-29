@@ -30,7 +30,9 @@ import {
   ThreadStartedEvent,
   ThreadStepEvent,
   THREAD_EVENT_TYPES,
+  type ThreadCompletedData,
   type ThreadDescribedData,
+  type ThreadFailedData,
   type ThreadMessageSentData,
   type ThreadModel,
   type ThreadResumedData,
@@ -46,6 +48,7 @@ import {
   uniqueThreadName,
 } from "@laika/shared/thread-names";
 import { Agent, type AgentStep } from "../core/agent.service";
+import { writtenToolCall } from "../core/agent.written-call";
 import type { AgentTool } from "../core/agent.tool";
 import { LanguageModels } from "../core/language-model.service";
 import type { AiMessage } from "../core/language-model.types";
@@ -68,6 +71,7 @@ import {
   FOLLOWUP_ROUNDS_KEPT,
   MAX_THREAD_FOLLOWUPS,
   nextFire,
+  nowLine,
   parseFollowupTimes,
   validateFollowup,
   type FollowupView,
@@ -75,6 +79,7 @@ import {
 import {
   followupSummary,
   makeThreadRunTools,
+  THREAD_RUN_TOOL_NAMES,
   type FollowupSummarySource,
   type ThreadFollowupInput,
 } from "./threads.tools";
@@ -404,6 +409,16 @@ export const reportsToMain = (
   run: number | undefined,
 ): view is ThreadView => !!view && view.mainRuns.includes(run ?? 0);
 
+/**
+ * Does this terminal event (its `data`) get a main-thread turn? When its run
+ * reports to main ({@link reportsToMain}) and did not tell the user itself
+ * with notify_user (`notified`): one message per run (§13).
+ */
+export const endReportsToMain = (
+  view: ThreadView | null | undefined,
+  data: { readonly run?: number; readonly notified?: boolean },
+): view is ThreadView => data.notified !== true && reportsToMain(view, data.run);
+
 /** One turn of a thread's conversation, as its model sees it. */
 export type ThreadTurn = { readonly role: "user" | "assistant"; readonly content: string };
 
@@ -419,9 +434,14 @@ export type ThreadTurn = { readonly role: "user" | "assistant"; readonly content
  * first); `messages` maps a ThreadMessageSentEvent id to its content, since
  * a client-made message id need not sort after the thread's.
  *
- * Past tool calls are replayed as text, not as structured tool calls: every
- * provider accepts that, where a replayed call without its provider's
- * continuation token (Gemini's thought signature) would be refused.
+ * Past tool calls are not replayed as calls. Structured ones would be
+ * refused without their provider's continuation token (Gemini's thought
+ * signature), and calls written as text get imitated: a model wrote
+ * `[called schedule_followup{…}]` as its answer and nothing ran. So an
+ * assistant turn holds only what the model said, and the earlier runs' tool
+ * activity goes, in prose, in one labelled block at the head of the last
+ * user turn ({@link toolActivityBlock}). A step whose text was itself a
+ * written call is replayed as a note that nothing ran.
  */
 export interface ConversationOptions {
   /**
@@ -443,7 +463,48 @@ interface RunSpan {
   readonly scheduled: boolean;
   readonly at: number;
   answer: string;
+  /** Its tool calls, one prose line each ({@link toolActivityLine}). */
+  readonly tools: string[];
 }
+
+/** A tool call's args as prose: `machine: box-1, pane: %3`. */
+const proseArgs = (args: unknown): string => {
+  if (args === null || args === undefined) return "";
+  if (typeof args !== "object" || Array.isArray(args)) return encode(args);
+  return Object.entries(args as Record<string, unknown>)
+    .map(([k, v]) => `${k}: ${encode(v)}`)
+    .join(", ");
+};
+
+/**
+ * One earlier tool call, in prose, never in a call syntax a model could
+ * copy: "`search` (q: nas) returned: 3 hits".
+ */
+export const toolActivityLine = (call: ThreadStepData["toolCalls"][number]): string => {
+  const args = proseArgs(call.args);
+  const head = `\`${call.name}\`${args ? ` (${args})` : ""}`;
+  return call.error !== undefined
+    ? `- ${head} failed: ${call.error}`
+    : `- ${head} returned: ${call.result ?? ""}`;
+};
+
+/** The label of the earlier runs' tool activity in the last user turn. */
+export const TOOL_ACTIVITY_LABEL =
+  "What earlier runs found (these tool calls already ran; results may be cut " +
+  "short; to run one again, call the tool):";
+
+/** The labelled block of earlier tool activity, by run; "" when none. */
+const toolActivityBlock = (runs: ReadonlyArray<{ run: number; tools: string[] }>): string => {
+  const withTools = runs.filter((r) => r.tools.length > 0);
+  if (withTools.length === 0) return "";
+  return [
+    TOOL_ACTIVITY_LABEL,
+    ...withTools.map((r) => `Run ${r.run + 1}:\n${r.tools.join("\n")}`),
+  ].join("\n");
+};
+
+/** How a step that wrote a call as text is replayed: no call to copy. */
+const WRITTEN_CALL_REPLAY = "(Here I wrote a tool call as text instead of making it; nothing ran.)";
 
 export const threadConversation = (
   events: ReadonlyArray<ServerEvent>,
@@ -454,10 +515,16 @@ export const threadConversation = (
   const spans: RunSpan[] = [];
   let lines: string[] = [];
   let lastText: string | undefined;
+  // What counts as a written call: the thread's tools and its own.
+  let toolNames: ReadonlyArray<string> = THREAD_RUN_TOOL_NAMES;
   // Spawned for later and not run yet: its first run's messages join the
   // brief (one user turn), and a cancel then is no stopped run.
   let waiting = false;
   const closeRun = () => {
+    const ran = spans[spans.length - 1]?.tools.length ?? 0;
+    if (lines.length === 0 && ran > 0 && turns[turns.length - 1]?.role === "user") {
+      lines.push("(I used tools; what they returned is listed with the last message.)");
+    }
     if (lines.length > 0) turns.push({ role: "assistant", content: lines.join("\n\n") });
     const span = spans[spans.length - 1];
     if (span && !span.answer) span.answer = lastText ?? "";
@@ -473,7 +540,14 @@ export const threadConversation = (
       case ThreadStartedEvent.type: {
         const d = event.data as ThreadStartedData;
         waiting = d.deferred === true;
-        spans.push({ first: turns.length, scheduled: false, at: event.timestamp, answer: "" });
+        toolNames = [...(d.tools ?? []), ...THREAD_RUN_TOOL_NAMES];
+        spans.push({
+          first: turns.length,
+          scheduled: false,
+          at: event.timestamp,
+          answer: "",
+          tools: [],
+        });
         turns.push({
           role: "user",
           content: d.context
@@ -511,6 +585,7 @@ export const threadConversation = (
             d.messageIds.every((id) => scheduled.has(id)),
           at: event.timestamp,
           answer: "",
+          tools: [],
         });
         turns.push({ role: "user", content: said.join("\n\n") || "(empty message)" });
         break;
@@ -518,17 +593,15 @@ export const threadConversation = (
       case ThreadStepEvent.type: {
         const d = event.data as ThreadStepData;
         if (d.assistantText) {
-          lines.push(d.assistantText);
-          lastText = d.assistantText;
+          if (d.toolCalls.length === 0 && writtenToolCall(d.assistantText, toolNames)) {
+            lines.push(WRITTEN_CALL_REPLAY);
+          } else {
+            lines.push(d.assistantText);
+            lastText = d.assistantText;
+          }
         }
-        for (const c of d.toolCalls) {
-          const args = encode(c.args ?? {});
-          lines.push(
-            c.error !== undefined
-              ? `[called ${c.name}(${args}) → error: ${c.error}]`
-              : `[called ${c.name}(${args}) → ${c.result ?? ""}]`,
-          );
-        }
+        const span = spans[spans.length - 1];
+        for (const c of d.toolCalls) span?.tools.push(toolActivityLine(c));
         break;
       }
       case ThreadCompletedEvent.type: {
@@ -559,7 +632,31 @@ export const threadConversation = (
     }
   }
   closeRun();
-  return opts.rounds ? capRounds(turns, spans, opts.rounds) : turns;
+  const kept = opts.rounds ? capRounds(turns, spans, opts.rounds) : { turns, cut: new Set<RunSpan>() };
+  return withToolActivity(
+    kept.turns,
+    spans.map((s, run) => ({ run, tools: kept.cut.has(s) ? [] : s.tools })),
+  );
+};
+
+/**
+ * The earlier runs' tool activity, as one labelled block at the head of the
+ * last user turn (the message being answered). With no user turn last (a run
+ * still going), the turns are as they are.
+ */
+const withToolActivity = (
+  turns: ThreadTurn[],
+  runs: ReadonlyArray<{ run: number; tools: string[] }>,
+): ThreadTurn[] => {
+  const last = turns[turns.length - 1];
+  if (last?.role !== "user") return turns;
+  // The last run is the one being answered: it has not called anything yet.
+  const block = toolActivityBlock(runs.slice(0, -1));
+  if (!block) return turns;
+  return [
+    ...turns.slice(0, -1),
+    { role: "user", content: `${block}\n\nThe new message:\n${last.content}` },
+  ];
 };
 
 /** The follow-up context cap (see {@link ConversationOptions.rounds}). */
@@ -567,11 +664,11 @@ const capRounds = (
   turns: ThreadTurn[],
   spans: ReadonlyArray<RunSpan>,
   rounds: NonNullable<ConversationOptions["rounds"]>,
-): ThreadTurn[] => {
+): { turns: ThreadTurn[]; cut: ReadonlySet<RunSpan> } => {
   // The last run is the one being answered: never cut.
   const candidates = spans.slice(0, -1).filter((s) => s.scheduled);
   const cut = new Set(candidates.slice(0, Math.max(0, candidates.length - rounds.keep)));
-  if (cut.size === 0) return turns;
+  if (cut.size === 0) return { turns, cut };
   const out: ThreadTurn[] = [];
   let pending: string[] = [];
   const flush = () => {
@@ -592,7 +689,7 @@ const capRounds = (
     out.push(...turns.slice(span.first, end));
   });
   flush();
-  return out;
+  return { turns: out, cut };
 };
 
 export interface SpawnOptions {
@@ -634,37 +731,56 @@ const THREAD_PREAMBLE = `
 const FOLLOW_UP_PREAMBLE = `
   You are a worker thread of Laika, a personal assistant. Laika's main
   conversation handed you a task; the conversation above is your work on it
-  so far, with your tool calls and their results (results may be cut short)
-  written in brackets. Now the user is writing to you straight, in this
-  thread, and your answer is shown to them here, not to the main
-  conversation.
+  so far. What your tools returned in earlier runs is listed, in prose, at
+  the head of the last message (results may be cut short). Now the user is
+  writing to you straight, in this thread, and your answer is shown to them
+  here, not to the main conversation.
 
-  Answer their last message. Use your tools again when you need fresh or
-  complete results; call them, never write a bracketed call yourself. Be
-  complete and specific, no preamble.
+  Answer their last message. Call your tools again when you need fresh or
+  complete results. Be complete and specific, no preamble.
 `;
 
 const MAIN_FOLLOW_UP_PREAMBLE = `
   You are a worker thread of Laika, a personal assistant. The conversation
-  above is your earlier work in this thread, with your tool calls and their
-  results (results may be cut short) written in brackets. Now Laika's main
-  conversation hands you more: the last message. Your answer goes back to the
-  main conversation, which decides what to tell the user.
+  above is your earlier work in this thread. What your tools returned in
+  earlier runs is listed, in prose, at the head of the last message (results
+  may be cut short). Now Laika's main conversation hands you more: the last
+  message. Your answer goes back to the main conversation, which decides
+  what to tell the user.
 
-  Do what the last message asks, building on what you already did. Use your
-  tools again when you need fresh or complete results; call them, never write
-  a bracketed call yourself. Then answer with what you found: complete and
-  specific, no preamble.
+  Do what the last message asks, building on what you already did. Call your
+  tools again when you need fresh or complete results. Then answer with what
+  you found: complete and specific, no preamble.
 `;
 
 const FIRST_SCHEDULED_PREAMBLE = `
   You are a worker thread of Laika, a personal assistant. Laika's main
   conversation set you up earlier with the task above, for a later time, and
   you have not run yet. Now a follow-up woke you: the last part says which
-  one, what to do, and who reads your answer. Do the task with your tools
-  (call them, never write a bracketed call yourself). Keep the answer short
-  and specific. To tell the user something, call notify_user; when the job is
-  done and there is nothing left to watch, call stop_followup.
+  one and what to do. Do the task with your tools. Keep the answer short and
+  specific. When the job is done and there is nothing left to watch, call
+  stop_followup.
+`;
+
+const SCHEDULED_PREAMBLE = `
+  You are a worker thread of Laika, a personal assistant. The conversation
+  above is your earlier work in this thread. What your tools returned in
+  earlier runs is listed, in prose, at the head of the last message (results
+  may be cut short). Now a follow-up you were given woke you: the last
+  message says which one and what to do. Do it with your tools. Keep the
+  answer short: a line or two on what you found. When the job is done and
+  there is nothing left to watch, call stop_followup.
+`;
+
+/** A follow-up run's line on who reads its answer (§13). */
+const QUIET_RUN_NOTE = `
+  This run is quiet: nobody reads your answer. To tell the user something,
+  call notify_user; otherwise say nothing to them.
+`;
+const LOUD_RUN_NOTE = `
+  Your answer reaches the user anyway, through the main conversation: put
+  what they should know in it, and do not call notify_user (that is for
+  quiet runs; calling it here makes your answer go unsent).
 `;
 
 /** Every run's system prompt ends with this: its own follow-up tools. */
@@ -673,19 +789,10 @@ const OWN_FOLLOWUPS_NOTE = `
   while, or every few minutes; at most ${MAX_THREAD_FOLLOWUPS} active at once),
   list_followups and cancel_followup act on this thread's follow-ups only.
   Schedule one only when the message asks for it ("check again in 5 min") or
-  your task says to, and say the time(s) in your answer, like "I'll check
-  again at 23:25".
-`;
-
-const SCHEDULED_PREAMBLE = `
-  You are a worker thread of Laika, a personal assistant. The conversation
-  above is your earlier work in this thread, with your tool calls and their
-  results (results may be cut short) written in brackets. Now a follow-up
-  you were given woke you: the last message says which one, what to do, and
-  who reads your answer. Do it with your tools (call them, never write a
-  bracketed call yourself). Keep the answer short: a line or two on what you
-  found. To tell the user something, call notify_user; when the job is done
-  and there is nothing left to watch, call stop_followup.
+  your task says to, and say the time(s) in your answer as local times on a
+  24 h clock, like "I'll check again at 23:25"; work them out from the
+  current time above. Always make a tool call through the tool-calling
+  interface: a call written out in your text does nothing.
 `;
 
 /**
@@ -909,6 +1016,10 @@ const makeThreads: Effect.Effect<
           } satisfies ThreadStepData,
         })
         .pipe(Effect.ignore);
+    // A run that posted with notify_user has told the user already: its end
+    // gets no main-thread turn (§13), so the news is not posted twice.
+    let notified = false;
+    const notifiedFlag = () => (notified ? { notified: true } : {});
 
     return Effect.gen(function* () {
       const tools = freshTools(d.tools);
@@ -931,7 +1042,13 @@ const makeThreads: Effect.Effect<
       // Run 0 of a thread started for later: its real first run, on the
       // thread's own model, reading the brief and what woke it.
       const firstRun = runNo === 0;
+      const followupNote = scheduledRun
+        ? resumed?.data.quiet === true
+          ? QUIET_RUN_NOTE
+          : LOUD_RUN_NOTE
+        : "";
       const system = [
+        nowLine(Date.now(), timeZone),
         (resumed
           ? firstRun
             ? scheduledRun
@@ -946,6 +1063,7 @@ const makeThreads: Effect.Effect<
                 : FOLLOW_UP_PREAMBLE
           : THREAD_PREAMBLE
         ).trim(),
+        followupNote.trim(),
         OWN_FOLLOWUPS_NOTE.trim(),
         tools.some((t) => t.name === "load_skill")
           ? skillSystemPrompt({ index: ranked.slice(0, SKILL_INDEX_SIZE) })
@@ -955,7 +1073,14 @@ const makeThreads: Effect.Effect<
         .join("\n\n");
       const model = runModel(d.model, scheduledRun && !firstRun);
       const runTools = makeThreadRunTools({
-        notify: (text) => notifyUser(threadId, text, firedBy),
+        notify: (text) =>
+          notifyUser(threadId, text, firedBy).pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                notified = true;
+              }),
+            ),
+          ),
         stop: (id) => stopFromThread(threadId, id ?? firedBy),
         schedule: (input) => scheduleFromThread(threadId, input),
         list: () => ownFollowups(threadId),
@@ -990,13 +1115,19 @@ const makeThreads: Effect.Effect<
           answer: result.answer,
           stopReason: result.stopReason,
           run: runNo,
-        },
+          ...notifiedFlag(),
+        } satisfies ThreadCompletedData,
       });
     }).pipe(
       Effect.catch((err) =>
         emitTerminal({
           type: ThreadFailedEvent.type,
-          data: { threadId, error: err.message, run: runNo },
+          data: {
+            threadId,
+            error: err.message,
+            run: runNo,
+            ...notifiedFlag(),
+          } satisfies ThreadFailedData,
         }),
       ),
       // Cancelling interrupts this fiber; the cancel path logs the

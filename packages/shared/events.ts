@@ -420,6 +420,11 @@ export interface ThreadCompletedData {
   stopReason: ThreadStopReason;
   /** Which run ended: 0 for the first, N after the N-th resume. Absent = 0. */
   run?: number;
+  /**
+   * The run told the user itself (`notify_user`), so its end gets no
+   * main-thread turn: the news is posted once. Absent = false.
+   */
+  notified?: boolean;
 }
 
 export class ThreadCompletedEvent extends BaseEvent<ThreadCompletedData> {
@@ -431,6 +436,8 @@ export interface ThreadFailedData {
   error: string;
   /** Which run failed (see ThreadCompletedData.run). Absent = 0. */
   run?: number;
+  /** See ThreadCompletedData.notified. */
+  notified?: boolean;
 }
 
 /** The run itself broke (a provider error, a crash), not the task. */
