@@ -7,18 +7,21 @@
  * clock, and times are written in the device's local time, 24 h.
  */
 
-// TODO(stack): import these four types' `type` strings and data interfaces
-// from `@laika/shared/events` once the server's events are there.
-export const FOLLOWUP_SCHEDULED = "ThreadFollowupScheduledEvent";
-export const FOLLOWUP_FIRED = "ThreadFollowupFiredEvent";
-export const FOLLOWUP_CANCELLED = "ThreadFollowupCancelledEvent";
-/** Client-emittable: the ✕ of a follow-up's row. */
-export const FOLLOWUP_CANCEL_REQUESTED = "ThreadFollowupCancelRequestedEvent";
+import {
+  ThreadFollowupCancelledEvent,
+  ThreadFollowupCancelRequestedEvent,
+  ThreadFollowupFiredEvent,
+  ThreadFollowupScheduledEvent,
+  type ThreadFollowupCancelledData,
+} from "@laika/shared/events";
 
-/**
- * Routed into the card fold, beside `THREAD_EVENT_TYPES`.
- * TODO(stack): drop once `THREAD_EVENT_TYPES` lists them.
- */
+export const FOLLOWUP_SCHEDULED = ThreadFollowupScheduledEvent.type;
+export const FOLLOWUP_FIRED = ThreadFollowupFiredEvent.type;
+export const FOLLOWUP_CANCELLED = ThreadFollowupCancelledEvent.type;
+/** Client-emittable: the ✕ of a follow-up's row. */
+export const FOLLOWUP_CANCEL_REQUESTED = ThreadFollowupCancelRequestedEvent.type;
+
+/** The follow-up events the card fold handles (all in `THREAD_EVENT_TYPES`). */
 export const FOLLOWUP_EVENT_TYPES: ReadonlySet<string> = new Set([
   FOLLOWUP_SCHEDULED,
   FOLLOWUP_FIRED,
@@ -26,7 +29,7 @@ export const FOLLOWUP_EVENT_TYPES: ReadonlySet<string> = new Set([
   FOLLOWUP_CANCEL_REQUESTED,
 ]);
 
-// TODO(stack): `by` of the shared ThreadFollowupCancelledData.
+/** Who or what ended a follow-up: the shared `by`, as a list to check against. */
 export const FOLLOWUP_ENDS = [
   "user",
   "main",
@@ -34,8 +37,8 @@ export const FOLLOWUP_ENDS = [
   "until",
   "cap",
   "max_runs",
-] as const;
-export type ThreadFollowupEnd = (typeof FOLLOWUP_ENDS)[number];
+] as const satisfies ReadonlyArray<ThreadFollowupCancelledData["by"]>;
+export type ThreadFollowupEnd = ThreadFollowupCancelledData["by"];
 
 /** One follow-up of a thread, as its card keeps it. */
 export interface ThreadFollowup {
@@ -109,7 +112,7 @@ export const foldFollowupEvent = (
   },
   clipMessage: (text: string) => string,
 ): FollowupState | null => {
-  // TODO(stack): the shared data interfaces instead of this cast.
+  // Wire data is unchecked here: read each field defensively.
   const d = (event.data ?? {}) as Record<string, unknown>;
   const followups = state.followups ?? [];
 

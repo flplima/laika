@@ -413,8 +413,7 @@ export const applyThreadEvent = (
     }
     case ThreadMessageSentEvent.type: {
       const d = event.data as Partial<ThreadMessageSentData>;
-      // TODO(stack): the shared `from` once it lists "schedule".
-      const said = d.from as "user" | "main" | "schedule" | undefined;
+      const said = d.from;
       const from = said === "main" || said === "schedule" ? said : null;
       const content = typeof d.content === "string" ? d.content : "";
       // The server ignores blank content, so the card does too.
