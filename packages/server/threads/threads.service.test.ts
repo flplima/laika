@@ -325,6 +325,7 @@ const NoSkills = Layer.succeed(SkillRegistry)({
   docs: [],
   rankDocs: () => Effect.succeed([]),
   searchDocs: () => () => Promise.resolve([]),
+  pluginTools: [],
 } as unknown as typeof SkillRegistry.Service);
 
 /** An agent that never finishes: a thread on it runs until cancelled. */
@@ -885,7 +886,7 @@ describe("Threads", () => {
     }
   });
 
-  it("routes a chat message's #names to those threads, reporting back; an unknown one routes as usual", async () => {
+  it("routes a chat message's #names to those threads, reporting back; an unknown one is not sent", async () => {
     const db = tmp();
     const agent = recordingAgent();
     try {

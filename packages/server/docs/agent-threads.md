@@ -14,6 +14,7 @@ Status: v1 core built, 2026-11-12.
 | follow-up messages to a thread (§5, §6, §9) | built 2026-11-28 | `ThreadMessageSentEvent` / `ThreadResumedEvent`, `threads/threads.service.ts` (`threadConversation`, `drain`) |
 | thread sheet: conversation + composer (§10) | built 2026-11-28 | `chat.ui.ts` `viewThreadSheet`, `thread-cards.ts` (`threadSheetEntries`), web, iOS and macOS |
 | thread names, re-use, `#hashtags` (§4, §7) | built 2026-11-28 (server) | `@laika/shared/thread-names`, `threads/threads.tools.ts` (`list_threads`, `send_to_thread`), `threads/threads.hashtags.ts` |
+| plugin tools in the toolbox (§8) | built 2026-11-28 | `registerPlugin(..., { tools })`, `plugins/plugin-tools.ts`, `plugins/plugins.toolbox.ts` |
 
 ## 1. The idea
 
@@ -342,11 +343,22 @@ gates and the command prefix, before the intent chip and the router
   answers with one assistant line, `→ #trip-plan, #nas`, chained off the
   message. Each thread's answer comes back through the main thread like a
   first run's, so "summarize #trip-plan" puts the summary in the chat.
-- **a `#name` no thread has**: routed as usual. If it reaches the main agent,
-  its transcript gets a system line saying the user wrote `#x` and no
-  thread has that name, so it can spawn one with it when the task fits.
-- a message naming both kinds goes to the existing threads; the unknown
-  names are dropped.
+- **a `#name` no thread has**: the message never goes to a skill, however
+  well the router would match it. It goes to the main agent
+  (`IntentionUnknownEvent` with no candidates), whose transcript gets a
+  system line (`hashtagHint`): the user named `#x`, no thread has that name
+  yet, and they want the work done there: `spawn_thread` once per name,
+  with exactly that name (normalized: `#Log-Watch` → `log-watch`), and a
+  goal and context that stand on their own.
+- **both kinds**: the existing threads get the message as above, and the
+  main agent runs too, told that those threads already have it and to
+  spawn the unknown ones.
+- if no named thread could take the message (a send failed), the main
+  agent answers it.
+
+So a `#name` always reaches a thread, never a skill handler. Only the
+secret and question gates and a command prefix (`/notes #x`) come first.
+Anything `parseThreadHashtags` reads counts, `#1` included.
 
 Skills get the same power without the main agent:
 
@@ -358,15 +370,37 @@ const result = await ctx.threads.wait(threadId);  // optional
 ## 8. Tools: "provided by the main thread"
 
 `AgentTool` objects hold closures, so they can't go in an event. Threads name
-tools; a **`Toolbox` service** maps names to `AgentTool`s:
+tools; the **toolbox** (`plugins/plugins.toolbox.ts`, `makeToolbox`) builds
+the `AgentTool`s for one run from those names, fresh each time:
 
-- the main thread's toolbox = what the fallback responder builds today (skill
-  doc tools, search) + MCP tools + introspection;
-- `spawn_thread` validates `tools ⊆ main toolbox`, then the runner resolves
-  the names when the fiber starts;
+- the main thread's toolbox = the instruction-skill tools (`find_skills`,
+  `load_skill`, `read_skill_file`, `run_script`) + the tools code plugins
+  share (below). The fallback responder and the thread runner build it the
+  same way; the main agent adds the thread tools (§7) on top;
+- `spawn_thread` validates `tools ⊆ main toolbox` (`toolboxNames`, plugin
+  tool names included); a thread spawned without `tools` gets all of them;
+  the runner resolves the names when the fiber starts;
 - the thread's own toolbox never contains `spawn_thread` (v1, depth 1);
-- a tool that disappeared between spawn and run (plugin removed) fails that
-  call, it doesn't crash the thread.
+- a tool that disappeared between spawn and run (plugin removed) is just
+  missing from that run; a tool that throws becomes that call's error
+  result, it doesn't crash the thread.
+
+**Plugin tools.** A code plugin shares tools with
+`registerPlugin(name, triggers, { tools })` (`plugins/plugin-tools.ts`):
+
+- each is offered as `<plugin>__<tool>`, its description prefixed with
+  `[plugin <name>]`. Not `<plugin>.<tool>`: Anthropic and OpenAI accept only
+  `[a-zA-Z0-9_-]` in a tool name. Two plugins claiming the same full name:
+  the first loaded keeps it, the other is logged and skipped;
+- `execute(args, ctx)` gets the plugin's own capabilities (`bash`, `http`,
+  `storage`, …, as a handler has them, minus the message);
+- a plugin whose `requires` this server lacks offers no tools here (logged
+  at boot). Calling such a tool on the peer that has it is not done (§11);
+- up to `PLUGIN_TOOLS_INLINE` (12) go to the model as tools of their own.
+  Past that, the run gets one `use_tool({ name, args })` instead, and
+  `find_skills` also returns the plugin tools matching its query, with their
+  parameters: dozens of schemas in every turn would cost tokens on every
+  message. A thread given a few of them by name gets those inline.
 
 ## 9. Runner
 
@@ -490,6 +524,8 @@ Budget: `THREAD_MAX_STEPS` (40), `THREAD_TIMEOUT_MS` (15 min), per run.
 - per-thread cost accounting;
 - `#name` routing in a thread's own sheet (a sheet message is the thread's,
   whatever it names), and threads talking to each other by name;
+- a plugin tool whose `requires` only a peer meets: this server doesn't
+  offer it; an addressed remote tool call (like addressed dispatch) would;
 - `list_threads` over a peer server's threads: each server lists, re-uses
   and routes to the threads it runs (names are still unique over all of
   them).

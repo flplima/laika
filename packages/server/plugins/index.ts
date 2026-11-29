@@ -51,6 +51,7 @@ export type {
   RememberResult,
   AssetsCapability,
   PluginTool,
+  SharedPluginTool,
   SkillTool,
   AgentStep,
   AgentResult,

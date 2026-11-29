@@ -32,6 +32,10 @@ laptop's apps) declares it: `registerPlugin(name, handlers, { requires:
 ["mac-apps"] })`. Any server can take the request; one with `mac-apps` in its
 `LAIKA_CAPABILITIES` runs it.
 
+A plugin can also share tools with Laika and her threads:
+`registerPlugin(name, handlers, { tools: [...] })`. Each is offered as
+`<plugin>__<tool>` to the main agent and to every thread it spawns.
+
 How to write one, every trigger and the whole handler context are in
 [`packages/server/README.md`](../packages/server/README.md#7-authoring-a-plugin).
 

@@ -139,6 +139,17 @@ export interface PluginTool<A = any> {
 
 export type SkillTool<A = any> = PluginTool<A>;
 
+/**
+ * A tool a plugin shares with Laika (`registerPlugin(..., { tools })`): the
+ * main agent and her threads may call it, as `<plugin>__<name>`. Its
+ * `execute` gets the plugin's own capabilities as a second argument (the
+ * same ones a handler gets, minus the message). Return a value for the
+ * agent; a thrown error becomes the tool's error result.
+ */
+export interface SharedPluginTool<A = any> extends Omit<PluginTool<A>, "execute"> {
+  execute: (args: A, ctx: HandlerContextBase) => Promise<unknown>;
+}
+
 /** Read access to the event log, for walking a causation chain. */
 export interface EventLogCapability {
   /** The event with this id, or null when there is none. */

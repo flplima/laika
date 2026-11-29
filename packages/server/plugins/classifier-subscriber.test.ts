@@ -1,0 +1,251 @@
+/**
+ * A message with a #name never goes to a skill (classifier-subscriber.ts):
+ * existing threads get it, and the names no thread has yet go to the main
+ * agent (plugins.dispatcher.ts), told to spawn them, with the tools plugins
+ * share in its toolbox.
+ */
+import { Effect, Layer, Schema } from "effect";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import {
+  IntentionMatchedEvent,
+  IntentionUnknownEvent,
+  MessageCreatedEvent,
+} from "@laika/shared/events";
+import type { AgentRunOptions } from "../core/agent.service";
+import { Agent } from "../core/agent.service";
+import { Assets } from "../core/assets.service";
+import { Classifier } from "../core/classifier.service";
+import { LanguageModel } from "../core/language-model.service";
+import { Memory } from "../core/memory.service";
+import { Router } from "../core/router.service";
+import { Thinking } from "../core/thinking.service";
+import { EventLog } from "../events/events.log";
+import { Events } from "../events/events.service";
+import { ConversationGate } from "../gate/gate.service";
+import { MessagesRead } from "../projections/messages.read";
+import { TestConfigLayer } from "../tests/test-runtime";
+import { Threads } from "../threads/threads.service";
+import { ClassifierSubscriberLive } from "./classifier-subscriber";
+import { registerPlugin } from "./make-plugin";
+import { collectPluginTools } from "./plugin-tools";
+import type { HandlerContextBase } from "./plugins.context";
+import { FallbackResponderLive } from "./plugins.dispatcher";
+import { SkillRegistry } from "./plugins.registry";
+import { onMessage } from "./triggers";
+
+/** A generic plugin sharing one tool. */
+const demo = registerPlugin(
+  "demo",
+  { find: onMessage(["look at the logs"], async () => "a skill answered") },
+  {
+    tools: [
+      {
+        name: "echo",
+        description: "Echo a text back.",
+        parameters: Schema.Struct({ text: Schema.String }),
+        execute: async ({ text }: { text: string }) => ({ echoed: text }),
+      },
+    ],
+  },
+);
+
+const harness = (content: string, existing: ReadonlyArray<string>) => {
+  const db = path.join(os.tmpdir(), `laika-hashtags-${Date.now()}-${Math.random()}.sqlite`);
+  const sent: Array<{ threadId: string; content: string }> = [];
+  const runs: AgentRunOptions[] = [];
+  let lastUser = { id: "pending", role: "user", content };
+
+  const view = (name: string) => ({ id: `thread-${name}`, name, title: name, state: "completed" });
+  const ThreadsStub = Layer.succeed(Threads)({
+    byName: (name: string) =>
+      existing.includes(name.replace(/^#/, "").toLowerCase()) ? view(name.toLowerCase()) : null,
+    send: (threadId: string, text: string) =>
+      Effect.sync(() => void sent.push({ threadId, content: text })),
+    get: () => null,
+    list: () => [],
+    toolNames: [],
+    interruptedAtBoot: [],
+  } as unknown as typeof Threads.Service);
+
+  const entry = {
+    id: "demo.find",
+    skill: "demo",
+    handler: "find",
+    trigger: demo.handlers.find!,
+  };
+  const exported = collectPluginTools([demo], []).tools;
+  const Registry = Layer.succeed(SkillRegistry)({
+    messageEntries: [entry],
+    commandEntries: [],
+    findById: (id: string) => (id === entry.id ? entry : undefined),
+    docs: [],
+    rankDocs: () => Effect.succeed([]),
+    searchDocs: () => () => Promise.resolve([]),
+    pluginTools: exported,
+    buildBaseContext: () => ({}) as HandlerContextBase,
+  } as unknown as typeof SkillRegistry.Service);
+
+  // The router matches the skill for anything: a #name must still win.
+  const RouterStub = Layer.succeed(Router)({
+    clear: () => Effect.void,
+    register: () => Effect.void,
+    route: () =>
+      Effect.succeed({
+        id: "demo.find",
+        confidence: 0.99,
+        via: "minilm",
+        candidates: [{ id: "demo.find", score: 0.99 }],
+        selfContained: true,
+      }),
+    available: false,
+    fastPath: 0.8,
+  } as unknown as typeof Router.Service);
+  const ClassifierStub = Layer.succeed(Classifier)({
+    available: false,
+    clear: () => Effect.void,
+    register: () => Effect.void,
+    threshold: 0.5,
+  } as unknown as typeof Classifier.Service);
+  const Gate = Layer.succeed(ConversationGate)({
+    pendingSecret: () => Effect.succeed(null),
+    pendingQuestion: () => Effect.succeed(null),
+  } as unknown as typeof ConversationGate.Service);
+  const Reads = Layer.succeed(MessagesRead)({
+    recent: () => Effect.sync(() => [lastUser]),
+    getById: () => Effect.succeed(null),
+  } as unknown as typeof MessagesRead.Service);
+  const MemoryStub = Layer.succeed(Memory)({
+    recall: () => Effect.succeed([]),
+  } as unknown as typeof Memory.Service);
+  const AssetsStub = Layer.succeed(Assets)({} as unknown as typeof Assets.Service);
+  const ThinkingStub = Layer.succeed(Thinking)({
+    set: () => Effect.void,
+    begin: () => Effect.void,
+    clear: () => Effect.void,
+  } as unknown as typeof Thinking.Service);
+  const AgentStub = Layer.succeed(Agent)({
+    run: (opts: AgentRunOptions) =>
+      Effect.gen(function* () {
+        runs.push(opts);
+        const echo = opts.tools.find((t) => t.name === "demo__echo");
+        const r = echo ? yield* Effect.result(echo.execute({ text: "hi" })) : null;
+        return {
+          answer: r && r._tag === "Success" ? JSON.stringify(r.success) : "no tool",
+          steps: [],
+          stopReason: "completed" as const,
+        };
+      }),
+    description: "stub",
+  } as unknown as typeof Agent.Service);
+
+  const Deps = Layer.mergeAll(
+    ThreadsStub,
+    Registry,
+    RouterStub,
+    ClassifierStub,
+    Gate,
+    Reads,
+    MemoryStub,
+    AssetsStub,
+    ThinkingStub,
+    AgentStub,
+  );
+  const TestLayer = Layer.mergeAll(ClassifierSubscriberLive, FallbackResponderLive).pipe(
+    Layer.provideMerge(Deps),
+    Layer.provideMerge(LanguageModel.Default),
+    Layer.provideMerge(Events.Default),
+    Layer.provideMerge(EventLog.Default),
+    Layer.provide(TestConfigLayer({ EVENTS_DB_PATH: db, AI_PROVIDER: "fake" })),
+  );
+
+  const go = () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const events = yield* Events;
+        const log = yield* EventLog;
+        // The layers fork their subscriptions: let them register first.
+        yield* Effect.sleep("50 millis");
+        const msg = yield* events.emit({
+          type: MessageCreatedEvent.type,
+          data: { content, role: "user", type: "text", metadata: null },
+        });
+        lastUser = { ...lastUser, id: msg.id };
+        // Settled: an intention, a thread hand-off, or a main-agent reply.
+        for (let i = 0; i < 400; i++) {
+          const all = yield* log.all();
+          const replied = all.some(
+            (e) =>
+              e.type === MessageCreatedEvent.type &&
+              (e.data as { role: string }).role === "assistant" &&
+              !(e.data as { content: string }).content.startsWith("→"),
+          );
+          const unknown = all.some((e) => e.type === IntentionUnknownEvent.type);
+          const matched = all.some((e) => e.type === IntentionMatchedEvent.type);
+          if (matched || replied || (!unknown && sent.length > 0 && i > 20)) break;
+          yield* Effect.sleep("5 millis");
+        }
+        return yield* log.all();
+      }).pipe(Effect.scoped, Effect.provide(TestLayer)),
+    ).finally(() => {
+      for (const f of [db, `${db}-wal`, `${db}-shm`]) fs.rmSync(f, { force: true });
+    });
+
+  return { go, sent, runs };
+};
+
+const types = (all: ReadonlyArray<{ type: string }>) => all.map((e) => e.type);
+const assistant = (all: ReadonlyArray<{ type: string; data: unknown }>) =>
+  all
+    .filter((e) => e.type === MessageCreatedEvent.type)
+    .map((e) => e.data as { role: string; content: string })
+    .filter((d) => d.role === "assistant")
+    .map((d) => d.content);
+
+describe("#names in a chat message", () => {
+  it("routes a message without one to the matching skill", async () => {
+    const h = harness("look at the logs", []);
+    const all = await h.go();
+    expect(types(all)).toContain(IntentionMatchedEvent.type);
+    expect(h.runs).toHaveLength(0);
+  });
+
+  it("sends an unknown #name to the main agent, told to spawn it, never to the skill", async () => {
+    const h = harness("make a thread #Log-Watch and look at the logs around 23:20", []);
+    const all = await h.go();
+    expect(types(all)).not.toContain(IntentionMatchedEvent.type);
+    expect(types(all)).toContain(IntentionUnknownEvent.type);
+    expect(h.sent).toEqual([]);
+    expect(h.runs).toHaveLength(1);
+    expect(h.runs[0]!.goal).toContain("no thread has that name yet");
+    expect(h.runs[0]!.goal).toContain('exactly that name ("log-watch")');
+    // The main agent has the plugin's shared tool, and it works.
+    const names = h.runs[0]!.tools.map((t) => t.name);
+    expect(names).toEqual(expect.arrayContaining(["demo__echo", "spawn_thread"]));
+    expect(assistant(all)).toEqual(['{"echoed":"hi"}']);
+  });
+
+  it("hands a known #name to its thread, without the skill or the main agent", async () => {
+    const h = harness("summarize #notes-review and look at the logs", ["notes-review"]);
+    const all = await h.go();
+    expect(types(all)).not.toContain(IntentionMatchedEvent.type);
+    expect(types(all)).not.toContain(IntentionUnknownEvent.type);
+    expect(h.sent).toEqual([
+      { threadId: "thread-notes-review", content: "summarize #notes-review and look at the logs" },
+    ]);
+    expect(assistant(all)).toEqual(["→ #notes-review"]);
+    expect(h.runs).toHaveLength(0);
+  });
+
+  it("with known and unknown names, hands over to the known and has the main agent spawn the rest", async () => {
+    const h = harness("compare #notes-review with a new #log-watch", ["notes-review"]);
+    const all = await h.go();
+    expect(types(all)).not.toContain(IntentionMatchedEvent.type);
+    expect(h.sent.map((s) => s.threadId)).toEqual(["thread-notes-review"]);
+    expect(types(all)).toContain(IntentionUnknownEvent.type);
+    expect(h.runs).toHaveLength(1);
+    expect(h.runs[0]!.goal).toContain("the user named #log-watch");
+    expect(h.runs[0]!.goal).toContain("#notes-review already has this message");
+  });
+});

@@ -13,7 +13,8 @@ import { LanguageModel } from "../core/language-model.service";
 import { MessagesRead } from "../projections/messages.read";
 import { ConversationGate } from "../gate/gate.service";
 import { Threads } from "../threads/threads.service";
-import { routeHashtags } from "../threads/threads.hashtags";
+import { routeHashtags, unknownHashtags } from "../threads/threads.hashtags";
+import { parseThreadHashtags } from "@laika/shared/thread-names";
 import {
   fillSlots,
   missingSlots,
@@ -209,13 +210,22 @@ export const ClassifierSubscriberLive = Layer.effectDiscard(
           return;
         }
 
-        // 1b) #hashtags of existing threads — "summarize #trip-plan" goes to
-        // that thread, not to a skill: one ThreadMessageSentEvent per thread
-        // named (from the main conversation, so the run reports back, and
-        // the answer reaches the chat as a first run's does). One short line
-        // acknowledges it. A #name no thread has routes as usual; the main
-        // agent is told about it (plugins.dispatcher.ts).
-        if ((yield* routeHashtags(threads, events, { id: event.id, content: text })).length > 0) {
+        // 1b) #hashtags — a message naming a thread never goes to a skill.
+        // "summarize #trip-plan" goes to that thread: one
+        // ThreadMessageSentEvent per thread named (from the main
+        // conversation, so the run reports back, and the answer reaches the
+        // chat as a first run's does), and one short line acknowledges it.
+        // A #name no thread has yet goes to the main agent, told to spawn a
+        // thread by that name (threads.hashtags.ts, plugins.dispatcher.ts);
+        // so does a message whose threads could not take it.
+        if (parseThreadHashtags(text).length > 0) {
+          const sent = yield* routeHashtags(threads, events, { id: event.id, content: text });
+          if (sent.length === 0 || unknownHashtags(threads, text).length > 0) {
+            yield* events.emit({
+              type: IntentionUnknownEvent.type,
+              data: { messageId: event.id, topCandidates: [] },
+            });
+          }
           return;
         }
 

@@ -7,6 +7,7 @@ import yaml from "js-yaml";
 import type { CmdCtx, SkillTool } from "./plugins.context";
 import { registerPlugin, type Plugin } from "./make-plugin";
 import { onCommand } from "./triggers";
+import { describeFoundTool, type ExportedPluginTool } from "./plugin-tools";
 
 /**
  * Instruction skills: folders in the agentskills.io format
@@ -406,6 +407,11 @@ export const makeSkillDocTools = (
     preloaded?: ReadonlyArray<string>;
     /** Rank docs against a query; defaults to a substring match. */
     search?: (query: string) => Promise<ReadonlyArray<SkillDoc>>;
+    /**
+     * Plugin tools found rather than sent (past PLUGIN_TOOLS_INLINE, see
+     * ./plugin-tools): `find_skills` returns them too, with their parameters.
+     */
+    tools?: (query: string) => ReadonlyArray<ExportedPluginTool>;
   } = {},
 ): SkillTool[] => {
   const byName = new Map(docs.map((d) => [d.name, d]));
@@ -426,13 +432,16 @@ export const makeSkillDocTools = (
     name: "find_skills",
     description:
       "Search all your skills by what they do. Returns names and descriptions; " +
-      "call load_skill on the one that fits.",
+      "call load_skill on the one that fits." +
+      (opts.tools ? " Also returns matching plugin tools, to call with use_tool." : ""),
     parameters: Schema.Struct({ query: Schema.String }),
-    execute: async ({ query }) =>
-      (await (opts.search ?? substring)(query)).slice(0, 8).map((d) => ({
+    execute: async ({ query }) => [
+      ...(await (opts.search ?? substring)(query)).slice(0, 8).map((d) => ({
         name: d.name,
         description: d.description,
       })),
+      ...(opts.tools ? opts.tools(query).slice(0, 8).map(describeFoundTool) : []),
+    ],
   };
 
   const loadSkill: SkillTool<{ name: string }> = {
