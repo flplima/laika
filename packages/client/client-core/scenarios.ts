@@ -399,6 +399,81 @@ export const SCENARIOS: Scenario[] = [
   },
 
   {
+    id: "thread-followups",
+    title: "A thread's follow-ups",
+    description:
+      "A thread checks a build every 5 minutes: its card says so, its sheet lists the follow-up with a ✕ and heads the check it sent. A one-off was cancelled, and notify_user put a #name line in the chat.",
+    seed: [{ content: "watch the build until it passes", role: "user" }],
+    push: [
+      wireThread(10, "ThreadStartedEvent", {
+        parentId: "main",
+        name: "build-watch",
+        title: "Watch the build",
+        goal: "Watch the build until it passes",
+        tools: [],
+        model: "default",
+        budget: { maxSteps: 40, timeoutMs: 900000 },
+      }),
+      wireThread(11, "ThreadFollowupScheduledEvent", {
+        threadId: scenarioId(10),
+        message: "Check the build",
+        at: scenarioTimestamp(300),
+        everyMs: 300_000,
+        until: scenarioTimestamp(3600),
+        quiet: true,
+        by: "thread",
+      }),
+      wireThread(12, "ThreadFollowupScheduledEvent", {
+        threadId: scenarioId(10),
+        message: "Sum up the day",
+        at: scenarioTimestamp(7200),
+        quiet: false,
+        by: "user",
+      }),
+      wireThread(13, "ThreadFollowupCancelledEvent", {
+        followupId: scenarioId(12),
+        threadId: scenarioId(10),
+        by: "user",
+      }),
+      wireThread(14, "ThreadCompletedEvent", {
+        threadId: scenarioId(10),
+        answer: "I'll check every 5 minutes.",
+        stopReason: "completed",
+      }),
+      wireThread(15, "ThreadFollowupFiredEvent", {
+        followupId: scenarioId(11),
+        threadId: scenarioId(10),
+        n: 1,
+        scheduledAt: scenarioTimestamp(300),
+        lateMs: 720_000,
+      }),
+      wireThread(16, "ThreadMessageSentEvent", {
+        threadId: scenarioId(10),
+        content: "Check the build",
+        from: "schedule",
+        messageId: scenarioId(15),
+      }),
+      wireThread(17, "ThreadResumedEvent", {
+        threadId: scenarioId(10),
+        run: 1,
+        messageIds: [scenarioId(16)],
+        quiet: true,
+      }),
+      wireThread(18, "ThreadCompletedEvent", {
+        threadId: scenarioId(10),
+        answer: "The build passed.",
+        stopReason: "completed",
+        run: 1,
+      }),
+      wireMessage(19, {
+        content: "#build-watch: the build passed",
+        role: "assistant",
+        metadata: { threadId: scenarioId(10), followupId: scenarioId(11) },
+      }),
+    ],
+  },
+
+  {
     id: "threads-parallel",
     title: "Three agent threads",
     description:

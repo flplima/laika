@@ -254,6 +254,9 @@ export const Message = taggedUnion({
   SucceededPostThreadCancel: {
     threadId: Schema.String,
   },
+  SucceededPostFollowupCancel: {
+    followupId: Schema.String,
+  },
   SucceededPostThreadMessage: {
     threadId: Schema.String,
     messageId: Schema.String,
@@ -283,6 +286,9 @@ export const Message = taggedUnion({
   },
   OpenedThreadSheet: {
     threadId: Schema.String,
+  },
+  ClickedCancelFollowup: {
+    followupId: Schema.String,
   },
   ClosedThreadSheet: {},
   ResizedThreadSheet: {

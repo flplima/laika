@@ -6,6 +6,7 @@
  */
 
 import { Schema } from "effect";
+import { FOLLOWUP_ENDS } from "../thread-followups";
 
 export const ChatMessageSchema = Schema.Struct({
   id: Schema.String,
@@ -114,7 +115,9 @@ const ThreadEntrySchema = Schema.Union([
     text: Schema.String,
     pending: Schema.Boolean,
     run: Schema.NullOr(Schema.Number),
-    from: Schema.optional(Schema.Literals(["main"])),
+    from: Schema.optional(Schema.Literals(["main", "schedule"])),
+    firedId: Schema.optional(Schema.String),
+    sentAt: Schema.optional(Schema.Number),
   }),
   Schema.Struct({
     kind: Schema.tag("resumed"),
@@ -127,6 +130,29 @@ const ThreadEntrySchema = Schema.Union([
 const ThreadConversationSchema = Schema.Struct({
   brief: Schema.String,
   entries: Schema.Array(ThreadEntrySchema),
+});
+
+/** A thread's follow-up; see ../thread-followups.ts. */
+const ThreadFollowupSchema = Schema.Struct({
+  id: Schema.String,
+  message: Schema.String,
+  at: Schema.Number,
+  everyMs: Schema.optional(Schema.Number),
+  until: Schema.optional(Schema.Number),
+  maxRuns: Schema.optional(Schema.Number),
+  quiet: Schema.Boolean,
+  fired: Schema.Number,
+  lastScheduledAt: Schema.optional(Schema.Number),
+  lastFiredAt: Schema.optional(Schema.Number),
+  cancelling: Schema.optional(Schema.Boolean),
+  endedBy: Schema.optional(Schema.Literals(FOLLOWUP_ENDS)),
+});
+
+const ThreadFollowupFireSchema = Schema.Struct({
+  id: Schema.String,
+  n: Schema.Number,
+  scheduledAt: Schema.Number,
+  lateMs: Schema.optional(Schema.Number),
 });
 
 /** An agent-thread card; see ../thread-cards.ts. */
@@ -153,6 +179,8 @@ export const ThreadCardSchema = Schema.Struct({
   run: Schema.optional(Schema.Number),
   replies: Schema.optional(Schema.Number),
   conversation: Schema.optional(ThreadConversationSchema),
+  followups: Schema.optional(Schema.Array(ThreadFollowupSchema)),
+  fires: Schema.optional(Schema.Array(ThreadFollowupFireSchema)),
 });
 
 /** The thread conversation sheet a card opened, if any. */

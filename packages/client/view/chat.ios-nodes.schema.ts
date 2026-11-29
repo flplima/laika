@@ -129,6 +129,20 @@ export const NativeThreadToolCall = Schema.Struct({
 }).annotate({ identifier: "NativeThreadToolCall" });
 export type NativeThreadToolCall = typeof NativeThreadToolCall.Type;
 
+export const NativeThreadFollowup = Schema.Struct({
+  id: Schema.String,
+  label: Schema.String.annotate({
+    description: "`⏰ every 5 min until 23:30 · next 23:15 · 3 checks`",
+  }),
+  cancelLabel: Schema.String.annotate({
+    description: "What VoiceOver calls its ✕.",
+  }),
+  onCancelHandlerId: Schema.NullOr(Schema.Int).annotate({
+    description: "Null once ✕ was pressed.",
+  }),
+}).annotate({ identifier: "NativeThreadFollowup" });
+export type NativeThreadFollowup = typeof NativeThreadFollowup.Type;
+
 // ── Markdown (`../client-core/markdown.ts` parses into these shapes) ──────
 
 const inlines: Schema.Codec<ReadonlyArray<NativeMarkdownInline>> = Schema.Array(
@@ -419,6 +433,14 @@ const ThreadSheet = Schema.Struct({
     ...swiftOr("false"),
     description: "Full screen; otherwise half height.",
   }),
+  followups: Schema.Array(NativeThreadFollowup).annotate({
+    ...swiftOr("[]"),
+    description: "The active follow-ups, under the header.",
+  }),
+  followupsEnded: Schema.NullOr(Schema.String).annotate({
+    ...swiftNilIfInvalid,
+    description: "With none active: how the last one ended, muted.",
+  }),
   items: Schema.Array(node).annotate({
     ...swiftOr("[]"),
     description:
@@ -459,8 +481,8 @@ const ThreadStep = Schema.Struct({
 const ThreadNote = Schema.Struct({
   _tag: Schema.tag("ThreadNote"),
   text: Schema.String,
-  role: Schema.Literals(["user", "assistant"]).annotate({
-    description: "Which side it sits on.",
+  role: Schema.Literals(["user", "assistant", "system"]).annotate({
+    description: "Which side it sits on; `system` in the middle.",
   }),
 });
 
@@ -593,6 +615,7 @@ export const SWIFT_NODE_TYPES: ReadonlyArray<Schema.Top> = [
   NativeThreadLink,
   NativeThreadSuggestion,
   NativeThreadToolCall,
+  NativeThreadFollowup,
   NativeMarkdownInline,
   NativeMarkdownBlock,
   IosNativeNode,

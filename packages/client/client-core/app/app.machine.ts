@@ -184,6 +184,10 @@ export const appMachineSpec: StatechartSpec<
       actions: ["markThreadCancelling"],
       effects: ["postThreadCancel"],
     },
+    CANCEL_FOLLOWUP: {
+      actions: ["markFollowupCancelling"],
+      effects: ["postFollowupCancel"],
+    },
     THREAD_SHEET_OPENED: { actions: ["openThreadSheet"] },
     THREAD_SHEET_CLOSED: { actions: ["closeThreadSheet"] },
     THREAD_SHEET_RESIZED: { actions: ["resizeThreadSheet"] },
@@ -468,6 +472,7 @@ export type AppActions = {
   readonly queueAnswerOffline: On<"QUESTION_OPTION_TAPPED">;
   readonly postAnswerOnline: On<"QUESTION_OPTION_TAPPED">;
   readonly markThreadCancelling: On<"CANCEL_THREAD">;
+  readonly markFollowupCancelling: On<"CANCEL_FOLLOWUP">;
   readonly openThreadSheet: On<"THREAD_SHEET_OPENED">;
   readonly closeThreadSheet: On<"THREAD_SHEET_CLOSED">;
   readonly resizeThreadSheet: On<"THREAD_SHEET_RESIZED">;
@@ -516,6 +521,7 @@ export type AppEffects = {
   readonly postInFlightMessage: Fx<AppAnyEvent>;
   readonly postCancellation: Fx<Events["CANCEL_PENDING_QUESTION"]>;
   readonly postThreadCancel: Fx<Events["CANCEL_THREAD"]>;
+  readonly postFollowupCancel: Fx<Events["CANCEL_FOLLOWUP"]>;
   readonly postThreadMessage: Fx<Events["THREAD_DRAFT_SUBMITTED"]>;
   readonly saveThreadCards: Fx<
     Events["THREAD_EVENT_RECEIVED"] | Events["THREAD_DRAFT_SUBMITTED"]

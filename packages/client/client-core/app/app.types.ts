@@ -136,6 +136,10 @@ export interface Events {
     "THREAD_CANCEL_POSTED",
     { readonly threadId: string }
   >;
+  FOLLOWUP_CANCEL_POSTED: AppEventOf<
+    "FOLLOWUP_CANCEL_POSTED",
+    { readonly followupId: string }
+  >;
   THREAD_MESSAGE_POSTED: AppEventOf<
     "THREAD_MESSAGE_POSTED",
     { readonly threadId: string; readonly messageId: string }
@@ -164,6 +168,11 @@ export interface Events {
   >;
   /** The ✕ on a thread card. */
   CANCEL_THREAD: AppEventOf<"CANCEL_THREAD", { readonly threadId: string }>;
+  /** The ✕ of a follow-up in a thread's sheet. */
+  CANCEL_FOLLOWUP: AppEventOf<
+    "CANCEL_FOLLOWUP",
+    { readonly followupId: string }
+  >;
   /** Tapping a thread card opens its conversation in a sheet. */
   THREAD_SHEET_OPENED: AppEventOf<
     "THREAD_SHEET_OPENED",

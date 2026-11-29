@@ -63,6 +63,16 @@ public struct NativeThreadToolCall: Decodable, Equatable {
     public let onToggleHandlerId: Int
 }
 
+public struct NativeThreadFollowup: Decodable, Equatable {
+    public let id: String
+    /// `⏰ every 5 min until 23:30 · next 23:15 · 3 checks`
+    public let label: String
+    /// What VoiceOver calls its ✕.
+    public let cancelLabel: String
+    /// Null once ✕ was pressed.
+    public let onCancelHandlerId: Int?
+}
+
 public indirect enum NativeMarkdownInline: Decodable, Equatable {
     case text(String)
     case strong([NativeMarkdownInline])
@@ -216,6 +226,8 @@ public indirect enum IosNativeNode: Decodable, Equatable {
     /// The conversation of the thread card the user opened, with its own composer.
     /// - `meta`: The same status line as the card.
     /// - `isFull`: Full screen; otherwise half height.
+    /// - `followups`: The active follow-ups, under the header.
+    /// - `followupsEnded`: With none active: how the last one ended, muted.
     /// - `items`: Bubbles, `ThreadStep`s and `ThreadNote`s, oldest first: the brief, the steps, each run's answer and the user's follow-ups.
     /// - `onCancelHandlerId`: The ✕ that stops the thread, only while it runs.
     /// - `onExpandHandlerId`: Dragged up from half height.
@@ -227,6 +239,8 @@ public indirect enum IosNativeNode: Decodable, Equatable {
         description: String?,
         meta: String,
         isFull: Bool,
+        followups: [NativeThreadFollowup],
+        followupsEnded: String?,
         items: [IosNativeNode],
         runningIndicator: IosNativeNode?,
         draft: String,
@@ -247,7 +261,7 @@ public indirect enum IosNativeNode: Decodable, Equatable {
         displayText: String,
         toolCalls: [NativeThreadToolCall]
     )
-    /// - `role`: Which side it sits on.
+    /// - `role`: Which side it sits on; `system` in the middle.
     case threadNote(text: String, role: String)
     case questionOptionsBar(
         messageId: String,
@@ -281,12 +295,12 @@ public indirect enum IosNativeNode: Decodable, Equatable {
         case remaining, label, fractionCompleted, text, id, role, content, displayText
         case markdownBlocks, isPending, isSecret, groupedWithPrev, groupedWithNext, attachments
         case threadLinks, title, status, error, onCloseHandlerId, name, meta, isStopping
-        case onCancelHandlerId, onOpenHandlerId, threadId, description, isFull, runningIndicator
-        case draft, placeholder, canSubmit, onInputHandlerId, onSubmitHandlerId, onExpandHandlerId
-        case onCollapseHandlerId, toolCalls, messageId, prompt, options, onDismissHandlerId
-        case candidates, highlightSpans, predictedIntentSkill, predictedIntentLabel
-        case predictedIntentScorePercent, predictedIntentIsPicked, intentRail, showRailToggle
-        case onToggleRailHandlerId, threadSuggestions
+        case onCancelHandlerId, onOpenHandlerId, threadId, description, isFull, followups
+        case followupsEnded, runningIndicator, draft, placeholder, canSubmit, onInputHandlerId
+        case onSubmitHandlerId, onExpandHandlerId, onCollapseHandlerId, toolCalls, messageId, prompt
+        case options, onDismissHandlerId, candidates, highlightSpans, predictedIntentSkill
+        case predictedIntentLabel, predictedIntentScorePercent, predictedIntentIsPicked, intentRail
+        case showRailToggle, onToggleRailHandlerId, threadSuggestions
     }
 
     public init(from decoder: Decoder) throws {
@@ -406,6 +420,8 @@ public indirect enum IosNativeNode: Decodable, Equatable {
             let description = try? c.decodeIfPresent(String.self, forKey: .description)
             let meta = (try? c.decode(String.self, forKey: .meta)) ?? ""
             let isFull = (try? c.decode(Bool.self, forKey: .isFull)) ?? false
+            let followups = (try? c.decode([NativeThreadFollowup].self, forKey: .followups)) ?? []
+            let followupsEnded = try? c.decodeIfPresent(String.self, forKey: .followupsEnded)
             let items = (try? c.decode([IosNativeNode].self, forKey: .items)) ?? []
             let runningIndicator = try c.decodeIfPresent(IosNativeNode.self, forKey: .runningIndicator)
             let draft = (try? c.decode(String.self, forKey: .draft)) ?? ""
@@ -424,6 +440,8 @@ public indirect enum IosNativeNode: Decodable, Equatable {
                 description: description,
                 meta: meta,
                 isFull: isFull,
+                followups: followups,
+                followupsEnded: followupsEnded,
                 items: items,
                 runningIndicator: runningIndicator,
                 draft: draft,

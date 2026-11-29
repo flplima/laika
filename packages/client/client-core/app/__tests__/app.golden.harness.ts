@@ -262,6 +262,8 @@ export class Fakes {
         this.record({ kind: "cancellation", messageId }),
       postThreadCancel: (threadId) =>
         this.record({ kind: "threadCancel", threadId }),
+      postFollowupCancel: (followupId) =>
+        this.record({ kind: "followupCancel", followupId }),
       // A follow-up to a thread: the server sends it back as it stored it.
       postThreadMessage: (message) =>
         this.record({ kind: "threadMessage", ...message }).pipe(

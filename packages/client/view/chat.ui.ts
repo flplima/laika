@@ -33,6 +33,12 @@ import {
   type ThreadCardState,
 } from "../client-core/thread-cards";
 import {
+  followupEndedLine,
+  followupLine,
+  followupSchedule,
+  isFollowupActive,
+} from "../client-core/thread-followups";
+import {
   mentionedThreadNames,
   threadSuggestions,
 } from "../client-core/thread-hashtags";
@@ -173,8 +179,22 @@ export interface ThreadStepProps<Msg> {
 /** A short line under a bubble or between runs: `queued`, `stopped`. */
 export interface ThreadNoteProps {
   readonly text: string;
-  /** Which side it sits on: under the user's bubble, or the thread's. */
-  readonly role: "user" | "assistant";
+  /**
+   * Which side it sits on: under the user's bubble, or the thread's.
+   * `system` (a follow-up's check) sits in the middle.
+   */
+  readonly role: "user" | "assistant" | "system";
+}
+
+/** A follow-up of a thread, in its sheet. */
+export interface ThreadFollowupItem<Msg> {
+  readonly id: string;
+  /** `⏰ every 5 min until 23:30 · next 23:15 · 3 checks`. */
+  readonly label: string;
+  /** What a screen reader calls its ✕. */
+  readonly cancelLabel: string;
+  /** Null once ✕ was pressed. */
+  readonly onCancel: Msg | null;
 }
 
 export interface ThreadSheetProps<Node, Msg> {
@@ -186,6 +206,10 @@ export interface ThreadSheetProps<Node, Msg> {
   /** The same status line as the card. */
   readonly meta: string;
   readonly detent: "half" | "full";
+  /** The active follow-ups, under the header. */
+  readonly followups: ReadonlyArray<ThreadFollowupItem<Msg>>;
+  /** With none active: `⏰ ended (cancelled by you)`, muted. */
+  readonly followupsEnded: string | null;
   /** Bubbles, steps and notes, oldest first. */
   readonly items: ReadonlyArray<Node>;
   /** While the thread runs. */
@@ -476,6 +500,15 @@ export const viewThreadSheet = <Node>(
       case "ended":
         items.push(ui.threadNote({ text: entry.text, role: "assistant" }));
         break;
+      case "check":
+        items.push(
+          ui.threadNote({
+            text:
+              entry.status === "queued" ? `${entry.text} · queued` : entry.text,
+            role: "system",
+          }),
+        );
+        break;
       case "message": {
         // Laika's hand-offs sit on the other side from what the user wrote.
         const role = entry.from === "main" ? "assistant" : "user";
@@ -510,6 +543,15 @@ export const viewThreadSheet = <Node>(
         : null,
     meta: threadCardMeta(card),
     detent: sheet.detent,
+    followups: (card.followups ?? []).filter(isFollowupActive).map((f) => ({
+      id: f.id,
+      label: followupLine(f),
+      cancelLabel: `Cancel follow-up ${followupSchedule(f)}`,
+      onCancel: f.cancelling
+        ? null
+        : Message.ClickedCancelFollowup({ followupId: f.id }),
+    })),
+    followupsEnded: followupEndedLine(card),
     items,
     runningIndicator: running
       ? ui.thinkingIndicator({

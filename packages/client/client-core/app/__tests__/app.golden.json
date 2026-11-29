@@ -1037,6 +1037,189 @@
     ]
    }
   },
+  "scenario thread-followups": {
+   "steps": [
+    "open",
+    "frame replay {\"total\":0}",
+    "frame live {\"at\":1782909999000}",
+    "frame event {\"causationId\":null,\"data\":{\"budget\":{\"maxSteps\":40,\"timeoutMs\":900000},\"goal\":\"Watch the build unti",
+    "frame event {\"causationId\":null,\"data\":{\"at\":1782900300000,\"by\":\"thread\",\"everyMs\":300000,\"message\":\"Check the b",
+    "frame event {\"causationId\":null,\"data\":{\"at\":1782907200000,\"by\":\"user\",\"message\":\"Sum up the day\",\"quiet\":false,",
+    "frame event {\"causationId\":null,\"data\":{\"by\":\"user\",\"followupId\":\"#2\",\"threadId\":\"#0\"},\"id\":\"#3\",\"source\":\"serve",
+    "frame event {\"causationId\":null,\"data\":{\"answer\":\"I'll check every 5 minutes.\",\"stopReason\":\"completed\",\"threadI",
+    "frame event {\"causationId\":null,\"data\":{\"followupId\":\"#1\",\"lateMs\":720000,\"n\":1,\"scheduledAt\":1782900300000,\"thr",
+    "frame event {\"causationId\":null,\"data\":{\"content\":\"Check the build\",\"from\":\"schedule\",\"messageId\":\"#5\",\"threadId",
+    "frame event {\"causationId\":null,\"data\":{\"messageIds\":[\"#6\"],\"quiet\":true,\"run\":1,\"threadId\":\"#0\"},\"id\":\"#7\",\"sou",
+    "frame event {\"causationId\":null,\"data\":{\"answer\":\"The build passed.\",\"run\":1,\"stopReason\":\"completed\",\"threadId\"",
+    "frame event {\"causationId\":null,\"data\":{\"content\":\"#build-watch: the build passed\",\"metadata\":\"{\\\"threadId\\\":\\\"#",
+    "msg {\"_tag\":\"OpenedThreadSheet\",\"threadId\":\"#0\"}",
+    "msg {\"_tag\":\"ClickedCancelFollowup\",\"followupId\":\"#1\"}",
+    "msg {\"_tag\":\"ClosedThreadSheet\"}",
+    "drop",
+    "tick 3000ms",
+    "open",
+    "frame replay {\"total\":0}",
+    "frame live {\"at\":1782909999000}"
+   ],
+   "hashes": [
+    "5c104c539db88ec5",
+    "55f464ae6a18be08",
+    "55f464ae6a18be08",
+    "cd68e7ccd837d28e",
+    "e63536dab5db5246",
+    "ba6cdd5e3cfd1663",
+    "9fd8f1e0afea8405",
+    "57783a18e5547017",
+    "1e041d1ff8d62147",
+    "d920e63da2eab74b",
+    "6fb5874bf6e723bc",
+    "97864bc0dd4015ba",
+    "8d44b2c5588941fc",
+    "e02d5261c15a6bc7",
+    "17621ac782476af1",
+    "3fa9b0345858b762",
+    "ff2e2d411daffe50",
+    "b313bac7f16a4138",
+    "3ef3c0032011e3d7",
+    "5acbd62def8b4b82",
+    "5acbd62def8b4b82",
+    "334ffc1ca78a76af"
+   ],
+   "final": {
+    "activeSheet": null,
+    "classifyResult": {
+     "available": false,
+     "candidates": [],
+     "text": "",
+     "threshold": 1
+    },
+    "composerMode": {
+     "_tag": "ComposingText"
+    },
+    "connection": {
+     "_tag": "Connected"
+    },
+    "connectionPhase": {
+     "_tag": "Live",
+     "initializedAt": 1782993600000
+    },
+    "draft": "",
+    "draftIntent": {
+     "_tag": "Untyped"
+    },
+    "intentOverride": null,
+    "lastMessageId": "#10",
+    "messages": [
+     {
+      "content": "#build-watch: the build passed",
+      "createdAt": "2026-07-01T10:00:19.000Z",
+      "id": "#10",
+      "metadata": "{\"threadId\":\"#1\",\"followupId\":\"#2\"}",
+      "role": "assistant",
+      "type": "text"
+     },
+     {
+      "content": "watch the build until it passes",
+      "createdAt": "2026-07-01T10:00:01.000Z",
+      "id": "#0",
+      "role": "user",
+      "type": "text"
+     }
+    ],
+    "nextDraftId": null,
+    "outbox": {
+     "_tag": "Idle"
+    },
+    "pendingMessages": [],
+    "queuedMessage": null,
+    "railOpen": false,
+    "replay": null,
+    "serverInitializedAt": 1782993600000,
+    "thinking": null,
+    "threadSheet": null,
+    "threads": [
+     {
+      "conversation": {
+       "brief": "Watch the build until it passes",
+       "entries": [
+        {
+         "failed": false,
+         "id": "#5",
+         "kind": "answer",
+         "run": 0,
+         "text": "I'll check every 5 minutes."
+        },
+        {
+         "firedId": "#6",
+         "from": "schedule",
+         "id": "#7",
+         "kind": "message",
+         "pending": false,
+         "run": 1,
+         "sentAt": 1782900016000,
+         "text": "Check the build"
+        },
+        {
+         "id": "#8",
+         "kind": "resumed",
+         "messageIds": [
+          "#7"
+         ],
+         "run": 1
+        },
+        {
+         "failed": false,
+         "id": "#9",
+         "kind": "answer",
+         "run": 1,
+         "text": "The build passed."
+        }
+       ]
+      },
+      "fires": [
+       {
+        "id": "#6",
+        "lateMs": 720000,
+        "n": 1,
+        "scheduledAt": 1782900300000
+       }
+      ],
+      "followups": [
+       {
+        "at": 1782900300000,
+        "cancelling": true,
+        "everyMs": 300000,
+        "fired": 1,
+        "id": "#2",
+        "lastFiredAt": 1782900015000,
+        "lastScheduledAt": 1782900300000,
+        "message": "Check the build",
+        "quiet": true,
+        "until": 1782903600000
+       },
+       {
+        "at": 1782907200000,
+        "cancelling": false,
+        "endedBy": "user",
+        "fired": 0,
+        "id": "#3",
+        "message": "Sum up the day",
+        "quiet": false
+       }
+      ],
+      "id": "#1",
+      "name": "build-watch",
+      "progress": null,
+      "replies": 0,
+      "run": 1,
+      "startedAt": 1782900010000,
+      "state": "completed",
+      "steps": 0,
+      "title": "Watch the build"
+     }
+    ]
+   }
+  },
   "scenario threads-parallel": {
    "steps": [
     "open",

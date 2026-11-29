@@ -16,6 +16,7 @@ import { classifyDraft as fetchClassifyDraft } from "../classify";
 import {
   CancelPendingQuestionEvent,
   CancelThreadEvent,
+  CancelThreadFollowupEvent,
   SendThreadMessageEvent,
   NewUserMessageEvent,
   type AiThinkingEvent,
@@ -83,6 +84,10 @@ export class ServerEvents extends Context.Service<
     readonly postCancellation: (messageId: string) => Effect.Effect<void, Error>;
     /** Ask the server to stop an agent thread (the ✕ on its card). */
     readonly postThreadCancel: (threadId: string) => Effect.Effect<void, Error>;
+    /** Ask the server to cancel a thread's follow-up (its ✕ in the sheet). */
+    readonly postFollowupCancel: (
+      followupId: string,
+    ) => Effect.Effect<void, Error>;
     /**
      * Write to an agent thread (its sheet's composer), posted as a
      * `ThreadMessageSentEvent` whose id is `messageId`.
@@ -176,6 +181,8 @@ export class ServerEvents extends Context.Service<
 
         postThreadCancel: (threadId) =>
           post(new CancelThreadEvent({ threadId })),
+        postFollowupCancel: (followupId) =>
+          post(new CancelThreadFollowupEvent({ followupId })),
 
         postThreadMessage: ({ messageId, threadId, content }) =>
           post(
