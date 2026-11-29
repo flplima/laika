@@ -271,6 +271,7 @@ describe("runModel", () => {
 
 const NoSkills = Layer.succeed(SkillRegistry)({
   docs: [],
+  pluginTools: [],
   rankDocs: () => Effect.succeed([]),
   searchDocs: () => () => Promise.resolve([]),
 } as unknown as typeof SkillRegistry.Service);
