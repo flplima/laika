@@ -1,6 +1,13 @@
 import { Context, Deferred, Effect, Layer } from "effect";
 import type { ThreadError } from "../runtime/runtime.errors";
-import type { SendOptions, SpawnOptions, ThreadView } from "./threads.service";
+import type { ThreadFollowupBy } from "@laika/shared/events";
+import type { FollowupView } from "./threads.followups";
+import type {
+  ScheduleFollowupOptions,
+  SendOptions,
+  SpawnOptions,
+  ThreadView,
+} from "./threads.service";
 
 /** What the Threads service offers. Spelled out, not inferred, so the
  *  handle below can name it without a type cycle. */
@@ -34,6 +41,27 @@ export interface ThreadsApi {
   /** Resolves with the thread's final view once its current run has ended. */
   readonly wait: (threadId: string) => Effect.Effect<ThreadView, ThreadError>;
   readonly get: (threadId: string) => ThreadView | null;
+  /**
+   * Wake a thread at `at`, once or every `everyMs` (a follow-up). Refused for
+   * an unknown thread, a blank message or times past the limits.
+   */
+  readonly scheduleFollowup: (
+    opts: ScheduleFollowupOptions,
+  ) => Effect.Effect<FollowupView, ThreadError>;
+  /** End a follow-up (ThreadFollowupCancelledEvent). False when already over. */
+  readonly cancelFollowup: (
+    followupId: string,
+    by: ThreadFollowupBy,
+  ) => Effect.Effect<boolean, ThreadError>;
+  /** This server's follow-ups, ended ones too; of one thread when given. */
+  readonly followups: (threadId?: string) => ReadonlyArray<FollowupView>;
+  readonly getFollowup: (followupId: string) => FollowupView | null;
+  /** When it fires next (epoch ms), or null when it is over. */
+  readonly nextFollowupFire: (followupId: string) => number | null;
+  /** The timer's step: fire what is due at `now`, end what is over. */
+  readonly fireDueFollowups: (now: number) => Effect.Effect<void>;
+  /** The user's time zone (`TZ`), for the times follow-ups take and show. */
+  readonly timeZone: string;
   /** The thread called `name` (`#Trip-Plan` works too), or null. */
   readonly byName: (name: string) => ThreadView | null;
   readonly list: () => ReadonlyArray<ThreadView>;

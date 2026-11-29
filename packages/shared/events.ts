@@ -462,11 +462,17 @@ export interface ThreadMessageSentData {
    * thread's sheet. `"main"`: the main conversation sent it (Laika re-using
    * the thread, or a `#name` in a chat message); the run that takes it
    * reports back to the main conversation. Only the server may say `"main"`:
-   * on a client-posted event it counts as `"user"`.
+   * on a client-posted event it counts as `"user"`. `"schedule"`: a
+   * follow-up fired (ThreadFollowupFiredEvent); server-only too.
    */
-  from?: "user" | "main";
-  /** The chat message that sent it here (a `#name` in it, or a hand-off). */
+  from?: "user" | "main" | "schedule";
+  /**
+   * The chat message that sent it here (a `#name` in it, or a hand-off).
+   * For `from: "schedule"`: the ThreadFollowupFiredEvent's id.
+   */
   messageId?: string;
+  /** For `from: "schedule"`: the follow-up that fired it. */
+  followupId?: string;
 }
 
 /**
@@ -496,6 +502,12 @@ export interface ThreadResumedData {
    * answer stays in the thread.
    */
   reportsToMain?: boolean;
+  /**
+   * True when every message of this run came from quiet follow-ups: nobody
+   * reads its answer, and it speaks to the main chat only through
+   * `notify_user`.
+   */
+  quiet?: boolean;
 }
 
 /**
@@ -521,6 +533,96 @@ export class ThreadDescribedEvent extends BaseEvent<ThreadDescribedData> {
   static readonly type = "ThreadDescribedEvent";
 }
 
+// ---------------------------------------------------------------------------
+// Follow-ups: wake a thread at a time, once or every N, by sending it a
+// message (docs/agent-threads.md, "Follow-ups"). The ThreadFollowupScheduled
+// event's id IS the follow-up id. Only the server that runs the thread fires
+// its follow-ups.
+// ---------------------------------------------------------------------------
+
+/** Who scheduled or ended a follow-up. */
+export type ThreadFollowupBy = "user" | "main" | "thread";
+
+export interface ThreadFollowupScheduledData {
+  threadId: string;
+  /** What the thread is sent at every fire. */
+  message: string;
+  /** First fire, epoch ms. */
+  at: number;
+  /** Repeat every this many ms (≥ 60 000). Absent: a one-off. */
+  everyMs?: number;
+  /** Stop after this time, epoch ms. */
+  until?: number;
+  /** Stop after this many fires. */
+  maxRuns?: number;
+  /**
+   * True: a fired run posts to the main chat only through `notify_user`.
+   * False: its answer reports to the main conversation, like a hand-off.
+   */
+  quiet: boolean;
+  by: ThreadFollowupBy;
+}
+
+export class ThreadFollowupScheduledEvent extends BaseEvent<ThreadFollowupScheduledData> {
+  static readonly type = "ThreadFollowupScheduledEvent";
+}
+
+export interface ThreadFollowupFiredData {
+  followupId: string;
+  threadId: string;
+  /** Which fire, 1-based. */
+  n: number;
+  /** The time this fire was due, epoch ms. */
+  scheduledAt: number;
+  /** How late it fired, when it was late (the server was down or asleep). */
+  lateMs?: number;
+}
+
+/**
+ * A follow-up fired. Followed by a ThreadMessageSentEvent with
+ * `from: "schedule"` and `messageId` = this event's id.
+ */
+export class ThreadFollowupFiredEvent extends BaseEvent<ThreadFollowupFiredData> {
+  static readonly type = "ThreadFollowupFiredEvent";
+}
+
+export interface ThreadFollowupCancelledData {
+  followupId: string;
+  threadId: string;
+  /**
+   * `user` | `main` | `thread`: someone stopped it. `until`: past its end
+   * time. `cap`: a repeating follow-up with neither `until` nor `maxRuns`,
+   * 6 h after its first fire. `max_runs`: it fired `maxRuns` times.
+   */
+  by: ThreadFollowupBy | "until" | "cap" | "max_runs";
+}
+
+/** A follow-up ended for good. A one-off that fired ends without one. */
+export class ThreadFollowupCancelledEvent extends BaseEvent<ThreadFollowupCancelledData> {
+  static readonly type = "ThreadFollowupCancelledEvent";
+}
+
+export interface ThreadFollowupCancelRequestedData {
+  followupId: string;
+}
+
+/**
+ * Stop a follow-up: the ✕ in the thread's sheet. Client-emittable; the
+ * server that runs the thread answers with ThreadFollowupCancelledEvent
+ * (`by: "user"`).
+ */
+export class ThreadFollowupCancelRequestedEvent extends BaseEvent<ThreadFollowupCancelRequestedData> {
+  static readonly type = "ThreadFollowupCancelRequestedEvent";
+}
+
+export const THREAD_FOLLOWUP_EVENT_TYPES: ReadonlySet<string> = new Set([
+  ThreadFollowupScheduledEvent.type,
+  ThreadFollowupFiredEvent.type,
+  ThreadFollowupCancelledEvent.type,
+  ThreadFollowupCancelRequestedEvent.type,
+]);
+
+/** Every thread event, follow-ups included: the clients get them all. */
 export const THREAD_EVENT_TYPES: ReadonlySet<string> = new Set([
   ThreadStartedEvent.type,
   ThreadStepEvent.type,
@@ -532,6 +634,7 @@ export const THREAD_EVENT_TYPES: ReadonlySet<string> = new Set([
   ThreadMessageSentEvent.type,
   ThreadResumedEvent.type,
   ThreadDescribedEvent.type,
+  ...THREAD_FOLLOWUP_EVENT_TYPES,
 ]);
 
 // ---------------------------------------------------------------------------
@@ -565,6 +668,10 @@ export const CORE_EVENT_CLASSES: ReadonlyArray<EventClass<any>> = [
   ThreadMessageSentEvent,
   ThreadResumedEvent,
   ThreadDescribedEvent,
+  ThreadFollowupScheduledEvent,
+  ThreadFollowupFiredEvent,
+  ThreadFollowupCancelledEvent,
+  ThreadFollowupCancelRequestedEvent,
 ];
 
 for (const cls of CORE_EVENT_CLASSES) {
@@ -586,6 +693,8 @@ export const CLIENT_EMITTABLE: Set<string> = new Set([
   ThreadCancelRequestedEvent.type,
   // The user writing to a thread straight, from the sheet its card opens.
   ThreadMessageSentEvent.type,
+  // The ✕ on a follow-up in a thread's sheet.
+  ThreadFollowupCancelRequestedEvent.type,
 ]);
 
 export const registerClientEmittable = (type: string): void => {

@@ -9,6 +9,16 @@ import {
   Stream,
 } from "effect";
 import {
+  MessageCreatedEvent,
+  ThreadFollowupCancelledEvent,
+  ThreadFollowupCancelRequestedEvent,
+  ThreadFollowupFiredEvent,
+  ThreadFollowupScheduledEvent,
+  THREAD_FOLLOWUP_EVENT_TYPES,
+  type ThreadFollowupBy,
+  type ThreadFollowupCancelledData,
+  type ThreadFollowupFiredData,
+  type ThreadFollowupScheduledData,
   ThreadCancelledEvent,
   ThreadCancelRequestedEvent,
   ThreadCompletedEvent,
@@ -48,6 +58,19 @@ import { AppConfig } from "../runtime/runtime.config";
 import { withCausation } from "../runtime/runtime.causation";
 import { ThreadError } from "../runtime/runtime.errors";
 import { ThreadsHandle, type ThreadsApi } from "./threads.handle";
+import {
+  applyFollowupEvent,
+  compactRoundLine,
+  foldFollowups,
+  followupEnd,
+  followupHeader,
+  FOLLOWUP_LATE_MS,
+  FOLLOWUP_ROUNDS_KEPT,
+  nextFire,
+  validateFollowup,
+  type FollowupView,
+} from "./threads.followups";
+import { makeThreadRunTools } from "./threads.tools";
 
 /**
  * Agent threads: long tasks the main conversation hands off.
@@ -116,9 +139,15 @@ export interface QueuedMessage {
   /** The ThreadMessageSentEvent's id. */
   readonly id: string;
   readonly content: string;
-  /** `main`: the main conversation handed it over; its run reports back. */
-  readonly from: "user" | "main";
+  /**
+   * `main`: the main conversation handed it over; its run reports back.
+   * `schedule`: a follow-up fired (`followupId`).
+   */
+  readonly from: MessageFrom;
+  readonly followupId?: string;
 }
+
+export type MessageFrom = "user" | "main" | "schedule";
 
 export const isTerminal = (state: ThreadState): boolean => state !== "running";
 
@@ -135,6 +164,16 @@ export const messageContent = (data: unknown): string => {
 export const isFromMain = (event: ServerEvent): boolean =>
   (event.data as Partial<ThreadMessageSentData> | null)?.from === "main" &&
   event.source !== "client";
+
+/**
+ * Who sent this ThreadMessageSentEvent. `main` and `schedule` only the
+ * server can say: a client posting either is the user.
+ */
+export const messageFrom = (event: ServerEvent): MessageFrom => {
+  if (event.source === "client") return "user";
+  const from = (event.data as Partial<ThreadMessageSentData> | null)?.from;
+  return from === "main" || from === "schedule" ? from : "user";
+};
 
 /**
  * A message's text as the thread's model reads it: a hand-off from the main
@@ -230,11 +269,18 @@ export const applyThreadEvent = (
     case ThreadMessageSentEvent.type: {
       const content = messageContent(event.data);
       if (!content) return;
+      const from = messageFrom(event);
+      const followupId = (event.data as Partial<ThreadMessageSentData>).followupId;
       threads.set(current.id, {
         ...current,
         queued: [
           ...current.queued,
-          { id: event.id, content, from: isFromMain(event) ? "main" : "user" },
+          {
+            id: event.id,
+            content,
+            from,
+            ...(from === "schedule" && followupId ? { followupId } : {}),
+          },
         ],
       });
       return;
@@ -353,22 +399,53 @@ export type ThreadTurn = { readonly role: "user" | "assistant"; readonly content
  * provider accepts that, where a replayed call without its provider's
  * continuation token (Gemini's thought signature) would be refused.
  */
+export interface ConversationOptions {
+  /**
+   * The context cap for follow-ups: a run all of whose messages are in
+   * `scheduled` (follow-up fires) is a round. The newest `keep` rounds stay
+   * whole; each older one becomes one line (its time and answer, clipped),
+   * gathered onto the turn before them. The last run always stays whole.
+   */
+  readonly rounds?: {
+    readonly scheduled: ReadonlySet<string>;
+    readonly keep: number;
+    readonly timeZone: string;
+  };
+}
+
+/** One run's turns, for the follow-up context cap. */
+interface RunSpan {
+  readonly first: number;
+  readonly scheduled: boolean;
+  readonly at: number;
+  answer: string;
+}
+
 export const threadConversation = (
   events: ReadonlyArray<ServerEvent>,
   messages: ReadonlyMap<string, string>,
+  opts: ConversationOptions = {},
 ): ThreadTurn[] => {
   const turns: ThreadTurn[] = [];
+  const spans: RunSpan[] = [];
   let lines: string[] = [];
   let lastText: string | undefined;
   const closeRun = () => {
     if (lines.length > 0) turns.push({ role: "assistant", content: lines.join("\n\n") });
+    const span = spans[spans.length - 1];
+    if (span && !span.answer) span.answer = lastText ?? "";
     lines = [];
     lastText = undefined;
+  };
+  const answered = (text: string) => {
+    const span = spans[spans.length - 1];
+    if (span) span.answer = text;
   };
   for (const event of events) {
     switch (event.type) {
       case ThreadStartedEvent.type: {
         const d = event.data as ThreadStartedData;
+        spans.push({ first: turns.length, scheduled: false, at: event.timestamp, answer: "" });
         turns.push({
           role: "user",
           content: d.context
@@ -380,6 +457,16 @@ export const threadConversation = (
       case ThreadResumedEvent.type: {
         closeRun();
         const d = event.data as ThreadResumedData;
+        const scheduled = opts.rounds?.scheduled;
+        spans.push({
+          first: turns.length,
+          scheduled:
+            !!scheduled &&
+            d.messageIds.length > 0 &&
+            d.messageIds.every((id) => scheduled.has(id)),
+          at: event.timestamp,
+          answer: "",
+        });
         const said = d.messageIds
           .map((id) => messages.get(id))
           .filter((m): m is string => !!m);
@@ -405,11 +492,13 @@ export const threadConversation = (
       case ThreadCompletedEvent.type: {
         const answer = (event.data as { answer: string }).answer;
         if (answer && answer !== lastText) lines.push(answer);
+        if (answer) answered(answer);
         closeRun();
         break;
       }
       case ThreadFailedEvent.type:
         lines.push(`[this run failed: ${(event.data as { error: string }).error}]`);
+        answered(`failed: ${(event.data as { error: string }).error}`);
         closeRun();
         break;
       case ThreadCancelledEvent.type:
@@ -423,7 +512,40 @@ export const threadConversation = (
     }
   }
   closeRun();
-  return turns;
+  return opts.rounds ? capRounds(turns, spans, opts.rounds) : turns;
+};
+
+/** The follow-up context cap (see {@link ConversationOptions.rounds}). */
+const capRounds = (
+  turns: ThreadTurn[],
+  spans: ReadonlyArray<RunSpan>,
+  rounds: NonNullable<ConversationOptions["rounds"]>,
+): ThreadTurn[] => {
+  // The last run is the one being answered: never cut.
+  const candidates = spans.slice(0, -1).filter((s) => s.scheduled);
+  const cut = new Set(candidates.slice(0, Math.max(0, candidates.length - rounds.keep)));
+  if (cut.size === 0) return turns;
+  const out: ThreadTurn[] = [];
+  let pending: string[] = [];
+  const flush = () => {
+    if (pending.length === 0) return;
+    const block = `[Earlier follow-up rounds, one line each (when: your answer):\n${pending.join("\n")}]`;
+    const prev = out[out.length - 1];
+    if (prev) out[out.length - 1] = { ...prev, content: `${prev.content}\n\n${block}` };
+    else out.push({ role: "user", content: block });
+    pending = [];
+  };
+  spans.forEach((span, i) => {
+    const end = i + 1 < spans.length ? spans[i + 1]!.first : turns.length;
+    if (cut.has(span)) {
+      pending.push(compactRoundLine(span.at, span.answer, rounds.timeZone));
+      return;
+    }
+    flush();
+    out.push(...turns.slice(span.first, end));
+  });
+  flush();
+  return out;
 };
 
 export interface SpawnOptions {
@@ -483,12 +605,48 @@ const MAIN_FOLLOW_UP_PREAMBLE = `
   specific, no preamble.
 `;
 
+const SCHEDULED_PREAMBLE = `
+  You are a worker thread of Laika, a personal assistant. The conversation
+  above is your earlier work in this thread, with your tool calls and their
+  results (results may be cut short) written in brackets. Now a follow-up
+  you were given woke you: the last message says which one, what to do, and
+  who reads your answer. Do it with your tools (call them, never write a
+  bracketed call yourself). Keep the answer short: a line or two on what you
+  found. To tell the user something, call notify_user; when the job is done
+  and there is nothing left to watch, call stop_followup.
+`;
+
+/**
+ * The model a run uses: a run woken only by follow-ups takes `fast` (it is
+ * cheap, and it may run every few minutes), unless the thread was given a
+ * model of its own (`fast` or `smart`, not `default`).
+ */
+export const runModel = (model: ThreadModel, scheduledRun: boolean): ThreadModel =>
+  scheduledRun && model === "default" ? "fast" : model;
+
 /** Options for writing to a thread (`ThreadsApi.send`). */
 export interface SendOptions {
-  /** `main`: the main conversation hands it over, and the run reports back. */
-  readonly from?: "user" | "main";
-  /** The chat message that sent it. */
+  /**
+   * `main`: the main conversation hands it over, and the run reports back.
+   * `schedule`: a follow-up fired (the service does this itself).
+   */
+  readonly from?: MessageFrom;
+  /** The chat message that sent it; for a follow-up, its fired event. */
   readonly messageId?: string;
+  /** For `from: "schedule"`: the follow-up that fired. */
+  readonly followupId?: string;
+}
+
+/** What `ThreadsApi.scheduleFollowup` takes: the event's numbers. */
+export interface ScheduleFollowupOptions {
+  readonly threadId: string;
+  readonly message: string;
+  readonly at: number;
+  readonly everyMs?: number;
+  readonly until?: number;
+  readonly maxRuns?: number;
+  readonly quiet: boolean;
+  readonly by: ThreadFollowupBy;
 }
 
 /** How many skills the thread sees up front; find_skills has the rest. */
@@ -507,6 +665,8 @@ const makeThreads: Effect.Effect<
   const maxThreads = yield* AppConfig.threadsMax;
   const defaultMaxSteps = yield* AppConfig.threadMaxSteps;
   const defaultTimeoutMs = yield* AppConfig.threadTimeoutMs;
+  // The user's time zone: follow-up times they say ("at 23:20") are in it.
+  const timeZone = yield* Config.withDefault(Config.String("TZ"), "UTC");
   const handle = yield* ThreadsHandle;
   const scope = yield* Effect.scope;
   const runtime = yield* Effect.context<never>();
@@ -529,6 +689,9 @@ const makeThreads: Effect.Effect<
   // Subscribe BEFORE reading the log, so an event appended in between is in
   // the queue (and skipped there because the fold already saw it).
   const subscription = yield* events.subscribeQueue;
+  // Follow-ups are folded over every server's events: a client's cancel
+  // request may reach a peer, and only this server (the thread's) answers it.
+  const followupSubscription = yield* events.subscribeAllQueue;
   // Threads are a reaction (they run agents), so they follow LOCAL events
   // only, and the boot fold reads only the threads this server started: a
   // thread another server runs is not ours to resume or mark interrupted.
@@ -552,6 +715,9 @@ const makeThreads: Effect.Effect<
   // same event later and it is skipped here.
   const seen = new Set(history.map((e) => e.id));
   const threads = foldThreads(history, names);
+  // ── Follow-ups: only this server's threads', since only it fires them. ──
+  const ownsThread = (threadId: string): boolean => threads.has(threadId);
+  const { followups, fires } = foldFollowups(everything, ownsThread);
   // The fiber of each thread's current run, tagged with the run, so the end
   // of run N can't drop the fiber of run N+1 that its own end started.
   const fibers = new Map<string, { run: number; fiber: Fiber.Fiber<void> }>();
@@ -585,19 +751,19 @@ const makeThreads: Effect.Effect<
    */
   const conversationOf = (
     started: ServerEvent<ThreadStartedData>,
-  ): Effect.Effect<ThreadTurn[]> =>
+  ): Effect.Effect<{ turns: ThreadTurn[]; messages: Map<string, ServerEvent> }> =>
     Effect.gen(function* () {
       const threadId = started.id;
       const later = yield* Stream.runCollect(log.streamFrom(threadId)).pipe(
         Effect.orDie,
       );
       const own: ServerEvent[] = [started];
-      const messages = new Map<string, string>();
+      const sent = new Map<string, ServerEvent>();
       for (const e of later as Iterable<ServerEvent>) {
         if (!THREAD_EVENT_TYPES.has(e.type)) continue;
         if ((e.data as { threadId?: string } | null)?.threadId !== threadId) continue;
         if (e.type === ThreadMessageSentEvent.type) {
-          messages.set(e.id, messageTurnText(e));
+          sent.set(e.id, e);
         } else {
           own.push(e);
         }
@@ -605,13 +771,39 @@ const makeThreads: Effect.Effect<
       for (const e of own) {
         if (e.type !== ThreadResumedEvent.type) continue;
         for (const id of (e.data as ThreadResumedData).messageIds) {
-          if (messages.has(id)) continue;
+          if (sent.has(id)) continue;
           const found = yield* log.getById(id).pipe(Effect.orDie);
-          if (found) messages.set(id, messageTurnText(found));
+          if (found) sent.set(id, found);
         }
       }
-      return threadConversation(own, messages);
+      const messages = new Map<string, string>();
+      const scheduled = new Set<string>();
+      for (const [id, e] of sent) {
+        messages.set(id, turnText(e));
+        if (messageFrom(e) === "schedule") scheduled.add(id);
+      }
+      return {
+        turns: threadConversation(own, messages, {
+          rounds: { scheduled, keep: FOLLOWUP_ROUNDS_KEPT, timeZone },
+        }),
+        messages: sent,
+      };
     });
+
+  /**
+   * A message as the thread's model reads it: a follow-up's fire comes with
+   * its header (which follow-up, fire n, interval, who reads the answer).
+   */
+  const turnText = (e: ServerEvent): string => {
+    if (messageFrom(e) !== "schedule") return messageTurnText(e);
+    const d = e.data as ThreadMessageSentData;
+    const f = d.followupId ? followups.get(d.followupId) : undefined;
+    const fire = d.messageId ? fires.get(d.messageId) : undefined;
+    const header = f
+      ? followupHeader(f, fire?.n ?? f.fired, timeZone)
+      : "[A follow-up fired.]";
+    return `${header}\n${messageContent(d)}`;
+  };
 
   // ── The runner ──────────────────────────────────────────────────────────
   /**
@@ -649,11 +841,28 @@ const makeThreads: Effect.Effect<
     return Effect.gen(function* () {
       const tools = freshTools(d.tools);
       const ranked = yield* registry.rankDocs(`${d.title}: ${d.goal}`);
+      // Run 0's user turn is the goal; a resumed run's is the last user turn
+      // of the rebuilt conversation, and everything before it is history.
+      const rebuilt = resumed ? yield* conversationOf(started) : null;
+      const turns = rebuilt?.turns ?? [];
+      // A run woken only by follow-ups: its own preamble, the fast model
+      // unless the thread asked for one, and the follow-up for its tools.
+      const taken = (resumed?.data.messageIds ?? [])
+        .map((id) => rebuilt?.messages.get(id))
+        .filter((e): e is ServerEvent => !!e);
+      const scheduledRun =
+        taken.length > 0 && taken.every((e) => messageFrom(e) === "schedule");
+      const firedBy = [...taken]
+        .reverse()
+        .map((e) => (e.data as ThreadMessageSentData).followupId)
+        .find((id): id is string => !!id);
       const system = [
         (resumed
-          ? resumed.data.reportsToMain
-            ? MAIN_FOLLOW_UP_PREAMBLE
-            : FOLLOW_UP_PREAMBLE
+          ? scheduledRun
+            ? SCHEDULED_PREAMBLE
+            : resumed.data.reportsToMain
+              ? MAIN_FOLLOW_UP_PREAMBLE
+              : FOLLOW_UP_PREAMBLE
           : THREAD_PREAMBLE
         ).trim(),
         tools.some((t) => t.name === "load_skill")
@@ -662,9 +871,11 @@ const makeThreads: Effect.Effect<
       ]
         .filter(Boolean)
         .join("\n\n");
-      // Run 0's user turn is the goal; a resumed run's is the last user turn
-      // of the rebuilt conversation, and everything before it is history.
-      const turns = resumed ? yield* conversationOf(started) : [];
+      const model = runModel(d.model, scheduledRun);
+      const runTools = makeThreadRunTools({
+        notify: (text) => notifyUser(threadId, text, firedBy),
+        stop: (id) => stopFromThread(threadId, id ?? firedBy),
+      });
       const last = turns.length > 0 ? turns[turns.length - 1] : undefined;
       const history: AiMessage[] =
         last?.role === "user" ? turns.slice(0, -1) : turns;
@@ -679,12 +890,12 @@ const makeThreads: Effect.Effect<
       const result = yield* agent.run({
         goal,
         ...(history.length > 0 ? { history } : {}),
-        tools,
+        tools: [...tools, ...runTools],
         system,
         maxSteps: d.budget.maxSteps,
         timeoutMs: d.budget.timeoutMs,
         brief: false,
-        languageModel: models.get(d.model),
+        languageModel: models.get(model),
         onStep: emitStep,
       });
       yield* emitTerminal({
@@ -717,6 +928,7 @@ const makeThreads: Effect.Effect<
           "thread.id": threadId,
           "thread.title": d.title,
           "thread.model": d.model,
+          "thread.quiet": resumed?.data.quiet === true,
           "thread.run": runNo,
         },
       }),
@@ -747,7 +959,16 @@ const makeThreads: Effect.Effect<
           return;
         }
         const messageIds = view.queued.map((m) => m.id);
-        const toMain = view.queued.some((m) => m.from === "main");
+        // A quiet follow-up's fire doesn't report; a loud one does, like a
+        // hand-off. A run of quiet fires only is quiet.
+        const isQuiet = (m: QueuedMessage) =>
+          m.from === "schedule" &&
+          !!m.followupId &&
+          followups.get(m.followupId)?.quiet !== false;
+        const quiet = view.queued.every(isQuiet);
+        const toMain = view.queued.some(
+          (m) => m.from === "main" || (m.from === "schedule" && !isQuiet(m)),
+        );
         const resumed = yield* events
           .emit({
             type: ThreadResumedEvent.type,
@@ -756,6 +977,7 @@ const makeThreads: Effect.Effect<
               run: view.run + 1,
               messageIds,
               ...(toMain ? { reportsToMain: true } : {}),
+              ...(quiet ? { quiet: true } : {}),
             } satisfies ThreadResumedData,
             causationId: messageIds[messageIds.length - 1]!,
           })
@@ -783,6 +1005,9 @@ const makeThreads: Effect.Effect<
       if (seen.has(event.id) || !THREAD_EVENT_TYPES.has(event.type)) return;
       seen.add(event.id);
       applyThreadEvent(threads, event);
+      // Follow-ups have their own path (onFollowupEvent, over every server's
+      // events); here they only count as the thread's activity.
+      if (THREAD_FOLLOWUP_EVENT_TYPES.has(event.type)) return;
       if (event.type === ThreadStartedEvent.type) {
         const started = event as ServerEvent<ThreadStartedData>;
         starts.set(event.id, started);
@@ -1010,8 +1235,11 @@ const makeThreads: Effect.Effect<
           data: {
             threadId,
             content,
-            ...(opts.from === "main" ? { from: "main" as const } : {}),
+            ...(opts.from === "main" || opts.from === "schedule" ? { from: opts.from } : {}),
             ...(opts.messageId ? { messageId: opts.messageId } : {}),
+            ...(opts.from === "schedule" && opts.followupId
+              ? { followupId: opts.followupId }
+              : {}),
           } satisfies ThreadMessageSentData,
         })
         .pipe(
@@ -1063,6 +1291,226 @@ const makeThreads: Effect.Effect<
       return yield* Deferred.await(waiter);
     });
 
+  // ── Follow-ups (docs/agent-threads.md, "Follow-ups") ───────────────────
+  // One timer fiber sleeps until the next fire (at most a minute), or until a
+  // change wakes it. A fire logs ThreadFollowupFiredEvent, then sends the
+  // thread its message (`from: "schedule"`), which queues and drains like
+  // any other. Only this server fires: the fold holds only its threads.
+  let wakeUp = Deferred.makeUnsafe<void>();
+  const wake = Effect.suspend(() => Deferred.succeed(wakeUp, undefined)).pipe(Effect.asVoid);
+  // A slot skipped because the last fire was still queued, so the next slot
+  // comes after it. In memory: after a restart the queued fire is answered.
+  const skipped = new Map<string, number>();
+  const fireLock = Semaphore.makeUnsafe(1);
+
+  const onFollowupEvent = (event: ServerEvent): Effect.Effect<void> =>
+    Effect.gen(function* () {
+      if (!THREAD_FOLLOWUP_EVENT_TYPES.has(event.type)) return;
+      if (event.type === ThreadFollowupCancelRequestedEvent.type) {
+        const id = (event.data as { followupId?: string } | null)?.followupId;
+        const f = id ? followups.get(id) : undefined;
+        if (!f) return;
+        yield* cancelFollowupNow(f.id, "user", event.id);
+        return;
+      }
+      applyFollowupEvent(followups, event, ownsThread, fires);
+      yield* wake;
+    });
+
+  const emitFollowup = (input: { type: string; data: unknown; causationId?: string }) =>
+    events.emit(input).pipe(
+      Effect.tap((event) => onFollowupEvent(event)),
+      Effect.tap((event) => onEvent(event)),
+      Effect.mapError(
+        (cause) => new ThreadError({ message: "Could not log the follow-up", cause }),
+      ),
+    );
+
+  /** End a follow-up for good. False when it already ended or is not ours. */
+  const cancelFollowupNow = (
+    followupId: string,
+    by: ThreadFollowupCancelledData["by"],
+    causationId?: string,
+  ): Effect.Effect<boolean> =>
+    Effect.gen(function* () {
+      const f = followups.get(followupId);
+      if (!f || f.state !== "active") return false;
+      yield* emitFollowup({
+        type: ThreadFollowupCancelledEvent.type,
+        data: { followupId, threadId: f.threadId, by } satisfies ThreadFollowupCancelledData,
+        causationId: causationId ?? followupId,
+      });
+      skipped.delete(followupId);
+      return true;
+    }).pipe(Effect.catch(() => Effect.succeed(false)));
+
+  /** Fire every follow-up due at `now`; end those that are over. */
+  const fireDue = (now: number): Effect.Effect<void> =>
+    fireLock.withPermit(
+      Effect.gen(function* () {
+        for (const f of [...followups.values()]) {
+          if (f.state !== "active") continue;
+          const next = nextFire(f, skipped.get(f.id));
+          if (next.kind === "over") {
+            if (next.by) yield* cancelFollowupNow(f.id, next.by);
+            continue;
+          }
+          if (next.at > now) continue;
+          const end = followupEnd(f);
+          if (end && now > end.at) {
+            // Due before its end, but the server slept past it: over.
+            yield* cancelFollowupNow(f.id, end.by);
+            continue;
+          }
+          const view = threads.get(f.threadId);
+          if (!view) continue;
+          if (view.queued.some((m) => m.followupId === f.id)) {
+            skipped.set(f.id, now);
+            yield* Effect.logInfo(
+              `Threads: follow-up ${f.id} for #${view.name} skipped; its last fire is still queued`,
+            );
+            continue;
+          }
+          const late = now - next.at;
+          const fired = yield* emitFollowup({
+            type: ThreadFollowupFiredEvent.type,
+            data: {
+              followupId: f.id,
+              threadId: f.threadId,
+              n: f.fired + 1,
+              scheduledAt: next.at,
+              ...(late > FOLLOWUP_LATE_MS ? { lateMs: late } : {}),
+            } satisfies ThreadFollowupFiredData,
+            causationId: f.id,
+          }).pipe(Effect.option);
+          if (fired._tag === "None") continue;
+          skipped.delete(f.id);
+          yield* withCausation(
+            fired.value.id,
+            send(f.threadId, f.message, {
+              from: "schedule",
+              messageId: fired.value.id,
+              followupId: f.id,
+            }),
+          ).pipe(Effect.ignore);
+          // Its last fire: say so now, not at the next slot.
+          const after = followups.get(f.id);
+          const then = after ? nextFire(after) : null;
+          if (then?.kind === "over" && then.by) yield* cancelFollowupNow(f.id, then.by);
+        }
+      }),
+    );
+
+  const timer = Effect.gen(function* () {
+    for (;;) {
+      wakeUp = Deferred.makeUnsafe<void>();
+      const signal = wakeUp;
+      yield* fireDue(Date.now());
+      let soonest = Date.now() + 60_000;
+      for (const f of followups.values()) {
+        const next = nextFire(f, skipped.get(f.id));
+        if (next.kind === "due") soonest = Math.min(soonest, next.at);
+      }
+      const waitMs = Math.max(0, soonest - Date.now());
+      yield* Effect.raceFirst(
+        Effect.sleep(`${waitMs} millis`),
+        Deferred.await(signal),
+      );
+    }
+  });
+
+  const scheduleFollowup = (
+    opts: ScheduleFollowupOptions,
+  ): Effect.Effect<FollowupView, ThreadError> =>
+    Effect.gen(function* () {
+      const view = threads.get(opts.threadId);
+      if (!view) {
+        return yield* Effect.fail(new ThreadError({ message: `No thread ${opts.threadId}` }));
+      }
+      const message = opts.message.trim();
+      if (!message) {
+        return yield* Effect.fail(
+          new ThreadError({ message: "A follow-up needs a message for the thread." }),
+        );
+      }
+      const invalid = validateFollowup(opts, Date.now());
+      if (invalid) return yield* Effect.fail(new ThreadError({ message: invalid }));
+      const event = yield* emitFollowup({
+        type: ThreadFollowupScheduledEvent.type,
+        data: {
+          threadId: view.id,
+          message,
+          at: opts.at,
+          ...(opts.everyMs !== undefined ? { everyMs: opts.everyMs } : {}),
+          ...(opts.until !== undefined ? { until: opts.until } : {}),
+          ...(opts.maxRuns !== undefined ? { maxRuns: opts.maxRuns } : {}),
+          quiet: opts.quiet,
+          by: opts.by,
+        } satisfies ThreadFollowupScheduledData,
+      });
+      return followups.get(event.id)!;
+    });
+
+  /** `notify_user`: an assistant line in the main chat, headed `#name`. */
+  const notifyUser = (
+    threadId: string,
+    text: string,
+    followupId: string | undefined,
+  ): Effect.Effect<{ posted: true }, ThreadError> =>
+    Effect.gen(function* () {
+      const body = text.trim();
+      if (!body) return yield* Effect.fail(new ThreadError({ message: "Nothing to say." }));
+      const name = threads.get(threadId)?.name ?? "thread";
+      yield* events
+        .emit({
+          type: MessageCreatedEvent.type,
+          data: {
+            content: `#${name} ${body}`,
+            role: "assistant",
+            type: "text",
+            metadata: { threadId, ...(followupId ? { followupId } : {}) },
+          },
+        })
+        .pipe(
+          Effect.mapError(
+            (cause) => new ThreadError({ message: "Could not post the message", cause }),
+          ),
+        );
+      return { posted: true as const };
+    });
+
+  /** `stop_followup`: the thread ends one of its own follow-ups. */
+  const stopFromThread = (
+    threadId: string,
+    followupId: string | undefined,
+  ): Effect.Effect<{ followupId: string; stopped: boolean }, ThreadError> =>
+    Effect.gen(function* () {
+      if (!followupId) {
+        return yield* Effect.fail(
+          new ThreadError({
+            message: "No follow-up woke this run; give the `id` of the one to stop.",
+          }),
+        );
+      }
+      const f = followups.get(followupId);
+      if (!f || f.threadId !== threadId) {
+        return yield* Effect.fail(
+          new ThreadError({ message: `This thread has no follow-up ${followupId}.` }),
+        );
+      }
+      return { followupId, stopped: yield* cancelFollowupNow(followupId, "thread") };
+    });
+
+  // Fires the log shows due while the server was down go now, once each.
+  yield* Effect.forkScoped(
+    Stream.runForEach(Stream.fromSubscription(followupSubscription), onFollowupEvent),
+  );
+  // A cancel request no one answered (it came while this server was down).
+  for (const e of everything) {
+    if (e.type === ThreadFollowupCancelRequestedEvent.type) yield* onFollowupEvent(e);
+  }
+  yield* Effect.forkScoped(timer);
+
   const service: ThreadsApi = {
     spawn,
     cancel,
@@ -1070,6 +1518,26 @@ const makeThreads: Effect.Effect<
     describe,
     wait,
     get: (threadId: string): ThreadView | null => threads.get(threadId) ?? null,
+    scheduleFollowup,
+    cancelFollowup: (followupId, by) =>
+      Effect.gen(function* () {
+        if (!followups.has(followupId)) {
+          return yield* Effect.fail(
+            new ThreadError({ message: `No follow-up ${followupId}` }),
+          );
+        }
+        return yield* cancelFollowupNow(followupId, by);
+      }),
+    followups: (threadId?: string) =>
+      [...followups.values()].filter((f) => !threadId || f.threadId === threadId),
+    getFollowup: (followupId) => followups.get(followupId) ?? null,
+    nextFollowupFire: (followupId) => {
+      const f = followups.get(followupId);
+      const next = f ? nextFire(f, skipped.get(f.id)) : null;
+      return next?.kind === "due" ? next.at : null;
+    },
+    fireDueFollowups: fireDue,
+    timeZone,
     byName,
     list: (): ReadonlyArray<ThreadView> => [...threads.values()],
     /** The tool names a thread may be given. */

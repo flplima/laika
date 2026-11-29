@@ -86,7 +86,8 @@ packages/server/
 │   └── index.ts                    # re-exports for the `laika/plugins` import alias
 ├── threads/                        # agent threads: long tasks the main conversation hands off
 │   ├── threads.service.ts          # fold of the thread events + the runner (one fiber per thread)
-│   ├── threads.tools.ts            # list_threads / spawn_thread / send_to_thread / thread_status / cancel_thread
+│   ├── threads.tools.ts            # list_threads / spawn_thread / send_to_thread / thread_status / cancel_thread, the follow-up tools, a run's notify_user / stop_followup
+│   ├── threads.followups.ts        # follow-ups: fold, next-fire rule, time parsing, a fired run's header
 │   └── threads.hashtags.ts         # a chat message's #names: to those threads, or the main agent spawns them
 ├── projections/                    # event fold → in-memory snapshots
 │   ├── messages.projection.ts
@@ -452,6 +453,12 @@ the others', so the conversation reads the same on each.
   fresh; one behind only costs a fresh send a round trip to the peers). A message no one reacted to at all cannot happen this way: a peer
   only counts if it already stored the message, and the one that stored it
   reacted.
+- **Follow-ups fire on the thread's server**, whatever
+  `LAIKA_RUNS_SCHEDULES` says: only the server that runs a thread folds its
+  follow-ups, so only it fires them. It also answers a client's
+  `ThreadFollowupCancelRequestedEvent` that reached a peer (it reads the
+  **all** channel for that one event: it is the only server that can act on
+  it). See [`docs/agent-threads.md`](./docs/agent-threads.md), "Follow-ups".
 - **Wire contract.** `GET /api/health` → `{ status, node, version,
   nodeVersion, capabilities, runsSchedules, peers: [{ node, url, connected,
   capabilities }] }`. `GET /api/servers` → `{ node, servers }` (from `LAIKA_SERVERS`). On
@@ -957,7 +964,13 @@ message to that thread (`threads/threads.hashtags.ts`, called from the
 classifier before any skill routing) and Laika answers `→ #name`; a name no
 thread has goes to the main agent, told to spawn a thread by that name. A run the main conversation started
 (the first one, `send_to_thread`, a `#name`) reports back to it; a run that
-answers the thread's own sheet does not. Spec and decisions:
+answers the thread's own sheet does not.
+
+A **follow-up** wakes a thread later, once or every few minutes
+(`schedule_followup`, `list_followups`, `cancel_followup`): the thread's
+server fires it as a message (`from: "schedule"`). A repeating one is quiet
+by default: its runs speak to the chat only through `notify_user`, a tool
+only threads get, and the thread may end it with `stop_followup`. Spec and decisions:
 [`docs/agent-threads.md`](./docs/agent-threads.md).
 
 ---
