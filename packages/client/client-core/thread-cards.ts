@@ -41,14 +41,18 @@ import {
   FOLLOWUP_CANCEL_REQUESTED,
   FOLLOWUP_EVENT_TYPES,
   foldFollowupEvent,
+  clockTime,
   followupBadge,
   followupCheckLine,
   isFollowupActive,
+  nextFollowupAt,
   type ThreadFollowup,
   type ThreadFollowupFire,
 } from "./thread-followups";
 
 export type ThreadCardState =
+  /** Started for later (`deferred`): it runs when a follow-up fires. */
+  | "waiting"
   | "running"
   | "cancelling"
   | "completed"
@@ -307,7 +311,7 @@ export const applyThreadEvent = (
         ...(description
           ? { description: clip(description, MAX_TEXT_CHARS) }
           : {}),
-        state: "running",
+        state: d?.deferred === true ? "waiting" : "running",
         steps: 0,
         progress: null,
         startedAt: event.timestamp,
@@ -400,14 +404,22 @@ export const applyThreadEvent = (
     }
     case ThreadCancelledEvent.type:
     case ThreadInterruptedEvent.type: {
-      if (!isOpen(card.state) || hasEntry(card, event.eventId)) return cards;
       const cancelled = event.eventType === ThreadCancelledEvent.type;
+      // A waiting thread (started for later) can be cancelled, not cut off.
+      const waiting = card.state === "waiting" && cancelled;
+      if ((!isOpen(card.state) && !waiting) || hasEntry(card, event.eventId)) {
+        return cards;
+      }
       return patch({
         state: cancelled ? "cancelled" : "interrupted",
         conversation: withEntry(card, {
           kind: "ended",
           id: event.eventId,
-          text: cancelled ? "stopped" : "interrupted by a restart",
+          text: waiting
+            ? "cancelled before it ran"
+            : cancelled
+              ? "stopped"
+              : "interrupted by a restart",
         }),
       });
     }
@@ -459,7 +471,10 @@ export const applyThreadEvent = (
     case ThreadResumedEvent.type: {
       const d = event.data as Partial<ThreadResumedData>;
       const next = Number(d.run);
-      if (!Number.isFinite(next) || next <= run) return cards;
+      // A waiting thread's first run is run 0; any other resume is newer.
+      const first = card.state === "waiting" && next === 0;
+      if (!Number.isFinite(next) || (next <= run && !first)) return cards;
+      if (hasEntry(card, event.eventId)) return cards;
       const ids = Array.isArray(d.messageIds) ? d.messageIds.map(String) : [];
       const taken = new Set(ids);
       const resumed = withEntry(card, {
@@ -649,12 +664,28 @@ const repliesOf = (card: ThreadCard): string | null => {
  * then how the thread ended.
  */
 export const threadCardMeta = (card: ThreadCard): string =>
-  [threadCardStatus(card), repliesOf(card), followupBadge(card)]
+  [
+    threadCardStatus(card),
+    repliesOf(card),
+    // A waiting card already says when it is due.
+    card.state === "waiting" ? null : followupBadge(card),
+  ]
     .filter(Boolean)
     .join(" · ");
 
+/** `⏰ waiting · 23:20`: started for later, and when it is due. */
+const waitingStatus = (card: ThreadCard): string => {
+  const next = (card.followups ?? [])
+    .map(nextFollowupAt)
+    .filter((t): t is number => t !== null)
+    .sort((a, b) => a - b)[0];
+  return next === undefined ? "⏰ waiting" : `⏰ waiting · ${clockTime(next)}`;
+};
+
 const threadCardStatus = (card: ThreadCard): string => {
   switch (card.state) {
+    case "waiting":
+      return waitingStatus(card);
     case "running":
       return [stepCount(card.steps), card.progress].filter(Boolean).join(" · ");
     case "cancelling":
@@ -732,7 +763,10 @@ export const pruneThreadCards = (
 ): ReadonlyArray<ThreadCard> => {
   // One a follow-up will wake again is not finished with.
   const finished = cards.filter(
-    (c) => !isOpen(c.state) && !c.followups?.some(isFollowupActive),
+    (c) =>
+      !isOpen(c.state) &&
+      c.state !== "waiting" &&
+      !c.followups?.some(isFollowupActive),
   );
   const drop = new Set(
     finished

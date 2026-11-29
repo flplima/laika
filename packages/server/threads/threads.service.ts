@@ -66,11 +66,18 @@ import {
   followupHeader,
   FOLLOWUP_LATE_MS,
   FOLLOWUP_ROUNDS_KEPT,
+  MAX_THREAD_FOLLOWUPS,
   nextFire,
+  parseFollowupTimes,
   validateFollowup,
   type FollowupView,
 } from "./threads.followups";
-import { makeThreadRunTools } from "./threads.tools";
+import {
+  followupSummary,
+  makeThreadRunTools,
+  type FollowupSummarySource,
+  type ThreadFollowupInput,
+} from "./threads.tools";
 
 /**
  * Agent threads: long tasks the main conversation hands off.
@@ -98,6 +105,7 @@ import { makeThreadRunTools } from "./threads.tools";
  */
 
 export type ThreadState =
+  | "waiting"
   | "running"
   | "completed"
   | "failed"
@@ -116,7 +124,11 @@ export interface ThreadView {
   readonly tools: ReadonlyArray<string>;
   readonly model: ThreadModel;
   readonly state: ThreadState;
-  /** The current (or last) run: 0 = the first, N = after the N-th resume. */
+  /**
+   * The current (or last) run: 0 = the first, N = after the N-th resume. A
+   * `waiting` thread (spawned for later) has not run yet: its first run is
+   * run 0 too, started by a resume.
+   */
   readonly run: number;
   /** Steps over every run. */
   readonly steps: number;
@@ -149,7 +161,15 @@ export interface QueuedMessage {
 
 export type MessageFrom = "user" | "main" | "schedule";
 
-export const isTerminal = (state: ThreadState): boolean => state !== "running";
+/** Ended: completed, failed, cancelled or interrupted. */
+export const isTerminal = (state: ThreadState): boolean =>
+  state !== "running" && state !== "waiting";
+
+/**
+ * Can a run start on it: ended, or `waiting` (spawned for later, never ran).
+ * A queued message or a follow-up's fire starts one.
+ */
+export const isIdle = (state: ThreadState): boolean => state !== "running";
 
 /** A ThreadMessageSentEvent's content, trimmed; "" when blank or not text. */
 export const messageContent = (data: unknown): string => {
@@ -237,11 +257,13 @@ export const applyThreadEvent = (
       goal: d.goal,
       tools: d.tools,
       model: d.model,
-      state: "running",
+      // Started for later: no run yet. Run 0 starts with a resume, and
+      // reports to main only if what it takes does (a hand-off, a loud fire).
+      state: d.deferred === true ? "waiting" : "running",
       run: 0,
       steps: 0,
       queued: [],
-      mainRuns: d.parentId === "main" ? [0] : [],
+      mainRuns: d.parentId === "main" && d.deferred !== true ? [0] : [],
       startedAt: event.timestamp,
       lastActivityAt: event.timestamp,
     });
@@ -292,8 +314,10 @@ export const applyThreadEvent = (
       return;
     }
     case ThreadResumedEvent.type: {
-      if (!isTerminal(current.state)) return;
+      if (!isIdle(current.state)) return;
       const d = event.data as ThreadResumedData;
+      // A waiting thread's first run is run 0; an ended one's is the next.
+      if (current.state === "waiting" ? d.run !== 0 : d.run <= current.run) return;
       const taken = new Set(d.messageIds);
       // Drop what the last run ended with: it describes that run.
       const { answer: _a, stopReason: _s, error: _e, endedAt: _t, ...rest } = current;
@@ -430,6 +454,9 @@ export const threadConversation = (
   const spans: RunSpan[] = [];
   let lines: string[] = [];
   let lastText: string | undefined;
+  // Spawned for later and not run yet: its first run's messages join the
+  // brief (one user turn), and a cancel then is no stopped run.
+  let waiting = false;
   const closeRun = () => {
     if (lines.length > 0) turns.push({ role: "assistant", content: lines.join("\n\n") });
     const span = spans[spans.length - 1];
@@ -445,6 +472,7 @@ export const threadConversation = (
     switch (event.type) {
       case ThreadStartedEvent.type: {
         const d = event.data as ThreadStartedData;
+        waiting = d.deferred === true;
         spans.push({ first: turns.length, scheduled: false, at: event.timestamp, answer: "" });
         turns.push({
           role: "user",
@@ -457,6 +485,23 @@ export const threadConversation = (
       case ThreadResumedEvent.type: {
         closeRun();
         const d = event.data as ThreadResumedData;
+        const said = d.messageIds
+          .map((id) => messages.get(id))
+          .filter((m): m is string => !!m);
+        const prev = turns[turns.length - 1];
+        if (waiting && prev?.role === "user") {
+          // A thread started for later: run 0 reads the brief and what woke
+          // it as one turn, and that run belongs with the brief (never cut).
+          waiting = false;
+          if (said.length > 0) {
+            turns[turns.length - 1] = {
+              role: "user",
+              content: `${prev.content}\n\n${said.join("\n\n")}`,
+            };
+          }
+          break;
+        }
+        waiting = false;
         const scheduled = opts.rounds?.scheduled;
         spans.push({
           first: turns.length,
@@ -467,9 +512,6 @@ export const threadConversation = (
           at: event.timestamp,
           answer: "",
         });
-        const said = d.messageIds
-          .map((id) => messages.get(id))
-          .filter((m): m is string => !!m);
         turns.push({ role: "user", content: said.join("\n\n") || "(empty message)" });
         break;
       }
@@ -502,7 +544,12 @@ export const threadConversation = (
         closeRun();
         break;
       case ThreadCancelledEvent.type:
-        lines.push("[this run was stopped by the user]");
+        lines.push(
+          waiting
+            ? "[cancelled before it ever ran]"
+            : "[this run was stopped by the user]",
+        );
+        waiting = false;
         closeRun();
         break;
       case ThreadInterruptedEvent.type:
@@ -566,6 +613,11 @@ export interface SpawnOptions {
   readonly parentId?: string;
   readonly maxSteps?: number;
   readonly timeoutMs?: number;
+  /**
+   * `later`: the thread is created `waiting` and does not run; a follow-up's
+   * fire or a message starts its first run. Default `now`.
+   */
+  readonly run?: "now" | "later";
 }
 
 const THREAD_PREAMBLE = `
@@ -603,6 +655,26 @@ const MAIN_FOLLOW_UP_PREAMBLE = `
   tools again when you need fresh or complete results; call them, never write
   a bracketed call yourself. Then answer with what you found: complete and
   specific, no preamble.
+`;
+
+const FIRST_SCHEDULED_PREAMBLE = `
+  You are a worker thread of Laika, a personal assistant. Laika's main
+  conversation set you up earlier with the task above, for a later time, and
+  you have not run yet. Now a follow-up woke you: the last part says which
+  one, what to do, and who reads your answer. Do the task with your tools
+  (call them, never write a bracketed call yourself). Keep the answer short
+  and specific. To tell the user something, call notify_user; when the job is
+  done and there is nothing left to watch, call stop_followup.
+`;
+
+/** Every run's system prompt ends with this: its own follow-up tools. */
+const OWN_FOLLOWUPS_NOTE = `
+  You can schedule your own later checks: schedule_followup (at a time, in a
+  while, or every few minutes; at most ${MAX_THREAD_FOLLOWUPS} active at once),
+  list_followups and cancel_followup act on this thread's follow-ups only.
+  Schedule one only when the message asks for it ("check again in 5 min") or
+  your task says to, and say the time(s) in your answer, like "I'll check
+  again at 23:25".
 `;
 
 const SCHEDULED_PREAMBLE = `
@@ -856,25 +928,38 @@ const makeThreads: Effect.Effect<
         .reverse()
         .map((e) => (e.data as ThreadMessageSentData).followupId)
         .find((id): id is string => !!id);
+      // Run 0 of a thread started for later: its real first run, on the
+      // thread's own model, reading the brief and what woke it.
+      const firstRun = runNo === 0;
       const system = [
         (resumed
-          ? scheduledRun
-            ? SCHEDULED_PREAMBLE
-            : resumed.data.reportsToMain
-              ? MAIN_FOLLOW_UP_PREAMBLE
-              : FOLLOW_UP_PREAMBLE
+          ? firstRun
+            ? scheduledRun
+              ? FIRST_SCHEDULED_PREAMBLE
+              : resumed.data.reportsToMain
+                ? THREAD_PREAMBLE
+                : FOLLOW_UP_PREAMBLE
+            : scheduledRun
+              ? SCHEDULED_PREAMBLE
+              : resumed.data.reportsToMain
+                ? MAIN_FOLLOW_UP_PREAMBLE
+                : FOLLOW_UP_PREAMBLE
           : THREAD_PREAMBLE
         ).trim(),
+        OWN_FOLLOWUPS_NOTE.trim(),
         tools.some((t) => t.name === "load_skill")
           ? skillSystemPrompt({ index: ranked.slice(0, SKILL_INDEX_SIZE) })
           : "",
       ]
         .filter(Boolean)
         .join("\n\n");
-      const model = runModel(d.model, scheduledRun);
+      const model = runModel(d.model, scheduledRun && !firstRun);
       const runTools = makeThreadRunTools({
         notify: (text) => notifyUser(threadId, text, firedBy),
         stop: (id) => stopFromThread(threadId, id ?? firedBy),
+        schedule: (input) => scheduleFromThread(threadId, input),
+        list: () => ownFollowups(threadId),
+        cancel: (id) => cancelFromThread(threadId, id),
       });
       const last = turns.length > 0 ? turns[turns.length - 1] : undefined;
       const history: AiMessage[] =
@@ -949,7 +1034,7 @@ const makeThreads: Effect.Effect<
   const drain: Effect.Effect<void> = drainLock.withPermit(
     Effect.gen(function* () {
       const ready = [...threads.values()]
-        .filter((t) => isTerminal(t.state) && t.queued.length > 0)
+        .filter((t) => isIdle(t.state) && t.queued.length > 0)
         .sort((a, b) => (a.queued[0]!.id < b.queued[0]!.id ? -1 : 1));
       for (const view of ready) {
         if (running() >= maxThreads) {
@@ -974,7 +1059,8 @@ const makeThreads: Effect.Effect<
             type: ThreadResumedEvent.type,
             data: {
               threadId: view.id,
-              run: view.run + 1,
+              // A thread started for later runs for the first time: run 0.
+              run: view.state === "waiting" ? 0 : view.run + 1,
               messageIds,
               ...(toMain ? { reportsToMain: true } : {}),
               ...(quiet ? { quiet: true } : {}),
@@ -1012,6 +1098,8 @@ const makeThreads: Effect.Effect<
         const started = event as ServerEvent<ThreadStartedData>;
         starts.set(event.id, started);
         if (!done.has(event.id)) done.set(event.id, yield* Deferred.make<ThreadView>());
+        // Started for later: it waits for a follow-up's fire or a message.
+        if (started.data.deferred === true) return;
         const fiber = yield* Effect.forkIn(run(started), scope);
         fibers.set(event.id, { run: 0, fiber });
         return;
@@ -1031,7 +1119,7 @@ const makeThreads: Effect.Effect<
           yield* Effect.logWarning(`Threads: ignored an empty message for ${threadId}`);
           return;
         }
-        if (!isTerminal(view.state)) {
+        if (view.state === "running") {
           yield* Effect.logInfo(
             `Threads: "${view.title}" is running; message queued (${view.queued.length})`,
           );
@@ -1045,7 +1133,12 @@ const makeThreads: Effect.Effect<
         const started = starts.get(threadId);
         if (!started || threads.get(threadId)?.run !== resumed.data.run) return;
         // A fresh waiter: the last one resolved when the previous run ended.
-        done.set(threadId, yield* Deferred.make<ThreadView>());
+        // A waiting thread's first run keeps the one made at its start, which
+        // someone may already wait on.
+        const waiter = done.get(threadId);
+        if (!waiter || Deferred.isDoneUnsafe(waiter)) {
+          done.set(threadId, yield* Deferred.make<ThreadView>());
+        }
         const fiber = yield* Effect.forkIn(run(started, resumed), scope);
         fibers.set(threadId, { run: resumed.data.run, fiber });
         return;
@@ -1053,12 +1146,23 @@ const makeThreads: Effect.Effect<
       if (event.type === ThreadCancelRequestedEvent.type) {
         const fiber = fibers.get(threadId)?.fiber;
         if (fiber) yield* Fiber.interrupt(fiber);
+        const state = threads.get(threadId)?.state;
         // The fiber is gone now, so nothing else can end the thread.
-        if (threads.get(threadId)?.state === "running") {
+        if (state === "running" || state === "waiting") {
           yield* emitTerminal({
             type: ThreadCancelledEvent.type,
             data: { threadId },
           });
+        }
+        // A thread that never ran only lives for its follow-ups: cancelling
+        // it cancels them. (A running one keeps them: ✕ stops this run.)
+        if (state === "waiting") {
+          const by = event.source === "client" ? "user" : "main";
+          for (const f of [...followups.values()]) {
+            if (f.threadId === threadId && f.state === "active") {
+              yield* cancelFollowupNow(f.id, by, event.id);
+            }
+          }
         }
         return;
       }
@@ -1159,7 +1263,9 @@ const makeThreads: Effect.Effect<
           }),
         );
       }
-      if (running() >= maxThreads) {
+      const later = opts.run === "later";
+      // A thread for later doesn't run now, so it takes no slot.
+      if (!later && running() >= maxThreads) {
         return yield* Effect.fail(
           new ThreadError({
             message: `${maxThreads} threads are already running; wait for one to finish or cancel one.`,
@@ -1182,6 +1288,7 @@ const makeThreads: Effect.Effect<
               maxSteps: opts.maxSteps ?? defaultMaxSteps,
               timeoutMs: opts.timeoutMs ?? defaultTimeoutMs,
             },
+            ...(later ? { deferred: true } : {}),
           } satisfies ThreadStartedData,
         })
         .pipe(
@@ -1193,7 +1300,10 @@ const makeThreads: Effect.Effect<
       return { threadId: event.id };
     });
 
-  /** Ask a running thread to stop. A no-op for one that already ended. */
+  /**
+   * Ask a running thread to stop (its follow-ups stay), or end a waiting one
+   * (its follow-ups too). A no-op for one that already ended.
+   */
   const cancel = (threadId: string): Effect.Effect<boolean, ThreadError> =>
     Effect.gen(function* () {
       const view = threads.get(threadId);
@@ -1501,6 +1611,78 @@ const makeThreads: Effect.Effect<
       return { followupId, stopped: yield* cancelFollowupNow(followupId, "thread") };
     });
 
+  const nextFollowupFire = (followupId: string): number | null => {
+    const f = followups.get(followupId);
+    const next = f ? nextFire(f, skipped.get(f.id)) : null;
+    return next?.kind === "due" ? next.at : null;
+  };
+
+  /** What `followupSummary` reads, for a thread run's own tools. */
+  const summarySource: FollowupSummarySource = {
+    timeZone,
+    get: (threadId) => threads.get(threadId) ?? null,
+    nextFollowupFire,
+  };
+
+  const activeFollowups = (threadId: string): FollowupView[] =>
+    [...followups.values()].filter((f) => f.threadId === threadId && f.state === "active");
+
+  /** A thread run's `schedule_followup`: on itself, `by: "thread"`, at most 3 active. */
+  const scheduleFromThread = (
+    threadId: string,
+    input: ThreadFollowupInput,
+  ): Effect.Effect<ReturnType<typeof followupSummary>, ThreadError> =>
+    Effect.gen(function* () {
+      const active = activeFollowups(threadId);
+      if (active.length >= MAX_THREAD_FOLLOWUPS) {
+        return yield* Effect.fail(
+          new ThreadError({
+            message:
+              `This thread already has ${active.length} follow-ups going (at most ` +
+              `${MAX_THREAD_FOLLOWUPS}); cancel_followup one first.`,
+          }),
+        );
+      }
+      const times = parseFollowupTimes(input, Date.now(), timeZone);
+      if (!times.ok) return yield* Effect.fail(new ThreadError({ message: times.reason }));
+      const f = yield* scheduleFollowup({
+        threadId,
+        message: input.message,
+        ...times.value,
+        by: "thread",
+      });
+      return followupSummary(f, summarySource);
+    });
+
+  /** A thread run's `list_followups`: its own active ones. */
+  const ownFollowups = (threadId: string) =>
+    Effect.succeed({
+      followups: activeFollowups(threadId).map((f) => followupSummary(f, summarySource)),
+    });
+
+  /** A thread run's `cancel_followup`: one of its own, or (no id) all of them. */
+  const cancelFromThread = (
+    threadId: string,
+    followupId: string | undefined,
+  ): Effect.Effect<{ cancelled: string[] }, ThreadError> =>
+    Effect.gen(function* () {
+      if (followupId) {
+        const f = followups.get(followupId);
+        if (!f || f.threadId !== threadId) {
+          return yield* Effect.fail(
+            new ThreadError({ message: `This thread has no follow-up ${followupId}.` }),
+          );
+        }
+        const stopped = yield* cancelFollowupNow(followupId, "thread");
+        return { cancelled: stopped ? [followupId] : [] };
+      }
+      const cancelled: string[] = [];
+      for (const f of activeFollowups(threadId)) {
+        if (yield* cancelFollowupNow(f.id, "thread")) cancelled.push(f.id);
+      }
+      return { cancelled };
+    });
+
   // Fires the log shows due while the server was down go now, once each.
   yield* Effect.forkScoped(
     Stream.runForEach(Stream.fromSubscription(followupSubscription), onFollowupEvent),
@@ -1531,11 +1713,7 @@ const makeThreads: Effect.Effect<
     followups: (threadId?: string) =>
       [...followups.values()].filter((f) => !threadId || f.threadId === threadId),
     getFollowup: (followupId) => followups.get(followupId) ?? null,
-    nextFollowupFire: (followupId) => {
-      const f = followups.get(followupId);
-      const next = f ? nextFire(f, skipped.get(f.id)) : null;
-      return next?.kind === "due" ? next.at : null;
-    },
+    nextFollowupFire,
     fireDueFollowups: fireDue,
     timeZone,
     byName,

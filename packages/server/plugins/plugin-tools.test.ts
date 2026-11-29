@@ -245,11 +245,14 @@ describe("a thread uses a plugin's tool", () => {
         { echoed: "from a thread", ctx: "demo" },
         { error: "the device is offline" },
       ]);
-      // The one it asked for, plus the two every thread run gets (follow-ups).
+      // The one it asked for, plus the five every thread run gets (follow-ups).
       expect(agent.calls[1]!.tools.map((t) => t.name)).toEqual([
         "demo__echo",
         "notify_user",
         "stop_followup",
+        "schedule_followup",
+        "list_followups",
+        "cancel_followup",
       ]);
       expect(out.oneView.state).toBe("completed");
       expect(out.refused._tag).toBe("Failure");

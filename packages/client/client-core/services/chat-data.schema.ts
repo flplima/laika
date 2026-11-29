@@ -160,6 +160,7 @@ export const ThreadCardSchema = Schema.Struct({
   id: Schema.String,
   title: Schema.String,
   state: Schema.Literals([
+    "waiting",
     "running",
     "cancelling",
     "completed",

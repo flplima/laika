@@ -20,6 +20,8 @@ import type { ServerEvent } from "../events/events.service";
 export const MIN_FOLLOWUP_EVERY_MS = 60_000;
 /** A repeating follow-up with no `until` and no `maxRuns` stops this long after its first fire. */
 export const FOLLOWUP_CAP_MS = 6 * 60 * 60_000;
+/** Most follow-ups a thread may have active when it schedules one itself. */
+export const MAX_THREAD_FOLLOWUPS = 3;
 /** A fire more than this late says so (`lateMs`). */
 export const FOLLOWUP_LATE_MS = 30_000;
 /** Follow-up rounds a rebuilt conversation keeps in full; older ones are one line each. */

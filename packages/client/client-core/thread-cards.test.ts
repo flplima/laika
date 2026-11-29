@@ -755,3 +755,68 @@ test("times read in the device's 24 h clock, intervals in the largest units", ()
   assert.equal(durationText(90 * MIN), "1 h 30 min");
   assert.equal(durationText(1440 * MIN), "1 d");
 });
+
+// ── A thread started for later ────────────────────────────────────────────
+
+const startedLater = wire("t1", "ThreadStartedEvent", {
+  title: "Watch the build",
+  name: "build-watch",
+  deferred: true,
+});
+
+test("a thread started for later waits, saying when it is due", () => {
+  const bare = fold([startedLater]);
+  assert.equal(bare[0]!.state, "waiting");
+  assert.equal(threadCardMeta(bare[0]!), "⏰ waiting");
+  const due = fold([startedLater, scheduled("f1", { at: clock(23, 20) })]);
+  assert.equal(threadCardMeta(due[0]!), "⏰ waiting · 23:20");
+  assert.equal(
+    threadCardLine(due[0]!),
+    "🧵 #build-watch Watch the build · ⏰ waiting · 23:20",
+  );
+  // Never marked cancelling (no ✕), never pruned as finished.
+  assert.equal(markCancelling(due, "t1")[0]!.state, "waiting");
+  assert.equal(pruneThreadCards(bare, 0).length, 1);
+  // A stored waiting card decodes.
+  assert.equal(
+    Schema.decodeUnknownSync(ThreadCardSchema)(JSON.parse(JSON.stringify(due[0])))
+      .state,
+    "waiting",
+  );
+});
+
+test("its first run is run 0: the fire wakes it, then it ends as usual", () => {
+  const events = [
+    startedLater,
+    scheduled("f1", { at: clock(23, 20), quiet: false }),
+    fired("x1", 1, clock(23, 20)),
+    checkSent("m1", "x1"),
+    wire("r0", "ThreadResumedEvent", { threadId: "t1", run: 0, messageIds: ["m1"] }),
+  ];
+  const running = fold(events);
+  assert.equal(running[0]!.state, "running");
+  assert.equal(running[0]!.run, 0);
+  const done = fold([
+    ...events,
+    wire("c0", "ThreadCompletedEvent", { threadId: "t1", answer: "green", run: 0 }),
+  ]);
+  assert.equal(done[0]!.state, "completed");
+  // A replay of the run-0 resume doesn't reopen it.
+  assert.equal(
+    applyThreadEvent(done, events[events.length - 1]!)[0]!.state,
+    "completed",
+  );
+});
+
+test("a cancelled waiting thread says it never ran", () => {
+  const cards = fold([
+    startedLater,
+    wire("x", "ThreadCancelledEvent", { threadId: "t1" }),
+  ]);
+  assert.equal(cards[0]!.state, "cancelled");
+  assert.equal(threadCardMeta(cards[0]!), "stopped");
+  assert.deepEqual(
+    cards[0]!.conversation!.entries.map((e) => e.kind === "ended" && e.text),
+    ["cancelled before it ran"],
+  );
+});
