@@ -25,7 +25,10 @@ Everything else comes from the iOS app: `NativeChatView`, `NativeChatRuntime`, `
 ```bash
 npm run macos          # build and launch
 npm run build:macos    # build only → packages/client-macos/build/Laika.app
+npm run macos:dev      # build, launch, and reload on every save
 ```
+
+`npm run macos:dev` (`bin/macos-dev`, `--local` or `--url URL` to pick the server) watches the sources and reloads the app when one changes: a JS change (the shared view, `client-core`, `shared`, `client-mobile/src`) rebuilds only the bundle, about 3 s; a Swift change recompiles a debug build, about 8 s. The app relaunches in the background, so the editor keeps focus, and its window reopens where it was. Run it in a terminal you can see: a failed build prints there, and the app keeps the last good one.
 
 `bin/macos-app` bundles `laika.ios.bundle.js` via `bin/ios-bundle`, compiles `Sources/*.swift` together with the shared Swift files in `packages/client-mobile/ios/LaikaIOS/` using `swiftc`, embeds the Paper Mono fonts, and signs `Laika.app` ad-hoc.
 

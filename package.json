@@ -1,6 +1,6 @@
 {
   "name": "laika",
-  "version": "0.0.463",
+  "version": "0.0.464",
   "private": true,
   "description": "A personal AI assistant you talk to in a chat: an Effect-TS event-sourced server, a React web app and native iOS/macOS apps.",
   "license": "MIT",
@@ -35,6 +35,7 @@
     "build:mobile": "npm --prefix packages/client-mobile run build",
     "ios": "bin/ios-device",
     "macos": "bin/macos-app --run",
+    "macos:dev": "bin/macos-dev",
     "build:macos": "bin/macos-app",
     "ios:bundle": "bin/ios-bundle",
     "gen:swift": "tsx packages/client-mobile/scripts/swift-gen.main.ts",
