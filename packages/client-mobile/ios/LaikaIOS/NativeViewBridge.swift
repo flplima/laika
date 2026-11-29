@@ -1600,6 +1600,9 @@ public struct NativeChatView: View {
                     }
                 }
             }
+            // Messages are text you can select and copy: on macOS by
+            // dragging, on iOS by a long press (the whole text).
+            .textSelection(.enabled)
         }
     }
 
@@ -1659,6 +1662,7 @@ public struct NativeChatView: View {
                         .font(Gruvbox.font(size: 14))
                         .lineSpacing(4)
                         .foregroundColor(Gruvbox.foreground)
+                        .textSelection(.enabled)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1815,6 +1819,7 @@ public struct NativeChatView: View {
                         Text(displayText)
                             .font(Gruvbox.font(size: 14))
                             .foregroundColor(Gruvbox.foreground)
+                            .textSelection(.enabled)
                     }
                     ForEach(toolCalls, id: \.key) { call in
                         VStack(alignment: .leading, spacing: 4) {
@@ -1851,6 +1856,7 @@ public struct NativeChatView: View {
                 Text(text)
                     .font(Gruvbox.font(size: 11).italic())
                     .foregroundColor(Gruvbox.muted)
+                    .textSelection(.enabled)
                     .padding(.top, 4)
                     .frame(
                         maxWidth: .infinity,
@@ -2457,6 +2463,7 @@ public struct NativeChatView: View {
                             .font(Gruvbox.font(size: 14))
                             .lineSpacing(4)
                             .foregroundColor(Gruvbox.foreground)
+                            .textSelection(.enabled)
                     }
 
                     if !attachments.isEmpty {
