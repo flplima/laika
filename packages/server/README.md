@@ -76,6 +76,8 @@ packages/server/
 │   ├── plugins.cron.ts             # runs onSchedule handlers
 │   ├── plugins.context.ts          # the handler context (reply, ai, bash, emit, logger, …)
 │   ├── plugin-docs.ts              # SKILL.md instruction skills
+│   ├── plugin-tools.ts             # tools plugins share with the main agent and threads
+│   ├── plugins.toolbox.ts          # the main agent's toolbox, so what a thread may get
 │   ├── make-plugin.ts              # the `registerPlugin` factory exposed to plugin authors
 │   ├── *-subscriber.ts             # classifier, memory, push
 │   ├── schedules.service.ts        # the schedules behind /api/schedules
@@ -85,7 +87,7 @@ packages/server/
 ├── threads/                        # agent threads: long tasks the main conversation hands off
 │   ├── threads.service.ts          # fold of the thread events + the runner (one fiber per thread)
 │   ├── threads.tools.ts            # list_threads / spawn_thread / send_to_thread / thread_status / cancel_thread
-│   └── threads.hashtags.ts         # a chat message's #names go to those threads
+│   └── threads.hashtags.ts         # a chat message's #names: to those threads, or the main agent spawns them
 ├── projections/                    # event fold → in-memory snapshots
 │   ├── messages.projection.ts
 │   └── messages.read.ts
@@ -510,6 +512,9 @@ Implementation: `plugins/plugins.remote-dispatch.ts`.
   routing is the same everywhere. A SKILL.md this server lacks capabilities
   for is unavailable to its own agent; its `/name` command still routes.
   `SKILL_REMOTE_HOST` / `SKILL_REMOTE_SKILLS` work as before, separately.
+  A plugin's shared `tools` (§7) are offered only on a server that meets its
+  `requires`; elsewhere the main agent and threads don't see them (no
+  remote tool calls yet).
 - **Addressed dispatch.** When a server is about to run a handler (message,
   command, event or schedule) whose `requires` it does not meet:
   - a connected peer meets them: it emits `PluginDispatchRequestedEvent {
@@ -593,6 +598,34 @@ A plugin that needs something only some servers have (a desktop's apps, a speake
 ```typescript
 export default registerPlugin("safari", handlers, { requires: ["mac-apps"] });
 ```
+
+#### tools for Laika and her threads
+
+A handler's own `agent.run` tools stay inside that handler. To let the main agent (the conversational fallback) and the threads it spawns use a tool, share it:
+
+```typescript
+import { Schema } from "effect";
+
+export default registerPlugin("units", handlers, {
+  tools: [
+    {
+      name: "convert",
+      description: "Convert a length between metres and feet.",
+      parameters: Schema.Struct({ value: Schema.Number, to: Schema.Literals(["m", "ft"]) }),
+      execute: async ({ value, to }, ctx) => {
+        ctx.logger.info(`convert ${value} to ${to}`);
+        return to === "ft" ? value / 0.3048 : value * 0.3048;
+      },
+    },
+  ],
+});
+```
+
+- It is offered as `units__convert` (`<plugin>__<tool>`; the tool's own name is `[a-z][a-z0-9_]*`, unique in the plugin), described as `[plugin units] …`. Two plugins whose names collide: the first loaded keeps it.
+- `execute(args, ctx)` gets the plugin's capabilities. Return a value for the agent; a throw becomes the tool's error result, which the agent sees and can act on.
+- A thread spawned without a `tools` list gets every shared tool; `spawn_thread` accepts their names in `tools`.
+- With `requires`, a server that lacks them doesn't offer the tools.
+- Past 12 shared tools in a run, they are found (`find_skills`) and called through one `use_tool`, rather than sent with every message. See `plugins/plugin-tools.ts` and `docs/agent-threads.md` §8.
 
 A plugin that needs its own npm packages ships a `package.json` in its folder (no `main` needed: the plugin is still `<name>.plugin.ts`). The root `npm install` installs it (`scripts/install-plugins.sh`, for `plugins/` and `~/.config/laika/`), and Node resolves the plugin's imports from its own folder first, then `NODE_PATH`, then the root tree.
 
@@ -902,7 +935,8 @@ chips.
 When the fallback agent (the **main thread**) meets a task that needs many
 steps, it calls `spawn_thread` instead of doing it inline. The thread runs its
 own agent loop on its own fiber, with its own model (`default`, `fast` or
-`smart`, see `LanguageModels`), a subset of the main thread's tools, and a
+`smart`, see `LanguageModels`), a subset of the main thread's tools (skills
+and the tools plugins share, §7), and a
 bigger budget (`THREAD_MAX_STEPS`, `THREAD_TIMEOUT_MS`). Its lifecycle is in
 the log (`ThreadStartedEvent` → `ThreadStepEvent`s → completed | failed |
 cancelled | interrupted); when it ends, the main thread runs again with the
@@ -917,10 +951,11 @@ Every thread has a **name**, written `#trip-plan` (rules in
 `@laika/shared/thread-names`), unique over every thread ever, and a one-line
 description. Before spawning, the main agent calls `list_threads` and
 re-uses a thread whose description fits with `send_to_thread`, even one
-that ended long ago; it spawns only for a new topic. A `#name` of an
-existing thread in a chat message sends the message to that thread
-(`threads/threads.hashtags.ts`, called from the classifier before any skill
-routing) and Laika answers `→ #name`. A run the main conversation started
+that ended long ago; it spawns only for a new topic. A message with a
+`#name` never goes to a skill: a `#name` of an existing thread sends the
+message to that thread (`threads/threads.hashtags.ts`, called from the
+classifier before any skill routing) and Laika answers `→ #name`; a name no
+thread has goes to the main agent, told to spawn a thread by that name. A run the main conversation started
 (the first one, `send_to_thread`, a `#name`) reports back to it; a run that
 answers the thread's own sheet does not. Spec and decisions:
 [`docs/agent-threads.md`](./docs/agent-threads.md).

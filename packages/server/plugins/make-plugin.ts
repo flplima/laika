@@ -1,6 +1,6 @@
 import type { EventClass } from "@laika/shared/base-event.class";
 import type { Trigger } from "./triggers";
-import type { PluginRoute, RequestObserver } from "./plugins.context";
+import type { PluginRoute, RequestObserver, SharedPluginTool } from "./plugins.context";
 
 export interface Plugin {
   readonly name: string;
@@ -41,6 +41,8 @@ export interface Plugin {
   readonly onRequest?: RequestObserver;
   /** Capabilities a server must have to run this plugin's handlers; see {@link PluginOptions.requires}. */
   readonly requires?: ReadonlyArray<string>;
+  /** Tools shared with the main agent and her threads; see {@link PluginOptions.tools}. */
+  readonly tools?: ReadonlyArray<SharedPluginTool>;
 }
 
 export type Skill = Plugin;
@@ -75,7 +77,20 @@ export interface PluginOptions {
    * tells the user none can right now. See the server README, "capabilities".
    */
   readonly requires?: ReadonlyArray<string>;
+  /**
+   * Tools this plugin shares with Laika: the main agent can call them, and so
+   * can her threads (a thread spawned without a `tools` list gets them all).
+   * Each is offered as `<plugin>__<name>` (`[a-z][a-z0-9_]*`, unique in the
+   * plugin), its description prefixed with the plugin's name. `execute(args,
+   * ctx)` gets the plugin's capabilities; a thrown error becomes the tool's
+   * error result. A server without this plugin's `requires` does not offer
+   * them. See plugins/plugin-tools.ts.
+   */
+  readonly tools?: ReadonlyArray<SharedPluginTool>;
 }
+
+/** A shared tool's own name: what goes after `<plugin>__`. */
+const TOOL_NAME_RE = /^[a-z][a-z0-9_]*$/;
 
 export type SkillOptions = PluginOptions;
 
@@ -135,9 +150,28 @@ export function registerPlugin(
       );
     }
   }
+  const toolNames = new Set<string>();
+  for (const tool of options.tools ?? []) {
+    if (!tool || typeof tool.execute !== "function" || !tool.description?.trim()) {
+      throw new Error(
+        `Skill "${name}" tool ${JSON.stringify(tool?.name)} needs a description and an execute function`,
+      );
+    }
+    const full = `${name}__${tool.name}`;
+    if (!TOOL_NAME_RE.test(tool.name) || full.length > 64) {
+      throw new Error(
+        `Skill "${name}" tool "${tool.name}" must match [a-z][a-z0-9_]* and "${full}" fit in 64 characters`,
+      );
+    }
+    if (toolNames.has(tool.name)) {
+      throw new Error(`Skill "${name}" has two tools named "${tool.name}"`);
+    }
+    toolNames.add(tool.name);
+  }
   return {
     name,
     description: options.description,
+    ...(options.tools && options.tools.length > 0 ? { tools: [...options.tools] } : {}),
     emoji: options.emoji,
     handlers,
     events: options.events,

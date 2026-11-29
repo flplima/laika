@@ -14,15 +14,15 @@ import { SkillRegistry } from "./plugins.registry";
 import { MessagesRead } from "../projections/messages.read";
 import { ConversationGate } from "../gate/gate.service";
 import { Agent } from "../core/agent.service";
-import { fromPromiseTool } from "../core/agent.tool";
 import { reportsToMain, Threads } from "../threads/threads.service";
 import { makeThreadTools, THREADS_PROMPT } from "../threads/threads.tools";
 import { Assets } from "../core/assets.service";
 import { Memory } from "../core/memory.service";
 import { Thinking } from "../core/thinking.service";
-import { makeSkillDocTools, skillSystemPrompt } from "./plugin-docs";
+import { skillSystemPrompt } from "./plugin-docs";
+import { makeToolbox } from "./plugins.toolbox";
 import { withOrigin } from "../runtime/runtime.causation";
-import { parseThreadHashtags } from "@laika/shared/thread-names";
+import { hashtagHint } from "../threads/threads.hashtags";
 import { RemoteDispatch } from "./plugins.remote-dispatch";
 
 /**
@@ -385,28 +385,14 @@ export const FallbackResponderLive = Layer.effectDiscard(
                 .map((m) => `- ${m.content}`)
                 .join("\n")}\n`
             : "";
-        // A #name in the request that no thread has: the user may want a
-        // thread by that name (a #name of an existing thread never gets here,
-        // see classifier-subscriber.ts).
-        const unknownTags = lastUser
-          ? [
-              ...new Set(
-                parseThreadHashtags(lastUser.content)
-                  .map((t) => t.name)
-                  .filter((name) => !threads.byName(name)),
-              ),
-            ]
-          : [];
+        // #names in the request: a message with one never reaches a skill
+        // (classifier-subscriber.ts). The threads it names already have it;
+        // the names no thread has yet are for this turn to spawn.
+        const hint = !note && lastUser ? hashtagHint(lastUser.content, threads) : null;
         const transcript = [
           ...history.map((m) => `${m.role}: ${m.content}`),
           ...(note ? [`system: ${note}`] : []),
-          ...(!note && unknownTags.length > 0
-            ? [
-                `system: the user wrote ${unknownTags.map((n) => `#${n}`).join(", ")}, ` +
-                  "and no thread has that name. If the request is a thread's kind " +
-                  "of task, spawn_thread with that name.",
-              ]
-            : []),
+          ...(hint ? [`system: ${hint}`] : []),
         ].join("\n");
 
         const generated = yield* Effect.gen(function* () {
@@ -422,9 +408,12 @@ export const FallbackResponderLive = Layer.effectDiscard(
             THREADS_PROMPT.trim(),
           ].join("\n\n");
           const tools = [
-            ...makeSkillDocTools(docs, {
+            ...makeToolbox({
+              docs,
               search: registry.searchDocs(runtime),
-            }).map(fromPromiseTool),
+              pluginTools: registry.pluginTools,
+              ctxFor: (plugin) => registry.buildBaseContext(plugin, runtime),
+            }),
             ...makeThreadTools(threads, lastUser ? { messageId: lastUser.id } : {}),
           ];
           const r = yield* agent.run({

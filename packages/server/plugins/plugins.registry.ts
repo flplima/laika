@@ -43,6 +43,7 @@ import type {
   Trigger,
 } from "./triggers";
 import { discoverAll } from "./plugins.loader";
+import { collectPluginTools } from "./plugin-tools";
 import type { SkillDoc } from "./plugin-docs";
 import { splitPluginDirs } from "./plugins.watcher";
 import { Classifier, cosine } from "../core/classifier.service";
@@ -205,8 +206,17 @@ const makeSkillRegistry = Effect.gen(function* () {
         }
       };
 
+      // Tools plugins share with the main agent and her threads; see
+      // ./plugin-tools. Not offered when this server lacks their `requires`.
+      const shared = collectPluginTools(skills, capabilities);
+      for (const note of shared.notes) {
+        yield* Effect.log(`SkillRegistry: ${note}`);
+      }
+      const pluginTools = shared.tools;
+
       yield* Effect.log(
         `SkillRegistry: loaded ${skills.length} skills, ${entries.length} handlers, ` +
+          `${pluginTools.length} shared tools, ` +
           `${docs.length} SKILL.md (${docs.filter((d) => !d.available).length} unavailable)`,
       );
 
@@ -510,6 +520,8 @@ const makeSkillRegistry = Effect.gen(function* () {
         docs,
         rankDocs,
         searchDocs,
+        /** Tools plugins share with the main agent and threads (./plugin-tools). */
+        pluginTools,
         entries,
         messageEntries,
         commandEntries,

@@ -36,12 +36,13 @@ import {
   uniqueThreadName,
 } from "@laika/shared/thread-names";
 import { Agent, type AgentStep } from "../core/agent.service";
-import { fromPromiseTool, type AgentTool } from "../core/agent.tool";
+import type { AgentTool } from "../core/agent.tool";
 import { LanguageModels } from "../core/language-model.service";
 import type { AiMessage } from "../core/language-model.types";
 import { EventLog } from "../events/events.log";
 import { Events, type ServerEvent } from "../events/events.service";
-import { makeSkillDocTools, skillSystemPrompt } from "../plugins/plugin-docs";
+import { skillSystemPrompt } from "../plugins/plugin-docs";
+import { makeToolbox, toolboxNames, type ToolboxSource } from "../plugins/plugins.toolbox";
 import { SkillRegistry } from "../plugins/plugins.registry";
 import { AppConfig } from "../runtime/runtime.config";
 import { withCausation } from "../runtime/runtime.causation";
@@ -511,13 +512,18 @@ const makeThreads: Effect.Effect<
   const runtime = yield* Effect.context<never>();
 
   // ── The toolbox: what the main thread has, so what a thread may get. ─────
-  // v1: the instruction-skill tools the fallback agent uses. A thread gets a
-  // fresh set, so `run_script`'s "load the skill first" rule holds per run.
-  const docs = registry.docs.filter((d) => d.available);
-  const searchDocs = registry.searchDocs(runtime);
-  const freshTools = (): ReadonlyArray<AgentTool> =>
-    makeSkillDocTools(docs, { search: searchDocs }).map(fromPromiseTool);
-  const toolNames: ReadonlyArray<string> = freshTools().map((t) => t.name);
+  // The instruction-skill tools and the tools code plugins share
+  // (plugins/plugins.toolbox.ts). A thread gets a fresh set, so
+  // `run_script`'s "load the skill first" rule holds per run.
+  const toolbox: ToolboxSource = {
+    docs: registry.docs.filter((d) => d.available),
+    search: registry.searchDocs(runtime),
+    pluginTools: registry.pluginTools,
+    ctxFor: (plugin) => registry.buildBaseContext(plugin, runtime),
+  };
+  const freshTools = (only: ReadonlyArray<string>): ReadonlyArray<AgentTool> =>
+    makeToolbox(toolbox, only);
+  const toolNames: ReadonlyArray<string> = toolboxNames(toolbox);
 
   // ── State: fold the log, then follow the bus. ───────────────────────────
   // Subscribe BEFORE reading the log, so an event appended in between is in
@@ -641,8 +647,7 @@ const makeThreads: Effect.Effect<
         .pipe(Effect.ignore);
 
     return Effect.gen(function* () {
-      const wanted = new Set(d.tools);
-      const tools = freshTools().filter((t) => wanted.has(t.name));
+      const tools = freshTools(d.tools);
       const ranked = yield* registry.rankDocs(`${d.title}: ${d.goal}`);
       const system = [
         (resumed
@@ -651,7 +656,7 @@ const makeThreads: Effect.Effect<
             : FOLLOW_UP_PREAMBLE
           : THREAD_PREAMBLE
         ).trim(),
-        tools.length > 0
+        tools.some((t) => t.name === "load_skill")
           ? skillSystemPrompt({ index: ranked.slice(0, SKILL_INDEX_SIZE) })
           : "",
       ]

@@ -25,10 +25,13 @@ export const THREADS_PROMPT = `
   name (lowercase words and dashes, like trip-plan) and a one-line
   description of what it is about.
 
-  A thread cannot see this conversation: put everything it needs in the goal,
-  context or message. When it finishes, its result comes back to you as a
-  system message: then tell the user what matters in it. Refer to threads as
-  #name in your replies.
+  A thread has your skills and the tools your plugins share (named
+  plugin__tool), unless you pick a few with \`tools\`. It cannot see this
+  conversation: put everything it needs in the goal, context or message.
+  When the request names a machine, a pane, a file, a time or a person, pass
+  those facts in \`context\`, word for word. When it finishes, its result
+  comes back to you as a system message: then tell the user what matters in
+  it. Refer to threads as #name in your replies.
 `;
 
 /** Most threads list_threads returns. */
