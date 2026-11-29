@@ -80,8 +80,10 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/Fonts"
 # ── Binary ──────────────────────────────────────────────────────────────────
 ARCH="$(uname -m)"
 echo "  arch      ${ARCH}"
+# `bin/macos-dev` builds with LAIKA_SWIFT_OPT=-Onone: a debug build compiles
+# several times faster, which is what a rebuild on every save needs.
 swiftc \
-  -O \
+  "${LAIKA_SWIFT_OPT:--O}" \
   -target "${ARCH}-apple-macosx13.0" \
   -framework AppKit \
   -framework SwiftUI \

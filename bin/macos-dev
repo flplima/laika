@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+#
+# Run the macOS app and reload it on every save.
+#
+# Builds Laika.app once, launches it, then watches the sources:
+#
+#   - a JS change (the shared view, client-core, shared, client-mobile/src):
+#     rebuilds only `laika.ios.bundle.js`, puts it in the app and relaunches
+#     it, a few seconds
+#   - a Swift change (NativeViewBridge.swift, client-macos/Sources, …):
+#     recompiles the app (debug build, -Onone), then relaunches it
+#
+# A relaunch reopens the window where it was, in the background, so the
+# editor keeps focus. The conversation comes back from the server.
+#
+# Usage:
+#   bin/macos-dev            # against the server Laika.xcconfig names
+#   bin/macos-dev --local    # against the local pm2 stack
+#   bin/macos-dev --url URL  # against URL
+#
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR"
+
+APP="packages/client-macos/build/Laika.app"
+IOS_DIR="packages/client-mobile/ios/LaikaIOS"
+
+# The local pm2 stack's port, as `bin/macos-ctl --local` finds it.
+local_url() {
+  local port
+  port="$(npx --no-install pm2 jlist 2>/dev/null | node -e '
+    let s=""; process.stdin.on("data",d=>s+=d).on("end",()=>{
+      try{const l=JSON.parse(s||"[]");
+        const p=l.filter(x=>/^laika($|_)/.test(x.name))
+                 .map(x=>x.pm2_env&&x.pm2_env.PORT).filter(Boolean);
+        process.stdout.write(String(p[0]||""))}catch{}
+    })' 2>/dev/null || true)"
+  printf 'http://localhost:%s' "${port:-3000}"
+}
+
+url=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --local) url="$(local_url)" ;;
+    --url) shift; url="${1:?--url needs a URL}" ;;
+    *) echo "macos-dev: unknown flag $1" >&2; exit 2 ;;
+  esac
+  shift
+done
+
+export LAIKA_SWIFT_OPT=-Onone
+
+launch() {
+  pkill -x Laika 2>/dev/null || true
+  for _ in $(seq 1 50); do pgrep -x Laika >/dev/null || break; sleep 0.1; done
+  local env_args=(--env LAIKA_DEBUG_CONTROL=1)
+  [ -n "$url" ] && env_args+=(--env "LAIKA_MACOS_URL=$url")
+  # -g: don't take focus from the editor on a reload.
+  open -n ${1:+-g} "$APP" "${env_args[@]}"
+}
+
+build_app() { bin/macos-app; }
+
+build_js() {
+  bin/ios-bundle >/dev/null
+  cp "$IOS_DIR/laika.ios.bundle.js" "$APP/Contents/Resources/laika.ios.bundle.js"
+  codesign --force --sign - "$APP" >/dev/null 2>&1 || true
+}
+
+build_app
+launch
+echo "✓ Laika is running; watching for changes (ctrl+c to stop)"
+
+# The watcher prints one line per burst of changes: "swift" when any Swift
+# file changed (it wins: the rebuild bundles the JS too), else "js".
+node - <<'JS' | while read -r kind; do
+const fs = require("node:fs");
+const path = require("node:path");
+const roots = [
+  ["packages/client", "js"],
+  ["packages/shared", "js"],
+  ["packages/client-mobile/src", "js"],
+  ["packages/client-mobile/ios/LaikaIOS", "swift"],
+  ["packages/client-macos/Sources", "swift"],
+  ["packages/client-macos/Resources", "swift"],
+];
+let pending = null;
+let timer = null;
+for (const [root, kind] of roots) {
+  fs.watch(root, { recursive: true }, (_event, file) => {
+    if (!file) return;
+    const f = String(file);
+    if (f.includes("node_modules") || f.includes("__tests__") || f.includes(".test.")) return;
+    if (f.startsWith("Generated") || f.endsWith("laika.ios.bundle.js")) return;
+    const k = kind === "swift" && f.endsWith(".swift") ? "swift"
+      : kind === "swift" && root.endsWith("Resources") ? "swift"
+      : kind === "js" && /\.(ts|tsx|js|css|json)$/.test(f) ? "js"
+      : null;
+    if (!k) return;
+    pending = pending === "swift" || k === "swift" ? "swift" : "js";
+    clearTimeout(timer);
+    timer = setTimeout(() => { process.stdout.write(pending + "\n"); pending = null; }, 300);
+  });
+}
+JS
+  start=$(date +%s)
+  echo "↻ ${kind} change, rebuilding…"
+  if { [ "$kind" = swift ] && build_app; } || { [ "$kind" = js ] && build_js; }; then
+    launch background
+    echo "✓ reloaded in $(( $(date +%s) - start ))s"
+  else
+    echo "✗ build failed; the app keeps running the last good build"
+  fi
+done
