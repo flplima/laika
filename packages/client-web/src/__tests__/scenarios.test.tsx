@@ -17,8 +17,11 @@ import userEvent from "@testing-library/user-event";
 import {
   SCENARIOS_BY_ID,
   scenarioId,
+  scenarioTimestamp,
+  wireThread,
   wireMessage,
 } from "@laika/client/client-core/scenarios";
+import { clockTime } from "@laika/client/client-core/thread-followups";
 import { mountWebApp } from "@/web.app";
 import { mountScenario, type ScenarioHandle } from "@/testing/mount-scenario";
 
@@ -313,6 +316,65 @@ describe("full-app scenarios", () => {
             : "assistant",
       ),
     ).toEqual(["user", "card", "assistant"]);
+  });
+
+  test("thread-followups: the card says when, the sheet lists the follow-up and heads its check, and ✕ cancels it", async () => {
+    const user = userEvent.setup();
+    const container = await boot("thread-followups");
+
+    const card = await screen.findByRole("button", {
+      name: /^🧵 #build-watch Watch the build · .*⏰ every 5 min$/,
+    });
+    // notify_user's bubble keeps its #name link.
+    await waitFor(() =>
+      expect(container.querySelector(".md-thread")?.textContent).toBe(
+        "#build-watch",
+      ),
+    );
+    await user.click(card);
+    const sheet = await screen.findByTestId("thread-sheet");
+
+    const rows = () =>
+      [...sheet.querySelectorAll(".thread-followup")].map(
+        (row) => row.querySelector(".thread-followup__label")?.textContent,
+      );
+    const at = (n: number) => clockTime(scenarioTimestamp(n));
+    // Fired 12 minutes late: the next step after that.
+    const line = `⏰ every 5 min until ${at(3600)} · next ${at(600)} · 1 check`;
+    expect(rows()).toEqual([line]);
+    // The check is the system's line, never the user's bubble.
+    expect(sheet.querySelector(".thread-note--system")).toHaveTextContent(
+      `⏰ check 1 · ${at(300)} · late 12 min`,
+    );
+    expect(within(sheet).queryByText("Check the build")).toBeNull();
+    expect(within(sheet).getByText("The build passed.")).toBeVisible();
+
+    const cancel = `Cancel follow-up ⏰ every 5 min until ${at(3600)}`;
+    await user.click(within(sheet).getByRole("button", { name: cancel }));
+    await waitFor(() =>
+      expect(
+        handle!.posted.find(
+          (e) => e.type === "ThreadFollowupCancelRequestedEvent",
+        )?.data,
+      ).toEqual({ followupId: scenarioId(11) }),
+    );
+    expect(rows()).toEqual([`${line} · cancelling…`]);
+    expect(within(sheet).queryByRole("button", { name: cancel })).toBeNull();
+
+    handle!.push(
+      wireThread(20, "ThreadFollowupCancelledEvent", {
+        followupId: scenarioId(11),
+        threadId: scenarioId(10),
+        by: "user",
+      }),
+    );
+    expect(
+      await within(sheet).findByText("⏰ ended (cancelled by you)"),
+    ).toBeVisible();
+    expect(sheet.querySelector(".thread-followup__label")).toBeNull();
+    expect(sheet.querySelector(".thread-sheet__meta")).not.toHaveTextContent(
+      "⏰",
+    );
   });
 
   test("thread-hashtags: a known #name in a bubble opens its thread's sheet", async () => {

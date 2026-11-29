@@ -249,6 +249,7 @@ test("every view Message has an event the machine handles, and the context has e
     "SucceededPostCancellation",
     "SucceededPostThreadCancel",
     "SucceededPostThreadMessage",
+    "SucceededPostFollowupCancel",
     "CompletedResetDatabase",
   ]);
   for (const [tag, type] of Object.entries(MESSAGE_EVENT_TYPES)) {
@@ -327,6 +328,14 @@ const interactions = (
         msg(Message.ResizedThreadSheet({ detent: "full" })),
         msg(Message.ResizedThreadSheet({ detent: "half" })),
         { kind: "replies" },
+        msg(Message.ClosedThreadSheet()),
+      ];
+    }
+    case "thread-followups": {
+      const followupId = scenarioId(11);
+      return [
+        msg(Message.OpenedThreadSheet({ threadId: scenarioId(10) })),
+        msg(Message.ClickedCancelFollowup({ followupId })),
         msg(Message.ClosedThreadSheet()),
       ];
     }

@@ -138,6 +138,17 @@ export class CancelThreadEvent extends BaseEvent<{ threadId: string }> {
 }
 
 /**
+ * The ✕ of a follow-up in a thread's sheet. Posted as a wire
+ * `ThreadFollowupCancelRequestedEvent`.
+ */
+export class CancelThreadFollowupEvent extends BaseEvent<{
+  followupId: string;
+}> {
+  static readonly type = "CANCEL_THREAD_FOLLOWUP";
+  declare readonly type: typeof CancelThreadFollowupEvent.type;
+}
+
+/**
  * The composer of a thread's sheet. Posted as a wire
  * `ThreadMessageSentEvent` with the same id, which the card's pending
  * message waits for.

@@ -1250,8 +1250,8 @@ public struct NativeChatView: View {
                     )
                 } else if let sheet = threadSheet,
                    case let .threadSheet(
-                       _, name, title, description, meta, isFull, items, runningIndicator, draft, placeholder,
-                       canSubmit, onInputId, onSubmitId, onCancelId, onCloseId, onExpandId, onCollapseId
+                       _, name, title, description, meta, isFull, followups, followupsEnded, items, runningIndicator,
+                       draft, placeholder, canSubmit, onInputId, onSubmitId, onCancelId, onCloseId, onExpandId, onCollapseId
                    ) = sheet
                 {
                     ThreadSheetView(
@@ -1260,6 +1260,8 @@ public struct NativeChatView: View {
                         description: description,
                         meta: meta,
                         isFull: isFull,
+                        followups: followups,
+                        followupsEnded: followupsEnded,
                         items: items,
                         runningIndicator: runningIndicator,
                         draft: draft,
@@ -1727,6 +1729,8 @@ public struct NativeChatView: View {
         let description: String?
         let meta: String
         let isFull: Bool
+        let followups: [NativeThreadFollowup]
+        let followupsEnded: String?
         let items: [IosNativeNode]
         let runningIndicator: IosNativeNode?
         let draft: String
@@ -1822,7 +1826,10 @@ public struct NativeChatView: View {
                     .font(Gruvbox.font(size: 11).italic())
                     .foregroundColor(Gruvbox.muted)
                     .padding(.top, 4)
-                    .frame(maxWidth: .infinity, alignment: role == "user" ? .trailing : .leading)
+                    .frame(
+                        maxWidth: .infinity,
+                        alignment: role == "user" ? .trailing : role == "system" ? .center : .leading
+                    )
             case let .thinkingIndicator(text):
                 Text(text)
                     .font(Gruvbox.font(size: 11).italic())
@@ -1913,6 +1920,44 @@ public struct NativeChatView: View {
             )
         }
 
+        /// The thread's follow-ups, between the header and the conversation.
+        @ViewBuilder
+        private var followupRows: some View {
+            if !followups.isEmpty || followupsEnded != nil {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(followups, id: \.id) { followup in
+                        HStack(spacing: 8) {
+                            Text(followup.label)
+                                .font(Gruvbox.font(size: 12))
+                                .foregroundColor(Gruvbox.foreground)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            if let cancelId = followup.onCancelHandlerId {
+                                Button {
+                                    tap(cancelId)
+                                } label: {
+                                    Text("✕")
+                                        .font(Gruvbox.font(size: 12))
+                                        .foregroundColor(Gruvbox.muted)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 4)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(followup.cancelLabel)
+                            }
+                        }
+                    }
+                    if let followupsEnded {
+                        Text(followupsEnded)
+                            .font(Gruvbox.font(size: 12))
+                            .foregroundColor(Gruvbox.muted)
+                    }
+                }
+                .padding(.vertical, 8)
+                Rectangle().fill(Gruvbox.line).frame(height: 1)
+            }
+        }
+
         private var composer: some View {
             HStack(alignment: .bottom, spacing: 8) {
                 Group {
@@ -1959,6 +2004,7 @@ public struct NativeChatView: View {
 
                 VStack(alignment: .leading, spacing: 0) {
                     header
+                    followupRows
                     ScrollViewReader { proxy in
                         ScrollView(showsIndicators: false) {
                             VStack(alignment: .leading, spacing: 0) {

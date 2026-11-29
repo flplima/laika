@@ -247,6 +247,19 @@ export const effects = {
       reportingTo(self),
     ),
 
+  postFollowupCancel: ({ event, self }) =>
+    ServerEvents.use((server) =>
+      server.postFollowupCancel(event.data.followupId),
+    ).pipe(
+      Effect.flatMap(() =>
+        send(self, {
+          type: "FOLLOWUP_CANCEL_POSTED",
+          data: { followupId: event.data.followupId },
+        }),
+      ),
+      reportingTo(self),
+    ),
+
   // The message the preceding action just added as pending, under its id:
   // the server sends it back as the same ThreadMessageSentEvent.
   postThreadMessage: ({ context, self }) => {

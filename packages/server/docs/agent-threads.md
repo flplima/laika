@@ -536,6 +536,36 @@ Budget: `THREAD_MAX_STEPS` (40), `THREAD_TIMEOUT_MS` (15 min), per run.
   value that no longer matches `ThreadCardSchema` is dropped. A step sent
   again is counted once (`ThreadStepData.index`).
 
+### Follow-ups in the apps
+
+A **follow-up** wakes a thread at a time, once or every N, by sending it a
+message. The clients read its events and can cancel one
+(`client-core/thread-followups.ts`):
+
+- **Fold**: each card keeps its follow-ups (message, `at`, `everyMs`,
+  `until`, `maxRuns`, `quiet`, how many times it fired, when last, and who or
+  what cancelled it) and the newest 60 fires. A one-off that fired and a
+  cancelled one are no longer active. The next fire is worked out from the
+  events: `at`, then the first `at + k × everyMs` after the last fire, none
+  past `until` or after `maxRuns`. A card keeps its newest 20 ended
+  follow-ups, and a card with an active one is never pruned. Replays change
+  nothing; cards stored before follow-ups existed still load.
+- **Card**: the status line adds `⏰ 23:20` or `⏰ every 5 min` for the
+  active one due soonest (`+1` for each other).
+- **Sheet**: under the header, a row per active follow-up,
+  `⏰ every 5 min until 23:30 · next 23:15 · 3 checks` (or `⏰ at 23:20`),
+  with ✕: `ClickedCancelFollowup` → `postFollowupCancel` → wire
+  `ThreadFollowupCancelRequestedEvent { followupId }`. The row says
+  "cancelling…" until `ThreadFollowupCancelledEvent` arrives. With none
+  active, one muted line says how the last one ended:
+  `⏰ ended (cancelled by you)`, `(until)`, `(cap)`, …
+- **Conversation**: a `ThreadMessageSentEvent` with `from: "schedule"` is no
+  user bubble and no reply, only a centred line, `⏰ check 3 · 23:15` (the
+  time it was due), plus `· late 12 min` when it fired late. A quiet run's
+  answer stays in the sheet like any other; what `notify_user` posts is an
+  ordinary chat message whose `#name` opens the sheet.
+- Times are the device's local time, 24 h.
+
 ## 11. Not in v1
 
 - threads spawning threads (depth > 1);

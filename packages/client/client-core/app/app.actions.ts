@@ -29,6 +29,7 @@ import {
   addPendingThreadMessage,
   applyThreadEvent,
   markCancelling,
+  markFollowupCancelling,
   nameThreadCards,
   pruneThreadCards,
 } from "../thread-cards";
@@ -533,6 +534,13 @@ export const actions: AppActions = {
 
   markThreadCancelling: ({ context, event }) => ({
     threads: markCancelling(context.threads ?? [], event.data.threadId),
+  }),
+
+  markFollowupCancelling: ({ context, event }) => ({
+    threads: markFollowupCancelling(
+      context.threads ?? [],
+      event.data.followupId,
+    ),
   }),
 
   // A card opens its conversation at half height, over any other sheet.

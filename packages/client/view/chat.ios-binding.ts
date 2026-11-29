@@ -348,6 +348,8 @@ export const renderIosNativeTree = (model: Model): IosNativeRenderSnapshot => {
       description,
       meta,
       detent,
+      followups,
+      followupsEnded,
       items,
       runningIndicator,
       draft,
@@ -367,6 +369,13 @@ export const renderIosNativeTree = (model: Model): IosNativeRenderSnapshot => {
       description,
       meta,
       isFull: detent === "full",
+      followups: followups.map((f) => ({
+        id: f.id,
+        label: f.label,
+        cancelLabel: f.cancelLabel,
+        onCancelHandlerId: f.onCancel ? registerTap(f.onCancel) : null,
+      })),
+      followupsEnded,
       items,
       runningIndicator,
       draft,
@@ -576,6 +585,8 @@ const threadSheetText = (
     : [`🧵 ${sheet.title}`];
   if (sheet.description) parts.push(sheet.description);
   parts.push(sheet.meta);
+  for (const followup of sheet.followups) parts.push(followup.label);
+  if (sheet.followupsEnded !== null) parts.push(sheet.followupsEnded);
   for (const item of sheet.items) {
     if (item._tag === "Bubble") parts.push(item.displayText);
     else if (item._tag === "ThreadNote") parts.push(item.text);
@@ -623,6 +634,8 @@ export const findIosTapHandlerByLabel = (
     if (sheet.onCancelHandlerId !== null && label === `Stop ${sheet.title}`) {
       return sheet.onCancelHandlerId;
     }
+    const followup = sheet.followups.find((f) => f.cancelLabel === label);
+    if (followup) return followup.onCancelHandlerId;
     for (const item of sheet.items) {
       if (item._tag !== "ThreadStep") continue;
       const call = item.toolCalls.find((c) => c.label === label);

@@ -8,8 +8,8 @@
  * thread ends, showing how it ended: the record that the thread ran.
  *
  * Each card also keeps the thread's conversation (the brief, the steps, the
- * answers, the user's follow-ups), clipped and capped, for the sheet the
- * card opens; `threadSheetEntries` puts it in reading order.
+ * answers, the user's messages), clipped and capped, for the sheet the
+ * card opens, and its scheduled follow-ups (./thread-followups.ts); `threadSheetEntries` puts it in reading order.
  *
  * Every card has a `#name` (`@laika/shared/thread-names`): the one its
  * start event carries or, for a thread started before names existed, the one
@@ -36,6 +36,17 @@ import {
   type ThreadStepData,
 } from "@laika/shared/events";
 import { assignThreadNames, isThreadName } from "@laika/shared/thread-names";
+
+import {
+  FOLLOWUP_CANCEL_REQUESTED,
+  FOLLOWUP_EVENT_TYPES,
+  foldFollowupEvent,
+  followupBadge,
+  followupCheckLine,
+  isFollowupActive,
+  type ThreadFollowup,
+  type ThreadFollowupFire,
+} from "./thread-followups";
 
 export type ThreadCardState =
   | "running"
@@ -79,9 +90,10 @@ export type ThreadEntry =
   /** A run stopped (✕) or cut off by a restart: a short note. */
   | { readonly kind: "ended"; readonly id: string; readonly text: string }
   /**
-   * A message to the thread: the user's, from its sheet, or (`from: "main"`)
-   * one Laika handed over from the main conversation. `pending` until the
-   * server sends it back; `run` once a `ThreadResumedEvent` took it (null: still queued).
+   * A message to the thread: the user's, from its sheet, one Laika handed
+   * over from the main conversation (`from: "main"`), or one a follow-up
+   * sent (`from: "schedule"`). `pending` until the server sends it back;
+   * `run` once a `ThreadResumedEvent` took it (null: still queued).
    */
   | {
       readonly kind: "message";
@@ -89,7 +101,10 @@ export type ThreadEntry =
       readonly text: string;
       readonly pending: boolean;
       readonly run: number | null;
-      readonly from?: "main";
+      readonly from?: "main" | "schedule";
+      /** From a follow-up: its `ThreadFollowupFiredEvent`, and when sent. */
+      readonly firedId?: string;
+      readonly sentAt?: number;
     }
   /** A run that answers these messages starts here. */
   | {
@@ -130,6 +145,10 @@ export interface ThreadCard {
   readonly run?: number;
   /** How many messages the user wrote to the thread (Laika's don't count). */
   readonly replies?: number;
+  /** Its follow-ups, in the order scheduled; see ./thread-followups.ts. */
+  readonly followups?: ReadonlyArray<ThreadFollowup>;
+  /** Their newest fires, to head the messages they sent. */
+  readonly fires?: ReadonlyArray<ThreadFollowupFire>;
   /**
    * For the sheet. Absent on cards saved before it existed, and dropped
    * from all but the newest {@link MAX_CONVERSATIONS} cards.
@@ -298,12 +317,28 @@ export const applyThreadEvent = (
       },
     ]);
   }
-  const threadId = (event.data as { threadId?: string } | null)?.threadId;
-  const card = threadId ? cards.find((c) => c.id === threadId) : undefined;
+  const ids = event.data as {
+    threadId?: string;
+    followupId?: string;
+  } | null;
+  const card =
+    event.eventType === FOLLOWUP_CANCEL_REQUESTED
+      ? cards.find((c) =>
+          c.followups?.some((f) => f.id === ids?.followupId),
+        )
+      : ids?.threadId
+        ? cards.find((c) => c.id === ids.threadId)
+        : undefined;
   if (!card) return cards;
   const patch = (next: Partial<ThreadCard>): ReadonlyArray<ThreadCard> =>
     cards.map((c) => (c.id === card.id ? { ...c, ...next } : c));
   const run = card.run ?? 0;
+  if (FOLLOWUP_EVENT_TYPES.has(event.eventType)) {
+    const next = foldFollowupEvent(card, event, (text) =>
+      clip(text, MAX_TEXT_CHARS),
+    );
+    return next ? patch(next) : cards;
+  }
   switch (event.eventType) {
     case ThreadDescribedEvent.type: {
       const d = event.data as Partial<ThreadDescribedData>;
@@ -378,7 +413,9 @@ export const applyThreadEvent = (
     }
     case ThreadMessageSentEvent.type: {
       const d = event.data as Partial<ThreadMessageSentData>;
-      const fromMain = d.from === "main";
+      // TODO(stack): the shared `from` once it lists "schedule".
+      const said = d.from as "user" | "main" | "schedule" | undefined;
+      const from = said === "main" || said === "schedule" ? said : null;
       const content = typeof d.content === "string" ? d.content : "";
       // The server ignores blank content, so the card does too.
       if (!content.trim()) return cards;
@@ -401,14 +438,22 @@ export const applyThreadEvent = (
         (e) => e.kind === "resumed" && e.messageIds.includes(event.eventId),
       );
       return patch({
-        replies: (card.replies ?? 0) + (fromMain ? 0 : 1),
+        replies: (card.replies ?? 0) + (from ? 0 : 1),
         conversation: withEntry(card, {
           kind: "message",
           id: event.eventId,
           text: clip(content, MAX_TEXT_CHARS),
           pending: false,
           run: takenBy?.kind === "resumed" ? takenBy.run : null,
-          ...(fromMain ? { from: "main" as const } : {}),
+          ...(from ? { from } : {}),
+          ...(from === "schedule"
+            ? {
+                sentAt: event.timestamp,
+                ...(typeof d.messageId === "string"
+                  ? { firedId: d.messageId }
+                  : {}),
+              }
+            : {}),
         }),
       });
     }
@@ -481,6 +526,22 @@ export const lastPendingThreadMessage = (
   return null;
 };
 
+/** Mark a follow-up as cancelling at once, before the server confirms. */
+export const markFollowupCancelling = (
+  cards: ReadonlyArray<ThreadCard>,
+  followupId: string,
+): ReadonlyArray<ThreadCard> =>
+  cards.map((c) =>
+    c.followups?.some((f) => f.id === followupId && isFollowupActive(f))
+      ? {
+          ...c,
+          followups: c.followups.map((f) =>
+            f.id === followupId ? { ...f, cancelling: true } : f,
+          ),
+        }
+      : c,
+  );
+
 /** One item of the sheet, in reading order. */
 export type ThreadSheetEntry =
   | { readonly kind: "brief"; readonly text: string }
@@ -493,6 +554,13 @@ export type ThreadSheetEntry =
       readonly status: "pending" | "queued" | "taken";
       /** Handed over by Laika from the main conversation. */
       readonly from?: "main";
+    }
+  /** A follow-up's message, as the system's line: `⏰ check 3 · 23:15`. */
+  | {
+      readonly kind: "check";
+      readonly id: string;
+      readonly text: string;
+      readonly status: "queued" | "taken";
     };
 
 /**
@@ -518,13 +586,24 @@ export const threadSheetEntries = (
   const tail: ThreadSheetEntry[] = [];
   const asItem = (
     m: Extract<ThreadEntry, { kind: "message" }>,
-  ): ThreadSheetEntry => ({
-    kind: "message",
-    id: m.id,
-    text: m.text,
-    status: m.pending ? "pending" : m.run === null ? "queued" : "taken",
-    ...(m.from ? { from: m.from } : {}),
-  });
+  ): ThreadSheetEntry =>
+    m.from === "schedule"
+      ? {
+          kind: "check",
+          id: m.id,
+          text: followupCheckLine(
+            card.fires?.find((f) => f.id === m.firedId),
+            m.sentAt,
+          ),
+          status: m.run === null ? "queued" : "taken",
+        }
+      : {
+          kind: "message",
+          id: m.id,
+          text: m.text,
+          status: m.pending ? "pending" : m.run === null ? "queued" : "taken",
+          ...(m.from ? { from: m.from } : {}),
+        };
   for (const e of entries) {
     switch (e.kind) {
       case "resumed":
@@ -571,7 +650,9 @@ const repliesOf = (card: ThreadCard): string | null => {
  * then how the thread ended.
  */
 export const threadCardMeta = (card: ThreadCard): string =>
-  [threadCardStatus(card), repliesOf(card)].filter(Boolean).join(" · ");
+  [threadCardStatus(card), repliesOf(card), followupBadge(card)]
+    .filter(Boolean)
+    .join(" · ");
 
 const threadCardStatus = (card: ThreadCard): string => {
   switch (card.state) {
@@ -650,7 +731,10 @@ export const pruneThreadCards = (
   cards: ReadonlyArray<ThreadCard>,
   keepFinished = 200,
 ): ReadonlyArray<ThreadCard> => {
-  const finished = cards.filter((c) => !isOpen(c.state));
+  // One a follow-up will wake again is not finished with.
+  const finished = cards.filter(
+    (c) => !isOpen(c.state) && !c.followups?.some(isFollowupActive),
+  );
   const drop = new Set(
     finished
       .slice(0, Math.max(0, finished.length - keepFinished))

@@ -26,8 +26,11 @@ import {
 import {
   SCENARIOS_BY_ID,
   scenarioId,
+  scenarioTimestamp,
+  wireThread,
   wireMessage,
 } from '@laika/client/client-core/scenarios';
+import { clockTime } from '@laika/client/client-core/thread-followups';
 
 let handle: ScenarioHandle | null = null;
 let runtime: IosNativeRuntimeHandle | null = null;
@@ -203,6 +206,62 @@ describe('full-app iOS Native scenarios', () => {
       expect(card).toBeGreaterThan(request);
       expect(reply).toBeGreaterThan(card);
     });
+  });
+
+  test('thread-followups: the follow-up row in the sheet node, its check line, and ✕', async () => {
+    const app = await boot('thread-followups');
+    await vi.waitFor(() =>
+      expect(app.getScreenText()).toContain('⏰ every 5 min'),
+    );
+    expect(app.tapByLabel('🧵 #build-watch')).toBe(true);
+    await vi.waitFor(() => expect(threadSheetOf(app.getRoot())).not.toBeNull());
+    const sheet = () => threadSheetOf(app.getRoot())!;
+
+    const at = (n: number) => clockTime(scenarioTimestamp(n));
+    const label = `⏰ every 5 min until ${at(3600)} · next ${at(600)} · 1 check`;
+    const cancelLabel = `Cancel follow-up ⏰ every 5 min until ${at(3600)}`;
+    expect(sheet().followups).toEqual([
+      {
+        id: scenarioId(11),
+        label,
+        cancelLabel,
+        onCancelHandlerId: expect.any(Number),
+      },
+    ]);
+    expect(sheet().followupsEnded).toBeNull();
+    expect(sheet().items).toContainEqual({
+      _tag: 'ThreadNote',
+      text: `⏰ check 1 · ${at(300)} · late 12 min`,
+      role: 'system',
+    });
+    expect(app.getScreenText()).not.toContain('Check the build');
+
+    expect(app.tapByLabel(cancelLabel)).toBe(true);
+    await vi.waitFor(() =>
+      expect(
+        handle!.posted.find(
+          (e) => e.type === 'ThreadFollowupCancelRequestedEvent',
+        )?.data,
+      ).toEqual({ followupId: scenarioId(11) }),
+    );
+    await vi.waitFor(() =>
+      expect(sheet().followups[0]).toMatchObject({
+        label: `${label} · cancelling…`,
+        onCancelHandlerId: null,
+      }),
+    );
+
+    handle!.push(
+      wireThread(20, 'ThreadFollowupCancelledEvent', {
+        followupId: scenarioId(11),
+        threadId: scenarioId(10),
+        by: 'user',
+      }),
+    );
+    await vi.waitFor(() =>
+      expect(sheet().followupsEnded).toBe('⏰ ended (cancelled by you)'),
+    );
+    expect(sheet().followups).toEqual([]);
   });
 
   test('thread-hashtags: a known #name in a bubble opens its thread sheet', async () => {

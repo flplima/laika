@@ -10,6 +10,7 @@ import {
   interleaveThreadCards,
   lastPendingThreadMessage,
   markCancelling,
+  markFollowupCancelling,
   MAX_CONVERSATION_ENTRIES,
   MAX_CONVERSATIONS,
   MAX_TOOL_TEXT_CHARS,
@@ -22,6 +23,14 @@ import {
   type ThreadEntry,
   type ThreadWireEvent,
 } from "./thread-cards";
+import {
+  clockTime,
+  durationText,
+  followupEndedLine,
+  followupLine,
+  nextFollowupAt,
+  MAX_ENDED_FOLLOWUPS,
+} from "./thread-followups";
 
 const wire = (
   eventId: string,
@@ -496,4 +505,253 @@ test("Laika's hand-off is marked, and is not counted as a reply", () => {
     Schema.decodeUnknownSync(ThreadCardSchema)(card),
     card,
   );
+});
+
+// ── Follow-ups ──────────────────────────────────────────────────────────
+
+const MIN = 60_000;
+/** A local wall-clock time, so the lines read the same in any time zone. */
+const clock = (h: number, m: number) => new Date(2026, 0, 5, h, m).getTime();
+
+const stamped = (
+  timestamp: number,
+  event: ThreadWireEvent,
+): ThreadWireEvent => ({ ...event, timestamp });
+
+const scheduled = (id: string, data: Record<string, unknown> = {}) =>
+  wire(id, "ThreadFollowupScheduledEvent", {
+    threadId: "t1",
+    message: "Check the build",
+    at: clock(23, 5),
+    quiet: true,
+    by: "thread",
+    ...data,
+  });
+const every5 = scheduled("f1", { everyMs: 5 * MIN, until: clock(23, 30) });
+const fired = (
+  id: string,
+  n: number,
+  scheduledAt: number,
+  lateMs?: number,
+) =>
+  stamped(
+    scheduledAt + (lateMs ?? 0),
+    wire(id, "ThreadFollowupFiredEvent", {
+      followupId: "f1",
+      threadId: "t1",
+      n,
+      scheduledAt,
+      ...(lateMs ? { lateMs } : {}),
+    }),
+  );
+const checkSent = (id: string, firedId: string) =>
+  wire(id, "ThreadMessageSentEvent", {
+    threadId: "t1",
+    content: "Check the build",
+    from: "schedule",
+    messageId: firedId,
+  });
+const cancelled = (id: string, by: string, followupId = "f1") =>
+  wire(id, "ThreadFollowupCancelledEvent", {
+    followupId,
+    threadId: "t1",
+    by,
+  });
+
+test("a scheduled follow-up shows on the card and in its row", () => {
+  const cards = fold([started, done0, every5]);
+  const f = cards[0]!.followups![0]!;
+  assert.deepEqual(f, {
+    id: "f1",
+    message: "Check the build",
+    at: clock(23, 5),
+    everyMs: 5 * MIN,
+    until: clock(23, 30),
+    quiet: true,
+    fired: 0,
+  });
+  assert.equal(nextFollowupAt(f), clock(23, 5));
+  assert.equal(
+    followupLine(f),
+    "⏰ every 5 min until 23:30 · next 23:05",
+  );
+  assert.equal(
+    threadCardMeta(cards[0]!),
+    "✓ done · 0 steps · ⏰ every 5 min",
+  );
+});
+
+test("a one-off shows its time, and stops showing once it fired", () => {
+  const once = scheduled("f1", { at: clock(23, 20) });
+  const before = fold([started, once]);
+  assert.equal(followupLine(before[0]!.followups![0]!), "⏰ at 23:20");
+  assert.match(threadCardMeta(before[0]!), /⏰ 23:20$/);
+  const after = fold([started, once, fired("x1", 1, clock(23, 20))]);
+  assert.doesNotMatch(threadCardMeta(after[0]!), /⏰/);
+  assert.equal(followupEndedLine(after[0]!), null);
+});
+
+test("the badge names the follow-up due soonest, and counts the others", () => {
+  const cards = fold([
+    started,
+    every5,
+    scheduled("f2", { at: clock(23, 1) }),
+  ]);
+  assert.match(threadCardMeta(cards[0]!), /⏰ 23:01 \+1$/);
+});
+
+test("fires count up and move the next one, skipping what was slept through", () => {
+  const cards = fold([
+    started,
+    every5,
+    fired("x1", 1, clock(23, 5)),
+    fired("x2", 2, clock(23, 10), 7 * MIN),
+    // An older one, sent again, moves nothing back.
+    fired("x1", 1, clock(23, 5)),
+  ]);
+  const f = cards[0]!.followups![0]!;
+  assert.equal(f.fired, 2);
+  assert.equal(nextFollowupAt(f), clock(23, 20));
+  assert.equal(
+    followupLine(f),
+    "⏰ every 5 min until 23:30 · next 23:20 · 2 checks",
+  );
+  assert.equal(cards[0]!.fires!.length, 2);
+});
+
+test("nothing is next past `until` or after the last of `maxRuns`", () => {
+  const last = fold([started, every5, fired("x6", 6, clock(23, 30))]);
+  assert.equal(nextFollowupAt(last[0]!.followups![0]!), null);
+  const runs = fold([
+    started,
+    scheduled("f1", { everyMs: 5 * MIN, maxRuns: 2 }),
+    fired("x2", 2, clock(23, 10)),
+  ]);
+  const f = runs[0]!.followups![0]!;
+  assert.equal(nextFollowupAt(f), null);
+  assert.equal(followupLine(f), "⏰ every 5 min · 2 of 2 checks");
+});
+
+test("cancelling shows until the cancelled event, then one muted line", () => {
+  const live = fold([started, every5]);
+  const pressed = markFollowupCancelling(live, "f1");
+  assert.match(followupLine(pressed[0]!.followups![0]!), /cancelling…$/);
+  // Another client's ✕ arrives with the follow-up's id only.
+  const requested = applyThreadEvent(
+    live,
+    wire("q", "ThreadFollowupCancelRequestedEvent", { followupId: "f1" }),
+  );
+  assert.equal(requested[0]!.followups![0]!.cancelling, true);
+  for (const [by, line] of [
+    ["user", "⏰ ended (cancelled by you)"],
+    ["until", "⏰ ended (until)"],
+    ["cap", "⏰ ended (cap)"],
+  ] as const) {
+    const cards = applyThreadEvent(pressed, cancelled("c", by));
+    assert.equal(cards[0]!.followups![0]!.endedBy, by);
+    assert.equal(followupEndedLine(cards[0]!), line);
+    assert.doesNotMatch(threadCardMeta(cards[0]!), /⏰/);
+  }
+  assert.equal(followupEndedLine(live[0]!), null);
+});
+
+test("a follow-up's message is a check line, not a reply from the user", () => {
+  const events = [
+    started,
+    every5,
+    done0,
+    fired("x3", 3, clock(23, 15), 12 * MIN),
+    checkSent("m1", "x3"),
+  ];
+  const queued = fold(events);
+  assert.equal(queued[0]!.replies, 0);
+  assert.deepEqual(threadSheetEntries(queued[0]!).at(-1), {
+    kind: "check",
+    id: "m1",
+    text: "⏰ check 3 · 23:15 · late 12 min",
+    status: "queued",
+  });
+  const ran = fold([...events, resumed("r1", 1, ["m1"]), done("c1", 1, "ok")]);
+  assert.deepEqual(
+    threadSheetEntries(ran[0]!).map((e) => e.kind),
+    ["answer", "check", "answer"],
+  );
+  // A message that arrives before its fire is headed once the fire does.
+  const reordered = fold([started, every5, checkSent("m1", "x1")]);
+  const late = applyThreadEvent(reordered, fired("x1", 1, clock(23, 5)));
+  const check = threadSheetEntries(late[0]!).at(-1)!;
+  assert.equal(check.kind === "check" && check.text, "⏰ check 1 · 23:05");
+});
+
+test("a replay of a thread with follow-ups changes nothing", () => {
+  const events = [
+    started,
+    every5,
+    scheduled("f2"),
+    cancelled("c2", "main", "f2"),
+    fired("x1", 1, clock(23, 5)),
+    checkSent("m1", "x1"),
+    resumed("r1", 1, ["m1"]),
+    done("c1", 1, "ok"),
+    cancelled("c1f", "until"),
+  ];
+  const once = fold(events);
+  assert.deepEqual(events.reduce(applyThreadEvent, once), once);
+});
+
+test("a stored card keeps its follow-ups; a card from before them decodes", () => {
+  const cards = fold([
+    started,
+    every5,
+    fired("x1", 1, clock(23, 5), MIN),
+    checkSent("m1", "x1"),
+    scheduled("f2"),
+    cancelled("c2", "cap", "f2"),
+  ]);
+  const codec = Schema.fromJsonString(Schema.Array(ThreadCardSchema));
+  const stored = Schema.encodeSync(codec)(cards);
+  assert.deepEqual(Schema.decodeUnknownSync(codec)(stored), cards);
+  const old = Schema.decodeUnknownSync(codec)(
+    JSON.stringify([
+      {
+        id: "t1",
+        title: "Old one",
+        state: "completed",
+        steps: 0,
+        progress: null,
+        startedAt: 1,
+      },
+    ]),
+  )[0] as ThreadCard;
+  assert.equal(old.followups, undefined);
+  assert.equal(
+    applyThreadEvent([old], every5)[0]!.followups!.length,
+    1,
+  );
+});
+
+test("ended follow-ups are capped, and a card with an active one is never pruned", () => {
+  const many = fold([
+    started,
+    ...Array.from({ length: MAX_ENDED_FOLLOWUPS + 5 }, (_, i) => [
+      scheduled(`e${i}`),
+      cancelled(`ec${i}`, "user", `e${i}`),
+    ]).flat(),
+    every5,
+  ]);
+  assert.equal(many[0]!.followups!.length, MAX_ENDED_FOLLOWUPS + 1);
+  const finished = fold([started, done0, every5]);
+  assert.equal(pruneThreadCards(finished, 0).length, 1);
+  assert.equal(
+    pruneThreadCards(applyThreadEvent(finished, cancelled("c", "user")), 0)
+      .length,
+    0,
+  );
+});
+
+test("times read in the device's 24 h clock, intervals in the largest units", () => {
+  assert.equal(clockTime(clock(0, 7)), "00:07");
+  assert.equal(durationText(90_000), "1 min 30 s");
+  assert.equal(durationText(90 * MIN), "1 h 30 min");
+  assert.equal(durationText(1440 * MIN), "1 d");
 });

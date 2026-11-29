@@ -11,6 +11,7 @@ import {
   MessageActionSelectedLocalEvent,
   CancelPendingQuestionEvent,
   CancelThreadEvent,
+  CancelThreadFollowupEvent,
   SendThreadMessageEvent,
   ThreadEventReceivedEvent,
 } from "./local-events";
@@ -23,6 +24,10 @@ import {
 } from "@laika/shared/events";
 import type { BaseEventJSON } from "@laika/shared/base-event.class";
 import { isUuidV7 } from "@laika/shared/uuid-v7";
+import {
+  FOLLOWUP_CANCEL_REQUESTED,
+  FOLLOWUP_EVENT_TYPES,
+} from "./thread-followups";
 
 /**
  * The native iOS shell's module bridge, used below to POST through the Swift
@@ -194,6 +199,18 @@ export async function postLocalEvent(
       timestamp: Date.now(),
       source: "client",
       data: { threadId: localEvent.data.threadId },
+    };
+  }
+
+  if (localEvent.type === CancelThreadFollowupEvent.type) {
+    wireEvent = {
+      id: localEvent.id,
+      // TODO(stack): ThreadFollowupCancelRequestedEvent.type from shared.
+      type: FOLLOWUP_CANCEL_REQUESTED,
+      causationId: localEvent.causationId ?? null,
+      timestamp: Date.now(),
+      source: "client",
+      data: { followupId: localEvent.data.followupId },
     };
   }
 
@@ -439,7 +456,11 @@ export class ServerEventsConnection {
   }
 
   private translate(event: BaseEventJSON<any>): void {
-    if (THREAD_EVENT_TYPES.has(event.type)) {
+    // TODO(stack): THREAD_EVENT_TYPES alone once it lists the follow-ups.
+    if (
+      THREAD_EVENT_TYPES.has(event.type) ||
+      FOLLOWUP_EVENT_TYPES.has(event.type)
+    ) {
       this.dispatch(
         new ThreadEventReceivedEvent(
           {

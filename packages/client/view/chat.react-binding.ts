@@ -476,6 +476,8 @@ export const makeReactUiBuilder = (
       description,
       meta,
       detent,
+      followups,
+      followupsEnded,
       items,
       runningIndicator,
       draft,
@@ -576,6 +578,46 @@ export const makeReactUiBuilder = (
               ),
             ),
           ),
+          followups.length > 0 || followupsEnded
+            ? el(
+                "div",
+                { className: "thread-followups" },
+                ...followups.map((f) =>
+                  el(
+                    "div",
+                    {
+                      key: f.id,
+                      className: "thread-followup",
+                      "data-followup-id": f.id,
+                    },
+                    el(
+                      "span",
+                      { className: "thread-followup__label" },
+                      f.label,
+                    ),
+                    f.onCancel
+                      ? el(
+                          "button",
+                          {
+                            type: "button",
+                            className: "thread-followup__cancel",
+                            "aria-label": f.cancelLabel,
+                            onClick: on(f.onCancel),
+                          },
+                          "✕",
+                        )
+                      : null,
+                  ),
+                ),
+                followupsEnded
+                  ? el(
+                      "div",
+                      { className: "thread-followup thread-followup--ended" },
+                      followupsEnded,
+                    )
+                  : null,
+              )
+            : null,
           el(
             "div",
             { className: "sheet-body thread-sheet__body", role: "log" },
@@ -673,7 +715,9 @@ export const makeReactUiBuilder = (
       el(
         "div",
         {
-          className: `thread-note thread-note--${role === "user" ? "mine" : "theirs"}`,
+          className: `thread-note thread-note--${
+            role === "user" ? "mine" : role === "system" ? "system" : "theirs"
+          }`,
         },
         text,
       ),
