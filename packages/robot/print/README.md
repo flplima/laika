@@ -61,12 +61,9 @@ two servos are (the other side mirrors the sleeve and the hub):
 - **The yoke's bridge points the way the arms do**: it sweeps the upper
   half as the shoulder turns, never down through the belts to the servos.
 
-## Where this differs from the sandbox
+## In the sandbox
 
-The sandbox draws the arm drive schematically and these parts are sized
-for the real pulleys, so two numbers moved:
-
-- The upper arms sit **125 mm** from the centre, not 101 mm: the hub needs
-  room for the 608 (7 mm) and a 16 mm 20T pulley between the wall and the arm.
-- The tube's gap is **50–67 mm**, not 52–72 mm: a 16 mm 30T pulley centred
-  on the elbow servo, and room left for the short collar before the wall.
+The sandbox and the URDF draw the arm drive with these numbers: the upper
+arms at ±127 mm from the centre (their inner faces at 125 mm, where the
+hub's plate ends) and the tube's gap at 50–67 mm. Change a part here and
+`ARM_HUB` / `ARM_DRIVE` in `sim/js/details.js` with it.
