@@ -170,7 +170,7 @@ export const BUILD_STEPS = [
     xray: true,
     todo: [
       'The 1/2" aluminium tube sits in an open slot cut in the top of each side wall, 22 mm in front of the centre and 78 mm up. Drop it in through a printed flanged sleeve in each slot, flanges inside and out, three screws below.',
-      'Cut the tube in two pieces with a 20 mm gap between them, 52–72 mm left of the centre. Join them with the printed yoke, which arches over the gap on the arms\' side.',
+      'Cut the tube in two pieces, 143 mm and 26 mm, with a 17 mm gap between them, 50–67 mm left of the centre. Join them with the printed yoke, which arches over the gap on the arms\' side.',
       'Slide the 8 mm shaft (about 250 mm) through both pieces. It turns freely inside the tube.',
       'Clamp the printed GT2 30T pulley (12.7 mm bore) on the tube 34 mm left of the centre (the shoulder), and the aluminium one with an 8 mm bore on the shaft in the gap, 62 mm left (the elbow).',
       'On each servo: drill two 2.5 mm holes in the hub face of an aluminium GT2 30T pulley (6.35 mm bore), lined up with two holes of an aluminium 25T disc horn, tap them M3 and screw the pulley to the horn. Push the horn onto the spline and drive the horn\'s screw through the pulley\'s bore: its head passes 6.35 mm, not 5.',

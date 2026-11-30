@@ -264,7 +264,7 @@ rear corners keep the centre of mass 5 mm behind it.`,
     joints: ['lift', 'lift_elbow', 'lift_plate'],
     role: 'Vector-style arms with an elbow, a slim bar with hooks between them: fold, reach, wave, get up.',
     detail: `Two arms that move as one, each an upper arm and a forearm of 130 mm, outside
-the head (±101 mm, on spacers off the side walls), joined at their ends by a
+the head (±127 mm, on printed hubs off the side walls), joined at their ends by a
 slim crossbar with two small hooks at its centre, all cut from 3/4" × 1/8"
 aluminium flat bar from a hardware store. Both arm motors are DS3218MG servos (20 kg·cm,
 180°, metal gears) in the wheel module:
@@ -290,7 +290,7 @@ lever it back up — but that takes ~8 N·m at the shoulder and the elbow, and
 the DS3218MGs have 2: with real servo torque it does not get up.`,
     facts: [
       ['Actuators', '2 × DS3218MG 180° in the module · MG90S on the crossbar · ESP32 PWM'],
-      ['Segments', '130 mm + 130 mm; a 200 × 6 × 12 mm crossbar, the hooks 28 mm under it at the centre'],
+      ['Segments', '130 mm + 130 mm; a 261 × 6 × 12 mm crossbar, the hooks 28 mm under it at the centre'],
       ['Elbow drive', '8 mm shaft inside the shoulder\'s 1/2" tube, 20T GT2 pulleys and 300 mm belts, 1:1 to each elbow'],
       ['Level by', 'an MG90S micro servo on the left forearm'],
       ['Mass', '0.105 kg upper arms · 0.045 kg forearms · 0.038 kg crossbar + MG90S · 0.10 kg servos and tube'],
