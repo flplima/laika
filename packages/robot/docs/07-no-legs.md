@@ -303,8 +303,8 @@ given an elbow so they can fold close in front, reach, wave, go over the head
 to park, and push the robot back up after a fall forward.
 
 - **Geometry.** Each arm is an upper arm and a forearm of 130 mm, outside the
-  head (±101 mm on spacers off the side walls — the head is 176 mm wide, and the belts and pulleys on the arms' inner faces must clear it),
-  joined at their ends by a slim crossbar (200 × 6 × 12 mm) with two small
+  head (±127 mm on printed hubs off the side walls — the head is 176 mm wide, and each hub holds a 608 and straddles a 16 mm 20T pulley; see `print/README.md`),
+  joined at their ends by a slim crossbar (261 × 6 × 12 mm) with two small
   hooks at its centre, 28 mm below its pivot — subtle, where the first lift
   had a 200 × 70 mm plate. Straight, 260 mm, the arms clear the head's top.
 - **Cut from flat bar.** The four arm bars are 3/4" × 1/8" (19 × 3.2 mm)

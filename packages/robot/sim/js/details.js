@@ -399,25 +399,28 @@ const PARTS = {
     // frame (z along the arm): pulleys are round, so the belt looks the same
     // at any angle. Inside the module the tube is in two pieces, joined by a
     // printed yoke where the elbow servo's horn grips the shaft.
-    const L = m.joints.lift_elbow.origin.xyz[2], y = LIFT_GEO.armY;
+    const L = m.joints.lift_elbow.origin.xyz[2], y = LIFT_GEO.armY, H = ARM_HUB;
     for (const sy of [1, -1]) {
       rbox(g, [0.019, 0.0032, L + 0.020], 0.0016, MATS.bracket, V(0, sy * y, L / 2));
       part('arm-drive'); item('arm-hubs');
-      cyl(g, 0.014, 0.005, 'y', MATS.lid, V(0, sy * (y - 0.0135), 0), 24);              // the hub, round the tube
-      for (const x of [-0.0115, 0.0115]) box(g, [0.004, 0.011, 0.012], MATS.lid, V(x, sy * (y - 0.0055), 0));   // its straps to the bar
+      cyl(g, H.r, H.body[1] - H.body[0], 'y', MATS.lid, V(0, sy * (H.body[0] + H.body[1]) / 2, 0), 24);   // the hub: tube socket, then the 608
+      for (const x of [-0.01325, 0.01325]) box(g, [0.0035, H.plate[0] - H.body[1], 0.014], MATS.lid, V(x, sy * (H.body[1] + H.plate[0]) / 2, 0));   // straps past the 20T
+      box(g, [0.030, H.plate[1] - H.plate[0], 0.014], MATS.lid, V(0, sy * (H.plate[0] + H.plate[1]) / 2, 0));   // the plate the bar bolts to
       item('tube');
-      cyl(g, 0.00635, y - LIFT_GEO.wall - 0.016, 'y', MATS.rim, V(0, sy * (LIFT_GEO.wall + 0.0035 + (y - LIFT_GEO.wall - 0.016) / 2), 0), 16);   // the 1/2" tube
+      const t0 = LIFT_GEO.wall + 0.0035, t1 = H.body[0] + H.socket;
+      cyl(g, 0.00635, t1 - t0, 'y', MATS.rim, V(0, sy * (t0 + t1) / 2, 0), 16);       // the 1/2" tube, into the hub's socket
       part('lift_arm_link'); item('arm-pulleys');
-      const yb = sy * (y - 0.007);
+      const yb = sy * H.belt;
       pulley(g, V(0, yb, 0), 0.0064, 0.005);
       item('belts-300');
       belt(g, { x: 0, z: 0 }, 0.0064, { x: 0, z: L }, 0.0064, yb, 0.005);
       item('elbow-pins');
-      cyl(g, 0.0045, 0.0165, 'y', MATS.steel, V(0, sy * (y - 0.00125), L), 12);
+      const p0 = H.belt - 0.0035, p1 = y + 0.00725;
+      cyl(g, 0.0045, p1 - p0, 'y', MATS.steel, V(0, sy * (p0 + p1) / 2, L), 12);
       item('upper-arms');        // elbow pin: through the pulley, the bar and the forearm, clear of the head
     }
     part('arm-drive'); item('shaft-8');
-    cyl(g, 0.004, 2 * y - 0.010, 'y', MATS.steel, V(0, 0, 0), 16);                     // the 8 mm shaft (the elbow's)
+    cyl(g, 0.004, 2 * (H.belt + 0.004), 'y', MATS.steel, V(0, 0, 0), 16);               // the 8 mm shaft (the elbow's)
     // Inside the module: the tube's two pieces, the shoulder's pulley on one,
     // the elbow's on the shaft in the gap between them, and the yoke that
     // joins the pieces arching over the gap on the arms' side — so it sweeps
@@ -441,7 +444,7 @@ const PARTS = {
       rbox(g, [0.019, 0.0032, L + 0.018], 0.0016, MATS.bracket, V(0, sy * y, L / 2));
       cyl(g, 0.008, 0.005, 'y', MATS.steel, V(0, sy * (y + 0.003), 0), 16);            // elbow boss
       item('forearm-pulleys');
-      pulley(g, V(0, sy * (y - 0.012), 0), 0.0064, 0.005);                             // driven by the belt
+      pulley(g, V(0, sy * ARM_HUB.belt, 0), 0.0064, 0.005);                             // driven by the belt
       item('plate-pins');
       cyl(g, 0.004, 0.012, 'y', MATS.steel, V(0, sy * (y + 0.004), L), 12);           // pin to the bar
       item('forearms');
@@ -502,8 +505,13 @@ const MOD = {
 };
 
 // The lift: arm length between pivots, the arms' lateral offset (outside the
-// head, on spacers off the side walls), the walls' outer face, the hooks' spacing.
-const LIFT_GEO = { length: 0.250, armY: 0.101, wall: 0.080, hookY: 0.012 };
+// head, on the printed hubs off the side walls), the walls' outer face, the hooks' spacing.
+const LIFT_GEO = { length: 0.250, armY: 0.1266, wall: 0.080, hookY: 0.012 };
+// The printed arm hub (print/README.md), out from the centre: its body (the
+// tube's socket, 10 mm, then the 608) from the wall's sleeve to the 20T
+// pulley, two straps past the pulley, the plate the upper arm bolts to; the
+// belt's plane, on the 20T's teeth.
+const ARM_HUB = { r: 0.017, body: [0.083, 0.102], socket: 0.010, plate: [0.120, 0.125], belt: 0.115 };
 // The arms' drive: each servo sits 50 mm below the shoulder axis and turns
 // it 1:1 through a 160 mm closed GT2 belt between two 30T pulleys — on the
 // servo, an aluminium one (6.35 mm bore, so the horn's screw passes through
@@ -515,7 +523,7 @@ const LIFT_GEO = { length: 0.250, armY: 0.101, wall: 0.080, hookY: 0.012 };
 // pulley pair; the gap; the pulleys' pitch radius; the centre distance.
 // The servos sit 8 mm ahead of the axis (the belts run slightly slanted), so
 // their ears clear the bank's face and its lamp.
-const ARM_DRIVE = { shoulderY: 0.034, elbowY: 0.062, gap: [0.052, 0.072], r: 0.0095, drop: 0.050, ahead: 0.008 };
+const ARM_DRIVE = { shoulderY: 0.034, elbowY: 0.062, gap: [0.050, 0.067], r: 0.0095, drop: 0.050, ahead: 0.008 };
 
 // The face (head frame): bend radius, corner radius, where the acrylic's top
 // ends and the vents begin, and the window in the mask — the Redmi Note 9's
@@ -999,9 +1007,9 @@ export const CABLES = [
   { wires: ['cableBrown', 'cableRed', 'cableOrange'], r: 0.0006, ends: [ON_PINS('servo', [1, 0, 0]), null], pts: [
     servoPin(3), servoPin(3, 0.016), ['base_link', 0.056, 0.056, -0.005], ['base_link', 0.058, 0.066, 0.015], ['base_link', 0.056, 0.067, 0.060],
     ['base_link', 0.052, 0.072, 0.084], ['base_link', 0.048, 0.084, 0.092], ['base_link', 0.046, 0.088, 0.062],
-    ['base_link', 0.034, 0.093, 0.058], ['base_link', 0.022, 0.104, 0.054], ['base_link', 0.020, 0.112, 0.060],
-    ['lift_arm_link', 0, 0.112, 0.022], ['lift_arm_link', 0, 0.112, 0.070], ['lift_arm_link', 0, 0.112, 0.110], ['lift_arm_link', 0, 0.115, 0.130],
-    ['lift_forearm_link', 0, 0.112, 0.020], ['lift_forearm_link', 0, 0.112, 0.060], ['lift_forearm_link', 0, 0.1137, 0.0825]] },
+    ['base_link', 0.034, 0.093, 0.058], ['base_link', 0.022, 0.1296, 0.054], ['base_link', 0.020, 0.1376, 0.060],
+    ['lift_arm_link', 0, 0.1376, 0.022], ['lift_arm_link', 0, 0.1376, 0.070], ['lift_arm_link', 0, 0.1376, 0.110], ['lift_arm_link', 0, 0.1406, 0.130],
+    ['lift_forearm_link', 0, 0.1376, 0.020], ['lift_forearm_link', 0, 0.1376, 0.060], ['lift_forearm_link', 0, 0.1393, 0.0825]] },
   // The one cable that crosses the neck: bank C2 -> out of the module's open
   // top, up behind the neck, in through the head's back grommet -> a
   // right-angle plug in the mini PC's USB-C (there are 17 mm behind it).
