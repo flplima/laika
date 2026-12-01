@@ -58,6 +58,38 @@ const readLegacyFile = (file: string): Array<[string, PushSubscriptionRecord]> =
   }
 };
 
+/** The device a subscription reaches: its APNs token or web-push endpoint. */
+const deviceOf = (sub: PushSubscriptionRecord): string =>
+  sub.platform === "apns" ? `apns:${sub.deviceToken}` : `web:${sub.endpoint}`;
+
+/**
+ * Who gets this push: one subscription per device. A device can hold more
+ * than one clientId (the app renamed its clientId, or was reinstalled), and
+ * each would get its own copy. The newest clientId wins; a device is skipped
+ * when any of its clientIds has the app open.
+ */
+export const recipients = (
+  subs: ReadonlyArray<readonly [clientId: string, sub: PushSubscriptionRecord, eventId: string]>,
+  isPresent: (clientId: string) => boolean,
+): { send: Array<[string, PushSubscriptionRecord]>; skipped: number } => {
+  const byDevice = new Map<string, Array<(typeof subs)[number]>>();
+  for (const entry of subs) {
+    const key = deviceOf(entry[1]);
+    byDevice.set(key, [...(byDevice.get(key) ?? []), entry]);
+  }
+  const send: Array<[string, PushSubscriptionRecord]> = [];
+  let skipped = 0;
+  for (const group of byDevice.values()) {
+    if (group.some(([clientId]) => isPresent(clientId))) {
+      skipped++;
+      continue;
+    }
+    const [clientId, sub] = group.reduce((a, b) => (b[2] > a[2] ? b : a));
+    send.push([clientId, sub]);
+  }
+  return { send, skipped };
+};
+
 const TYPES: ReadonlySet<string> = new Set([PushSubscriptionChangedEvent.type]);
 
 /**
@@ -191,10 +223,22 @@ const makePush = Effect.gen(function* () {
       );
     }
 
+    /** Subscribe, and drop this device's older clientIds: one push per device. */
     const subscribe = (
       clientId: string,
       sub: PushSubscriptionRecord,
-    ): Effect.Effect<void, PushError> => record(clientId, sub);
+    ): Effect.Effect<void, PushError> =>
+      record(clientId, sub).pipe(
+        Effect.andThen(
+          Effect.forEach(
+            Array.from(subs.entries()).filter(
+              ([other, s]) => other !== clientId && deviceOf(s) === deviceOf(sub),
+            ),
+            ([other]) => record(other, null),
+            { discard: true },
+          ),
+        ),
+      );
 
     const unsubscribe = (clientId: string): Effect.Effect<void, PushError> =>
       record(clientId, null);
@@ -259,23 +303,18 @@ const makePush = Effect.gen(function* () {
     const sendToAll = (payload: PushPayload): Effect.Effect<void, PushError> =>
       Effect.gen(function* () {
         if (subs.size === 0) return;
-        // Don't notify a client that is already watching. Presence is an open
+        // Don't notify a device that is already watching. Presence is an open
         // /api/events stream, so this skips exactly the devices rendering this
-        // message as it arrives — and, being per clientId, only those: a phone
+        // message as it arrives — and, being per device, only those: a phone
         // in your pocket still buzzes while the laptop tab stays quiet.
-        const [here, away] = Array.from(subs.entries()).reduce<
-          [Array<[string, PushSubscriptionRecord]>, Array<[string, PushSubscriptionRecord]>]
-        >(
-          (acc, entry) => {
-            acc[presence.isPresent(entry[0]) ? 0 : 1].push(entry);
-            return acc;
-          },
-          [[], []],
+        const { send: away, skipped } = recipients(
+          Array.from(subs.entries()).map(
+            ([clientId, sub]) => [clientId, sub, versions.get(clientId)?.eventId ?? ""] as const,
+          ),
+          presence.isPresent,
         );
-        if (here.length > 0) {
-          yield* Effect.logDebug(
-            `Push: skipping ${here.length} client(s) with the app open`,
-          );
+        if (skipped > 0) {
+          yield* Effect.logDebug(`Push: skipping ${skipped} device(s) with the app open`);
         }
         if (away.length === 0) return;
         yield* Effect.forEach(
