@@ -9,7 +9,7 @@ import { MessageCreatedEvent, PushSubscriptionChangedEvent } from "@laika/shared
 import { Events } from "../events/events.service";
 import { isSensitiveEvent } from "../events/events.sensitive";
 import { PushSubscriberLive } from "../plugins/push-subscriber";
-import { Push, type PushPayload } from "./push.service";
+import { Push, recipients, type PushPayload } from "./push.service";
 import { fromPeer, idAt, runWith, settle, tmpDir } from "../tests/state-harness";
 
 const apns = (deviceToken: string) => ({ platform: "apns" as const, deviceToken });
@@ -111,5 +111,46 @@ describe("Push subscriptions", () => {
       }),
     );
     expect(sent.map((p) => p.body)).toEqual(["from here"]);
+  });
+
+  it("sends one push per device, to its newest clientId", () => {
+    const out = recipients(
+      [
+        ["lynx_old", apns("phone"), "01"],
+        ["ios_new", apns("phone"), "02"],
+        ["laptop", apns("mac"), "01"],
+      ],
+      () => false,
+    );
+    expect(out.send.map(([id]) => id).sort()).toEqual(["ios_new", "laptop"]);
+  });
+
+  it("skips a device when any of its clientIds has the app open", () => {
+    const out = recipients(
+      [
+        ["lynx_old", apns("phone"), "01"],
+        ["ios_new", apns("phone"), "02"],
+      ],
+      (id) => id === "lynx_old",
+    );
+    expect(out).toEqual({ send: [], skipped: 1 });
+  });
+
+  it("subscribing drops the device's older clientIds", async () => {
+    const dir = tmpDir("push");
+    const out = await withLegacyPath(path.join(dir, "none.json"), () =>
+      runWith(
+        dir,
+        Push.Default,
+        Effect.gen(function* () {
+          const push = yield* Push;
+          yield* push.subscribe("lynx_old", apns("phone"));
+          yield* push.subscribe("laptop", apns("mac"));
+          yield* push.subscribe("ios_new", apns("phone"));
+          return yield* push.listSubscribers();
+        }),
+      ),
+    );
+    expect(out.sort()).toEqual(["ios_new", "laptop"]);
   });
 });
