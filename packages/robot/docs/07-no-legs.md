@@ -27,7 +27,7 @@ in the git history (`urdf/two_wheel_base_robot.urdf` before 2026-10-24).
 | Cabin | 85 × 96 × 210 mm | same | 85 × 96 × **255** mm — a 45 mm motor bay under the floor | **none** — a 160 × 160 × 175 wheel module, an 88 × 118 × 76 head |
 | Links / joints | 18 / 17, 7 actuated | 16 / 15, 5 actuated | 14 / 13, **3** actuated | 14 / 13, **3** actuated |
 | Servos | 5 (hips, knees, neck) | 3 (hips, neck) | **1** (neck) | 3 (neck, shoulder, elbow) |
-| Mass | 4.19 kg | 3.91 kg | **3.32 kg** | 4.03 kg (the 1.345 kg bank, the arms, 0.33 kg ballast) |
+| Mass | 4.19 kg | 3.91 kg | **3.32 kg** | 4.04 kg (the 1.345 kg bank, the arms, 0.33 kg ballast) |
 | Ride height | 0.213 – 0.397 m, 0.30 m stance | **0.332 m, fixed** (see below) | **0.232 m, fixed** | 0.1075 m, fixed (the module's centre) |
 | Posture trim (body level) | yes | **yes** — 1° of hip standing | no | no — stands 5° nose-down on purpose (it sits backward); the neck can level the face |
 | Track | 306 mm | 306 mm | **206 mm** | 236 mm |
@@ -181,11 +181,12 @@ its top. The other bodies in this file still carry the older 148 × 72 × 48 mm,
     and the thinnest acrylic left between two openings is 2.3 mm.
 - **The head is 88 × 118 × 76 mm** (120 × 176 × 120 while a phone lay
   across its face; see [the smaller head](#the-smaller-head-and-its-sunglasses-2026-12-06)),
-  shaped to wear a pair of kids' sunglasses. The eyes and the webcam are its front, the
-  mini PC lies on its floor behind them under a vented lid, and the webcam
-  plugs into the PC. Two cables cross the neck, each through a grommet in the
-  back wall: USB-C power up to the PC, and the eyes' 5 V, GND and data from
-  the controller. The PC talks to the ESP32 over Wi-Fi. Its face is 40 mm
+  shaped to wear a pair of kids' sunglasses. The eyes and the ESP32-CAM's
+  camera are its front, the mini PC lies on its floor behind them under a
+  vented lid. Two cables cross the neck, each through a grommet in the back
+  wall, both power from the bank: USB-C up to the PC, and 5 V from a USB-A
+  port for the ESP32-CAM and the eyes. The PC talks to the ESP32-S3 and to
+  the ESP32-CAM over Wi-Fi. Its face is 40 mm
   ahead of the pivot, flush with the module's front (only the nose rest is proud of it), its back 48 mm behind, 42 mm above the module's top edge: looking up 25° its rear
   corner stays 18 mm above it, looking down 30° is free.
 
@@ -272,9 +273,9 @@ toughness, so the module's bottom edges get a rubber U-channel against knocks.
 The head's front is **one piece of 2 mm smoked acrylic**, flat where the eyes
 are, bent through a 16 mm radius into the top of the head, corners rounded,
 black-masked on the inside. It is whole over the eyes (the mask is open over a
-26 mm circle, centred 30 mm either side, where each eye's bottle cap meets it) and open in two places only: centred below them (lens 28 mm
-below the eyes' centres), an ~8 mm hole for the webcam's lens and a ~2 mm one,
-20 mm to its right, for its mic.
+26 mm circle, centred 30 mm either side, where each eye's bottle cap meets it) and open in one place only: centred below them (28 mm
+below the eyes' centres), an 8 mm hole for the camera's lens (until
+2026-12-06 also a 2 mm one for the webcam's mic).
 
 **The eyes** (2026-12-05; before, a phone behind a window in the mask) are two
 WS2812B "Jewel" boards, each of 7 LEDs (one in the centre, six round it, a
@@ -285,15 +286,17 @@ toward its mouth, its 3 wires out through a small hole in the top. The cap is
 wrapped in black electrical tape, its mouth stuck to the back of the acrylic
 with double-sided foam tape (the gasket), and a disc of baking paper in the
 mouth (or the acrylic's back sanded) is the diffuser: no light leaks sideways
-to the webcam or between the eyes, and each eye is one soft 26 mm disc.
+to the camera or between the eyes, and each eye is one soft 26 mm disc.
 (2026-12-06: the cap replaced a 3D-printed PETG shroud, 36 mm across: a
 bottle cap needs no printer.)
 The smoked acrylic eats about half the light, so the firmware cap is 50 %
-(2026-12-06; first domes proud of the face in 42 mm holes). Below them, behind the face, is
-the bare board of a cheap 1080p UVC webcam (case removed; 55 × 25 × 15 mm and
-~12 g, an estimate to measure): the robot's eye and its microphone. Parts, wiring and the 5 V
-budget (14 LEDs, ~0.45 A capped) are in
-[`03-hardware.md`](03-hardware.md#the-two-cubes-face-two-led-eyes-and-a-webcam).
+(2026-12-06; first domes proud of the face in 42 mm holes). Between them,
+behind the face, stands an **ESP32-CAM** (2026-12-06; before, the bare board
+of a cheap UVC webcam below the eyes): its OV5640 camera, taped behind the
+face's one hole, is the robot's eye, and its GPIO13 drives the jewels. Parts,
+wiring, the pin, the head's own 5 V and its budget (~0.85 A at worst, the
+eyes' 0.45 A capped included) are in
+[`03-hardware.md`](03-hardware.md#the-two-cubes-face-two-led-eyes-and-an-esp32-cam).
 Moving the eyes behind the face (domes out, printed shrouds in) took 2 g off
 the head, and the bottle caps (~3 g each taped and glued, plus the jewel's
 1.5 g, against the shroud's 4 g) another 2 g: 0.446 kg, its centre of mass
@@ -301,9 +304,8 @@ the head, and the bottle caps (~3 g each taped and glued, plus the jewel's
 ballast stand as below.
 
 The phone also gave the robot its microphones and its speaker. The webcam's
-mic is the microphone now; the **speaker is still missing**. The webcam adds
-2 g and sits 37 mm below the eyes, so the head's mass, centre of mass and
-neck load are unchanged to the figures below.
+mic was the microphone after it; with the ESP32-CAM the robot has **no
+microphone and no speaker**, both follow-ups.
 
 What the change moved, against the phone:
 
@@ -344,9 +346,10 @@ With the phone gone it shrank to **88 × 118 × 76 mm**, as small as what is
 inside allows, and it is shaped to wear a pair of real **children's
 sunglasses**:
 
-- **Depth, 88 mm:** the face (2), the webcam board (15), 5 mm for its USB
-  lead, the mini PC (50) lying flat with its long side across, 13 mm behind
-  it for the plugs, the back wall (3).
+- **Depth, 88 mm:** the face (2), the camera and the ESP32-CAM with its
+  pins (20; the webcam board and its USB lead before), the mini PC (50) lying
+  flat with its long side across, 13 mm behind it for the plugs, the back
+  wall (3).
 - **Width, 118 mm:** the sunglasses' hinge span, so the temples grip the side
   walls; it also holds the mini PC's 100 mm with 6 mm a side.
 - **Height, 76 mm** (88 at first): a stack, bottom to top — the floor (3),
@@ -357,8 +360,9 @@ sunglasses**:
   the caps cannot overlap (both stand against the face), so what is left to
   win is the bend: R10 would give 70 mm, a square top edge ~66, at the cost
   of a tighter bend in 2 mm acrylic and the glasses' top rim (22.5 mm above
-  the eyes) almost at the head's top. A shorter webcam board would lower it
-  1:1.
+  the eyes) almost at the head's top. (The ESP32-CAM that replaced the webcam
+  stands between the caps, but the housing on its pins must pass over the
+  mini PC, which keeps everything where it was: still 76.)
 - **The sunglasses**, an ESTIMATE of a typical kids' frame, to check against
   a real pair: front ~120 mm, lenses ~46 × 38 mm, a ~15 mm bridge (lens
   centres ~61 mm apart), temples ~120 mm, hinge span ~115–120 mm. Kids' size
@@ -373,7 +377,7 @@ sunglasses**:
 - **The temples** lie in a groove on each side wall (two 3 × 3 mm acrylic
   strips, 6 mm apart, 12 mm above the eyes), and their tips hook down behind
   the back wall.
-- **The webcam** is 28 mm below the eyes (lens at 16.5 mm above the head's
+- **The camera's lens** is 28 mm below the eyes (16.5 mm above the head's
   bottom), in the open gap under the bridge: the frame's lower rims come
   ~5 mm above it, 12 mm or more to the side, ~4 mm ahead, outside its view.
 
@@ -391,7 +395,7 @@ What it moved:
   (3.4 mm behind at rest, 1.8–8.5 across the arm poses; shortening the
   head from 88 to 76 mm moved it 0.1 mm and needed no change).
 - The robot went from 4.07 to **4.03 kg**; the top of the head from 0.349 to
-  0.311 m, the webcam from 0.26 to 0.25 m.
+  0.311 m, the camera from 0.26 to 0.25 m.
 - Looking up 25° the head's back corner stays 18 mm above the module (4 mm
   before); the neck's limit while balancing stays ~20° up.
 - The arms run outside at ±127 mm, 68 mm clear of the side walls now, and
@@ -400,6 +404,32 @@ What it moved:
 - The cost is shoves: lighter and lower on top, it takes 4.5 N·s forward no
   longer (see below).
 
+
+### The ESP32-CAM in the head (2026-12-06)
+
+An ESP32-CAM kit (an AI-Thinker-style board, an OV5640 on a short flex, the
+ESP32-CAM-MB programmer; ~R$ 115) replaced the bare webcam and took over the
+eyes from the ESP32-S3. The details are in
+[`03-hardware.md`](03-hardware.md#the-two-cubes-face-two-led-eyes-and-an-esp32-cam);
+the plan in [`06-roadmap.md`](06-roadmap.md#the-heads-esp32-cam-firmware-and-build-order).
+
+- **Where:** the board stands upright between the eye caps (27 mm in their
+  29.6 mm gap), camera side forward, antenna up between the eyes; the OV5640
+  is taped behind the face's hole, where the webcam's lens was; the MB stays
+  on the bench (on it the stack is ~14 mm thicker than the 20 mm there is).
+  A small head board on the mini PC's top takes the 5 V in and carries the
+  470 µF and the 74AHCT125. The head stays **88 × 118 × 76 mm**.
+- **What crosses the neck:** power only. The eye data wire from the
+  ESP32-S3 is gone; the head's 5 V comes from a spare USB-A port on the bank
+  (≤ 0.85 A against the port's ~2.4 A), the mini PC's USB-C as before. Video
+  (MJPEG) and the eyes' commands (UDP) go over Wi-Fi.
+- **What it moved:** the head went from 0.328 to **0.336 kg** (the webcam's
+  12 g out; the board 10, the camera 3 and the head board 7 in, all
+  estimates), its centre of mass 3.4 mm behind the pivot and 56.8 mm above it
+  (3.6 and 56.2); the robot 4.032 → **4.040 kg**, its CoM 3.3 mm behind the
+  axle at rest (3.4), trim 4.8° (5.0°): measured in the sandbox, inside the
+  band, so the ballast stays at 0.165 kg a side.
+- **What it lost:** the webcam's microphone. The robot has no ears now.
 ### The arms: shoulder and elbow
 
 Vector's forks (two arms that move as one, a plate with hooks across the
@@ -505,7 +535,7 @@ head), went into the rear
 corners of the floor beside the bank — the only room left (steel
 needs 1.45× the volume of lead, and those corners have the height). The CoM
 is back at 4.4–8 mm behind the axle across the arm poses, the edges are
-14° each way, and the robot weighed 4.65 kg (4.03 now). Motors behind the axle did not
+14° each way, and the robot weighed 4.65 kg (4.04 now). Motors behind the axle did not
 fit (beside the bank there is 37 mm to the wall, the belt takes 12 and a
 NEMA 17 is 40 long); motors on top of the bank would have covered its
 buttons and ports. With the ballast, getting up after a fall needed the arms
@@ -578,12 +608,13 @@ that easy here: 0.12 J falling onto the rear edge against 0.5 J to roll over it.
 
 ### Measured in the sandbox
 
-Re-measured with the smaller head (2026-12-06; arms at rest unless said):
+Re-measured with the smaller head (2026-12-06; arms at rest unless said; mass,
+CoM and trim again with the ESP32-CAM, the shoves not re-run for its 8 g):
 
-- 4.03 kg with the arms and ballast, CoM 39 mm above the axle (46 with the
-  arms up), 0.311 m to the top of the head (76 mm head), the webcam at 0.25 m.
-- CoM 3.4 mm behind the axle (1.8 reaching, 8.5 with the arms back), trim
-  5.0° nose-down; switched off it sits down backward onto the rear edge
+- 4.04 kg with the arms and ballast, CoM 39 mm above the axle (46 with the
+  arms up), 0.311 m to the top of the head (76 mm head), the camera at 0.25 m.
+- CoM 3.3 mm behind the axle (3.4 before the ESP32-CAM; 1.8 reaching, 8.5
+  with the arms back), trim 4.8° nose-down (5.0); switched off it sits down backward onto the rear edge
   (−13.5°).
 - Drives 2.6 m in 5 s at −0.5 m/s, and forward until the test world's crate
   0.75 m ahead (measured with the 120 mm head).
@@ -598,7 +629,7 @@ Re-measured with the smaller head (2026-12-06; arms at rest unless said):
 
 ### What it costs
 
-- **It is small.** 0.31 m to the top of the head, the webcam at 0.25 m: a
+- **It is small.** 0.31 m to the top of the head, the camera at 0.25 m: a
   floor-level viewpoint, and a robot that reads as a toy rather than a
   companion.
 - **It stands nose-down** by 5°, the price of falling backward.

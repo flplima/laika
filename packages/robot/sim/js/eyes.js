@@ -4,8 +4,8 @@
 // preallocated arrays and hands it to `paint`, which writes material colours
 // in place (RobotView.paintEyeLed).
 //
-// The shape mirrors the message Laika will send the ESP32 that drives the
-// real LEDs: an index 0-13 (left eye 0-6, right eye 7-13, 0 = the centre of
+// The shape mirrors the message Laika will send the ESP32-CAM in the head,
+// which drives the real LEDs (over Wi-Fi, UDP; docs/03-hardware.md): an index 0-13 (left eye 0-6, right eye 7-13, 0 = the centre of
 // each, 1-6 the ring) with a colour and an intensity, and an effect name.
 // `intensity` is a fraction of the firmware's cap: 1 is the brightest the
 // firmware allows (EYE_CAP of full duty, because the smoked face eats about

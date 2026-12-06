@@ -20,6 +20,7 @@ mirrors it line for line.
 | **Knee springs** | one preloaded extension spring per knee, carrying the static load | the Gazebo spring tags in the URDF |
 | **Controller** | the PID cascade on the Arduino first; a trained policy (`ml/`) as the second controller once the body exists | both in the sandbox, switchable |
 | **Brain OS** | Linux on the mini PC stick | done |
+| **Two cubes' head** (2026-12-06) | an ESP32-CAM + OV5640 (a ~R$ 115 kit) is the camera and the eyes' driver; its 5 V from a spare bank USB-A port; Wi-Fi to the mini PC for both | `esp32cam_link`, `ov5640_link`, `head_board_link`; see [`03-hardware.md`](03-hardware.md#the-two-cubes-face-two-led-eyes-and-an-esp32-cam) |
 
 ## Before ordering
 
@@ -54,6 +55,58 @@ kit, the servo horn disc, the hex adapter. Order the brackets and one servo
 first, measure, then draw the DXF (a parametric generator beside
 `tools/check-urdf.mjs` that reads the URDF for the pivot distances is the
 natural shape), then order the plates.
+
+## The head's ESP32-CAM: firmware and build order
+
+The two cubes' head has its own small computer since 2026-12-06: an ESP32-CAM
+(an OV5640 on its flex) streams the camera to the mini PC and drives the eyes.
+What it needs, and what changes elsewhere:
+
+- **ESP32-CAM firmware** (Arduino core or ESP-IDF, `esp32-camera` for the
+  OV5640, PSRAM on):
+  - **Camera:** an MJPEG-over-HTTP stream (the `CameraWebServer` example's
+    `/stream`, trimmed), VGA–SVGA, quality and frame size settable from the
+    mini PC; XCLK on GPIO0 as the board wires it.
+  - **Eyes:** a UDP listener on the robot's network taking the sandbox's
+    message: `{ set: [{ i, color, intensity }], effect }`, LED 0–13 (left eye
+    0–6, right 7–13), `#rrggbb`, intensity a fraction of the cap, and the
+    effect by name (`blink`, `breathe`, `spin`, `look-left`, `look-right`,
+    `rainbow`, `sleep`, or none). The firmware runs the effects itself (the
+    mini PC does not stream frames of light) and caps brightness at 50 % of
+    full duty, so no message can ask for more than 0.45 A. RMT on GPIO13, on
+    the core Wi-Fi does not use. With no message for a few seconds (Wi-Fi
+    lost) it shows its own "no link" state.
+  - **Housekeeping:** GPIO4 driven low first thing (the flash LED), the SD
+    card never mounted, OTA updates from the mini PC, the reset reason
+    reported at boot (a brown-out shows there).
+- **ESP32-S3 (body):** no eye output any more: drop the eyes' RMT channel
+  and the 74AHCT125 and eye header from the perfboard. Its MP1584 feeds only
+  the S3 now.
+- **Mini PC (Laika):** an eyes client that sends the message above (the shape
+  `__sim.eyes` already has), and a camera reader on the MJPEG stream.
+
+Order to build and test, each step before the next:
+
+1. **Bench, MB on, USB from a computer:** flash the camera example; check the
+   OV5640's image and frame rate, then the stream from the mini PC over Wi-Fi.
+2. **Add the eyes:** the 74AHCT125, the 10 kΩ, the 330 Ω, the two jewels and
+   the 1000 µF on a breadboard; the UDP listener; drive them from the mini PC.
+3. **Power it as the robot will:** the MB off, 5 V from a USB-A port on the
+   bank through the 45 cm lead and the 470 µF. Every LED white at the cap and
+   the camera streaming: ≥ 4.75 V at the board, no brown-out resets in an
+   hour. Check the bank's port stays on with only the head drawing.
+4. **OTA:** update the firmware over Wi-Fi once, so the MB can stay on the
+   bench.
+5. **Into the head:** the head board on the mini PC, the camera taped behind
+   the face, the board between the eye caps; check the image through the
+   hole, the flash LED dark, and the sunglasses out of the view.
+6. **Thermals:** the head closed, the mini PC loaded, the camera streaming:
+   the ESP32-CAM's and the OV5640's temperature (the OV5640 runs warm).
+7. **The ESP32-S3** loses its eye output last, once the head works on its own.
+
+Not covered: the head has **no microphone** now (the webcam's left with it)
+and **no speaker** yet. A USB mini mic on the mini PC's free USB-A port, or an
+I²S MEMS mic, is the follow-up.
 
 ## Firmware — what the sandbox now says it must do
 
@@ -144,10 +197,12 @@ are events on the existing log.
   battery) as events; `packages/shared/events.ts` is where their types go.
 - Motion intent arrives as events the Arduino consumes over serial. The balance
   loop stays on the Arduino at 100 Hz+, deterministically.
-- The face is two LED jewels on the ESP32: what they show (colour, blinks,
-  expressions) is state the mini PC sends over Wi-Fi.
-- `camera_link` is the vision sensor (the webcam's lens; its mic is the microphone); `camera_optical_frame` is there for
-  anything ROS-shaped.
+- The face is two LED jewels on the ESP32-CAM in the head: what they show
+  (colour, blinks, expressions) is state the mini PC sends over Wi-Fi, in
+  the shape of the sandbox's `__sim.eyes`.
+- `camera_link` is the vision sensor (the OV5640's lens, streamed by the
+  ESP32-CAM as MJPEG); `camera_optical_frame` is there for anything
+  ROS-shaped. There is no microphone.
 
 None of this is designed yet.
 

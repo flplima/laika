@@ -4,7 +4,7 @@ This directory documents the physical body Laika is being built into. It
 started as a **two-wheel-leg balancing robot** — a wheeled inverted pendulum on
 articulated legs — and the direction now (2026-10-24) is the **two cubes**: a
 wheel module with the bank, the motors and the electronics, and a head with two
-LED-jewel eyes behind the acrylic face, a bare USB webcam and the mini PC as its brain, on one neck servo.
+LED-jewel eyes behind the acrylic face, an ESP32-CAM that sees (an OV5640 camera) and drives the eyes, and the mini PC as its brain, on one neck servo.
 The head (88 × 118 × 76 mm) is shaped to wear a pair of real kids' sunglasses. The sandbox
 loads only the two cubes; see [`docs/07-no-legs.md`](docs/07-no-legs.md).
 
@@ -90,10 +90,10 @@ it. The mount is in `packages/server/http/http.mounts.ts`; the handler is
 | Overall height | 0.600 m to the top of the head |
 | Wheel | 130 mm RC monster-truck, 60 mm wide, 350 mm track |
 | Brain | Intel Celeron J4105 mini PC stick, 8 GB / 128 GB, Linux |
-| Face | two WS2812B 7-LED jewels, each hot-glued inside a PET bottle cap wrapped in black tape, ~12 mm behind the smoked acrylic face, glow through it as the eyes; a bare cheap UVC webcam board below them is the vision sensor and the microphone (the speaker is still missing). The two cubes' head is 88 × 118 × 76 mm, its eyes 61 mm apart under a nose rest and two side grooves, so it can wear kids' sunglasses (optional) |
+| Face | two WS2812B 7-LED jewels, each hot-glued inside a PET bottle cap wrapped in black tape, ~12 mm behind the smoked acrylic face, glow through it as the eyes; between them an ESP32-CAM drives them (GPIO13 through a 74AHCT125, commands from the mini PC over Wi-Fi) and its OV5640 camera, looking out of the face's one hole below them, is the vision sensor, streamed as MJPEG over Wi-Fi to the mini PC. No microphone (it left with the webcam it replaced) and no speaker yet. The two cubes' head is 88 × 118 × 76 mm, its eyes 61 mm apart under a nose rest and two side grooves, so it can wear kids' sunglasses (optional) |
 | Low-level control | ESP32-S3 + 2 × TMC2208 on one perfboard — a PID cascade, or a trained policy (`ml/`); the two cubes' controller since 2026-10-25 (the legged model's BOM in `03-hardware.md` still lists the Arduino UNO it was designed with) |
 | Attitude | MPU-6050 IMU on the chassis floor |
-| Power | 222 Wh / 100 W USB-C PD bank: one port → 20 V bus + a 6 V/20 A servo rail; one port → mini PC |
+| Power | 222 Wh / 100 W USB-C PD bank: one port → 20 V bus + a 6 V/20 A servo rail; one port → mini PC; the two cubes add a USB-A port → the head's 5 V (ESP32-CAM and eyes) |
 
 It is statically unstable by design: with two wheels and no caster it falls over
 unless something actively balances it. See [`docs/05-simulator.md`](docs/05-simulator.md)
