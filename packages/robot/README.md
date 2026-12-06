@@ -89,7 +89,7 @@ it. The mount is in `packages/server/http/http.mounts.ts`; the handler is
 | Overall height | 0.600 m to the top of the head |
 | Wheel | 130 mm RC monster-truck, 60 mm wide, 350 mm track |
 | Brain | Intel Celeron J4105 mini PC stick, 8 GB / 128 GB, Linux |
-| Face | two WS2812B 7-LED jewels, each at the back of a black printed light shroud 12 mm behind the smoked acrylic face, glow through it as the eyes; a bare cheap UVC webcam board below them is the vision sensor and the microphone (the speaker is still missing) |
+| Face | two WS2812B 7-LED jewels, each hot-glued inside a PET bottle cap wrapped in black tape, ~12 mm behind the smoked acrylic face, glow through it as the eyes; a bare cheap UVC webcam board below them is the vision sensor and the microphone (the speaker is still missing) |
 | Low-level control | ESP32-S3 + 2 × TMC2208 on one perfboard — a PID cascade, or a trained policy (`ml/`); the two cubes' controller since 2026-10-25 (the legged model's BOM in `03-hardware.md` still lists the Arduino UNO it was designed with) |
 | Attitude | MPU-6050 IMU on the chassis floor |
 | Power | 222 Wh / 100 W USB-C PD bank: one port → 20 V bus + a 6 V/20 A servo rail; one port → mini PC |
