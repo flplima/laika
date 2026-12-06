@@ -33,6 +33,8 @@ Nothing is installed.
 | `js/control.js` | leg IK, balance cascade, drive |
 | `js/anatomy.js` | what each part is FOR, and the edges between the parts |
 | `js/inspector.js` | the anatomy panel: selection, highlight, the wiring overlay |
+| `js/tabs.js` | the sidebar's tabs |
+| `js/head.js`, `js/head-panel.js` | the head's moves: presets, speed, gestures |
 | `js/main.js` | wiring, camera, UI, the fixed-timestep loop |
 
 Physics runs at a fixed **120 Hz** with an accumulator, capped at 8 substeps per
@@ -175,13 +177,32 @@ switched off. See [`07-no-legs.md`](07-no-legs.md#two-cubes-no-body-at-all).
 The robot's parts collide with each other (not only with the world), except
 two bodies joined by a joint, and the arm controller checks every step
 against the head, the module, the wheels and the floor before taking it —
-see 07-no-legs.md. **Case opacity** is the first control in the panel.
+see 07-no-legs.md. **Case opacity** is the first control in the Scene tab.
 
-**Control** is the top of the right-hand panel: Stand / Park / Get up /
-Reset, speed and turn, the neck and *keep the face level*, the eyes (below), the shoulder and
-elbow with the hooks' position read out, the named arm poses (fold, carry,
-pick up, reach, over the head, wave), and a shove or a knock-over to test
-with. Keys: WASD drive, Q/E shoulder, Z/X elbow, 1–6 poses, P stand/park,
+## The sidebar's tabs
+
+The right-hand panel is six tabs (`sim/js/tabs.js`); nothing is hidden, only
+grouped:
+
+| Tab | What is in it |
+|---|---|
+| **Build** | the build tutorial and its parts lists |
+| **Drive** | Stand / Park / Get up / Reset, speed and turn, shove and knock-over, the balance loop's gains, the controller (cascade or policy) |
+| **Head** | the neck, *keep the face level*, the lamp, the sunglasses, the head's moves (below), the Eyes |
+| **Arms** | shoulder and elbow with the hooks' position read out, the named poses (fold, carry, pick up, reach, over the head, wave) |
+| **Inspect** | Anatomy and the Model panel (its warnings too) |
+| **Scene** | Case opacity, World (crates, pause, time scale), View (camera, cables, collision shapes, frames, centre of mass) |
+
+They are `role="tablist"` / `tab` / `tabpanel` with `aria-selected` and
+`aria-controls`; <kbd>←</kbd> <kbd>→</kbd> <kbd>Home</kbd> <kbd>End</kbd> move
+between tabs (on a tab the arrows do not drive the robot). The open tab is
+in the URL hash and in `localStorage`: `…/sim/#tab=head` opens on Head. A hash
+wins over the stored one, and `?step=n` with no hash opens on Build. Picking a
+part in the 3D view switches to Inspect. While a build step is showing, the
+Drive, Head and Arms tabs are dimmed: finish the build to drive it. The keys
+below work in every tab. On a narrow screen the tab bar scrolls sideways.
+
+The Drive tab starts with Stand / Park / Get up / Reset. Keys: WASD drive, Q/E shoulder, Z/X elbow, 1–6 poses, P stand/park,
 G get up, F face level, R reset, Space pause.
 
 The parts render draws every board, plug and wire of the two cubes' wiring
@@ -198,8 +219,8 @@ lens hole, on its flex) and, through its 74AHCT125, the right jewel; the
 second jewel chains off the first. The eyes are drawn behind the
 face, each jewel glued inside a taped PET bottle cap, and glow through the
 smoked acrylic as soft 26 mm discs (the caps show with **Case opacity** down).
-**Eyes**, under Head, sets every LED (below). **Sunglasses**, also under
-Head (off by default), puts a pair of adult sunglasses on the head: the frame
+**Eyes**, in the Head tab, sets every LED (below). **Sunglasses**, also in the
+Head tab (off by default), puts a pair of adult sunglasses on the head: the frame
 on the nose rest, two dark tinted lenses that dim the eyes' glow, the temples
 back along the side grooves. They are an accessory, drawn on the whole robot
 only (not in the build steps) and left out of the physics (~25 g); from the
@@ -227,7 +248,7 @@ Cables are the one thing drawn in world space. Each is a list of anchor points
 on parts in different link frames, and its tube is rebuilt every frame, so the
 servo leads follow the legs and the phone's charge lead follows the neck.
 
-Three controls in the View section: **Case opacity** fades the chassis
+Three controls in the Scene tab: **Case opacity** fades the chassis
 plates, the lid and the phone holder so the interior can be read; **Show
 cables**; and **URDF boxes instead of parts**, which swaps back to the
 primitives the physics and the checker actually see. Picking and the anatomy
@@ -235,7 +256,7 @@ inspector's x-ray work on the parts the same as on the boxes.
 
 ## The eyes panel
 
-**Eyes**, under Head in the Control section, sets what each of the 14 LEDs
+**Eyes**, in the Head tab, sets what each of the 14 LEDs
 shows, and the 3D eyes follow it live: every LED has its own emissive colour
 and its own soft disc of light, which glows through the smoked face. With
 **Case opacity** down the discs fade and the jewels inside their caps show.
@@ -286,9 +307,51 @@ The state and effects live in `sim/js/eyes.js`, the panel in
 14 materials' colours in place (`RobotView.paintEyeLed`), and the panel's dots
 are updated at most 20 times a second.
 
+## The head's moves
+
+The robot has **one** head joint, `neck_tilt` (pitch, −0.44 rad looking up to
++0.52 looking down), and it can turn in place on its wheels. The Head tab's
+**Move** block uses only those two (`sim/js/head.js`; the buttons are
+`head-panel.js`):
+
+- **Look up / Level / Look down** tilt the neck to −0.35 / 0 / +0.4 rad. The
+  **Neck tilt** slider stays; it follows the moves and dragging it takes over.
+- **Slow / Normal / Quick** (0.5× / 1× / 1.8×) set the speed of every move
+  and gesture from then on. Moves are eased (smoothstep), never a step; the
+  controller still shapes the neck (2.5 rad/s, 12 rad/s²) and cuts it back to
+  what the body can balance.
+- **Gestures** are short timelines of a tilt channel and a yaw channel:
+  **Nod** and **Double nod** (down 0.27 rad and back); **Shake** (the whole
+  robot yaws ±0.22 rad, four swings, on its wheels); **Look around** (head up
+  a little, a slow yaw sweep ±0.6 rad, the eyes' Look left / Look right
+  effect in step, then the eyes' own effect is put back); **Curious** (a
+  quick up-tilt, a pause, a small turn); **Sleep** (head down slowly to
+  +0.42, the eyes run their Sleep effect); **Wake** (head up to level, the
+  Sleep effect off).
+- **Stop** ends whatever runs and holds the pose it left.
+
+Yaw goes through the balance controller's own turn command, added to the Turn
+slider, so its slew limit (3 rad/s²), its envelope and its heading hold stay in
+charge. Sitting (Park), the wheels are unpowered: a gesture's yaw is skipped
+and only the tilt plays. A move or gesture turns *Keep the face level* off,
+since that would override the neck. The arms, and the eyes apart from what a
+gesture says above, are not touched. Measured while balancing, no gesture
+took the pitch past 9.2° (the standing trim is about 5°), at normal and quick
+speed.
+
+The debug handle mirrors what Laika will send:
+
+```js
+__sim.head.tilt(-0.2, { speed: 'slow' })   // rad, or "up" | "level" | "down"; speed "slow"|"normal"|"quick" or a number
+__sim.head.gesture('nod')                   // nod double-nod shake look-around curious sleep wake
+__sim.head.stop()
+__sim.head.speed = 'quick'                  // the default speed
+__sim.head.state()  // { tilt, limits, speed, running, progress, turn, yaw, last }
+```
+
 ## The build tutorial
 
-The top of the sidebar walks through building the robot, in 17 steps from
+The Build tab walks through building the robot, in 17 steps from
 printing the wheel module to the first power-up (`sim/js/build.js`). Each
 step is what to do, with the real parts and the model's numbers, and a
 warning where a mistake costs a part (the XL4016 set to 6 V before a servo

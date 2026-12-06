@@ -62,7 +62,7 @@ The sandbox draws the robot as its parts — plates, steppers, belts, the bank,
 every board (the ESP32-S3 + TMC2208 controller, PD trigger, buck), the fuse, the switch,
 the capacitors, and every wire with its plugs — built from the URDF's numbers,
 with a **Case opacity** control to see inside the modules — and a **build
-tutorial** in 17 steps at the top of the sidebar: each step draws only the
+tutorial** in 17 steps in the sidebar's Build tab: each step draws only the
 parts fitted so far, lights the new ones and their cables, and says what to do.
 
 It is also how to read the robot rather than drive it: the **Anatomy** panel

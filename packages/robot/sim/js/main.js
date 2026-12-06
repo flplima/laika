@@ -7,6 +7,9 @@ import { RobotView } from './viz.js';
 import { setLamp } from './details.js';
 import { createEyes } from './eyes.js';
 import { mountEyePanel } from './eyes-panel.js';
+import { createHead } from './head.js';
+import { mountHeadPanel } from './head-panel.js';
+import { mountTabs } from './tabs.js';
 import { TestWorld } from './world.js';
 import { RobotController, POSES, armFK, ARM } from './control.js';
 import { Inspector } from './inspector.js';
@@ -116,6 +119,9 @@ $('legend').innerHTML = Object.values(KINDS)
   .map((k) => `<span><i style="background:${k.css}"></i>${k.label}</span>`).join('');
 
 // ---------------------------------------------------------------- UI
+// The sidebar's tabs. A hash (#tab=head) or the last one used opens it.
+const tabs = mountTabs(document.querySelector('.tabs'));
+
 const ui = {
   drive: $('c-drive'), turn: $('c-turn'), neck: $('c-neck'), level: $('c-level'), lamp: $('c-lamp'), sunglasses: $('c-sunglasses'),
   shoulder: $('c-shoulder'), elbow: $('c-elbow'),
@@ -188,6 +194,22 @@ const eyes = createEyes();
 eyes.paint = (i, r, g, b) => view.paintEyeLed(i, r, g, b);
 view.onEyeGlow = () => eyes.repaint();
 mountEyePanel($('eyes-panel'), eyes);
+
+// The head's moves (head.js): tilt presets and gestures, written to the neck
+// slider and, for a shake or a look around, to the balance controller's turn
+// command, so the heading hold and the slew limit stay in charge.
+const neckJoint = model.joints.neck_tilt?.limit ?? { lower: -0.44, upper: 0.52 };
+const head = createHead({
+  lo: neckJoint.lower, hi: neckJoint.upper, eyes,
+  read: () => +ui.neck.value,
+  write: (r) => { ui.neck.value = String(r); controller.cmd.neck = +ui.neck.value; $('v-neck').textContent = deg(controller.cmd.neck); },
+  canYaw: () => controller.cmd.balance && !controller.gettingUp && !controller.waking,
+  // "Keep the face level" would override the neck; a head move takes it over.
+  onStart: () => { if (ui.level.checked) { ui.level.checked = false; readUI(); } },
+});
+mountHeadPanel($('head-panel'), head);
+// Dragging the neck slider by hand is taking over.
+ui.neck.addEventListener('input', () => head.stop());
 eyes.update(performance.now() / 1000);
 ui.caseOpacity.addEventListener('input', () => { view.setCaseOpacity(+ui.caseOpacity.value); $('v-case').textContent = (+ui.caseOpacity.value * 100).toFixed(0) + ' %'; });
 ui.cables.addEventListener('input', () => { view.cablesOn = ui.cables.checked; view.showCables(ui.cables.checked && !ui.primitives.checked); });
@@ -279,6 +301,7 @@ function resetRobot() {
   ui.drive.value = '0'; ui.turn.value = '0'; waveT = 0;
   ui.shoulder.value = String(controller.cmd.shoulder); ui.elbow.value = String(controller.cmd.elbow);
   ui.balance.checked = true;
+  head.stop();
   readUI();
 }
 
@@ -320,7 +343,7 @@ function applyKeys(dt) {
   ui.drive.value = String(THREE.MathUtils.clamp(+ui.drive.value, -dCap, dCap));
   ui.turn.value = String(THREE.MathUtils.clamp(+ui.turn.value, -tCap, tCap));
   controller.cmd.drive = +ui.drive.value;
-  controller.cmd.turn = +ui.turn.value;
+  controller.cmd.turn = +ui.turn.value + head.turn;
 }
 
 // ------------------------------------------------------- framing & picking
@@ -381,7 +404,7 @@ function stepFocus(dt) {
       camera,
     );
     const hit = ray.intersectObjects(view.pickables(), false)[0];
-    if (hit) inspector.selectByLink(hit.object.userData.link);
+    if (hit) { if (inspector.selectByLink(hit.object.userData.link)) tabs.select('inspect'); }
     else inspector.clear();
   });
 }
@@ -522,7 +545,7 @@ addEventListener('keydown', (e) => {
 }
 
 // Exposed for automated checks and console poking.
-globalThis.__sim = { model, world, physics, controller, view, testWorld, inspector, ui, THREE, camera, controls, eyes,
+globalThis.__sim = { model, head, tabs, world, physics, controller, view, testWorld, inspector, ui, THREE, camera, controls, eyes,
   masses: () => Object.fromEntries([...physics.bodies].map(([k, b]) => [k, +b.mass().toFixed(4)])),
   settle: (seconds) => { for (let i = 0; i < seconds / FIXED_DT; i++) { controller.step(FIXED_DT); world.step(); } return controller.telemetry; },
   setPaused: (v) => { paused = v; },
@@ -542,6 +565,7 @@ function tick(now) {
   last = now;
   fps += (1 / Math.max(real, 1e-4) - fps) * 0.08;
 
+  if (!paused && !building) head.update(real * timeScale);
   applyKeys(real);
   stepWave(real);
   controlState();
