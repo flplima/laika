@@ -66,17 +66,19 @@ nose-down.`,
     id: 'head', name: 'Head', group: 'body', links: ['head_link'],
     joints: ['neck_tilt'],
     role: 'The upper cube: the eyes, the camera and the brain, on the neck servo.',
-    detail: `A box of 3 mm smoked acrylic, laser-cut, 88 deep × 118 wide × 76 tall — as small as
-the mini PC (flat, long side across), the ESP32-CAM and the two eye caps
-allow, and as wide as a pair of kids' sunglasses' hinges: it is shaped to
-wear them (the sidebar's Sunglasses switch puts them on). The eyes sit where
-the lenses' centres fall, 61 mm apart; a rubber nose rest between them carries
-the bridge, and two thin acrylic strips along each side wall make the groove
-the temples lie in, their tips hooked down behind the back wall. Its face is one piece of
+    detail: `A box of 3 mm smoked acrylic, laser-cut, 88 deep × 138 wide × 54 tall — as wide as a
+pair of adult sunglasses' hinges and as tall as their lenses: it is shaped to
+wear them (the sidebar's Sunglasses switch puts them on). What is inside needs
+less height than the lenses do, now that the camera looks out between the
+eyes instead of below them. The eyes sit where the lenses' centres fall,
+73 mm apart; the camera's lens is between them, at their height, under the
+glasses' bridge, which rests on a rubber nose rest just above it; two thin
+acrylic strips along each side wall make the groove the temples lie in, their
+tips hooked down behind the back wall. Its face is one piece of
 2 mm smoked acrylic (~20 % transmission), flat where the eyes are and bent
-through a 16 mm radius into the top of the head, corners rounded, black-masked
+through a 10 mm radius into the top of the head, corners rounded, black-masked
 on the inside, whole over the eyes (it has only one small hole, for the
-camera's lens, under the glasses' bridge): switched off it is one black glass face, and lit the eyes glow through it as two soft discs. The mini PC lies on the floor behind them, under a lid with vent slots.
+camera's lens, between them): switched off it is one black glass face, and lit the eyes glow through it as two soft discs. The mini PC lies on the floor behind them, under a lid with vent slots.
 Plastic and acrylic all round, so the PC's Wi-Fi is not inside aluminium. A
 U-bracket drops through its floor to the neck servo's horn. Two grommeted
 holes in the back wall, both for power from the bank, each with a service
@@ -86,16 +88,17 @@ crosses the neck: the mini PC talks to the wheel module and to the ESP32-CAM
 over Wi-Fi. The face is 40 mm ahead of the
 pivot, flush with the module's front, the back 48 mm behind it,
 42 mm above the module's top edge: looking up 25° its rear corner stays
-18 mm above it, looking down 30° is free. It was 120 × 176 × 120 mm while a
-phone lay across its face.`,
+18 mm above it (the sunglasses' temple tips 13 mm), looking down 30° is
+free. It was 120 × 176 × 120 mm while a phone lay across its face, then
+88 × 118 × 76 while it wore kids' sunglasses.`,
     facts: [
-      ['Mass', '0.107 kg — shell, rails and nose rest, an estimate; 0.336 kg with the eyes, the ESP32-CAM, the head board and the mini PC'],
-      ['Size', '88 × 118 × 76 mm (deep × wide × tall): unchanged by the ESP32-CAM, which stands between the eye caps'],
-      ['Face', '2 mm smoked acrylic, 112 mm wide, bent R16 into the top; black mask inside, open where the eyes glow through; one 8 mm hole, for the lens; a 10 mm rubber nose rest'],
-      ['Sunglasses', 'kids\', optional: front ~120 mm, lenses ~46 × 38 mm, centres ~61 mm apart, temples ~120 mm — an estimate, check a real pair'],
+      ['Mass', '0.100 kg — shell, rails and nose rest, an estimate; 0.329 kg with the eyes, the ESP32-CAM, the head board and the mini PC'],
+      ['Size', '88 × 138 × 54 mm (deep × wide × tall): the sunglasses\' hinge span, and their 45 mm lenses with ~1.5 mm of face round the frame'],
+      ['Face', '2 mm smoked acrylic, 132 mm wide, bent R10 into the top; black mask inside, open where the eyes glow through; one 8 mm hole, for the lens, between the eyes; a 10 mm rubber nose rest above it'],
+      ['Sunglasses', 'adult, optional: front ~140 mm, lenses ~55 × 45 mm, centres ~73 mm apart (18 mm bridge), temples ~140 mm — an estimate, check a real pair'],
       ['Joint', 'neck_tilt · revolute · 30° down, 25° up — one of the robot\'s two servos'],
       ['Servo', 'MG996R — ~1.0 N·m at 6 V, five times what the head needs'],
-      ['Load', '~0.18 N·m at worst (~0.20 with the sunglasses)'],
+      ['Load', '~0.17 N·m at worst (~0.19 with the sunglasses)'],
       ['Crossing the neck', 'power only: USB-C for the mini PC, and 5 V from a bank USB-A port for the ESP32-CAM and the eyes; the data goes over Wi-Fi'],
     ],
     mount: 'Pitches on base_link at (42, 0, 95.5) mm — the servo shaft, 8 mm above the module\'s top edge; the servo stands on a bracket from the front wall.',
@@ -200,7 +203,7 @@ closed top of a standard PET soda-bottle cap (~30 mm outside, ~26 inside,
 ~13 mm deep), LEDs toward its mouth, the wires out through a small hole in the
 top. The cap is wrapped in black electrical tape, and its mouth is stuck to the
 back of the face with double-sided foam tape, so the LEDs are ~12 mm behind
-it. The cap keeps the light off the camera below and out of the other eye; a
+it. The cap keeps the light off the camera between the eyes and out of the other eye; a
 disc of baking paper in its mouth (or the acrylic's back sanded) blends the
 seven dots into one soft 26 mm disc. No hole in the face, nothing proud of it.
 The jewels are chained, so one data line drives all 14 LEDs: GPIO13 of the
@@ -214,7 +217,7 @@ shape of the sandbox's Eyes panel (__sim.eyes).`,
     facts: [
       ['Part', '2 × WS2812B Jewel (7 LEDs) · round PCB 23 mm · 1.6 mm, each in a taped PET bottle cap'],
       ['Mass', '0.0015 kg jewel + 0.003 kg taped cap and glue, each — estimates, weigh them'],
-      ['Centres', '±30 mm either side (the kids\' sunglasses\' lens centres), 44.5 mm above the head\'s bottom'],
+      ['Centres', '±36.5 mm either side (the adult sunglasses\' lens centres), 27 mm above the head\'s bottom'],
       ['Current', '~0.45 A at 5 V for all 14 white at the 50 % cap (0.84 A uncapped)'],
       ['Data', 'one wire, 800 kHz, through both jewels'],
     ],
@@ -224,15 +227,16 @@ shape of the sandbox's Eyes panel (__sim.eyes).`,
   {
     id: 'camera', name: 'ESP32-CAM · camera and eye driver', group: 'brain',
     links: ['esp32cam_link', 'ov5640_link', 'head_board_link', 'camera_link', 'camera_optical_frame'], anchor: 'esp32cam_link',
-    role: 'The vision sensor below the eyes, and the board that drives them.',
+    role: 'The vision sensor between the eyes, and the board that drives them.',
     detail: `An ESP32-CAM (AI-Thinker style: an ESP32 with Wi-Fi, 4 MB PSRAM, a PCB
 antenna, a micro-SD slot left empty and a white flash LED) with an OV5640 5 MP
 camera on a short flex, from a ~R$ 115 kit whose ESP32-CAM-MB programmer base
 stays on the bench. The board, 40.5 × 27 × 4.5 mm (an ESTIMATE, measure it),
-stands upright between the two eye caps, its camera side to the face and its
-antenna up, between the eyes — as far from the mini PC as the head allows. The
-OV5640 is taped to the back of the face, its lens barrel in the face's one
-8 mm hole, 28 mm below the eyes, in the gap under the sunglasses' bridge.
+lies on its side between the two eye caps at their height, its camera side to
+the face and its antenna to the left, beside the left eye. The OV5640 is taped
+to the back of the face right in front of it, its lens barrel in the face's
+one 8 mm hole, between the eyes and at their height, under the sunglasses'
+bridge.
 It does two jobs. It streams the camera as MJPEG over Wi-Fi to the mini PC 6 cm
 behind it, and it drives the eyes: GPIO13 (free with the SD card unused, and
 not a boot-strapping pin) through the 74AHCT125 on the head board to the right
@@ -252,10 +256,10 @@ convention (z forward, y down).`,
       ['Eyes', 'GPIO13 → 74AHCT125 → 330 Ω → right jewel; commands over Wi-Fi (UDP)'],
       ['Power', '5 V from a bank USB-A port · ~0.4 A peak with Wi-Fi and the camera, ≤ 0.85 A with the eyes'],
       ['Hearing', 'none: the webcam\'s mic left with it — a follow-up'],
-      ['Height', '~0.25 m off the ground, standing'],
+      ['Height', '~0.26 m off the ground, standing'],
       ['Frames', 'camera_link · camera_optical_frame (rpy −90°, 0, −90°)'],
     ],
-    mount: 'Board upright between the eye caps, its bottom 10 mm off the head\'s floor, its top taped to the mask; the camera taped behind the face\'s hole — it tilts with the neck.',
+    mount: 'Board on its side between the eye caps, taped to the mask, the 5V/GND/IO12/IO13 row on top; the camera taped behind the face\'s hole — it tilts with the neck.',
     doc: '../docs/03-hardware.md',
   },
   // ---------------------------------------------------------------- motion
