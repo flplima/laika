@@ -65,9 +65,9 @@ nose-down.`,
   {
     id: 'head', name: 'Head', group: 'body', links: ['head_link'],
     joints: ['neck_tilt'],
-    role: 'The upper cube: the eyes, the webcam and the brain, on the neck servo.',
+    role: 'The upper cube: the eyes, the camera and the brain, on the neck servo.',
     detail: `A box of 3 mm smoked acrylic, laser-cut, 88 deep × 118 wide × 76 tall — as small as
-the mini PC (flat, long side across), the webcam board and the two eye caps
+the mini PC (flat, long side across), the ESP32-CAM and the two eye caps
 allow, and as wide as a pair of kids' sunglasses' hinges: it is shaped to
 wear them (the sidebar's Sunglasses switch puts them on). The eyes sit where
 the lenses' centres fall, 61 mm apart; a rubber nose rest between them carries
@@ -75,26 +75,28 @@ the bridge, and two thin acrylic strips along each side wall make the groove
 the temples lie in, their tips hooked down behind the back wall. Its face is one piece of
 2 mm smoked acrylic (~20 % transmission), flat where the eyes are and bent
 through a 16 mm radius into the top of the head, corners rounded, black-masked
-on the inside, whole over the eyes (it has only a small hole for the
-webcam's lens and a tiny one for its mic, under the glasses' bridge): switched off it is one black glass face, and lit the eyes glow through it as two soft discs. The mini PC lies on the floor behind them, under a lid with vent slots.
+on the inside, whole over the eyes (it has only one small hole, for the
+camera's lens, under the glasses' bridge): switched off it is one black glass face, and lit the eyes glow through it as two soft discs. The mini PC lies on the floor behind them, under a lid with vent slots.
 Plastic and acrylic all round, so the PC's Wi-Fi is not inside aluminium. A
 U-bracket drops through its floor to the neck servo's horn. Two grommeted
-holes in the back wall: one lets the bank's USB-C power in, the other the eyes'
-three wires from the controller, each with a service loop for the neck. The
-mini PC talks to the wheel module over Wi-Fi. The face is 40 mm ahead of the
+holes in the back wall, both for power from the bank, each with a service
+loop for the neck: USB-C for the mini PC, and a 2-wire 5 V lead from a USB-A
+port for the head board, which feeds the ESP32-CAM and the eyes. No data
+crosses the neck: the mini PC talks to the wheel module and to the ESP32-CAM
+over Wi-Fi. The face is 40 mm ahead of the
 pivot, flush with the module's front, the back 48 mm behind it,
 42 mm above the module's top edge: looking up 25° its rear corner stays
 18 mm above it, looking down 30° is free. It was 120 × 176 × 120 mm while a
 phone lay across its face.`,
     facts: [
-      ['Mass', '0.107 kg — shell, rails and nose rest, an estimate; 0.328 kg with the eyes, the webcam and the mini PC'],
-      ['Size', '88 × 118 × 76 mm (deep × wide × tall): the floor, the webcam board, the eye caps and the bend, stacked'],
-      ['Face', '2 mm smoked acrylic, 112 mm wide, bent R16 into the top; black mask inside, open where the eyes glow through; an 8 mm hole for the lens and a 2 mm one for the mic; a 10 mm rubber nose rest'],
+      ['Mass', '0.107 kg — shell, rails and nose rest, an estimate; 0.336 kg with the eyes, the ESP32-CAM, the head board and the mini PC'],
+      ['Size', '88 × 118 × 76 mm (deep × wide × tall): unchanged by the ESP32-CAM, which stands between the eye caps'],
+      ['Face', '2 mm smoked acrylic, 112 mm wide, bent R16 into the top; black mask inside, open where the eyes glow through; one 8 mm hole, for the lens; a 10 mm rubber nose rest'],
       ['Sunglasses', 'kids\', optional: front ~120 mm, lenses ~46 × 38 mm, centres ~61 mm apart, temples ~120 mm — an estimate, check a real pair'],
       ['Joint', 'neck_tilt · revolute · 30° down, 25° up — one of the robot\'s two servos'],
       ['Servo', 'MG996R — ~1.0 N·m at 6 V, five times what the head needs'],
       ['Load', '~0.18 N·m at worst (~0.20 with the sunglasses)'],
-      ['Crossing the neck', 'USB-C power for the mini PC and the eyes\' 3 wires (5 V, GND, data), near the axis; the rest goes over Wi-Fi'],
+      ['Crossing the neck', 'power only: USB-C for the mini PC, and 5 V from a bank USB-A port for the ESP32-CAM and the eyes; the data goes over Wi-Fi'],
     ],
     mount: 'Pitches on base_link at (42, 0, 95.5) mm — the servo shaft, 8 mm above the module\'s top edge; the servo stands on a bracket from the front wall.',
     doc: '../docs/07-no-legs.md',
@@ -118,11 +120,12 @@ it — the only other things that ever touch the ground.`,
     role: 'The brain — the machine Laika itself runs on.',
     detail: `ASAWAKA / Aitek model 8000: Intel Celeron J4105, 8 GB LPDDR4, 128 GB eMMC,
 passively cooled, running Linux. It lies flat on the head's floor behind the
-eyes, ports to the back: USB-C power from the bank's second port, one USB-A to
-the webcam. It does not balance the robot — it sends setpoints, and what the
-eyes should show, to the ESP32 in the wheel module over Wi-Fi (UDP on the
-robot's own network) and reads
-telemetry back. Its heat leaves through the vent slots
+eyes, ports to the back: USB-C power from the bank's second port; its USB-A
+ports are free. It does not balance the robot — it sends setpoints to the
+ESP32-S3 in the wheel module over Wi-Fi (UDP on the robot's own network) and
+reads telemetry back; it reads the camera as an MJPEG stream from the
+ESP32-CAM 6 cm away, and sends it what the eyes should show, over the same
+network. Its heat leaves through the vent slots
 in the head's lid.`,
     facts: [
       ['CPU', 'Celeron J4105 · 4C/4T · 10 W'],
@@ -130,14 +133,14 @@ in the head's lid.`,
       ['OS', 'Linux (replaced Windows 11)'],
       ['Size', '100 × 50 × 20 mm'],
       ['Mass', '0.200 kg — estimate, weigh it'],
-      ['Ports used', 'USB-C in (bank) · USB-A → webcam · Wi-Fi → ESP32'],
+      ['Ports used', 'USB-C in (bank) · Wi-Fi → ESP32-S3 and ESP32-CAM; both USB-A free'],
     ],
     mount: 'Flat on the head\'s floor, its centre 7 mm behind the neck pivot, long side across, its ports 13 mm in front of the back wall\'s two cable exits; the USB-C\'s exit is in line with its port.',
     doc: '../docs/03-hardware.md',
   },
   {
     id: 'controller', name: 'Controller · ESP32-S3 + TMC2208', group: 'brain', links: ['mcu_link'],
-    role: 'The reflexes: the balance loop, the step pulses, the four servos and the eyes run here.',
+    role: 'The reflexes: the balance loop, the step pulses and the four servos run here.',
     detail: `One 80 × 60 mm perfboard on the shelf above the steppers: an ESP32-S3
 DevKitC-1 N16R8 (63 × 28 mm) on headers, two TMC2208 v1.2 stepper drivers
 under heatsinks, an MP1584 buck
@@ -151,14 +154,14 @@ RMT/MCPWM hardware and the four servos' pulses from its LEDC hardware — no
 timers shared, no interrupts fought over — which is why the PCA9685 is gone.
 The TMC2208s run in StealthChop: near-silent and with far less vibration
 reaching the IMU than the A4988s they replaced. It talks to the mini PC over
-Wi-Fi, and to its IMU over I²C. One more GPIO drives the eyes' 14 LEDs
-through a 74AHCT125 (3.3 V → 5 V), the firmware capping their brightness at
-about 30 %. It replaced an Arduino UNO, a CNC Shield V3 with
+Wi-Fi, and to its IMU over I²C. The eyes are not its: since 2026-12-06 the
+ESP32-CAM in the head drives them, and nothing but the head's power crosses
+the neck. It replaced an Arduino UNO, a CNC Shield V3 with
 two A4988s, and a PCA9685.`,
     facts: [
       ['Mass', '0.040 kg, board and all'],
       ['Runs', 'pitch PD → wheel speed, speed PI → lean around the 5° trim; the sit-down'],
-      ['Drives', '2 steppers via TMC2208 (step/dir, UART config); 4 servos by LEDC PWM — neck, shoulder, elbow, crossbar; the eyes on one RMT data line'],
+      ['Drives', '2 steppers via TMC2208 (step/dir, UART config); 4 servos by LEDC PWM — neck, shoulder, elbow, crossbar'],
       ['Reads', 'MPU-6050 over I²C — no encoders, the step count is the odometry'],
       ['Logic', '3.3 V — servos accept it; test each before soldering'],
       ['Link', 'Wi-Fi (UDP) to the mini PC · USB-C only for flashing'],
@@ -197,15 +200,17 @@ closed top of a standard PET soda-bottle cap (~30 mm outside, ~26 inside,
 ~13 mm deep), LEDs toward its mouth, the wires out through a small hole in the
 top. The cap is wrapped in black electrical tape, and its mouth is stuck to the
 back of the face with double-sided foam tape, so the LEDs are ~12 mm behind
-it. The cap keeps the light off the webcam below and out of the other eye; a
+it. The cap keeps the light off the camera below and out of the other eye; a
 disc of baking paper in its mouth (or the acrylic's back sanded) blends the
 seven dots into one soft 26 mm disc. No hole in the face, nothing proud of it.
-The jewels are chained, so one data line drives all 14 LEDs:
-one GPIO of the ESP32 in the wheel module, lifted to 5 V by a 74AHCT125, up
-through the neck with 5 V and GND. The 5 V is the controller's MP1584, which
-also feeds the ESP32; the firmware caps brightness at about 50 % (the smoked
-face eats about half the light), ~0.45 A with every LED white, and a 1000 µF sits at the first jewel. Colour, blinks and
-expressions are the firmware's to draw; the mini PC says which.`,
+The jewels are chained, so one data line drives all 14 LEDs: GPIO13 of the
+ESP32-CAM, between them, lifted to 5 V by a 74AHCT125 on the head board. The
+5 V is the head's own, from a USB-A port on the bank through the head board,
+shared with the ESP32-CAM; the firmware caps brightness at about 50 % (the
+smoked face eats about half the light), ~0.45 A with every LED white, and a
+1000 µF sits at the first jewel. Colour, blinks and expressions are the
+ESP32-CAM firmware's to draw; the mini PC says which, over Wi-Fi, in the
+shape of the sandbox's Eyes panel (__sim.eyes).`,
     facts: [
       ['Part', '2 × WS2812B Jewel (7 LEDs) · round PCB 23 mm · 1.6 mm, each in a taped PET bottle cap'],
       ['Mass', '0.0015 kg jewel + 0.003 kg taped cap and glue, each — estimates, weigh them'],
@@ -217,28 +222,40 @@ expressions are the firmware's to draw; the mini PC says which.`,
     doc: '../docs/03-hardware.md',
   },
   {
-    id: 'camera', name: 'Webcam', group: 'brain',
-    links: ['webcam_link', 'camera_link', 'camera_optical_frame'], anchor: 'webcam_link',
-    role: 'The vision sensor and the microphone, below the eyes.',
-    detail: `The bare board of a cheap 1080p USB webcam (UVC, built-in mic), its plastic
-case removed: about 55 × 25 mm and 15 mm deep with its lens, ~12 g — an ESTIMATE,
-the board is not measured yet. It sits behind the face, centred below the eyes,
-its lens through an 8 mm hole and its mic under a 2 mm one beside it, plugged
-into the mini PC by USB with no driver. Its mic is the robot's microphone (the
-phone's left with the phone); the speaker is still missing. Its pose is
-published twice: camera_link at the lens in the body convention (x forward, z
-up) for everything in this file, and camera_optical_frame in the ROS optical
-convention (z forward, y down) that vision tooling expects. Publishing both
-avoids a silent 90° error the day something reads the camera pose. The exact
-webcam is not chosen yet.`,
+    id: 'camera', name: 'ESP32-CAM · camera and eye driver', group: 'brain',
+    links: ['esp32cam_link', 'ov5640_link', 'head_board_link', 'camera_link', 'camera_optical_frame'], anchor: 'esp32cam_link',
+    role: 'The vision sensor below the eyes, and the board that drives them.',
+    detail: `An ESP32-CAM (AI-Thinker style: an ESP32 with Wi-Fi, 4 MB PSRAM, a PCB
+antenna, a micro-SD slot left empty and a white flash LED) with an OV5640 5 MP
+camera on a short flex, from a ~R$ 115 kit whose ESP32-CAM-MB programmer base
+stays on the bench. The board, 40.5 × 27 × 4.5 mm (an ESTIMATE, measure it),
+stands upright between the two eye caps, its camera side to the face and its
+antenna up, between the eyes — as far from the mini PC as the head allows. The
+OV5640 is taped to the back of the face, its lens barrel in the face's one
+8 mm hole, 28 mm below the eyes, in the gap under the sunglasses' bridge.
+It does two jobs. It streams the camera as MJPEG over Wi-Fi to the mini PC 6 cm
+behind it, and it drives the eyes: GPIO13 (free with the SD card unused, and
+not a boot-strapping pin) through the 74AHCT125 on the head board to the right
+jewel. The mini PC sends it what the eyes show over the same Wi-Fi, in the
+shape of the sandbox's Eyes panel. The flash LED on GPIO4 is held off by the
+firmware and taped over. The head board, on foam tape on the mini PC's top,
+is where the head's 5 V comes in from a USB-A port on the bank: a 470 µF
+against brown-outs, the level shifter and the two leads. The webcam it
+replaced also gave the robot its microphone: the robot has no ears now, and
+still no voice. Its pose is published twice: camera_link at the lens in the
+body convention (x forward, z up) and camera_optical_frame in the ROS optical
+convention (z forward, y down).`,
     facts: [
-      ['Part', 'bare board of a cheap 1080p USB (UVC) webcam with a mic · ~55 × 25 × 15 mm, estimate'],
-      ['Mass', '0.012 kg — estimate'],
-      ['Hearing', 'its built-in mic, through a 2 mm hole 20 mm right of the lens'],
+      ['Part', 'ESP32-CAM (AI-Thinker style) + OV5640 on a ~21 mm flex · 40.5 × 27 × 4.5 mm, estimate'],
+      ['Mass', '0.010 kg board · 0.003 kg camera · 0.007 kg head board — estimates'],
+      ['Video', 'MJPEG over Wi-Fi to the mini PC (VGA–SVGA, ~15–20 fps)'],
+      ['Eyes', 'GPIO13 → 74AHCT125 → 330 Ω → right jewel; commands over Wi-Fi (UDP)'],
+      ['Power', '5 V from a bank USB-A port · ~0.4 A peak with Wi-Fi and the camera, ≤ 0.85 A with the eyes'],
+      ['Hearing', 'none: the webcam\'s mic left with it — a follow-up'],
       ['Height', '~0.25 m off the ground, standing'],
       ['Frames', 'camera_link · camera_optical_frame (rpy −90°, 0, −90°)'],
     ],
-    mount: 'On two standoffs behind the face, centred below the eyes, its lens barrel touching the face\'s inside — it tilts with the neck.',
+    mount: 'Board upright between the eye caps, its bottom 10 mm off the head\'s floor, its top taped to the mask; the camera taped behind the face\'s hole — it tilts with the neck.',
     doc: '../docs/03-hardware.md',
   },
   // ---------------------------------------------------------------- motion
@@ -338,9 +355,10 @@ and 1.345 kg, standing at the back of the wheel module against the rear wall.
 Where it stands decides which way the robot falls: it puts the centre of mass
 ~7 mm behind the axle. Its round lamp faces forward, out through the smoked
 front; its torch, display, buttons and ports are open to the hand — the
-module has no lid. Two of its five ports are used: USB-C 1 through a 20 V PD trigger, a
+module has no lid. Three of its five ports are used: USB-C 1 through a 20 V PD trigger, a
 5 A fuse and the main switch to the steppers and the 6 V buck; USB-C 2 up
-through the neck to the mini PC. No converter sits between the motors and the
+through the neck to the mini PC; a USB-A up through the neck to the head
+board, 5 V for the ESP32-CAM and the eyes (the head is not on the main switch). No converter sits between the motors and the
 computer, so a stall cannot brown out the brain.`,
     facts: [
       ['Model', '60 000 mAh station like the Powerkit PD100W'],
@@ -363,18 +381,20 @@ export const RELATIONS = [
   { from: 'powerbank', to: 'head',    kind: 'power', label: '20 V → 6 V buck (2 × 2200 µF) → controller 6 V → neck servo' },
   { from: 'powerbank', to: 'minipc',  kind: 'power', label: 'USB-C 2, up through the neck · ~15 W, nothing shared with the motors' },
   { from: 'powerbank', to: 'controller', kind: 'power', label: '20 V → a mini buck on the board → 5 V for the ESP32' },
-  { from: 'controller', to: 'eyes',   kind: 'power', label: '5 V and GND from the MP1584, through the neck · ≤ 0.45 A at the 50 % cap' },
+  { from: 'powerbank', to: 'camera',  kind: 'power', label: 'a USB-A port, 5 V up through the neck → head board (470 µF) · ≤ 0.85 A with the eyes' },
+  { from: 'camera',    to: 'eyes',    kind: 'power', label: '5 V and GND from the head board · ≤ 0.45 A at the 50 % cap' },
 
   // data ----------------------------------------------------------------
   { from: 'imu',     to: 'controller', kind: 'data', label: 'I²C · gyro and accel at 1 kHz, fused on the ESP32' },
   { from: 'controller', to: 'minipc', kind: 'data', bidir: true, label: 'Wi-Fi (UDP) · setpoints down, telemetry up — nothing through the neck' },
-  { from: 'camera',     to: 'minipc', kind: 'data', label: 'USB · video and sound, which also powers the webcam' },
+  { from: 'camera',     to: 'minipc', kind: 'data', label: 'Wi-Fi · the OV5640 as an MJPEG stream' },
+  { from: 'minipc',     to: 'camera', kind: 'command', label: 'Wi-Fi (UDP) · what the eyes show: LED 0–13, colour, intensity, effect' },
 
   // command -------------------------------------------------------------
   { from: 'controller', to: 'motors', kind: 'command', label: 'step + dir pulses from RMT hardware · wheel speed from the balance loop; the step count is the only odometry' },
   { from: 'controller', to: 'head', kind: 'command', label: 'neck angle, LEDC PWM' },
   { from: 'controller', to: 'lift', kind: 'command', label: 'shoulder, elbow and crossbar angles, LEDC PWM' },
-  { from: 'controller', to: 'eyes', kind: 'command', label: 'one WS2812B data line (GPIO → 74AHCT125), up the neck, jewel to jewel' },
+  { from: 'camera', to: 'eyes', kind: 'command', label: 'one WS2812B data line: GPIO13 → 74AHCT125 → 330 Ω, jewel to jewel' },
   { from: 'powerbank', to: 'lift', kind: 'power', label: '6 V servo rail' },
   { from: 'chassis', to: 'lift',   kind: 'mechanical', label: 'shoulder on a shaft through both side walls, elbow by a concentric tube and belts; a micro servo keeps the crossbar level' },
 

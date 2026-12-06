@@ -14,64 +14,137 @@ as the head.
 That brief is the wheel-legged model's, and so is most of this page. The two
 cubes, the direction now, carry no phone: their face is below.
 
-## The two cubes' face: two LED eyes and a webcam
+## The two cubes' face: two LED eyes and an ESP32-CAM
 
 | Part | Qty | Mass | Role |
 |---|---|---|---|
 | WS2812B "Jewel" board, 7 LEDs (5050: one in the centre, six round it), round PCB 23 mm | 2 | ~1.5 g each (est.) | the light of the eyes |
-| Standard PET soda-bottle cap (~30 mm outside, ~26 mm inside, ~13 mm deep), a 3 mm hole drilled in its top for the wires, wrapped in black electrical tape | 2 | ~2 g each, ~3 g with tape and glue (est.) | the light shroud: keeps each eye's light off the webcam and out of the other eye; the jewel is hot-glued inside its closed top, so the LEDs sit ~12 mm behind the face |
+| Standard PET soda-bottle cap (~30 mm outside, ~26 mm inside, ~13 mm deep), a 3 mm hole drilled in its top for the wires, wrapped in black electrical tape | 2 | ~2 g each, ~3 g with tape and glue (est.) | the light shroud: keeps each eye's light off the camera and out of the other eye; the jewel is hot-glued inside its closed top, so the LEDs sit ~12 mm behind the face |
 | Black electrical tape, hot glue | — | — | the tape round each cap so no light leaks through its plastic; the glue holds the jewel in the cap |
 | Double-sided foam tape, a ring on each cap's rim | 2 | — | the gasket: sticks the cap's mouth to the back of the acrylic and seals it |
 | Baking paper, a 26 mm disc in each cap's mouth (or the face's acrylic sanded on its back there) | 2 | — | the diffuser: blends the 7 dots into one soft 26 mm disc |
-| A cheap 1080p UVC webcam with a mic, case removed: its bare board (~55 × 25 × 15 mm with the lens; **estimate, measure the board**), with 2 standoffs; about R$ 36 | 1 | ~12 g (est.) | vision and hearing; its lens below the eyes |
-| 74AHCT125 level shifter | 1 | — | the ESP32's 3.3 V data at 5 V |
-| 330 Ω resistor, 1000 µF (≥ 6.3 V) capacitor | 1 each | — | in series on the data line; across 5 V at the first jewel |
-| 3-core cable, ~45 cm to the head, ~12 cm between jewels | — | — | 5 V, GND, data |
+| **ESP32-CAM kit**, about R$ 115: an AI-Thinker-style ESP32-CAM (ESP32, Wi-Fi + BT, 4 MB PSRAM, PCB antenna, micro-SD slot, white flash LED on GPIO4, 5 V in; ~40.5 × 27 × 4.5 mm, **estimate, measure it**), an OV5640 5 MP camera on a short (~21 mm) flex, and the ESP32-CAM-MB programmer base (micro-USB, USB-serial) | 1 | ~10 g board, ~3 g camera (est.); the MB (~8 g) stays on the bench | vision (the OV5640 looks out under the eyes) and the eyes' driver (GPIO13) |
+| Perfboard, ~30 × 24 mm, on foam tape (the **head board**) | 1 | ~7 g with its parts (est.) | where the head's 5 V comes in and is shared; carries the parts below |
+| 2-way screw terminal | 1 | — | the head's 5 V in |
+| 470 µF / 10 V capacitor | 1 | — | across the head's 5 V: the ESP32-CAM browns out on a soft supply when Wi-Fi and the camera peak |
+| 74AHCT125 level shifter, a 330 Ω and a 10 kΩ resistor | 1 each | — | GPIO13's 3.3 V data to 5 V; the 330 Ω in series on the output, the 10 kΩ pulls the input low while the ESP32 boots |
+| 1000 µF (≥ 6.3 V) capacitor | 1 | — | across 5 V at the first jewel |
+| Head 5 V lead: a USB-A plug on 2 × 22 AWG, ~45 cm | 1 | — | from a USB-A port on the bank, up through the neck, to the head board |
+| 3-core leads, ~6 cm head board → ESP32-CAM (a 4-pin Dupont housing at the camera board), ~6 cm head board → right jewel, ~12 cm between jewels | 3 | — | 5 V, GND and IO13; 5 V, GND and data |
 | Hemispherical rubber bumper, 10 mm, self-adhesive (or a printed bump) | 1 | ~1 g | the nose rest: glued between the eyes, it carries the sunglasses' bridge |
 | 3 × 3 mm acrylic strips, ~80 mm long (offcuts of the head's sheet) | 4 | ~1 g each | two along each side wall, 6 mm apart: the grooves the sunglasses' temples lie in |
 | **Optional:** a pair of children's sunglasses, typical kids' size (front ~120 mm, lenses ~46 × 38 mm, bridge ~15 mm, temples ~120 mm, hinge span ~115–120 mm; **an estimate: measure the pair you buy**) | 1 | ~20 g | a face accessory: the head is shaped to wear them |
 
-- **No hole in the face.** The eyes sit behind the 2 mm smoked acrylic, ~12 mm
-  back, each glued inside the top of its bottle cap; the face has holes only for the
-  webcam's lens and mic. The smoked acrylic (~20 % transmission) eats about
+- **One hole in the face.** The eyes sit behind the 2 mm smoked acrylic, ~12 mm
+  back, each glued inside the top of its bottle cap; the face has one 8 mm hole,
+  for the camera's lens. The smoked acrylic (~20 % transmission) eats about
   half of the eye's light, hence the 50 % cap below.
-- **Wiring.** One ESP32-S3 GPIO → 74AHCT125 (on the controller's perfboard)
-  → 330 Ω → up through the neck with 5 V and GND, in through the head's
-  second back grommet → the right jewel's DIN; its DOUT → the left jewel.
-- **Power.** The 5 V comes from the controller's MP1584, which already makes
-  the ESP32's 5 V from the 20 V bus; no new converter. The firmware caps
-  brightness at ~50 %: 14 LEDs × 60 mA × 0.5 ≈ 0.42 A, budgeted as **0.45 A**
-  at worst (0.84 A uncapped). With the ESP32's Wi-Fi peaks (~0.5 A) that is
-  ~0.95 A. The small module should hold ~1.5 A continuously — an estimate, so
-  check its temperature with every LED white. The servos' 6 V rail is too high for a
-  WS2812B.
+- **The ESP32-CAM** (2026-12-06; before, a bare UVC webcam board) does two
+  jobs. It is the **camera**: the OV5640 streams MJPEG over Wi-Fi to the mini
+  PC 6 cm behind it (VGA–SVGA at ~15–20 fps is the usual for this board). Wi-Fi
+  is the only fast path: the ESP32 has no USB of its own, and the MB's
+  USB-serial (≤ 2 Mbaud, ~200 kB/s) would carry a VGA stream at ~5 fps. And it
+  is the **eyes' driver**: the data line that came up the neck from the
+  ESP32-S3 is gone.
+- **Placement.** The board stands upright between the two eye caps (27 mm
+  wide in their 29.6 mm gap), its camera side to the face and its PCB antenna
+  up, between the eyes, behind the acrylic: as far from the mini PC as the
+  head allows. Its bottom is 10 mm off the head's floor, so the Dupont housing
+  on its pins clears the mini PC's top. The OV5640 is stuck to the back of the
+  face with a square of foam tape, its lens barrel in the 8 mm hole, 28 mm below
+  the eyes (where the webcam's lens was), and its flex rises ~15 mm to the
+  board's connector. From the face back: 2 mm of acrylic, 1 of tape, the camera's
+  3.5 mm housing, 1.5 of air, the board's 4.5, its pins' 8.5, 1 mm, the mini PC:
+  the 22 mm the webcam took. **Without the MB**: on it the stack is ~19 mm
+  thick (~14 more: its 8.5 mm female headers, the CAM's 2.5 mm spacer, its
+  1.6 mm PCB), there is no room for that between the face and the PC, and the
+  short flex cannot reach a board anywhere else. The MB flashes the board on
+  the bench; updates go over Wi-Fi (OTA).
+- **Eyes' pin: GPIO13.** The ESP32-CAM breaks out GPIO 0, 1, 2, 3, 4, 12, 13,
+  14, 15 and 16. 0 is the camera's XCLK and a boot strap; 1 and 3 are the
+  serial port (flashing, the log); 2, 12 and 15 are boot straps (12 high at
+  boot selects 1.8 V flash and the board will not start); 4 is the flash LED;
+  16 is the PSRAM's chip select; 14 and 15 toggle at boot. 13 is the SD
+  card's D3, free with the card unused, no strap and quiet at boot: the RMT
+  drives the WS2812B on it. The 10 kΩ on the 74AHCT125's input holds the line
+  low until the firmware takes it.
+- **The flash LED (GPIO4)** faces the face, beside the camera. The firmware
+  drives GPIO4 low first thing and never mounts the SD card (whose D1 it is);
+  while the board boots, before that, the LED can glow faintly, so a square
+  of black tape covers it, and the face's black mask is whole there anyway.
+- **Wiring.** Bank USB-A → the head 5 V lead, in through the head's second
+  back grommet → the head board's terminal and 470 µF → (5 V, GND, IO13) to
+  the ESP32-CAM's 5V, GND and IO13 pins (a 4-pin housing, IO12 left empty);
+  IO13 → 10 kΩ to GND → 74AHCT125 (on 5 V, OE low) → 330 Ω → (5 V, GND, data)
+  to the right jewel's DIN; its DOUT → the left jewel.
+- **Power: the head's own 5 V, from a spare USB-A port on the bank.** The bank
+  has five ports and the robot used two (USB-C 1 for the 20 V bus, USB-C 2 for
+  the mini PC). The head's load:
+
+  | | typical | peak |
+  |---|---|---|
+  | ESP32-CAM streaming over Wi-Fi, the OV5640 included | ~0.20–0.25 A | ~0.40 A (Wi-Fi bursts) |
+  | The eyes, 14 LEDs at the 50 % cap | per expression | 0.45 A all white (0.84 A uncapped) |
+  | 74AHCT125 | < 1 mA | |
+  | **Total at 5 V** | ~0.5 A | **≤ 0.85 A, ~4.3 W** |
+
+  A USB-A port on a station like this gives 5 V at 2.4–3 A (an estimate:
+  read the bank's label), so it has ~3× margin. On 2 × 22 AWG, ~45 cm, the lead
+  drops ~0.05 V at 0.85 A (~0.1 V with its plugs); the ESP32-CAM's AMS1117 needs
+  ~4.4 V to make 3.3 V, so the board sees ≥ 4.85 V. Do not use a thin USB cable:
+  28 AWG cores drop ~0.2 V. The 470 µF at the head board (6 cm of wire from
+  the board's pins) carries the Wi-Fi bursts; the jewels keep their 1000 µF.
+  Why this and not the others:
+  - **The body's 5 V (the controller's MP1584)** fed the eyes until now, with
+    the ESP32-S3: 0.95 A at worst on a module good for ~1.5 A. Adding the
+    ESP32-CAM's 0.4 A takes it to ~1.35 A, and puts the camera's brown-outs
+    on the rail of the board that keeps the robot upright. No.
+  - **The mini PC's USB, through the MB**: a USB 2 port gives 0.5 A, a
+    USB 3 one 0.9 A — less than the head's 0.85 A with margin, and it brings
+    the MB into the head.
+  - **A second small buck** off the 20 V bus would do, for one more part; it
+    is the fallback if the bank's port misbehaves (below).
+  - So the head is its own domain: **one 5 V source** (the bank's USB-A),
+    nothing else tied to it. The MB is not in the head and the ESP32-CAM has
+    no USB, so no VBUS can back-feed. Flash on the bench with the head lead
+    unplugged, never with both connected. All the grounds meet in the bank;
+    no data wire crosses between the domains any more.
+  - The head is **not on the main switch**, like the mini PC: the bank's own
+    button is its switch. Some banks turn a USB-A port off below ~50–100 mA;
+    the ESP32-CAM on Wi-Fi draws more than that, but check it with the robot
+    switched off.
+  - The MP1584 now feeds only the ESP32-S3: ~0.5 A at worst.
+- **Control: Wi-Fi.** The mini PC sends the ESP32-CAM what the eyes show as
+  UDP on the robot's own network, the same way it talks to the ESP32-S3. The
+  video already needs Wi-Fi, so it adds nothing; USB serial would need the
+  MB in the head (no room, and a second 5 V source to keep apart). A few
+  milliseconds of jitter is nothing for an eye. The message is the sandbox's
+  Eyes panel (`__sim.eyes`, see [`05-simulator.md`](05-simulator.md#the-eyes-panel)):
+  LED 0–13 (left eye 0–6, right 7–13), colour, intensity (a fraction of the
+  firmware's 50 % cap), and an effect, which the firmware runs itself.
 - **Level.** A WS2812B on 5 V wants a data high of ~3.5 V and the ESP32 gives
   3.3 V, hence the 74AHCT125.
-- **Webcam.** Any cheap 1080p UVC webcam with a built-in mic: take off its
-  plastic case and keep only the bare board, with its cable shortened (or a
-  short USB lead). USB to the mini PC, which powers it; no driver, it is UVC.
-  The board sits behind the face, centred below the eyes, its lens through an
-  ~8 mm hole and its mic under a ~2 mm one 20 mm to the right. The size is an
-  ESTIMATE (55 × 25 × 15 mm, ~12 g): measure the board you get and move the
-  holes. Nothing stands in its view: the face is flat and the eyes glow
-  through it, 30 mm to each side and 28 mm above its axis, with the taped caps
-  keeping their light out of its board.
+- **Antenna.** The head is acrylic and plastic all round; the board's PCB
+  antenna is at its top, between the eyes, ~24 mm above the mini PC's top and
+  ahead of its front edge, the most distance the head has.
 - **Sunglasses (optional).** The head is shaped to wear a pair of real kids'
   sunglasses: the eyes are at the lenses' centres (61 mm apart), the bridge
   sits on the nose rest so the frame stands ~4 mm off the face, the temples
   lie in the side grooves and their tips hook down behind the back wall. The
-  webcam's lens is 28 mm below the eyes, in the open gap under the bridge:
+  camera's lens is 28 mm below the eyes, in the open gap under the bridge:
   right above the lens there is nothing but that gap, and the frame's lower
   rims, ~5 mm higher and 12 mm or more to the side where they come lowest,
-  stay outside a cheap webcam's ~±21° × ±35° view (~7 mm clear at its
-  corners). Kids' size because it fits a 118 mm head; an
-  adult pair (~140 mm front, ~70 mm between lens centres) would need the head
-  ~20 mm wider and the eyes 10 mm further apart, for no gain inside. Check your pair: if its lens
-  centres are not ~61 mm apart, move the eyes (two numbers in the URDF).
-- **Microphone.** The webcam's mic is the robot's microphone; the phone's
-  mics left with the phone.
-- **Still missing:** the phone's speaker. The two cubes have no voice until a
-  part is chosen for it.
+  stay outside the camera's view (checked for a ~±21° × ±35° view; the
+  OV5640's stock lens is similar, check yours). Kids' size because it fits a
+  118 mm head; an adult pair (~140 mm front, ~70 mm between lens centres)
+  would need the head ~20 mm wider and the eyes 10 mm further apart, for no
+  gain inside. Check your pair: if its lens centres are not ~61 mm apart, move
+  the eyes (two numbers in the URDF).
+- **Lost with the webcam: the microphone.** The webcam's mic was the robot's
+  only one (the phone's left with the phone). The two cubes now have **no
+  microphone and no speaker**. Follow-up, not designed: a USB mini mic on the
+  mini PC's free USB-A port (13 mm of room behind it: a short right-angle
+  extension), or an I²S MEMS mic.
 
 ## The robot in one diagram
 

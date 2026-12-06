@@ -27,9 +27,9 @@ export const MATS = {
   clearEdge: new THREE.LineBasicMaterial({ color: 0x8a939e, transparent: true, opacity: 0.6 }),
   holder: std({ color: 0x2b2e33, roughness: 0.7, metalness: 0.05, side: THREE.DoubleSide }),
   // The face: 2 mm smoked acrylic (~20 % transmission), glossy, and the
-  // matt black mask on its inside. The acrylic is open over the webcam's lens
-  // and its mic only; the mask is also open over the two eyes, which glow
-  // through the acrylic.
+  // matt black mask on its inside. The acrylic is open over the camera's lens
+  // only; the mask is also open over the two eyes, which glow through the
+  // acrylic.
   acrylic: new THREE.MeshPhysicalMaterial({ color: 0x07080a, roughness: 0.06, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.04,
     transparent: true, opacity: 0.86, side: THREE.DoubleSide, depthWrite: false }),
   mask: std({ color: 0x050506, roughness: 0.95, side: THREE.DoubleSide }),
@@ -343,8 +343,8 @@ const PARTS = {
     // headers, two TMC2208 v1.2 (15 x 20 mm) under heatsinks, an MP1584
     // (22 x 17 mm) making the ESP32's 5 V from the 20 V bus, the 20 V and
     // 6 V screw terminals, the IMU's header, and the four servos' 3-pin
-    // headers (neck, shoulder, elbow, crossbar); for the eyes, a 74AHCT125
-    // that lifts one GPIO to 5 V and a 3-pin header (5 V, GND, data).
+    // headers (neck, shoulder, elbow, crossbar). The eyes are not its: the
+    // ESP32-CAM in the head drives them.
     pcb(g, [0.080, 0.060], MATS.pcbGreen, V(0, 0, PERF_TOP - 0.0008), { perf: true });    // perfboard
     // The DevKitC and both drivers plug in: female headers soldered to the
     // perfboard, each board's male pins in them, so a dead one swaps out.
@@ -384,9 +384,6 @@ const PARTS = {
     item('headers');
     for (const y of SERVO_HEADERS) header(g, V(0.035, y, PERF_TOP), 3, 'x');
     header(g, V(-0.038, IMU_HEADER_Y, PERF_TOP), 4, 'y');                                    // IMU (3.3 V, GND, SDA, SCL)
-    item('level-shifter');
-    chip(g, [0.0064, 0.019, 0.0032], V(0.0366, 0.019, PERF_TOP + 0.0016), '74AHCT125');
-    header(g, V(0.035, EYE_HEADER, PERF_TOP), 3, 'x');                                       // eyes
   },
   imu_link(g, link) {
     const s = link.visuals[0].geometry.size;
@@ -408,7 +405,9 @@ const PARTS = {
   head_link: cubeHead,
   eye_left_link: eye,
   eye_right_link: eye,
-  webcam_link: webcamBoard,
+  esp32cam_link: esp32Cam,
+  ov5640_link: ov5640,
+  head_board_link: headBoard,
   lift_arm_link(g, link, m) {
     // Upper arms outside the head, cut from 3/4" x 1/8" aluminium flat bar
     // (19 x 3.2 mm), each held to the end of the 1/2" tube by a printed hub
@@ -504,7 +503,6 @@ const BANK_PORTS = { x: -0.024, usbA: [-0.030, -0.014, 0.002], usbC: [0.018, 0.0
 const PC_PORTS = { usbC: 0.032, usbA: [0.014, -0.004] };                                 // mini PC frame, on its back end
 const DRIVERS = [-0.020, 0.000];                                                         // TMC2208 x on the controller board (X, Y)
 const SERVO_HEADERS = [-0.026, -0.020, -0.014, -0.008];                                  // y of the neck, shoulder, elbow, crossbar headers
-const EYE_HEADER = -0.0035;                                                               // y of the eyes' 3-pin header, between the servos' and the 6 V terminal
 const IMU_HEADER_Y = 0.004;                                                               // its 4 pins, along y at x -0.038, clear of the USB-Cs
 const PERF_TOP = -0.0082;                                                                 // the perfboard's top face, in mcu_link
 // A housing pushed onto a header's pins: its top, where the wires leave it
@@ -546,10 +544,36 @@ const ARM_HUB = { r: 0.017, body: [0.083, 0.102], socket: 0.010, plate: [0.120, 
 const ARM_DRIVE = { shoulderY: 0.034, elbowY: 0.062, gap: [0.050, 0.067], r: 0.0095, drop: 0.050, ahead: 0.008 };
 
 // The face (head frame): bend radius, corner radius, where the acrylic's top
-// ends and the vents begin, and the radii of its holes: one for the
-// webcam's lens, one for its mic, and the radius of each eye's lit disc (the
-// cap's inside: 26 mm across).
-const FACE = { bend: 0.016, corner: 0.016, topBack: 0.005, lensHole: 0.004, micHole: 0.001, micY: 0.020, eyeSand: 0.013 };
+// ends and the vents begin, the radius of its one hole, for the OV5640's
+// lens barrel, and the radius of each eye's lit disc (the cap's inside: 26 mm
+// across).
+const FACE = { bend: 0.016, corner: 0.016, topBack: 0.005, lensHole: 0.004, eyeSand: 0.013 };
+// The ESP32-CAM (AI-Thinker style), in its link frame (x out of its camera
+// side, toward the face; z up along the board, the PCB antenna at the top):
+// 40.5 x 27 mm, a 1 mm PCB whose back is at x = -2.25 mm, the ESP32-S module
+// under its shield, 3.5 mm proud, over the upper middle, the bare PCB antenna
+// above it, the camera's FPC connector under the shield, the micro-SD slot
+// below that and the white flash LED (GPIO4) in its corner. Two rows of 8 male
+// pins (22.86 mm apart) point back from the bottom half: their 2.5 mm plastic,
+// then 6 mm of pin. ESTIMATES from the common board: measure yours. Pin k
+// counts up from the bottom; the 5V/GND/IO12/IO13 row is on the robot's
+// right (-y), 5V at the top (k = 7), IO4 at the bottom.
+const CAM = { size: [0.027, 0.0405], pcb: 0.001, back: -0.00225, shield: [0.017, 0.0172, 0.0035], shieldZ: 0.0050,
+  antenna: 0.0065, connZ: -0.0055, sd: [0.014, 0.0125, 0.0018], sdZ: -0.0135, sdY: -0.0005, led: [0.0115, -0.0175],
+  rowY: 0.01143, pin0: -0.01795, spacer: 0.0025, pin: 0.006 };
+const camPinZ = (k) => CAM.pin0 + k * 0.00254;
+// The OV5640 module, in its link frame (origin at its centre, x forward): an
+// 8.5 mm square housing 3.5 mm deep, the lens barrel 6.5 mm across and 2.5 mm
+// long in front of it, through the face's hole.
+const OV = { housing: [0.0035, 0.0085], barrel: [0.00325, 0.0025] };
+// The head board, in its link frame (origin at the centre of its 30 x 24 x
+// 12 mm box; the perfboard's top face at HB.top): the 5 V screw terminal at
+// its back end, the 470 uF, the 74AHCT125 (DIP-14) along y, the 330 ohm and
+// the 10 k, and the two 3-pin headers at its front end: to the ESP32-CAM (5 V,
+// GND, IO13) and to the right jewel (5 V, GND, data).
+const HB = { size: [0.030, 0.024], top: -0.0044, term: [-0.0115, -0.006], cap: [-0.0105, 0.006], chip: [0.0005, 0],
+  camHeader: [0.0125, -0.006], eyeHeader: [0.0125, 0.006] };
+const HB_PLUG_TOP = HB.top + 0.0025 + 0.014;                                              // a housing on its header: where the wires leave it
 // The eye's light shroud, a PET soda-bottle cap, in the eye's frame (x out of
 // the face, 0 on its outer surface, the acrylic 2 mm deep): a ring of
 // double-sided foam tape against the acrylic's back, the cap's mouth on it
@@ -577,7 +601,8 @@ const GROOVE = { strip: 0.003, gap: 0.006, from: 0.008 };
 // Whether the sunglasses are drawn (the sidebar's toggle; RobotView.setSunglasses).
 export const SUNGLASSES = { on: false };
 // The head's two cable exits in its back wall, (y, z) in the head frame:
-// power from the bank in one, the eyes' 5 V, GND and data in the other.
+// the mini PC's power from the bank in one, the head's 5 V (from a USB-A port
+// on the bank) in the other.
 const HEAD_EXITS = [[PC_PORTS.usbC, 0.047], [-0.020, 0.050]];   // the first in line with the mini PC's USB-C
 // A flat shape (x, y) turned to face +x: its x along the link's y, its y up.
 const FACING_X = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(V(0, 1, 0), V(0, 0, 1), V(1, 0, 0)));
@@ -880,22 +905,80 @@ function eye(g, link) {
   if (right) { item('eye-capacitor'); cyl(g, 0.004, 0.010, 'y', MATS.cap, V(back - 0.0045, -0.003, 0.003), 16); }
 }
 
-// The webcam: the bare board of a cheap 1080p UVC webcam (case removed), 55 x 25 mm
-// and 15 mm deep with its lens (an ESTIMATE: measure it), below the eyes. Its lens
-// barrel runs forward to the face's small hole, its mic sits beside it under the
-// face's 2 mm one. Held behind the face on two standoffs.
-function webcamBoard(g, link, m) {
-  const lens = m.joints.camera_mount.origin.xyz[0];                          // the lens's front, on the face
-  const pcb = -lens + 0.0008;                                                // the board's plane, at the back
-  item('webcam');
-  box(g, [0.0016, 0.055, 0.025], faceMaterials(MATS.pcbGreen, boardTexture(MATS.pcbGreen.color.getHex(), [0.055, 0.025], 'WEBCAM'), 'x'), V(pcb, 0, 0));
-  box(g, [0.008, 0.016, 0.016], MATS.chip, V(pcb + 0.0048, 0, 0));           // the lens holder
-  cyl(g, 0.0045, lens - (pcb + 0.0088), 'x', MATS.header, V((lens + pcb + 0.0088) / 2, 0, 0), 24);
-  cyl(g, 0.0028, 0.0006, 'x', MATS.lens, V(lens + 0.0001, 0, 0), 24);
-  cyl(g, 0.0016, 0.0016, 'x', MATS.chip, V(pcb + 0.0016, -0.020, 0), 14);    // the mic, under a 2 mm hole in the face
-  cyl(g, 0.0012, lens - (pcb + 0.0024), 'x', MATS.nylon, V((lens + pcb + 0.0024) / 2, -0.020, 0), 10);   // its sound port to the face
-  box(g, [0.0035, 0.010, 0.005], MATS.nylon, V(pcb - 0.0008, -0.0235, -0.006));  // its lead's connector, on the back
-  for (const y of [-0.023, 0.023]) cyl(g, 0.0018, lens - pcb, 'x', MATS.steel, V((lens + pcb) / 2, y, -0.0075), 10);   // standoffs to the face
+// The ESP32-CAM (CAM), standing between the eye caps, its camera side to the
+// face, antenna up: the board, the shield over the ESP32-S, the PCB antenna's
+// meander, the FPC connector the OV5640's flex plugs into, the micro-SD slot
+// (unused), the flash LED under a square of black tape, and on its back the
+// two rows of male pins, the reset button and the 3.3 V regulator. The
+// ESP32-CAM-MB it came on stays on the bench.
+function esp32Cam(g) {
+  const [W, H] = CAM.size, front = CAM.back + CAM.pcb, x = (d) => front + d / 2;
+  item('esp32-cam');
+  box(g, [CAM.pcb, W, H], faceMaterials(MATS.pcbBlack ??= std({ color: 0x1a1c20, roughness: 0.6 }),
+    boardTexture(0x1a1c20, [W, H], 'ESP32-CAM'), 'x'), V(CAM.back + CAM.pcb / 2, 0, 0));
+  const [sw, sh, sd] = CAM.shield;
+  box(g, [sd, sw, sh], faceMaterials(MATS.aluminium, shieldTexture('ESP32-S\nAI-THINKER', [sw, sh]), 'x'), V(x(sd), 0, CAM.shieldZ));
+  // the PCB antenna: a gold meander on the bare board above the shield
+  for (let i = 0; i < 6; i++) box(g, [0.0002, 0.0007, CAM.antenna - 0.0015], MATS.gold, V(front + 0.0001, -0.0075 + i * 0.003, H / 2 - CAM.antenna / 2));
+  box(g, [0.0002, 0.0157, 0.0007], MATS.gold, V(front + 0.0001, 0, H / 2 - 0.0012));
+  box(g, [0.0012, 0.011, 0.003], MATS.header, V(x(0.0012), 0, CAM.connZ));                    // the camera's FPC connector
+  const [dw, dh, dd] = CAM.sd;
+  box(g, [dd, dw, dh], MATS.steel, V(x(dd), CAM.sdY, CAM.sdZ));                                // the micro-SD slot, empty
+  box(g, [0.0008, 0.003, 0.003], MATS.led, V(x(0.0008), CAM.led[0], CAM.led[1]));            // the flash LED on GPIO4 ...
+  item('cam-led-tape');
+  box(g, [0.0002, 0.004, 0.004], MATS.cableBlack, V(front + 0.0008 + 0.0001, CAM.led[0], CAM.led[1]));   // ... under black tape
+  item('esp32-cam');
+  // the back: two rows of 8 pins, the reset button, the AMS1117
+  for (const sy of [1, -1]) {
+    const y = sy * CAM.rowY, zc = camPinZ(3.5);
+    box(g, [CAM.spacer, 0.0025, 8 * 0.00254], MATS.header, V(CAM.back - CAM.spacer / 2, y, zc));
+    for (let k = 0; k < 8; k++) box(g, [CAM.pin, 0.00064, 0.00064], MATS.gold, V(CAM.back - CAM.spacer - CAM.pin / 2 + 0.0005, y, camPinZ(k)));
+  }
+  box(g, [0.0015, 0.004, 0.003], MATS.chip, V(CAM.back - 0.00075, 0.004, 0.012));            // reset
+  chip(g, [0.0016, 0.0065, 0.0035], V(CAM.back - 0.0008, -0.004, 0.006), '', 'x');           // AMS1117-3.3
+}
+
+// The OV5640 (OV), stuck behind the face with foam tape, its lens barrel in the
+// face's hole, and its flex rising to the ESP32-CAM's connector.
+function ov5640(g, link, m) {
+  const [hd, hw] = OV.housing, [br, bl] = OV.barrel, x0 = -0.003;                            // the housing's back
+  item('ov5640');
+  box(g, [hd, hw, hw], MATS.chip, V(x0 + hd / 2, 0, 0));
+  cyl(g, br, bl, 'x', MATS.header, V(x0 + hd + bl / 2, 0, 0), 24);
+  cyl(g, 0.0021, 0.0003, 'x', MATS.lens, V(x0 + hd + bl + 0.00005, 0, 0), 24);
+  // the flex, a thin amber ribbon: up behind the housing, then back into the
+  // connector under the ESP32-CAM's shield (the rest of its ~21 mm folded)
+  const conn = m.joints.ov5640_mount.origin.xyz, cz = CAM.connZ - conn[2], fx = x0 - 0.001;
+  const top = cz + 0.0003;
+  MATS.flex ??= std({ color: 0xc98a2b, roughness: 0.5 });
+  box(g, [0.0003, 0.008, top - (-hw / 2)], MATS.flex, V(fx, 0, (top - hw / 2) / 2));
+  const cx = CAM.back + CAM.pcb + 0.0012 - conn[0] + 0.0008;                                 // just in front of the connector
+  box(g, [fx - cx, 0.008, 0.0003], MATS.flex, V((fx + cx) / 2, 0, top));
+  item('ov5640-tape');
+  const ring = new THREE.Shape(); roundRect(hw, hw, [0.0005, 0.0005, 0.0005, 0.0005], ring);
+  ring.holes.push(new THREE.Path().absarc(0, 0, br + 0.0005, 0, Math.PI * 2, true));
+  add(g, new THREE.ExtrudeGeometry(ring, { depth: 0.0009, bevelEnabled: false, curveSegments: 24 }), MATS.foam, V(x0 + hd + 0.00005, 0, 0), FACING_X);
+}
+
+// The head board (HB): a small perfboard on foam tape on the mini PC's top,
+// where the head's 5 V comes in and the eyes' data is lifted to 5 V.
+function headBoard(g) {
+  const [w, d] = HB.size, t = HB.top;
+  item('head-perfboard');
+  pcb(g, [w, d], MATS.pcbGreen, V(0, 0, t - 0.0008), { perf: true });
+  box(g, [w, d, 0.001], MATS.foam, V(0, 0, t - 0.0021));                                       // its foam tape
+  item('head-terminal');
+  terminal(g, V(HB.term[0], HB.term[1], t + 0.005), 2, MATS.cableBlue);
+  item('head-cap');
+  cyl(g, 0.004, 0.012, 'z', MATS.cap, V(HB.cap[0], HB.cap[1], t + 0.006), 20);
+  cyl(g, 0.0039, 0.0004, 'z', MATS.capTop, V(HB.cap[0], HB.cap[1], t + 0.0122), 20);
+  item('level-shifter');
+  chip(g, [0.0064, 0.0193, 0.0033], V(HB.chip[0], HB.chip[1], t + 0.0022), '74AHCT125');
+  for (const sx of [-1, 1]) for (let k = 0; k < 7; k++) box(g, [0.0012, 0.0005, 0.0012], MATS.pins, V(HB.chip[0] + sx * 0.0035, (k - 3) * 0.00254, t + 0.0008));
+  cyl(g, 0.0009, 0.006, 'y', MATS.cableOrange, V(0.007, 0.0035, t + 0.001), 10);              // 330 ohm
+  cyl(g, 0.0009, 0.006, 'y', MATS.cableBrown, V(0.007, -0.0035, t + 0.001), 10);              // 10 k pull-down
+  header(g, V(HB.camHeader[0], HB.camHeader[1], t), 3, 'y');                                    // to the ESP32-CAM
+  header(g, V(HB.eyeHeader[0], HB.eyeHeader[1], t), 3, 'y');                                    // to the right jewel
 }
 
 // The kids' sunglasses (GLASSES), worn: the frame on the nose rest, two dark
@@ -937,7 +1020,7 @@ function sunglasses(g, link, m, front, s, c) {
   part(link.name);
 }
 
-// The head: a box of 3 mm smoked acrylic, laser-cut, with the eyes behind its face and the webcam's lens in it, the mini PC on its
+// The head: a box of 3 mm smoked acrylic, laser-cut, with the eyes behind its face and the camera's lens in it, the mini PC on its
 // floor, slots in the top, two grommets in its back wall for the cables that
 // cross the neck; a U-bracket drops through its floor to the horn.
 function cubeHead(g, link, m) {
@@ -946,7 +1029,8 @@ function cubeHead(g, link, m) {
   const front = c.x + s[0] / 2, top = c.z + s[2] / 2, bot = c.z - s[2] / 2;
   part('head-shell');
   // Back wall, with the two cable exits: grommeted holes behind the mini PC's
-  // ports: the bank's lead comes in through one, the eyes' through the other.
+  // ports: the bank's two leads come in, the mini PC's power through one, the
+  // head board's 5 V through the other.
   {
     const back = roundRect(s[1], s[2], [0, 0, 0, 0]);
     for (const [y, z] of HEAD_EXITS) back.holes.push(new THREE.Path().absarc(y, z - c.z, 0.0055, 0, Math.PI * 2, true));
@@ -987,22 +1071,23 @@ function cubeHead(g, link, m) {
   }
   // The face: one piece of smoked acrylic, flat where the eyes are, bent
   // through a 16 mm radius into the top of the head, corners rounded; the mask
-  // on its inside. The acrylic is whole over the two eyes, open for the webcam's lens and its mic.
+  // on its inside. The acrylic is whole over the two eyes, open for the camera's lens only.
   const faceBot = bot + t + 0.0005;                    // standing on the floor's front edge, not in it
   const W = s[1] - 2 * t, flatH = top - R - faceBot, topD = front - R - ventEnd;
   part('face');
   {
     const yz = FACING_X;
     const zc = faceBot + flatH / 2;
-    // The acrylic is open for the webcam's lens and mic; the mask is open for
-    // the two eyes as well, which glow through the acrylic.
+    // The acrylic is open for the camera's lens; the mask is open for the
+    // two eyes as well, which glow through the acrylic. The OV5640 hangs off
+    // the ESP32-CAM's frame, so its place in the head is the two joints' sum.
+    const lens = m.joints.esp32cam_mount.origin.xyz.map((v, i) => v + m.joints.ov5640_mount.origin.xyz[i]);
     const holed = (eyes) => {
       const shape = roundRect(W, flatH, [FACE.corner, FACE.corner, 0, 0]);
-      const holes = [['webcam_mount', FACE.lensHole], ['webcam_mount', FACE.micHole, -FACE.micY]];
-      if (eyes) holes.push(['eye_left_mount', FACE.eyeSand], ['eye_right_mount', FACE.eyeSand]);
-      for (const [joint, r, dy] of holes) {
-        const [, y, z] = m.joints[joint].origin.xyz;
-        shape.holes.push(new THREE.Path().absarc(y + (dy ?? 0) - c.y, z - zc, r, 0, Math.PI * 2, true));
+      const holes = [[lens, FACE.lensHole]];
+      if (eyes) holes.push([m.joints.eye_left_mount.origin.xyz, FACE.eyeSand], [m.joints.eye_right_mount.origin.xyz, FACE.eyeSand]);
+      for (const [[, y, z], r] of holes) {
+        shape.holes.push(new THREE.Path().absarc(y - c.y, z - zc, r, 0, Math.PI * 2, true));
       }
       return new THREE.ShapeGeometry(shape, 32);
     };
@@ -1103,8 +1188,8 @@ export function buildDetails(link, model) {
 //   bank C1 ─USB-C─▶ PD trigger 20 V ─▶ fuse 5 A ─▶ switch ─┬▶ shield VMOT (+2 × 2200 µF) ─▶ 2 steppers
 //                                                           └▶ 6 V buck (+2 × 2200 µF) ─▶ controller 6 V ─▶ 4 servos
 //   bank C2 ─USB-C─▶ mini PC (head) ··Wi-Fi··▶ ESP32-S3 ─I²C─▶ MPU-6050
-//   MP1584 5 V + ESP32 data (via a 74AHCT125) ─▶ right eye ─▶ left eye
-//   webcam ─USB─▶ mini PC
+//   bank USB-A 5 V ─▶ head board (470 µF) ─┬▶ ESP32-CAM ··Wi-Fi··▶ mini PC (video; eyes' commands back)
+//                                         └▶ right eye ─▶ left eye, data from ESP32-CAM GPIO13 via the 74AHCT125
 const P = MOD.pd, F = MOD.fuse, R = MOD.rocker, Bk = MOD.buck;
 const servoPin = (i, z = PLUG_TOP) => ['mcu_link', 0.035, SERVO_HEADERS[i], z];
 const J = [0.044, -0.067, 0.002];       // where the 20 V splits: to the controller, and to the XL4016
@@ -1190,22 +1275,29 @@ export const CABLES = [
     ['powerbank_link', BANK_PORTS.x, BANK_PORTS.usbC[1], 0.079], ['powerbank_link', BANK_PORTS.x - 0.006, 0.040, 0.100],
     ['base_link', -0.046, 0.038, 0.140], ['head_link', -0.062, PC_PORTS.usbC, 0.048], ['head_link', -0.048, PC_PORTS.usbC, 0.047],
     ['mini_pc_link', -0.036, PC_PORTS.usbC, 0], ['mini_pc_link', -0.0265, PC_PORTS.usbC, 0]] },
-  // webcam -> mini PC, inside the head: from its connector on the back, back
-  // over the PC's top, and down behind it to a right-angle USB-A.
-  { wires: ['cableBlack'], r: 0.0016, ends: [null, 'usbaL'], pts: [
-    ['webcam_link', -0.0098, -0.0235, -0.006], ['webcam_link', -0.0100, -0.026, 0.004], ['webcam_link', -0.0108, -0.029, 0.0150],
-    ['head_link', 0.006, -0.034, 0.0655], ['head_link', -0.014, -0.036, 0.0645], ['head_link', -0.034, -0.016, 0.064], ['head_link', -0.038, 0.008, 0.059], ['head_link', -0.0395, 0.013, 0.052],
-    ['mini_pc_link', -0.036, PC_PORTS.usbA[0], 0], ['mini_pc_link', -0.0265, PC_PORTS.usbA[0], 0]] },
-  // The eyes' lead: a 3-pin header on the controller (5 V, GND, data) -> up
-  // out of the module's open top, behind the neck -> in through the head's
-  // second back grommet -> over the mini PC -> the right jewel's pads.
-  { wires: ['cableRed', 'cableBlack', 'cableGreen'], r: 0.0006, ends: [ON_PINS('servo', [1, 0, 0]), null], pts: [
-    ['mcu_link', 0.035, EYE_HEADER, PLUG_TOP], ['mcu_link', 0.035, EYE_HEADER, 0.015], ['base_link', 0.062, 0.030, 0.004],
-    ['base_link', 0.070, 0.024, 0.030], ['base_link', 0.070, 0.024, 0.070], ['base_link', 0.062, 0.026, 0.100],
-    ['base_link', 0.030, 0.030, 0.104], ['base_link', -0.010, 0.012, 0.097], ['base_link', -0.042, -0.018, 0.112],
-    ['head_link', -0.062, -0.020, 0.050], ['head_link', -0.048, -0.020, 0.050], ['head_link', -0.040, -0.021, 0.052], ['head_link', -0.033, -0.024, 0.066],
-    ['head_link', 0.000, -0.030, 0.070], ['eye_right_link', -0.028, 0.006, -0.010], ['eye_right_link', -0.0165, 0.006, -0.006]] },
-  // The chain: the right jewel's data out, 5 V and GND -> between the eyes, over the webcam ->
+  // The head's 5 V: a USB-A plug in the bank's third USB-A port -> up beside
+  // the mini PC's lead, behind the neck -> in through the head's second
+  // back grommet -> up behind the mini PC and over its top -> the head
+  // board's screw terminal. Only power crosses the neck now.
+  { wires: ['cableRed', 'cableBlack'], r: 0.0011, ends: ['usba', null], pts: [
+    ['powerbank_link', BANK_PORTS.x, BANK_PORTS.usbA[2], 0.079], ['powerbank_link', BANK_PORTS.x, BANK_PORTS.usbA[2], 0.118],
+    ['base_link', -0.040, -0.006, 0.140], ['head_link', -0.062, -0.020, 0.050], ['head_link', -0.048, -0.020, 0.050],
+    ['head_link', -0.040, -0.024, 0.056], ['head_link', -0.037, -0.034, 0.0625],
+    ['head_board_link', -0.024, -0.006, 0.0005], ['head_board_link', -0.0152, -0.006, -0.0004]] },
+  // The head board -> the ESP32-CAM: 5 V, GND and IO13, from a 3-pin housing
+  // on the board's header to a 4-pin one on the camera board's 5V, GND, IO12
+  // (empty) and IO13 pins, which point back over the mini PC's top.
+  { wires: ['cableRed', 'cableBlack', 'cableGreen'], r: 0.0006,
+    ends: [ON_PINS('servo', [0, 1, 0]), { kind: 'dupont', dir: [-1, 0, 0], across: [0, 0, 1] }], pts: [
+    ['head_board_link', HB.camHeader[0], HB.camHeader[1], HB_PLUG_TOP], ['head_board_link', HB.camHeader[0], HB.camHeader[1], 0.016],
+    ['head_link', 0.006, -0.030, 0.078], ['head_link', 0.003, -0.016, 0.068],
+    ['esp32cam_link', -0.026, -CAM.rowY, camPinZ(5.5)], ['esp32cam_link', CAM.back - CAM.spacer - 0.014, -CAM.rowY, camPinZ(5.5)]] },
+  // The head board -> the right jewel: 5 V, GND and the lifted data, round
+  // behind the right eye's cap to its pads.
+  { wires: ['cableRed', 'cableBlack', 'cableGreen'], r: 0.0006, ends: [ON_PINS('servo', [0, 1, 0]), null], pts: [
+    ['head_board_link', HB.eyeHeader[0], HB.eyeHeader[1], HB_PLUG_TOP], ['head_board_link', HB.eyeHeader[0], HB.eyeHeader[1], 0.016],
+    ['head_link', 0.008, -0.028, 0.078], ['eye_right_link', -0.028, 0.006, -0.006], ['eye_right_link', -0.0165, 0.006, -0.006]] },
+  // The chain: the right jewel's data out, 5 V and GND -> between the eyes, behind the ESP32-CAM ->
   // the left jewel's pads.
   { wires: ['cableRed', 'cableBlack', 'cableGreen'], r: 0.0006, pts: [
     ['eye_right_link', -0.0165, 0.006, -0.003], ['eye_right_link', -0.026, 0.012, -0.003], ['head_link', 0.014, 0.000, 0.077],
@@ -1218,11 +1310,11 @@ export const CABLES = [
 const CABLE_ITEMS = [
   'cable-usb-pd', 'wire-pd-fuse', 'wire-fuse-switch', 'wire-switch-split', 'wire-split-controller', 'wire-caps-20v', 'wire-split-xl4016',
   'wire-6v', 'lead-neck', 'lead-stepper-left', 'lead-stepper-right', 'lead-imu', 'lead-shoulder', 'lead-elbow', 'lead-mg90s',
-  'cable-usb-pc', 'cable-usb-webcam', 'lead-eyes', 'lead-eyes-chain',
+  'cable-usb-pc', 'lead-head-power', 'lead-cam', 'lead-eyes', 'lead-eyes-chain',
 ];
 const CABLE_PARTS = [
   'usb-pd', 'wire-20v', 'wire-20v', 'wire-20v', 'wire-20v', 'wire-20v', 'wire-20v', 'wire-6v', 'lead-neck',
-  'lead-steppers', 'lead-steppers', 'lead-imu', 'lead-arms', 'lead-arms', 'lead-mg90s', 'usb-pc', 'webcam', 'lead-eyes', 'lead-eyes',
+  'lead-steppers', 'lead-steppers', 'lead-imu', 'lead-arms', 'lead-arms', 'lead-mg90s', 'usb-pc', 'lead-head', 'head-wiring', 'head-wiring', 'head-wiring',
 ];
 if (CABLE_PARTS.length !== CABLES.length) throw new Error(`details.js: ${CABLES.length} cables, ${CABLE_PARTS.length} build parts`);
 if (CABLE_ITEMS.length !== CABLES.length) throw new Error(`details.js: ${CABLES.length} cables, ${CABLE_ITEMS.length} items`);

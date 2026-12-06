@@ -158,7 +158,7 @@ the step rate rather than jumping it. Both live in the sandbox:
 
 Since 2026-10-24 the sandbox loads one body, the two cubes
 (`urdf/two_cube_robot.urdf`): the wheel module with the bank, the steppers and
-the electronics, the head with the eyes, the webcam and the mini PC, the neck between
+the electronics, the head with the eyes, the ESP32-CAM and the mini PC, the neck between
 them. There is no body selector, no ride-height or knee-spring control. The
 controller still reads its leg type from the URDF, so the wheel-legged,
 hip-only and no-legs URDFs in `urdf/` would still balance if pointed at, but
@@ -190,9 +190,12 @@ fuse and the rocker switch on the right wall, the 20 V pair to the controller
 board (ESP32-S3 + 2 × TMC2208) and its capacitors and down to the 6 V buck,
 the servo rail back to the board and the four 3-wire servo leads from it, the
 4-wire stepper leads with their JSTs, the I²C to the MPU-6050, and the two
-leads that cross the neck: USB-C power to the mini PC and the eyes' 5 V, GND
-and data (the rest goes over Wi-Fi). In the head, the second jewel chains off
-the first and the webcam plugs into the PC. The eyes are drawn behind the
+leads that cross the neck, both power from the bank: USB-C to the mini PC and
+the head's 5 V from a USB-A port (the data goes over Wi-Fi). In the head, the
+5 V lands on the head board on the mini PC's top, which feeds the ESP32-CAM
+(standing between the eyes, antenna up; its OV5640 taped behind the face's
+lens hole, on its flex) and, through its 74AHCT125, the right jewel; the
+second jewel chains off the first. The eyes are drawn behind the
 face, each jewel glued inside a taped PET bottle cap, and glow through the
 smoked acrylic as soft 26 mm discs (the caps show with **Case opacity** down).
 **Eyes**, under Head, sets every LED (below). **Sunglasses**, also under
@@ -258,7 +261,9 @@ and its own soft disc of light, which glows through the smoked face. With
 - The line under the buttons is the 5 V draw now (each channel 20 mA at the
   cap), against the 0.42 A worst case; see `03-hardware.md`.
 
-The state is on the debug handle, in the shape Laika will send the ESP32: an
+The state is on the debug handle, in the shape Laika will send the ESP32-CAM
+in the head, the device that drives the real LEDs (over Wi-Fi, as UDP; see
+[`03-hardware.md`](03-hardware.md#the-two-cubes-face-two-led-eyes-and-an-esp32-cam)): an
 index 0–13 (left eye 0–6, right eye 7–13, 0 the centre of each, 1–6 the ring
 from the robot's left, counter-clockwise seen from the front), a colour and an
 intensity.
