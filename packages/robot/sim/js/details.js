@@ -1,6 +1,6 @@
 // The two cubes (urdf/two_cube_robot.urdf) as parts, not boxes. Every piece
 // here is built from the numbers in the URDF and in docs/03-hardware.md — plate sizes, servo bodies, the
-// NEMA 17, pulleys and belt, the boards, the bank, the phone — placed in the
+// NEMA 17, pulleys and belt, the boards, the bank, the eyes — placed in the
 // link frames the URDF defines, so the parts ride the physics bodies exactly
 // as the primitives did. Cables are the exception: they span links, so they
 // are rebuilt every frame in world space from anchor points on the parts.
@@ -26,7 +26,8 @@ export const MATS = {
   clearEdge: new THREE.LineBasicMaterial({ color: 0x8a939e, transparent: true, opacity: 0.6 }),
   holder: std({ color: 0x2b2e33, roughness: 0.7, metalness: 0.05, side: THREE.DoubleSide }),
   // The face: 2 mm smoked acrylic (~20 % transmission), glossy, and the
-  // matt black mask painted on its inside everywhere but over the screen.
+  // matt black mask on its inside, both open over the eyes' domes and the
+  // camera's lens.
   acrylic: new THREE.MeshPhysicalMaterial({ color: 0x07080a, roughness: 0.06, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.04,
     transparent: true, opacity: 0.86, side: THREE.DoubleSide, depthWrite: false }),
   mask: std({ color: 0x050506, roughness: 0.95, side: THREE.DoubleSide }),
@@ -61,7 +62,11 @@ export const MATS = {
   aluminium: std({ color: 0xb7bcc2, roughness: 0.35, metalness: 0.85 }),
   bank: std({ color: 0x33363c, roughness: 0.6, metalness: 0.2 }),
   pc: std({ color: 0x2a2c30, roughness: 0.55, metalness: 0.3 }),
-  phone: std({ color: 0x1e2024, roughness: 0.4, metalness: 0.5 }),
+  // The eyes: the white PETG dome, lit from inside, and the ring's LEDs.
+  // setEyeColor paints both.
+  diffuser: new THREE.MeshStandardMaterial({ color: 0xe8edf0, emissive: 0x4fc3ff, emissiveIntensity: 0.75, roughness: 0.55,
+    transparent: true, opacity: 0.62, depthWrite: false }),
+  ledLit: new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x9fe3ff, emissiveIntensity: 2.2, roughness: 0.3 }),
   screen: new THREE.MeshStandardMaterial({ color: 0x0c1a2a, emissive: 0x2f7fd8, emissiveIntensity: 0.55, roughness: 0.2 }),
   lens: std({ color: 0x0a0a0c, roughness: 0.2, metalness: 0.3 }),
   led: new THREE.MeshStandardMaterial({ color: 0xfff4d6, emissive: 0xffe9b0, emissiveIntensity: 0.9, roughness: 0.3 }),
@@ -97,20 +102,12 @@ MATS.acrylic.userData.baseOpacity = 0.86;
 MATS.clear.userData.baseOpacity = 0.5;
 export const CASE_MATS = [MATS.plate, MATS.clear, MATS.holder, MATS.acrylic, MATS.mask];
 
-// What the phone shows: two light eyes on black. The same picture is drawn on
-// the phone's screen and, as the light that gets through, on the face.
-let eyesTexture = null;
-function eyes() {
-  if (eyesTexture) return eyesTexture;
-  const cv = document.createElement('canvas');
-  cv.width = 512; cv.height = 240;
-  const x = cv.getContext('2d');
-  x.fillStyle = '#000'; x.fillRect(0, 0, cv.width, cv.height);
-  x.shadowColor = '#9fe3ff'; x.shadowBlur = 28; x.fillStyle = '#d8f4ff';
-  for (const cx of [170, 342]) { x.beginPath(); x.roundRect(cx - 42, 62, 84, 116, 36); x.fill(); }
-  eyesTexture = new THREE.CanvasTexture(cv);
-  eyesTexture.colorSpace = THREE.SRGBColorSpace;
-  return eyesTexture;
+// The eyes' colour: the LEDs, and the light they throw into the domes (paler
+// on the LEDs themselves, as a lit LED looks).
+export const EYE_MATS = [MATS.diffuser, MATS.ledLit];
+export function setEyeColor(css) {
+  MATS.diffuser.emissive.set(css);
+  MATS.ledLit.emissive.set(css).lerp(new THREE.Color(0xffffff), 0.35);
 }
 // A rounded rectangle as a THREE.Shape, centred, with per-corner radii
 // [bottom-left, bottom-right, top-right, top-left].
@@ -320,7 +317,8 @@ const PARTS = {
     // headers, two TMC2208 v1.2 (15 x 20 mm) under heatsinks, an MP1584
     // (22 x 17 mm) making the ESP32's 5 V from the 20 V bus, the 20 V and
     // 6 V screw terminals, the IMU's header, and the four servos' 3-pin
-    // headers (neck, shoulder, elbow, crossbar).
+    // headers (neck, shoulder, elbow, crossbar); for the eyes, a 74AHCT125
+    // that lifts one GPIO to 5 V and a 3-pin header (5 V, GND, data).
     pcb(g, [0.080, 0.060], MATS.pcbGreen, V(0, 0, PERF_TOP - 0.0008), { perf: true });    // perfboard
     // The DevKitC and both drivers plug in: female headers soldered to the
     // perfboard, each board's male pins in them, so a dead one swaps out.
@@ -360,6 +358,9 @@ const PARTS = {
     item('headers');
     for (const y of SERVO_HEADERS) header(g, V(0.035, y, PERF_TOP), 3, 'x');
     header(g, V(-0.038, IMU_HEADER_Y, PERF_TOP), 4, 'y');                                    // IMU (3.3 V, GND, SDA, SCL)
+    item('level-shifter');
+    chip(g, [0.0064, 0.019, 0.0032], V(0.0366, 0.019, PERF_TOP + 0.0016), '74AHCT125');
+    header(g, V(0.035, EYE_HEADER, PERF_TOP), 3, 'x');                                       // eyes
   },
   imu_link(g, link) {
     const s = link.visuals[0].geometry.size;
@@ -379,17 +380,9 @@ const PARTS = {
     for (let i = 0; i < 6; i++) box(g, [0.002, 0.060, 0.0006], MATS.chip, V(-0.015 + i * 0.006, 0, s[2] / 2 + 0.0002));
   },
   head_link: cubeHead,
-  phone_link(g, link, m) {
-    const s = link.visuals[0].geometry.size;
-    rbox(g, s, 0.004, MATS.phone);
-    box(g, [0.0004, s[1] * 0.93, s[2] * 0.9], MATS.chip, V(s[0] / 2 + 0.0001, 0, 0));
-    // The active area, 150 x 69 mm, showing the eyes.
-    const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.150, 0.069), new THREE.MeshBasicMaterial({ map: eyes() }));
-    scr.position.set(s[0] / 2 + 0.0004, 0, 0); scr.quaternion.copy(FACING_X); g.add(scr);
-    const cam = m.joints.camera_mount.origin.xyz;
-    cyl(g, 0.003, 0.001, 'x', MATS.lens, V(s[0] / 2 + 0.0003, cam[1], cam[2] + 0.012), 16);
-    box(g, [0.0035, 0.002, 0.009], MATS.port, V(0, -s[1] / 2 - 0.0005, 0));             // USB-C, on its short side
-  },
+  eye_left_link: eye,
+  eye_right_link: eye,
+  camera_board_link: cameraBoard,
   lift_arm_link(g, link, m) {
     // Upper arms outside the head, cut from 3/4" x 1/8" aluminium flat bar
     // (19 x 3.2 mm), each held to the end of the 1/2" tube by a printed hub
@@ -485,6 +478,7 @@ const BANK_PORTS = { x: -0.024, usbA: [-0.030, -0.014, 0.002], usbC: [0.018, 0.0
 const PC_PORTS = { usbC: 0.032, usbA: [0.014, -0.004] };                                 // mini PC frame, on its back end
 const DRIVERS = [-0.020, 0.000];                                                         // TMC2208 x on the controller board (X, Y)
 const SERVO_HEADERS = [-0.026, -0.020, -0.014, -0.008];                                  // y of the neck, shoulder, elbow, crossbar headers
+const EYE_HEADER = -0.0035;                                                               // y of the eyes' 3-pin header, between the servos' and the 6 V terminal
 const IMU_HEADER_Y = 0.004;                                                               // its 4 pins, along y at x -0.038, clear of the USB-Cs
 const PERF_TOP = -0.0082;                                                                 // the perfboard's top face, in mcu_link
 // A housing pushed onto a header's pins: its top, where the wires leave it
@@ -526,11 +520,13 @@ const ARM_HUB = { r: 0.017, body: [0.083, 0.102], socket: 0.010, plate: [0.120, 
 const ARM_DRIVE = { shoulderY: 0.034, elbowY: 0.062, gap: [0.050, 0.067], r: 0.0095, drop: 0.050, ahead: 0.008 };
 
 // The face (head frame): bend radius, corner radius, where the acrylic's top
-// ends and the vents begin, and the window in the mask — the Redmi Note 9's
-// active area.
-const FACE = { bend: 0.020, corner: 0.016, topBack: -0.014, window: [0.150, 0.069] };
+// ends and the vents begin, and the radii of its holes: one per eye's dome,
+// one for the camera's lens.
+const FACE = { bend: 0.020, corner: 0.016, topBack: -0.014, domeHole: 0.035, lensHole: 0.0045 };
+// The eyes' WS2812B ring: 16 LEDs, 68 mm outside, 54 mm inside, 1.6 mm PCB.
+const RING = { leds: 16, outer: 0.034, inner: 0.027, pcb: 0.0016 };
 // The head's two cable exits in its back wall, (y, z) in the head frame:
-// power from the bank in; the other spare (a USB lead to flash the ESP32).
+// power from the bank in one, the eyes' 5 V, GND and data in the other.
 const HEAD_EXITS = [[0.040, 0.050], [-0.020, 0.050]];
 // A flat shape (x, y) turned to face +x: its x along the link's y, its y up.
 const FACING_X = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(V(0, 1, 0), V(0, 0, 1), V(1, 0, 0)));
@@ -787,8 +783,50 @@ function cubeModule(g, link, m) {
   }
 }
 
-// The head: a box of 3 mm smoked acrylic, laser-cut, with the phone across its face, the mini PC on its
-// floor, slots in the top, two grommets in its floor for the cables that
+// One eye, in its link frame (origin on the face's surface, x out of the
+// face): the 16-LED ring inside the dome's base, the dome over it, and the
+// dome's skirt that clips into the face's 70 mm hole.
+function eye(g, link) {
+  const { radius: r, length: h } = link.visuals[0].geometry;
+  item('led-rings');
+  {
+    const board = new THREE.Shape().absarc(0, 0, RING.outer, 0, Math.PI * 2, false);
+    board.holes.push(new THREE.Path().absarc(0, 0, RING.inner, 0, Math.PI * 2, true));
+    add(g, new THREE.ExtrudeGeometry(board, { depth: RING.pcb, bevelEnabled: false, curveSegments: 48 }), MATS.cableWhite, V(-0.0004, 0, 0), FACING_X);
+    const mid = (RING.outer + RING.inner) / 2;
+    for (let i = 0; i < RING.leds; i++) {
+      const a = (i / RING.leds) * Math.PI * 2, q = new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), a);
+      const at = (x) => V(x, mid * Math.cos(a), mid * Math.sin(a));
+      box(g, [0.0016, 0.005, 0.005], MATS.nylon, at(-0.0004 + RING.pcb + 0.0008), q);        // the 5050's body
+      cyl(g, 0.0019, 0.0004, 'x', MATS.ledLit, at(-0.0004 + RING.pcb + 0.0018), 12);         // its lit window
+    }
+  }
+  // The 1000 uF across the rings' 5 V, behind the first ring's pads.
+  if (link.name === 'eye_right_link') { item('eye-capacitor'); cyl(g, 0.004, 0.010, 'y', MATS.cap, V(-0.0058, -0.012, -0.028), 16); }
+  item('domes');
+  // A spherical cap of base radius r and height h.
+  const R = (r * r + h * h) / (2 * h);
+  const cap = new THREE.SphereGeometry(R, 48, 16, 0, Math.PI * 2, 0, Math.asin(r / R));
+  add(g, cap, MATS.diffuser, V(h - R, 0, 0), AX.x).castShadow = false;
+  const skirt = new THREE.CylinderGeometry(FACE.domeHole - 0.0002, FACE.domeHole - 0.0002, 0.005, 48, 1, true);
+  add(g, skirt, MATS.diffuser, V(-0.0025, 0, 0), AX.x).castShadow = false;
+}
+
+// The camera: a 32 x 32 mm USB board behind the face, its lens forward to the
+// face's small hole, on two standoffs from the strip between the eyes.
+function cameraBoard(g, link, m) {
+  const lens = m.joints.camera_mount.origin.xyz[0];                          // the lens's front, on the face
+  item('usb-camera');
+  box(g, [0.0016, 0.032, 0.032], faceMaterials(MATS.pcbGreen, boardTexture(MATS.pcbGreen.color.getHex(), [0.032, 0.032], 'USB CAMERA'), 'x'), V(-0.0052, 0, 0));
+  box(g, [0.008, 0.014, 0.014], MATS.chip, V(-0.0004, 0, 0));                // the lens holder
+  cyl(g, 0.004, lens - 0.0036, 'x', MATS.header, V((lens + 0.0036) / 2, 0, 0), 24);
+  cyl(g, 0.0028, 0.0006, 'x', MATS.lens, V(lens + 0.0001, 0, 0), 24);
+  box(g, [0.004, 0.010, 0.005], MATS.nylon, V(-0.008, 0, -0.011));           // its lead's connector
+  for (const z of [-0.012, 0.012]) cyl(g, 0.0018, 0.0104, 'x', MATS.steel, V(0.0008, 0, z), 10);   // standoffs to the face
+}
+
+// The head: a box of 3 mm smoked acrylic, laser-cut, with the eyes and the camera on its face, the mini PC on its
+// floor, slots in the top, two grommets in its back wall for the cables that
 // cross the neck; a U-bracket drops through its floor to the horn.
 function cubeHead(g, link, m) {
   const v = link.visuals[0], s = v.geometry.size, c = V(...v.origin.xyz);
@@ -796,7 +834,7 @@ function cubeHead(g, link, m) {
   const front = c.x + s[0] / 2, top = c.z + s[2] / 2, bot = c.z - s[2] / 2;
   part('head-shell');
   // Back wall, with the two cable exits: grommeted holes behind the mini PC's
-  // ports: the bank's lead comes in through one, the other is spare.
+  // ports: the bank's lead comes in through one, the eyes' through the other.
   {
     const back = roundRect(s[1], s[2], [0, 0, 0, 0]);
     for (const [y, z] of HEAD_EXITS) back.holes.push(new THREE.Path().absarc(y, z - c.z, 0.0055, 0, Math.PI * 2, true));
@@ -824,24 +862,25 @@ function cubeHead(g, link, m) {
     const x0 = back + 0.0135 + 6 * 0.008 + 0.00175;
     if (ventEnd - x0 > 0.0002) box(g, [ventEnd - x0, s[1] - 0.040, t], MATS.clear, V((x0 + ventEnd) / 2, c.y, top - t / 2));
   }
-  // The face: one piece of smoked acrylic, flat over the phone, bent through
-  // a 20 mm radius into the top of the head, corners rounded; the mask on its
-  // inside with a window exactly over the screen's active area.
+  // The face: one piece of smoked acrylic, flat where the eyes are, bent
+  // through a 20 mm radius into the top of the head, corners rounded; the mask
+  // on its inside. Both are open over the two domes and the camera's lens.
   const faceBot = bot + t + 0.0005;                    // standing on the floor's front edge, not in it
   const W = s[1] - 2 * t, flatH = top - R - faceBot, topD = front - R - ventEnd;
-  const phone = m.joints.phone_mount.origin.xyz;
   part('face');
   {
     const yz = FACING_X;
-    const flat = new THREE.ShapeGeometry(roundRect(W, flatH, [FACE.corner, FACE.corner, 0, 0]), 24);
     const zc = faceBot + flatH / 2;
-    add(g, flat, MATS.acrylic, V(front, c.y, zc), yz);
-    // mask: same outline, a hole over the active area
-    const maskShape = roundRect(W, flatH, [FACE.corner, FACE.corner, 0, 0]);
-    maskShape.holes.push(roundRect(FACE.window[0], FACE.window[1], [0.004, 0.004, 0.004, 0.004], new THREE.Path()));
-    const hole = maskShape.holes[0];
-    hole.curves.forEach((cv) => { for (const k of ['v0', 'v1', 'v2']) if (cv[k]) { cv[k].x += phone[1] - c.y; cv[k].y += phone[2] - zc; } });
-    add(g, new THREE.ShapeGeometry(maskShape, 24), MATS.mask, V(front - 0.0016, c.y, zc), yz);
+    const holed = () => {
+      const shape = roundRect(W, flatH, [FACE.corner, FACE.corner, 0, 0]);
+      for (const [joint, r] of [['eye_left_mount', FACE.domeHole], ['eye_right_mount', FACE.domeHole], ['camera_board_mount', FACE.lensHole]]) {
+        const [, y, z] = m.joints[joint].origin.xyz;
+        shape.holes.push(new THREE.Path().absarc(y - c.y, z - zc, r, 0, Math.PI * 2, true));
+      }
+      return new THREE.ShapeGeometry(shape, 32);
+    };
+    add(g, holed(), MATS.acrylic, V(front, c.y, zc), yz);
+    add(g, holed(), MATS.mask, V(front - 0.0016, c.y, zc), yz);
     // the bend
     const bend = new THREE.CylinderGeometry(R, R, W, 32, 1, true, 0, Math.PI / 2);
     add(g, bend, MATS.acrylic, V(front - R, c.y, top - R));
@@ -850,10 +889,6 @@ function cubeHead(g, link, m) {
     const topShape = new THREE.ShapeGeometry(roundRect(topD, W, [FACE.corner, 0, 0, FACE.corner]), 24);
     add(g, topShape, MATS.acrylic, V(ventEnd + topD / 2, c.y, top));
     add(g, topShape, MATS.mask, V(ventEnd + topD / 2, c.y, top - 0.0016));
-    // The light that gets through: the eyes, on the face's surface.
-    const glow = new THREE.Mesh(new THREE.PlaneGeometry(0.150, 0.069),
-      new THREE.MeshBasicMaterial({ map: eyes(), transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
-    glow.position.set(front + 0.0004, phone[1], phone[2]); glow.quaternion.copy(yz); glow.userData.part = 'face'; glow.userData.item = 'face-acrylic'; g.add(glow);
   }
   // Neck: the horn at the pivot, a U-bracket up to the floor.
   part('neck-bracket');
@@ -931,7 +966,8 @@ export function buildDetails(link, model) {
 //   bank C1 ─USB-C─▶ PD trigger 20 V ─▶ fuse 5 A ─▶ switch ─┬▶ shield VMOT (+2 × 2200 µF) ─▶ 2 steppers
 //                                                           └▶ 6 V buck (+2 × 2200 µF) ─▶ controller 6 V ─▶ 4 servos
 //   bank C2 ─USB-C─▶ mini PC (head) ··Wi-Fi··▶ ESP32-S3 ─I²C─▶ MPU-6050
-//   phone ─USB-C─▶ mini PC
+//   MP1584 5 V + ESP32 data (via a 74AHCT125) ─▶ right eye ─▶ left eye
+//   camera ─USB─▶ mini PC
 const P = MOD.pd, F = MOD.fuse, R = MOD.rocker, Bk = MOD.buck;
 const servoPin = (i, z = PLUG_TOP) => ['mcu_link', 0.035, SERVO_HEADERS[i], z];
 const J = [0.044, -0.067, 0.002];       // where the 20 V splits: to the controller, and to the XL4016
@@ -1017,12 +1053,26 @@ export const CABLES = [
     ['powerbank_link', BANK_PORTS.x, BANK_PORTS.usbC[1], 0.079], ['powerbank_link', BANK_PORTS.x - 0.006, 0.040, 0.100],
     ['base_link', -0.052, 0.042, 0.125], ['head_link', -0.092, 0.040, 0.050], ['head_link', -0.080, 0.040, 0.050],
     ['head_link', -0.072, 0.036, 0.050], ['mini_pc_link', -0.036, PC_PORTS.usbC, 0], ['mini_pc_link', -0.0265, PC_PORTS.usbC, 0]] },
-  // phone -> mini PC, inside the head: slim right-angle plugs both ends —
-  // the phone's port has 7 mm to the head's wall, the PC's 17 mm.
-  { wires: ['cableBlack'], r: 0.0016, ends: ['usbcL', 'usbaL'], pts: [
-    ['phone_link', 0, -0.0835, 0], ['phone_link', -0.012, -0.0835, 0], ['head_link', 0.008, -0.074, 0.050],
-    ['head_link', -0.050, -0.062, 0.052], ['head_link', -0.070, -0.040, 0.062], ['head_link', -0.071, 0.000, 0.062],
+  // camera -> mini PC, inside the head: down behind the right eye, along the
+  // PC's side to a right-angle USB-A on its back.
+  { wires: ['cableBlack'], r: 0.0016, ends: [null, 'usbaL'], pts: [
+    ['camera_board_link', -0.010, 0, -0.011], ['camera_board_link', -0.018, -0.004, -0.024], ['head_link', 0.000, -0.030, 0.064],
+    ['head_link', -0.030, -0.058, 0.062], ['head_link', -0.062, -0.052, 0.062], ['head_link', -0.071, -0.020, 0.064],
     ['head_link', -0.068, PC_PORTS.usbA[0], 0.060], ['mini_pc_link', -0.036, PC_PORTS.usbA[0], 0], ['mini_pc_link', -0.0265, PC_PORTS.usbA[0], 0]] },
+  // The eyes' lead: a 3-pin header on the controller (5 V, GND, data) -> up
+  // out of the module's open top, behind the neck -> in through the head's
+  // second back grommet -> over the mini PC -> the right ring's pads.
+  { wires: ['cableRed', 'cableBlack', 'cableGreen'], r: 0.0006, ends: [ON_PINS('servo', [1, 0, 0]), null], pts: [
+    ['mcu_link', 0.035, EYE_HEADER, PLUG_TOP], ['mcu_link', 0.035, EYE_HEADER, 0.015], ['base_link', 0.062, 0.030, 0.004],
+    ['base_link', 0.070, 0.024, 0.030], ['base_link', 0.070, 0.024, 0.070], ['base_link', 0.062, 0.026, 0.100],
+    ['base_link', 0.030, 0.030, 0.112], ['base_link', -0.010, 0.012, 0.118], ['base_link', -0.044, -0.018, 0.122],
+    ['head_link', -0.092, -0.020, 0.050], ['head_link', -0.076, -0.020, 0.052], ['head_link', -0.060, -0.022, 0.066],
+    ['head_link', -0.010, -0.036, 0.066], ['eye_right_link', -0.012, 0.004, -0.030], ['eye_right_link', -0.001, 0.004, -0.0305]] },
+  // The chain: the right ring's data out, 5 V and GND -> under the camera ->
+  // the left ring's pads.
+  { wires: ['cableRed', 'cableBlack', 'cableGreen'], r: 0.0006, pts: [
+    ['eye_right_link', -0.001, 0.012, -0.0285], ['eye_right_link', -0.012, 0.022, -0.034], ['head_link', 0.020, 0.000, 0.058],
+    ['eye_left_link', -0.012, -0.022, -0.034], ['eye_left_link', -0.001, -0.012, -0.0285]] },
 ];
 
 // Each cable's build step, in the order above (build.js shows a cable from
@@ -1031,11 +1081,11 @@ export const CABLES = [
 const CABLE_ITEMS = [
   'cable-usb-pd', 'wire-pd-fuse', 'wire-fuse-switch', 'wire-switch-split', 'wire-split-controller', 'wire-caps-20v', 'wire-split-xl4016',
   'wire-6v', 'lead-neck', 'lead-stepper-left', 'lead-stepper-right', 'lead-imu', 'lead-shoulder', 'lead-elbow', 'lead-mg90s',
-  'cable-usb-pc', 'cable-usb-phone',
+  'cable-usb-pc', 'cable-usb-camera', 'lead-eyes', 'lead-eyes-chain',
 ];
 const CABLE_PARTS = [
   'usb-pd', 'wire-20v', 'wire-20v', 'wire-20v', 'wire-20v', 'wire-20v', 'wire-20v', 'wire-6v', 'lead-neck',
-  'lead-steppers', 'lead-steppers', 'lead-imu', 'lead-arms', 'lead-arms', 'lead-mg90s', 'usb-pc', 'usb-phone',
+  'lead-steppers', 'lead-steppers', 'lead-imu', 'lead-arms', 'lead-arms', 'lead-mg90s', 'usb-pc', 'usb-camera', 'lead-eyes', 'lead-eyes',
 ];
 if (CABLE_PARTS.length !== CABLES.length) throw new Error(`details.js: ${CABLES.length} cables, ${CABLE_PARTS.length} build parts`);
 if (CABLE_ITEMS.length !== CABLES.length) throw new Error(`details.js: ${CABLES.length} cables, ${CABLE_ITEMS.length} items`);

@@ -27,11 +27,11 @@ in the git history (`urdf/two_wheel_base_robot.urdf` before 2026-10-24).
 | Cabin | 85 × 96 × 210 mm | same | 85 × 96 × **255** mm — a 45 mm motor bay under the floor | **none** — a 160 × 160 × 175 wheel module, a 120 × 176 × 120 head |
 | Links / joints | 18 / 17, 7 actuated | 16 / 15, 5 actuated | 14 / 13, **3** actuated | 14 / 13, **3** actuated |
 | Servos | 5 (hips, knees, neck) | 3 (hips, neck) | **1** (neck) | 3 (neck, shoulder, elbow) |
-| Mass | 4.19 kg | 3.91 kg | **3.32 kg** | 4.65 kg (the 1.345 kg bank, the arms, 0.53 kg ballast) |
+| Mass | 4.19 kg | 3.91 kg | **3.32 kg** | 4.12 kg (the 1.345 kg bank, the arms, 0.28 kg ballast) |
 | Ride height | 0.213 – 0.397 m, 0.30 m stance | **0.332 m, fixed** (see below) | **0.232 m, fixed** | 0.1075 m, fixed (the module's centre) |
 | Posture trim (body level) | yes | **yes** — 1° of hip standing | no | no — stands 5° nose-down on purpose (it sits backward); the neck can level the face |
 | Track | 306 mm | 306 mm | **206 mm** | 236 mm |
-| CoM above the axle (sandbox) | 180 mm | 210 mm | 139 mm | **52 mm** |
+| CoM above the axle (sandbox) | 180 mm | 210 mm | 139 mm | **58 mm** |
 | Fore-aft shove survived | 2.5 N·s | 2 N·s | **4 N·s** | **4 N·s** both ways, 5 forward (at the module's centre) |
 | Top of head | 0.600 m | 0.551 m | 0.450 m | **0.349 m** |
 | Belt | 280 mm GT2, 98 mm centres | 280 mm, 98 mm centres | 160 mm GT2, 38 mm centres | 160 mm, 37 mm centres |
@@ -179,13 +179,13 @@ its top. The other bodies in this file still carry the older 148 × 72 × 48 mm,
     balances, takes 4 N·s both ways, and now stays up after a 7 N·s knock.
     Every part was re-checked for overlaps (none but the deliberate ones),
     and the thinnest acrylic left between two openings is 2.3 mm.
-- **The head is 120 × 176 × 120 mm** — as deep as it is tall, wider only
-  because the phone lies across its face. The phone is its front, the mini PC
-  lies on its floor behind it under a vented lid, its power lead coming in
-  through a grommet in the back wall (a second grommet is spare), and the
-  phone plugs into the PC, so only one cable crosses the neck: USB-C power
-  up. The PC talks to the ESP32 over Wi-Fi. It sits 20 mm behind the pivot, its face flush with the module's
-  front, 42 mm above the module's top edge: looking up 25° brings its rear
+- **The head is 120 × 176 × 120 mm** — as deep as it is tall, wider so that
+  the two eyes sit side by side. The eyes and the camera are its front, the
+  mini PC lies on its floor behind them under a vented lid, and the camera
+  plugs into the PC. Two cables cross the neck, each through a grommet in the
+  back wall: USB-C power up to the PC, and the eyes' 5 V, GND and data from
+  the controller. The PC talks to the ESP32 over Wi-Fi. It sits 20 mm behind
+  the pivot, its face flush with the module's front (the domes 18 mm proud), 42 mm above the module's top edge: looking up 25° brings its rear
   corner within 4 mm of it, looking down 30° is free.
 
 **Solid, and kept out of itself.** In the sandbox every part of the robot
@@ -268,16 +268,32 @@ toughness, so the module's bottom edges get a rubber U-channel against knocks.
 
 ### The face
 
-The head's front is **one piece of 2 mm smoked acrylic**, the dead-front of a
-car's dashboard display: flat over the phone, bent through a 20 mm radius into
-the top of the head, corners rounded, and painted matt black on the inside
-everywhere but a window over the phone's active area (150 × 69 mm). The phone
-is glued against it with no air gap. A tint of ~20 % transmission dims the
-eyes once (the Redmi Note 9's ~450 nits become ~90, plenty indoors) but the
-ambient light that reaches the phone and comes back twice (to ~4 %), so its
-glass, its bezel and the edge of the window vanish into one black face. The
-phone's LCD black still glows a little in a dark room; the acrylic cuts that
-to a fifth, and the app draws on pure #000 (an OLED phone would remove it).
+The head's front is **one piece of 2 mm smoked acrylic**, flat where the eyes
+are, bent through a 20 mm radius into the top of the head, corners rounded,
+black-masked on the inside. It is open in three places: a 70 mm hole for each
+eye's dome, centred 45 mm either side, and a small one between them for the
+camera's lens.
+
+**The eyes** (2026-12-05; before, a phone behind a window in the mask) are two
+WS2812B rings of 16 LEDs, each inside a dome of white PETG that clips into its
+hole, and the vision sensor is a small USB camera board between them. Parts,
+wiring and the 5 V budget are in
+[`03-hardware.md`](03-hardware.md#the-two-cubes-face-two-led-eyes-and-a-camera).
+The dome is not drawn as a printable file yet.
+
+What the change moved:
+
+- The head went from 0.62 to **0.47 kg**, its centre of mass 77 mm from the
+  neck pivot (79 before) and 21 mm behind it (8 before): ~**0.35 N·m** at
+  worst on the neck, from 0.49.
+- The phone's weight sat well forward, so without it, and with the old
+  ballast, the standing trim went from 6.7° to **10.7°** nose-down — 1.6°
+  short of the front edge. The ballast went from 0.265 to **0.14 kg** a side,
+  which puts the trim back at 6.7°.
+- The robot went from 4.53 to **4.12 kg**.
+- In the sandbox it still takes 4 N·s shoves both ways and sits down backward,
+  every arm pose still clears the head (the arms now keep out of the domes
+  too), and the neck can look up ~20° while balancing, from ~14°.
 
 What is easy to buy (an online store, searched 2026-10-24; only two
 searches got through, so the others were not checked):
@@ -292,7 +308,7 @@ along one line: acrylic bends cleanly at ~160 °C with a heat gun over a
 40 mm PVC pipe (the 20 mm radius) but does not form in two directions. It
 cracks rather than dents; the robot sits down backward, which keeps the face
 off the floor. The mask is black vinyl (or black electrical tape) on the
-inside with the window cut out — cheaper and neater than spray; one
+inside with the holes cut out — cheaper and neater than spray; one
 50 × 30 cm plate makes three faces.
 
 ### The arms: shoulder and elbow
@@ -352,7 +368,7 @@ to park, and push the robot back up after a fall forward.
   swinging; *park* — straight behind, plate on the floor.
 - **Balance.** CoM behind the axle, measured: ~6 mm at carry, 5–7 mm across
   the front poses (the folded forearm keeps the mass in), 9 mm straight up;
-  the axle sits at the module's centre, with 0.53 kg of lead in the rear
+  the axle sits at the module's centre, with 0.28 kg of ballast in the rear
   corners holding the CoM back there (see below). The controller
   recomputes the trim from the CoM every step. Balancing, nothing goes further
   back than straight up (behind, the trim passes the front edge), and the hooks
@@ -394,11 +410,12 @@ its own: the axle had to sit 10.6 mm ahead of the module's centre to keep the
 **centre of mass 5 mm behind it**. To put the wheels at the centre of the
 module's sides, the motors moved back 9 mm (to the bank's face, the belt
 still on 37 mm centres) and two **stacks of steel washers (or M10 nuts on an
-M6 bolt), 24 mm across, 75 mm tall and 0.265 kg each**, went into the rear
+M6 bolt), 24 mm across, 40 mm tall and 0.14 kg each** (75 mm and 0.265 kg
+while the head carried a phone), went into the rear
 corners of the floor beside the bank — the only room left (steel
 needs 1.45× the volume of lead, and those corners have the height). The CoM
 is back at 4.4–8 mm behind the axle across the arm poses, the edges are
-14° each way, and the robot weighs 4.65 kg. Motors behind the axle did not
+14° each way, and the robot weighed 4.65 kg (4.12 now). Motors behind the axle did not
 fit (beside the bank there is 37 mm to the wall, the belt takes 12 and a
 NEMA 17 is 40 long); motors on top of the bank would have covered its
 buttons and ports. With the ballast, getting up after a fall needed the arms
@@ -424,8 +441,8 @@ same before they de-energise the steppers.
 
 ### Moving the head and arms while it balances
 
-The head is 0.6 kg on the neck, and turning it moves the balance point:
-looking up 25° asks for ~10° of nose-down lean with the front edge at 12°
+Turning the head moves the balance point. With the 0.6 kg head it carried
+then, looking up 25° asks for ~10° of nose-down lean with the front edge at 12°
 (125 mm wheels). Measured in the sandbox before the fix, a nodding head
 (±25°, 0.5–2 Hz) never knocked the robot over, but it rocked the body 9°
 and walked it off up to 2 m in 20 s. Three changes, each from a trace:
@@ -471,9 +488,9 @@ that easy here: 0.12 J falling onto the rear edge against 0.5 J to roll over it.
 
 ### Measured in the sandbox
 
-- 4.65 kg with the arms and ballast, CoM 45 mm above the axle, 0.349 m to the top of the head, the
+- 4.12 kg with the arms and ballast, CoM 58 mm above the axle, 0.349 m to the top of the head, the
   camera at 0.30 m.
-- Stands at 6° (trim 5°); switched off from upright or through the sit, it
+- Trim 6.7° nose-down; switched off from upright or through the sit, it
   rests on the rear edge at −14° every time; switched on, it is up within a
   second.
 - Drives 2.6 m in 5 s at −0.5 m/s, and forward until the test world's crate
@@ -491,8 +508,8 @@ that easy here: 0.12 J falling onto the rear edge against 0.5 J to roll over it.
 - **A power cut while balancing is a coin toss.** Only the sit guarantees the
   backward fall; nothing passive can, because a balanced robot is balanced.
 - **The brain moves when the robot looks.** Every tilt flexes the two cables
-  through the neck, and the head is 0.62 kg on the servo — ~0.5 N·m at worst,
-  still nothing for a 2.9 N·m servo.
+  through the neck, and the head is 0.47 kg on the servo — ~0.35 N·m at worst,
+  about a third of the MG996R's ~1 N·m.
 - **20 mm of clearance**: a 15 mm door sill, not a thick rug; 236 mm of track.
 
 ## What it buys
@@ -521,7 +538,7 @@ that easy here: 0.12 J falling onto the rear edge against 0.5 J to roll over it.
   the cabin rides level. Here the only way to put the contact patch under the
   mass is to tilt the whole body, so any mass offset or payload becomes a
   permanent pitch, and the camera looks at the floor or the ceiling by the
-  same angle. The neck can hide it for the phone, not for the bank's
+  same angle. The neck can hide it for the camera, not for the bank's
   flashlight or the mini PC's display.
 - **No shock absorption, no step-down.** The legs are the suspension: a knee
   that gives when a wheel drops off a threshold is what keeps the pitch

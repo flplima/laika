@@ -11,6 +11,38 @@ Fixed by the brief and not up for discussion: two wheels on two-segment legs,
 the mini PC stick as the brain, the USB-C power bank as the battery, the phone
 as the head.
 
+That brief is the wheel-legged model's, and so is most of this page. The two
+cubes, the direction now, carry no phone: their face is below.
+
+## The two cubes' face: two LED eyes and a camera
+
+| Part | Qty | Mass | Role |
+|---|---|---|---|
+| WS2812B ring, 16 LEDs (5050), 68 mm outside, 54 mm inside, 1.6 mm PCB | 2 | ~6 g each (est.) | the light of the eyes |
+| Dome diffuser, printed in white PETG: ~1.5 mm wall, 72 mm base, ~18 mm proud, clips into a 70 mm hole in the face | 2 | ~10 g each (est.) | turns 16 points into one round eye |
+| USB camera board, ~32 × 32 mm, with 2 standoffs | 1 | ~10 g (est.) | vision; its lens between the eyes |
+| 74AHCT125 level shifter | 1 | — | the ESP32's 3.3 V data at 5 V |
+| 330 Ω resistor, 1000 µF (≥ 6.3 V) capacitor | 1 each | — | in series on the data line; across 5 V at the first ring |
+| 3-core cable, ~45 cm to the head, ~12 cm between rings | — | — | 5 V, GND, data |
+
+- **Wiring.** One ESP32-S3 GPIO → 74AHCT125 (on the controller's perfboard)
+  → 330 Ω → up through the neck with 5 V and GND, in through the head's
+  second back grommet → the right ring's DIN; its DOUT → the left ring.
+- **Power.** The 5 V comes from the controller's MP1584, which already makes
+  the ESP32's 5 V from the 20 V bus; no new converter. The firmware caps
+  brightness at ~30 %: 32 LEDs × 60 mA × 0.3 ≈ **0.6 A** at worst (1.9 A
+  uncapped). With the ESP32's Wi-Fi peaks (~0.5 A) that is ~1.1 A. The small
+  module should hold ~1.5 A continuously — an estimate, so check its
+  temperature with every LED white. The servos' 6 V rail is too high for a
+  WS2812B.
+- **Level.** A WS2812B on 5 V wants a data high of ~3.5 V and the ESP32 gives
+  3.3 V, hence the 74AHCT125.
+- **Camera.** USB to the mini PC, which powers it. No model is chosen: pick
+  one whose lens can reach the face, and check its field of view against the
+  domes (they start ~60° off the lens's axis, to the sides).
+- **Not replaced:** the phone's speaker and microphones. The two cubes have
+  no voice until a part is chosen for it.
+
 ## The robot in one diagram
 
 ```
@@ -41,7 +73,7 @@ Everything below is either **in hand** or one line on the shopping list.
 | USB-C PD trigger, ZY12PDN / IP2721, set to 20 V | makes the bank give 20 V instead of 5 V |
 | Mini PC stick, ASAWAKA/Aitek 8000 | the brain — see below |
 | Power bank, Peining 1067 | the battery — see below |
-| Redmi Note 9 | the face |
+| Redmi Note 9 | the wheel-legged model's face; the two cubes have LED eyes (above) |
 
 ### To buy
 
@@ -255,7 +287,7 @@ needs it; it is forty minutes and four solder joints, not a part.
 | Arduino UNO + CNC Shield V3 | low-level: balance loop, step pulses, servo setpoints | 0.030 kg + shield |
 | MPU-6050 (GY-521) | **the IMU** — pitch and pitch rate | 0.003 kg |
 | PCA9685 | 16-channel servo PWM over I²C, 6 V power terminal | — |
-| Redmi Note 9 | the face: screen = eyes, front camera = vision, gyro = the head's IMU | 0.199 kg |
+| Redmi Note 9 | the wheel-legged model's face: screen = eyes, front camera = vision, gyro = the head's IMU | 0.199 kg |
 
 ### Mini PC stick — in hand
 
