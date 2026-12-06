@@ -51,11 +51,11 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
 #panel section{border-top:1px solid var(--line);padding:14px 0 4px}
 #panel h2{font:600 10px/1 ui-monospace,monospace;letter-spacing:.09em;text-transform:uppercase;
   color:var(--dim);margin:0 0 12px}
-#control h3{font:600 9.5px/1 ui-monospace,monospace;letter-spacing:.1em;text-transform:uppercase;
+.ctl h3{font:600 9.5px/1 ui-monospace,monospace;letter-spacing:.1em;text-transform:uppercase;
   color:#6b7686;margin:16px 0 9px}
-#control .state-btns{grid-template-columns:repeat(4,1fr);margin-bottom:6px}
-#control .poses{grid-template-columns:repeat(3,1fr)}
-#control .btns button{padding:6px 4px}
+.ctl .state-btns{grid-template-columns:repeat(4,1fr);margin-bottom:6px}
+.ctl .poses{grid-template-columns:repeat(3,1fr)}
+.ctl .btns button{padding:6px 4px}
 #ctl-state{margin-bottom:4px;color:var(--ink)}
 .row{margin-bottom:12px}
 .row label{display:flex;justify-content:space-between;align-items:baseline;gap:8px;
@@ -172,8 +172,8 @@ button.el.on .el-role{color:#c9b3a8}
 #build-step details.had-wrap summary::-webkit-details-marker{display:none}
 #build-step details.had-wrap summary::after{content:" ▸";color:var(--dim)}
 #build-step details.had-wrap[open] summary::after{content:" ▾"}
-body.building #control{opacity:.4;pointer-events:none}
-body.building #control::before{content:"Finish the build to drive it.";display:block;color:var(--dim);font-size:11px;margin:0 0 8px}
+body.building .needs-robot{opacity:.4;pointer-events:none}
+body.building .needs-robot::before{content:"Finish the build to drive it.";display:block;color:var(--dim);font-size:11px;margin:12px 0 0}
 
 body.building #hud{opacity:.35}
 #build-step ul.step-parts li[data-item]{cursor:default;transition:background .12s,border-color .12s}
@@ -207,3 +207,25 @@ body.building #hud{opacity:.35}
 #eyes-panel .row.off{opacity:.45}
 #eyes-panel input[type=color]{width:44px;height:24px;padding:0;border:1px solid var(--line);background:none}
 #eyes-panel .btns button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff}
+
+/* ---------- sidebar tabs ---------- */
+#panel .tabs{position:sticky;top:-14px;z-index:5;display:flex;gap:2px;margin:0 -16px;padding:8px 16px 0;
+  background:var(--panel);border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+#panel .tabs::-webkit-scrollbar{display:none}
+#panel .tabs button{flex:1 0 auto;background:none;color:var(--dim);border:0;border-bottom:2px solid transparent;
+  padding:7px 6px 8px;font:inherit;font-size:11.5px;cursor:pointer;white-space:nowrap}
+#panel .tabs button:hover{color:var(--ink)}
+#panel .tabs button[aria-selected=true]{color:#fff;border-bottom-color:var(--accent)}
+#panel .tabs button:focus-visible{outline:2px solid #4fd0ff;outline-offset:-2px;border-radius:4px}
+.tabpanel[hidden]{display:none}
+.tabpanel:focus{outline:none}
+.tabpanel:focus-visible{outline:1px dashed var(--line);outline-offset:4px}
+.tabpanel>section:first-child{border-top:0}
+
+/* the head's moves */
+#head-panel .btns button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff}
+#head-panel .head-presets,#head-panel .head-speed{grid-template-columns:repeat(3,1fr);margin-bottom:8px}
+#head-panel .head-gestures{grid-template-columns:repeat(4,1fr);margin-bottom:8px}
+#head-panel .btns button{padding:6px 2px;font-size:11px}
+#head-panel .btns button.running{border-color:var(--accent);color:#fff}
+#head-panel .btns button:focus-visible{outline:2px solid #4fd0ff;outline-offset:2px}

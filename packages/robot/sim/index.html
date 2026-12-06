@@ -53,6 +53,16 @@
     <p class="sub">Two cubes on two wheels · driven straight from <code id="urdf-name">two_cube_robot.urdf</code></p>
   </header>
 
+  <div class="tabs" role="tablist" aria-label="Sidebar sections">
+    <button type="button" role="tab" id="tab-btn-build" data-tab="build" aria-controls="tab-build">Build</button>
+    <button type="button" role="tab" id="tab-btn-drive" data-tab="drive" aria-controls="tab-drive">Drive</button>
+    <button type="button" role="tab" id="tab-btn-head" data-tab="head" aria-controls="tab-head">Head</button>
+    <button type="button" role="tab" id="tab-btn-arms" data-tab="arms" aria-controls="tab-arms">Arms</button>
+    <button type="button" role="tab" id="tab-btn-inspect" data-tab="inspect" aria-controls="tab-inspect">Inspect</button>
+    <button type="button" role="tab" id="tab-btn-scene" data-tab="scene" aria-controls="tab-scene">Scene</button>
+  </div>
+
+  <div class="tabpanel" role="tabpanel" id="tab-build" aria-labelledby="tab-btn-build" tabindex="0">
   <section id="build">
     <h2>Build it</h2>
     <div class="build-nav">
@@ -63,15 +73,11 @@
     <div id="build-step"></div>
   </section>
 
-  <section id="case">
-    <div class="row"><label>Case opacity<span id="v-case">100 %</span></label>
-      <input id="c-case" type="range" min="0" max="1" step="0.05" value="1"></div>
-    <p class="hint">The module's walls, the head's shell and the face. Turn it down to see
-    the boards, the bank, the servos and the cables inside.</p>
-  </section>
+  </div>
 
-  <section id="control">
-    <h2>Control</h2>
+  <div class="tabpanel needs-robot" role="tabpanel" id="tab-drive" aria-labelledby="tab-btn-drive" tabindex="0" hidden>
+  <section class="ctl" id="control">
+    <h2>Drive</h2>
     <div class="btns state-btns">
       <button id="b-stand" class="active">Stand <kbd>P</kbd></button>
       <button id="b-park">Park <kbd>P</kbd></button>
@@ -87,7 +93,64 @@
     <div class="row"><label>Turn<span id="v-turn">0.0 rad/s</span></label>
       <input id="c-turn" type="range" min="-2.5" max="2.5" step="0.05" value="0"></div>
 
-    <h3>Head</h3>
+    <h3>Test</h3>
+    <div class="btns">
+      <button id="b-nudge">Shove it</button>
+      <button id="b-knock">Knock it over</button>
+    </div>
+    <p class="hint"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrows drive (momentary; the sliders hold a
+    setpoint). <b>Park</b> folds the arms and lets the robot
+    sit back on its rear edge, unpowered; <b>Get up</b>, after a fall forward,
+    tries to lever it back up with the arms — it needs ~8 N·m at each arm
+    joint, and the servos have 2, so it does not make it. <kbd>P</kbd> stand/park,
+    <kbd>G</kbd> get up, <kbd>R</kbd> reset and <kbd>Space</kbd> pause work in every tab.</p>
+  </section>
+
+  <section class="ctl">
+    <h2>Balance loop</h2>
+    <p class="hint">Inner loop: pitch PD &rarr; wheel speed. Outer loop: speed PI &rarr; pitch setpoint.</p>
+    <div class="row"><label>K<sub>p</sub> — pitch &rarr; wheel<span id="v-kp">90</span></label>
+      <input id="c-kp" type="range" min="0" max="300" step="1" value="90"></div>
+    <div class="row"><label>K<sub>d</sub> — pitch rate<span id="v-kd">4.00</span></label>
+      <input id="c-kd" type="range" min="0" max="30" step="0.1" value="4"></div>
+    <div class="row"><label>K<sub>v</sub> — speed &rarr; lean<span id="v-kv">0.80</span></label>
+      <input id="c-kv" type="range" min="0" max="2.5" step="0.05" value="0.8"></div>
+    <div class="row"><label>K<sub>i</sub> — lean trim<span id="v-ki">0.80</span></label>
+      <input id="c-ki" type="range" min="0" max="8" step="0.05" value="0.8"></div>
+    <div class="row"><label>Max lean<span id="v-lean">16°</span></label>
+      <input id="c-lean" type="range" min="0.02" max="0.6" step="0.01" value="0.28"></div>
+    <div class="row"><label>Step-rate chase<span id="v-torque">1.0</span></label>
+      <input id="c-torque" type="range" min="0.2" max="8" step="0.1" value="1"></div>
+    <p class="hint">N·m per rad/s of speed error: how hard the firmware's step-rate
+    generator chases the commanded wheel speed. The torque ceiling is the URDF's
+    <code>effort</code> at the wheel, falling off above the stepper's corner
+    speed; step rate is clamped to its <code>velocity</code> limit. Stiff (8)
+    bangs against the ceiling and falls off a 2 N·s shove.</p>
+    <div class="row"><label>Servo stiffness<span id="v-servo">40</span></label>
+      <input id="c-servo" type="range" min="5" max="200" step="1" value="40"></div>
+    <div class="row"><label>Command latency<span id="v-latency">10 ms</span></label>
+      <input id="c-latency" type="range" min="0" max="0.08" step="0.005" value="0.01"></div>
+    <p class="hint">Delay between a decision and the joints seeing it. 10 ms is
+    the IMU's sample interval with the loop on the Arduino; 20–40 ms is a policy
+    on the mini PC over serial.</p>
+  </section>
+
+  <section class="ctl">
+    <h2>Controller</h2>
+    <div class="row"><label>Mode</label>
+      <select id="c-mode">
+        <option value="pid">Cascade (the firmware's loops)</option>
+        <option value="policy">Trained policy</option>
+      </select></div>
+    <p class="hint" id="policy-status">A policy is a network trained in
+    <code>ml/</code> and exported to <code>sim/policy/</code>; it sees only what
+    the robot can measure and emits leg, wheel and neck targets at 100 Hz.</p>
+  </section>
+  </div>
+
+  <div class="tabpanel needs-robot" role="tabpanel" id="tab-head" aria-labelledby="tab-btn-head" tabindex="0" hidden>
+  <section class="ctl">
+    <h2>Head</h2>
     <div class="row"><label>Neck tilt<span id="v-neck">0°</span></label>
       <input id="c-neck" type="range" min="-0.44" max="0.52" step="0.01" value="0"></div>
     <div class="row switch"><label for="c-level">Keep the face level <kbd>F</kbd></label>
@@ -96,6 +159,31 @@
       <input id="c-lamp" type="checkbox"></div>
     <div class="row switch"><label for="c-sunglasses">Sunglasses (adult, a pair it can wear)</label>
       <input id="c-sunglasses" type="checkbox"></div>
+
+    <h3 id="head-move-h">Move</h3>
+    <div id="head-panel" role="group" aria-labelledby="head-move-h">
+      <div class="btns head-presets" role="group" aria-label="Tilt presets">
+        <button type="button" data-tilt="up">Look up</button>
+        <button type="button" data-tilt="level">Level</button>
+        <button type="button" data-tilt="down">Look down</button>
+      </div>
+      <div class="btns head-speed" role="group" aria-label="Head speed">
+        <button type="button" data-speed="slow" aria-pressed="false">Slow</button>
+        <button type="button" data-speed="normal" aria-pressed="true">Normal</button>
+        <button type="button" data-speed="quick" aria-pressed="false">Quick</button>
+      </div>
+      <div class="btns head-gestures" role="group" aria-label="Gestures">
+        <button type="button" data-gesture="nod">Nod</button>
+        <button type="button" data-gesture="double-nod">Double nod</button>
+        <button type="button" data-gesture="shake">Shake</button>
+        <button type="button" data-gesture="look-around">Look around</button>
+        <button type="button" data-gesture="curious">Curious</button>
+        <button type="button" data-gesture="sleep">Sleep</button>
+        <button type="button" data-gesture="wake">Wake</button>
+        <button type="button" id="head-stop">Stop</button>
+      </div>
+      <p class="hint" id="head-status" aria-live="off">Still.</p>
+    </div>
 
     <h3 id="eyes-h">Eyes</h3>
     <div id="eyes-panel" role="group" aria-labelledby="eyes-h">
@@ -126,7 +214,12 @@
       <p class="hint" id="eye-draw" aria-live="off">—</p>
     </div>
 
-    <h3>Arms</h3>
+  </section>
+  </div>
+
+  <div class="tabpanel needs-robot" role="tabpanel" id="tab-arms" aria-labelledby="tab-btn-arms" tabindex="0" hidden>
+  <section class="ctl">
+    <h2>Arms</h2>
     <div class="row"><label>Shoulder<span id="v-shoulder">—</span></label>
       <input id="c-shoulder" type="range" min="-2.30" max="2.30" step="0.01" value="0"></div>
     <div class="row"><label>Elbow<span id="v-elbow">—</span></label>
@@ -141,22 +234,15 @@
       <button id="b-wave">Wave <kbd>6</kbd></button>
     </div>
 
-    <h3>Test</h3>
-    <div class="btns">
-      <button id="b-nudge">Shove it</button>
-      <button id="b-knock">Knock it over</button>
-    </div>
-    <p class="hint"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrows drive (momentary; the sliders hold a
-    setpoint) · <kbd>Q</kbd>/<kbd>E</kbd> shoulder · <kbd>Z</kbd>/<kbd>X</kbd> elbow. The lamp
-    is the bank's own, shining out through the module's smoked front; on the robot it is switched by its button, by hand. Balancing, the
-    arms go no further back than straight up and the hooks no lower than
-    carrying height until it has settled, and the head looks up only as far as
-    the body can still balance; <b>Park</b> folds the arms and lets the robot
-    sit back on its rear edge, unpowered; <b>Get up</b>, after a fall forward,
-    tries to lever it back up with the arms — it needs ~8 N·m at each arm
-    joint, and the servos have 2, so it does not make it.</p>
+    <p class="hint"><kbd>Q</kbd>/<kbd>E</kbd> shoulder · <kbd>Z</kbd>/<kbd>X</kbd> elbow ·
+    <kbd>1</kbd>–<kbd>6</kbd> poses. Balancing, the arms go no further back than straight up
+    and the hooks no lower than carrying height until it has settled, and the head
+    looks up only as far as the body can still balance. The lamp (<kbd>L</kbd>) is the
+    bank's own, shining out through the module's smoked front; on the robot it is switched by its button, by hand.</p>
   </section>
+  </div>
 
+  <div class="tabpanel" role="tabpanel" id="tab-inspect" aria-labelledby="tab-btn-inspect" tabindex="0" hidden>
   <section id="anatomy">
     <h2>Anatomy</h2>
     <p class="hint">Click a part to fly to it and light it up &mdash; in this list or in the scene.
@@ -167,45 +253,18 @@
     <div id="legend"></div>
   </section>
 
-  <section>
-    <h2>Balance loop</h2>
-    <p class="hint">Inner loop: pitch PD &rarr; wheel speed. Outer loop: speed PI &rarr; pitch setpoint.</p>
-    <div class="row"><label>K<sub>p</sub> — pitch &rarr; wheel<span id="v-kp">90</span></label>
-      <input id="c-kp" type="range" min="0" max="300" step="1" value="90"></div>
-    <div class="row"><label>K<sub>d</sub> — pitch rate<span id="v-kd">4.00</span></label>
-      <input id="c-kd" type="range" min="0" max="30" step="0.1" value="4"></div>
-    <div class="row"><label>K<sub>v</sub> — speed &rarr; lean<span id="v-kv">0.80</span></label>
-      <input id="c-kv" type="range" min="0" max="2.5" step="0.05" value="0.8"></div>
-    <div class="row"><label>K<sub>i</sub> — lean trim<span id="v-ki">0.80</span></label>
-      <input id="c-ki" type="range" min="0" max="8" step="0.05" value="0.8"></div>
-    <div class="row"><label>Max lean<span id="v-lean">16°</span></label>
-      <input id="c-lean" type="range" min="0.02" max="0.6" step="0.01" value="0.28"></div>
-    <div class="row"><label>Step-rate chase<span id="v-torque">1.0</span></label>
-      <input id="c-torque" type="range" min="0.2" max="8" step="0.1" value="1"></div>
-    <p class="hint">N·m per rad/s of speed error: how hard the firmware's step-rate
-    generator chases the commanded wheel speed. The torque ceiling is the URDF's
-    <code>effort</code> at the wheel, falling off above the stepper's corner
-    speed; step rate is clamped to its <code>velocity</code> limit. Stiff (8)
-    bangs against the ceiling and falls off a 2 N·s shove.</p>
-    <div class="row"><label>Servo stiffness<span id="v-servo">40</span></label>
-      <input id="c-servo" type="range" min="5" max="200" step="1" value="40"></div>
-    <div class="row"><label>Command latency<span id="v-latency">10 ms</span></label>
-      <input id="c-latency" type="range" min="0" max="0.08" step="0.005" value="0.01"></div>
-    <p class="hint">Delay between a decision and the joints seeing it. 10 ms is
-    the IMU's sample interval with the loop on the Arduino; 20–40 ms is a policy
-    on the mini PC over serial.</p>
+  <section id="model-info">
+    <h2>Model</h2>
+    <div id="info-body" class="info">—</div>
   </section>
+  </div>
 
-  <section>
-    <h2>Controller</h2>
-    <div class="row"><label>Mode</label>
-      <select id="c-mode">
-        <option value="pid">Cascade (the firmware's loops)</option>
-        <option value="policy">Trained policy</option>
-      </select></div>
-    <p class="hint" id="policy-status">A policy is a network trained in
-    <code>ml/</code> and exported to <code>sim/policy/</code>; it sees only what
-    the robot can measure and emits leg, wheel and neck targets at 100 Hz.</p>
+  <div class="tabpanel" role="tabpanel" id="tab-scene" aria-labelledby="tab-btn-scene" tabindex="0" hidden>
+  <section id="case">
+    <div class="row"><label>Case opacity<span id="v-case">100 %</span></label>
+      <input id="c-case" type="range" min="0" max="1" step="0.05" value="1"></div>
+    <p class="hint">The module's walls, the head's shell and the face. Turn it down to see
+    the boards, the bank, the servos and the cables inside.</p>
   </section>
 
   <section>
@@ -232,11 +291,7 @@
     <div class="row switch"><label for="c-frames">Show link frames</label><input id="c-frames" type="checkbox"></div>
     <div class="row switch"><label for="c-com">Show centre of mass</label><input id="c-com" type="checkbox"></div>
   </section>
-
-  <section id="model-info">
-    <h2>Model</h2>
-    <div id="info-body" class="info">—</div>
-  </section>
+  </div>
 </aside>
 
 <script type="module" src="js/main.js"></script>
