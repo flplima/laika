@@ -14,7 +14,7 @@ export const OBS_LAYOUT = {
   joint_vel: [14, 21],           // the same five, then wheel L, wheel R
   last_action: [21, 28],
   base_pose_command: [28, 31],   // pitch, roll, ride height (m)
-  head_ang_vel: [31, 34],        // the phone's gyro
+  head_ang_vel: [31, 34],        // a gyro in the head
 };
 export const OBS_DIM = 34;
 export const ACTION_DIM = 7;
@@ -379,7 +379,7 @@ export class RobotController {
   }
 
   // The neck may only go where the body can still balance with room to
-  // spare: the head is 0.6 kg, and looking up put the balance point at 10°
+  // spare: with a 0.6 kg head, looking up put the balance point at 10°
   // nose-down with the front edge at 12° — no room left to lean further, and
   // the robot rolled away backward (measured: 2 m in 20 s of nodding). The
   // command is cut back to the angle whose trim keeps neckMargin from either
@@ -443,7 +443,7 @@ export class RobotController {
       const sh = this.physics.jointAngle('lift'), { pin, elbow } = armFK(sh, this.physics.jointAngle('lift_elbow'));
       if (sh > -1.18 && sh < 1.17 && Math.max(pin[1], elbow[1]) > 0.12 && Math.min(pin[0], elbow[0]) < 0.10) neck = 0;
     }
-    // The head is 0.6 kg on a 1 N·m servo: a step in its command is a kick
+    // The head is 0.47 kg on a 1 N·m servo: a step in its command is a kick
     // back into the body that the balance loop has to catch. Shaped, the same
     // move costs a fraction of the pitch (see stabilityLimits).
     if (cmd.balance && !this.gettingUp && !this.waking && this.physics.joints.has('neck_tilt')) neck = this.neckWithinMargin(neck);
@@ -723,6 +723,7 @@ export class RobotController {
       const bs = m.links.base_link.collisions[0].geometry.size, w = m.joints.wheel_left.origin.xyz;
       this.keepOut = {
         head: [hc[0] - hs[0] / 2, hc[0] + hs[0] / 2, hc[2] - hs[2] / 2, hc[2] + hs[2] / 2],
+        domes: domeBox(m),
         pivot: m.joints.neck_tilt.origin.xyz,
         module: [-bs[0] / 2, bs[0] / 2, -bs[2] / 2, bs[2] / 2 + 0.012],     // + the servos above the top edge
         wheel: [w[0], w[2], this.wheelRadius],
@@ -732,7 +733,8 @@ export class RobotController {
     const inBox = (x, z, [x0, x1, z0, z1]) => Math.max(0, Math.min(x - (x0 - M), (x1 + M) - x, z - (z0 - M), (z1 + M) - z));
     const inHead = (x, z) => {
       const dx = x - K.pivot[0], dz = z - K.pivot[2], c = Math.cos(-n), sn = Math.sin(-n);
-      return inBox(dx * c + dz * sn, -dx * sn + dz * c, K.head);
+      const hx = dx * c + dz * sn, hz = -dx * sn + dz * c;
+      return Math.max(inBox(hx, hz, K.head), K.domes ? inBox(hx, hz, K.domes) : 0);
     };
     const inWheel = (x, z) => Math.max(0, K.wheel[2] + M - Math.hypot(x - K.wheel[0], z - K.wheel[1]));
     // The floor, at the body's actual pitch, while it balances — parking and
@@ -809,8 +811,9 @@ export class RobotController {
 
   // ------------------------------------------------------------ policy I/O
   // The observation a learned policy sees, laid out as OBS_LAYOUT says. It is
-  // built only from what the real robot can measure: the chassis IMU, the
-  // phone's IMU in the head, the step counters, and its own last commands —
+  // built only from what the real robot can measure: the chassis IMU, a gyro
+  // in the head (the legged body's phone; the two cubes have none, and no
+  // policy of their own), the step counters, and its own last commands —
   // the leg servos have no feedback, so their "position" is the last target.
   observe(att = this.attitude()) {
     const { physics, cmd } = this;
@@ -834,7 +837,7 @@ export class RobotController {
       physics.jointRate('wheel_left'), physics.jointRate('wheel_right'),
       ...this.lastAction,                              // 7
       0, 0, this.rideFor(cmd.drop),                    // base pose command: pitch, roll, height
-      hw.x, hw.y, hw.z,                                // head gyro (the phone)
+      hw.x, hw.y, hw.z,                                // head gyro
     ];
     for (let i = 0; i < OBS_DIM; i++) o[i] = v[i];
     return o;
@@ -938,6 +941,15 @@ export class RobotController {
     this.cmd.drive = 0; this.cmd.turn = 0;
     this.applied.drive = 0; this.applied.turn = 0;
   }
+}
+
+// The eyes' domes in the neck's x-z plane, in front of the head's box, or
+// null on a head without them.
+function domeBox(model) {
+  const j = model.joints.eye_left_mount;
+  if (!j) return null;
+  const { radius, length } = model.links[j.child].visuals[0].geometry, [x, , z] = j.origin.xyz;
+  return [x, x + length, z - radius, z + radius];
 }
 
 // The body pitch at which the box the wheels hang from touches the floor

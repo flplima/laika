@@ -15,7 +15,7 @@ import { makeAudit } from './audit.js';
 import { ItemPreview } from './preview.js';
 
 // One body: the two cubes — the wheel module with the bank, the head with the
-// phone and the mini PC, the neck between them. See docs/07-no-legs.md.
+// mini PC, the eyes and the camera, the neck between them. See docs/07-no-legs.md.
 const URDF_URL = '../urdf/two_cube_robot.urdf';
 // A policy trained on this body would be exported here (ml/README.md).
 const POLICY_DIR = './policy-cubes';
@@ -181,6 +181,8 @@ for (const el of Object.values(ui)) el.addEventListener('input', readUI);
 
 ui.collision.addEventListener('input', () => view.showCollision(ui.collision.checked));
 ui.lamp.addEventListener('input', () => setLamp(ui.lamp.checked));
+$('c-eyes').addEventListener('input', () => view.setEyeColor($('c-eyes').value));
+view.setEyeColor($('c-eyes').value);
 ui.caseOpacity.addEventListener('input', () => { view.setCaseOpacity(+ui.caseOpacity.value); $('v-case').textContent = (+ui.caseOpacity.value * 100).toFixed(0) + ' %'; });
 ui.cables.addEventListener('input', () => { view.cablesOn = ui.cables.checked; view.showCables(ui.cables.checked && !ui.primitives.checked); });
 ui.primitives.addEventListener('input', () => view.showPrimitives(ui.primitives.checked));

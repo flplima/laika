@@ -55,7 +55,7 @@ nose-down.`,
       ['Mass', '0.800 kg — structure, buck, boards\' wiring, neck servo; estimate'],
       ['Size', '160 × 160 × 175 mm, 17.5 mm off the ground'],
       ['Frame', 'base_link, at the box\'s centre, 0.105 m up; the axle 42.5 mm straight below'],
-      ['Ballast', '2 stacks of steel washers, 0.265 kg each, in the rear floor corners beside the bank — what lets the wheels sit at the centre'],
+      ['Ballast', '2 stacks of steel washers, 0.14 kg each, in the rear floor corners beside the bank — what lets the wheels sit at the centre'],
       ['Houses', 'power bank (back) · steppers, controller (ESP32-S3 + 2 × TMC2208), buck, capacitors, neck and arm servos (front) · PD trigger, fuse, switch (right wall) · IMU (floor)'],
       ['Rests', 'parked on its wheels and the arms\' hooks at ~−2°; without the arms, on its rear bottom edge — the CoM is 5 mm behind the axle'],
       ['Stops', 'its bottom edges: 14° each way (the sandbox touches ~2° sooner)'],
@@ -65,30 +65,30 @@ nose-down.`,
   {
     id: 'head', name: 'Head', group: 'body', links: ['head_link'],
     joints: ['neck_tilt'],
-    role: 'The upper cube: the face, the camera and the brain, on the neck servo.',
+    role: 'The upper cube: the eyes, the camera and the brain, on the neck servo.',
     detail: `A box of 3 mm smoked acrylic, laser-cut, 120 deep × 176 wide × 120 tall — as deep as it is tall, and
-wider only because the phone lies across its face. Its face is one piece of
-2 mm smoked acrylic (~20 % transmission), flat over the phone and bent through
-a 20 mm radius into the top of the head, corners rounded, painted matt black
-on the inside everywhere but a window over the screen's active area: switched
-off it is one black glass face, lit only the eyes show and the phone's outline
-disappears. The phone is glued against its inside with no air gap; the mini PC
-lies on the floor behind it, under a lid with vent slots, and its
-its power lead comes in through a grommeted hole in the back wall. Plastic and acrylic
-all round, so the PC's Wi-Fi is not inside A U-bracket drops through its floor to the neck servo's horn. Two grommeted
-holes in the back wall: one lets the bank's USB-C power in, with a service loop
-for the neck; the other is spare (a USB lead to flash the ESP32). The mini PC
-talks to the wheel module over Wi-Fi, so no data crosses the neck. The head sits 20 mm behind the pivot with its face flush with the
-module's front, 42 mm above the module's top edge: looking up 25° its rear
-corner comes within 4 mm of it, looking down 30° is free.`,
+wider so that the two eyes sit side by side on its face. Its face is one piece of
+2 mm smoked acrylic (~20 % transmission), flat where the eyes are and bent
+through a 20 mm radius into the top of the head, corners rounded, black-masked
+on the inside, with a 70 mm hole for each eye's dome and a small one for the
+camera's lens: switched off it is one black glass face with two white domes on
+it. The mini PC lies on the floor behind them, under a lid with vent slots.
+Plastic and acrylic all round, so the PC's Wi-Fi is not inside aluminium. A
+U-bracket drops through its floor to the neck servo's horn. Two grommeted
+holes in the back wall: one lets the bank's USB-C power in, the other the eyes'
+three wires from the controller, each with a service loop for the neck. The
+mini PC talks to the wheel module over Wi-Fi. The head sits 20 mm behind the
+pivot with its face flush with the module's front, the domes 18 mm proud of
+it, 42 mm above the module's top edge: looking up 25° its rear corner comes
+within 4 mm of it, looking down 30° is free.`,
     facts: [
-      ['Mass', '0.225 kg — shell only; 0.62 kg with the phone and the mini PC'],
+      ['Mass', '0.225 kg — shell only; 0.47 kg with the eyes, the camera and the mini PC'],
       ['Size', '120 × 176 × 120 mm (deep × wide × tall)'],
-      ['Face', '2 mm smoked acrylic, 170 mm wide, bent R20 into the top; black mask inside, 150 × 69 mm window'],
+      ['Face', '2 mm smoked acrylic, 170 mm wide, bent R20 into the top; black mask inside; two 70 mm holes and the lens\'s'],
       ['Joint', 'neck_tilt · revolute · 30° down, 25° up — one of the robot\'s two servos'],
-      ['Servo', 'MG996R — ~1.0 N·m at 6 V, twice what the head needs'],
-      ['Load', '~0.5 N·m at worst'],
-      ['Crossing the neck', 'one USB-C power lead, near the axis so it barely flexes; data goes over Wi-Fi'],
+      ['Servo', 'MG996R — ~1.0 N·m at 6 V, nearly three times what the head needs'],
+      ['Load', '~0.35 N·m at worst'],
+      ['Crossing the neck', 'USB-C power for the mini PC and the eyes\' 3 wires (5 V, GND, data), near the axis; the rest goes over Wi-Fi'],
     ],
     mount: 'Pitches on base_link at (42, 0, 95.5) mm — the servo shaft, 8 mm above the module\'s top edge; the servo stands on a bracket from the front wall.',
     doc: '../docs/07-no-legs.md',
@@ -112,9 +112,10 @@ it — the only other things that ever touch the ground.`,
     role: 'The brain — the machine Laika itself runs on.',
     detail: `ASAWAKA / Aitek model 8000: Intel Celeron J4105, 8 GB LPDDR4, 128 GB eMMC,
 passively cooled, running Linux. It lies flat on the head's floor behind the
-phone, ports to the back: USB-C power from the bank's second port, one USB-A to
-the phone. It does not balance the robot — it sends setpoints to the ESP32 in
-the wheel module over Wi-Fi (UDP on the robot's own network) and reads
+eyes, ports to the back: USB-C power from the bank's second port, one USB-A to
+the camera. It does not balance the robot — it sends setpoints, and what the
+eyes should show, to the ESP32 in the wheel module over Wi-Fi (UDP on the
+robot's own network) and reads
 telemetry back. Its heat leaves through the vent slots
 in the head's lid.`,
     facts: [
@@ -123,14 +124,14 @@ in the head's lid.`,
       ['OS', 'Linux (replaced Windows 11)'],
       ['Size', '100 × 50 × 20 mm'],
       ['Mass', '0.200 kg — estimate, weigh it'],
-      ['Ports used', 'USB-C in (bank) · USB-A → phone · Wi-Fi → ESP32'],
+      ['Ports used', 'USB-C in (bank) · USB-A → camera · Wi-Fi → ESP32'],
     ],
     mount: 'Flat on the head\'s floor, 35 mm behind the neck pivot, long side across, its ports 13 mm in front of the back wall\'s two cable exits.',
     doc: '../docs/03-hardware.md',
   },
   {
     id: 'controller', name: 'Controller · ESP32-S3 + TMC2208', group: 'brain', links: ['mcu_link'],
-    role: 'The reflexes: the balance loop, the step pulses and the four servos run here.',
+    role: 'The reflexes: the balance loop, the step pulses, the four servos and the eyes run here.',
     detail: `One 80 × 60 mm perfboard on the shelf above the steppers: an ESP32-S3
 DevKitC-1 N16R8 (63 × 28 mm) on headers, two TMC2208 v1.2 stepper drivers
 under heatsinks, an MP1584 buck
@@ -144,12 +145,14 @@ RMT/MCPWM hardware and the four servos' pulses from its LEDC hardware — no
 timers shared, no interrupts fought over — which is why the PCA9685 is gone.
 The TMC2208s run in StealthChop: near-silent and with far less vibration
 reaching the IMU than the A4988s they replaced. It talks to the mini PC over
-Wi-Fi, and to its IMU over I²C. It replaced an Arduino UNO, a CNC Shield V3 with
+Wi-Fi, and to its IMU over I²C. One more GPIO drives the eyes' 32 LEDs
+through a 74AHCT125 (3.3 V → 5 V), the firmware capping their brightness at
+about 30 %. It replaced an Arduino UNO, a CNC Shield V3 with
 two A4988s, and a PCA9685.`,
     facts: [
       ['Mass', '0.040 kg, board and all'],
       ['Runs', 'pitch PD → wheel speed, speed PI → lean around the 5° trim; the sit-down'],
-      ['Drives', '2 steppers via TMC2208 (step/dir, UART config); 4 servos by LEDC PWM — neck, shoulder, elbow, crossbar'],
+      ['Drives', '2 steppers via TMC2208 (step/dir, UART config); 4 servos by LEDC PWM — neck, shoulder, elbow, crossbar; the eyes on one RMT data line'],
       ['Reads', 'MPU-6050 over I²C — no encoders, the step count is the odometry'],
       ['Logic', '3.3 V — servos accept it; test each before soldering'],
       ['Link', 'Wi-Fi (UDP) to the mini PC · USB-C only for flashing'],
@@ -179,37 +182,47 @@ of production, so test each board on arrival (many are clones).`,
     doc: '../docs/03-hardware.md',
   },
   {
-    id: 'phone', name: 'Phone · the face', group: 'brain', links: ['phone_link'],
-    role: 'Eyes, voice and a second set of sensors, on the neck.',
-    detail: `A Redmi Note 9 in landscape across the head's face: its screen is the
-robot's face — two light eyes on a black background, shown through the smoked
-acrylic so only the eyes appear — its front camera the vision sensor, its
-speaker and microphones the voice. Its LCD's black still glows faintly; the
-acrylic cuts that to a fifth, and the app's background must be pure #000. It plugs into the mini PC by USB-C — power, and a wired link to the
-brain — so it needs no lead of its own from the bank.`,
+    id: 'eyes', name: 'Eyes · two LED rings', group: 'brain',
+    links: ['eye_left_link', 'eye_right_link'], anchor: 'eye_left_link',
+    role: 'The face: two lit domes, drawn in light.',
+    detail: `Two WS2812B rings of 16 LEDs (5050, 68 mm outside, 54 mm inside), one per
+eye, each inside a 3D-printed dome of white PETG (about 1.5 mm wall, 72 mm
+base, 18 mm proud of the face) that diffuses the LEDs and clips into a 70 mm
+hole in the face. The rings are chained, so one data line drives all 32 LEDs:
+one GPIO of the ESP32 in the wheel module, lifted to 5 V by a 74AHCT125, up
+through the neck with 5 V and GND. The 5 V is the controller's MP1584, which
+also feeds the ESP32; the firmware caps brightness at about 30 %, ~0.6 A with
+every LED white, and a 1000 µF sits at the first ring. Colour, blinks and
+expressions are the firmware's to draw; the mini PC says which.`,
     facts: [
-      ['Size', '162.5 × 77.1 × 8.9 mm'],
-      ['Mass', '0.199 kg'],
-      ['Link', 'USB-C → mini PC'],
+      ['Part', '2 × WS2812B 16-LED ring · 68 / 54 mm · 1.6 mm PCB'],
+      ['Mass', '0.006 kg ring + 0.010 kg dome, each — estimates, weigh them'],
+      ['Centres', '±45 mm either side, 60 mm above the head\'s floor'],
+      ['Current', '~0.6 A at 5 V for all 32 white at the 30 % cap (~1.9 A uncapped)'],
+      ['Data', 'one wire, 800 kHz, through both rings'],
     ],
-    mount: 'Glued to the inside of the face acrylic, the active area behind the mask\'s window, no air gap.',
+    mount: 'The ring inside the dome\'s base; the dome clipped into the face from the front.',
     doc: '../docs/03-hardware.md',
   },
   {
-    id: 'camera', name: 'Camera frames', group: 'brain',
-    links: ['camera_link', 'camera_optical_frame'], anchor: 'camera_link',
-    role: 'Where the robot sees from — in two conventions, on purpose.',
-    detail: `The phone's front camera, published twice: camera_link in the body
-convention (x forward, z up) for everything in this file, and
-camera_optical_frame in the ROS optical convention (z forward, y down) that
-vision tooling expects. Publishing both avoids a silent 90° error the day
-something reads the camera pose.`,
+    id: 'camera', name: 'Camera', group: 'brain',
+    links: ['camera_board_link', 'camera_link', 'camera_optical_frame'], anchor: 'camera_board_link',
+    role: 'The vision sensor, between the eyes.',
+    detail: `A small USB camera board (about 32 × 32 mm, ~10 g) behind the face between
+the eyes, its lens through a small hole, plugged into the mini PC. Its pose is
+published twice: camera_link at the lens in the body convention (x forward, z
+up) for everything in this file, and camera_optical_frame in the ROS optical
+convention (z forward, y down) that vision tooling expects. Publishing both
+avoids a silent 90° error the day something reads the camera pose. The model
+of board is not chosen yet.`,
     facts: [
+      ['Part', 'USB (UVC) camera board, ~32 × 32 mm'],
+      ['Mass', '0.010 kg — estimate'],
       ['Height', '~0.30 m off the ground, standing'],
       ['Frames', 'camera_link · camera_optical_frame (rpy −90°, 0, −90°)'],
     ],
-    mount: 'Fixed to phone_link — it tilts with the neck.',
-    doc: '../docs/02-kinematics.md',
+    mount: 'On standoffs from the strip of face between the domes — it tilts with the neck.',
+    doc: '../docs/03-hardware.md',
   },
   // ---------------------------------------------------------------- motion
   {
@@ -333,18 +346,18 @@ export const RELATIONS = [
   { from: 'powerbank', to: 'head',    kind: 'power', label: '20 V → 6 V buck (2 × 2200 µF) → controller 6 V → neck servo' },
   { from: 'powerbank', to: 'minipc',  kind: 'power', label: 'USB-C 2, up through the neck · ~15 W, nothing shared with the motors' },
   { from: 'powerbank', to: 'controller', kind: 'power', label: '20 V → a mini buck on the board → 5 V for the ESP32' },
-  { from: 'minipc',    to: 'phone',   kind: 'power', label: 'USB-C — the face charges off the brain' },
+  { from: 'controller', to: 'eyes',   kind: 'power', label: '5 V and GND from the MP1584, through the neck · ≤ 0.6 A at the 30 % cap' },
 
   // data ----------------------------------------------------------------
   { from: 'imu',     to: 'controller', kind: 'data', label: 'I²C · gyro and accel at 1 kHz, fused on the ESP32' },
   { from: 'controller', to: 'minipc', kind: 'data', bidir: true, label: 'Wi-Fi (UDP) · setpoints down, telemetry up — nothing through the neck' },
-  { from: 'camera',  to: 'phone',   kind: 'data', label: 'front camera feed' },
-  { from: 'phone',   to: 'minipc',  kind: 'data', bidir: true, label: 'USB · the mobile client, and the phone\'s gyro as the head IMU' },
+  { from: 'camera',     to: 'minipc', kind: 'data', label: 'USB · video, which also powers the camera' },
 
   // command -------------------------------------------------------------
   { from: 'controller', to: 'motors', kind: 'command', label: 'step + dir pulses from RMT hardware · wheel speed from the balance loop; the step count is the only odometry' },
   { from: 'controller', to: 'head', kind: 'command', label: 'neck angle, LEDC PWM' },
   { from: 'controller', to: 'lift', kind: 'command', label: 'shoulder, elbow and crossbar angles, LEDC PWM' },
+  { from: 'controller', to: 'eyes', kind: 'command', label: 'one WS2812B data line (GPIO → 74AHCT125), up the neck, ring to ring' },
   { from: 'powerbank', to: 'lift', kind: 'power', label: '6 V servo rail' },
   { from: 'chassis', to: 'lift',   kind: 'mechanical', label: 'shoulder on a shaft through both side walls, elbow by a concentric tube and belts; a micro servo keeps the crossbar level' },
 

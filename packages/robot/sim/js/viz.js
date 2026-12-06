@@ -2,7 +2,7 @@
 // straight from the physics read-back each frame.
 import * as THREE from 'three';
 import { quatFromRPY } from './urdf.js';
-import { buildDetails, Cables, CASE_MATS } from './details.js';
+import { buildDetails, Cables, CASE_MATS, EYE_MATS, setEyeColor } from './details.js';
 
 const CYL_FIX = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
 
@@ -104,7 +104,13 @@ export class RobotView {
     for (const p of this.primitives) { p.mesh.visible = on; p.detail.visible = !on; }
     this.cables.setVisible(!on && this.cablesOn);
   }
-  // See-through cases: the chassis plates, the lid and the phone holder.
+  // The eyes' colour, on the parts and on the x-rayed copies already made.
+  setEyeColor(css) {
+    setEyeColor(css);
+    for (const m of EYE_MATS) this.dimMats.get(m)?.emissive.copy(m.emissive);
+  }
+
+  // See-through cases: the module's walls, the head's shell and the face.
   setCaseOpacity(v) {
     this.caseOpacity = v;
     for (const m of CASE_MATS) {

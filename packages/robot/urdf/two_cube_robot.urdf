@@ -1,12 +1,12 @@
 <?xml version="1.0"?>
 <!-- TWO CUBES: the robot as two modules and one joint. The wheel module
      below carries everything heavy — the power bank, both steppers, the
-     ESP32-S3 controller, the IMU, the converter; the head above carries the phone and
-     the mini PC. The neck between them is one of three servos; the other
+     ESP32-S3 controller, the IMU, the converter; the head above carries the mini PC,
+     two LED-ring eyes under printed domes and a small USB camera. The neck between them is one of three servos; the other
      two drive Vector-style arms with elbows, which reach over the head. Both are drawn as
      close to cubes as their contents allow: the wheel module is a
      160 x 160 x 175 mm box; the head is 120 x 176 x 120 mm, as deep as it
-     is tall, and wider only because the phone lies across its face. The
+     is tall, and wider so that the two eyes sit side by side on its face. The
      bank is the 222 Wh "Powerkit"-style station (155 x 98 x 87 mm,
      1.345 kg) the build will actually use, standing at the BACK of the
      module so that, with nothing driving the wheels, the robot sits down
@@ -18,6 +18,7 @@
   <material name="dark"><color rgba="0.15 0.16 0.18 1"/></material>
   <material name="shell"><color rgba="0.29 0.31 0.34 1"/></material>
   <material name="accent"><color rgba="0.82 0.38 0.23 1"/></material>
+  <material name="diffuser"><color rgba="0.93 0.95 0.96 0.9"/></material>
 
   <!-- ground reference; base_link sits at the centre of the wheel module,
        0.105 m up. The axle is one wheel radius (0.0625 m: 125 mm monster-
@@ -109,29 +110,30 @@
 
   <!-- ballast: two stacks of steel washers (or M10 nuts on an M6 bolt) on
        the module's floor in its rear corners, beside the bank (where
-       nothing else fits), 24 mm across and 75 mm tall, 0.265 kg each —
-       steel needs 1.45x the volume of lead, and the corners have the
-       height. They are what lets the wheels sit at the module's centre:
+       nothing else fits), 24 mm across and 40 mm tall, 0.14 kg each —
+       steel needs 1.45x the volume of lead. (0.265 kg each while the head
+       carried a phone, whose weight sat well forward.) They are what lets
+       the wheels sit at the module's centre:
        the arms and the motors are ahead of it, and without them the centre
        of mass would be ~5 mm AHEAD of the axle — the robot would fall on
        its face when the power goes. With them it is ~5 mm behind. -->
   <link name="ballast_left_link">
-    <visual><geometry><cylinder radius="0.012" length="0.075"/></geometry><material name="aluminium"/></visual>
-    <inertial><mass value="0.265"/>
-      <inertia ixx="1.338e-4" iyy="1.338e-4" izz="1.908e-5" ixy="0" ixz="0" iyz="0"/></inertial>
+    <visual><geometry><cylinder radius="0.012" length="0.040"/></geometry><material name="aluminium"/></visual>
+    <inertial><mass value="0.140"/>
+      <inertia ixx="2.371e-5" iyy="2.371e-5" izz="1.008e-5" ixy="0" ixz="0" iyz="0"/></inertial>
   </link>
   <joint name="ballast_left_mount" type="fixed">
     <parent link="base_link"/><child link="ballast_left_link"/>
-    <origin xyz="-0.065 0.060 -0.046" rpy="0 0 0"/>
+    <origin xyz="-0.065 0.060 -0.0635" rpy="0 0 0"/>
   </joint>
   <link name="ballast_right_link">
-    <visual><geometry><cylinder radius="0.012" length="0.075"/></geometry><material name="aluminium"/></visual>
-    <inertial><mass value="0.265"/>
-      <inertia ixx="1.338e-4" iyy="1.338e-4" izz="1.908e-5" ixy="0" ixz="0" iyz="0"/></inertial>
+    <visual><geometry><cylinder radius="0.012" length="0.040"/></geometry><material name="aluminium"/></visual>
+    <inertial><mass value="0.140"/>
+      <inertia ixx="2.371e-5" iyy="2.371e-5" izz="1.008e-5" ixy="0" ixz="0" iyz="0"/></inertial>
   </link>
   <joint name="ballast_right_mount" type="fixed">
     <parent link="base_link"/><child link="ballast_right_link"/>
-    <origin xyz="-0.065 -0.060 -0.046" rpy="0 0 0"/>
+    <origin xyz="-0.065 -0.060 -0.0635" rpy="0 0 0"/>
   </joint>
 
   <!-- the controller: one 80 x 60 mm perfboard carrying an ESP32-S3
@@ -181,8 +183,8 @@
     <parent link="base_link"/><child link="head_link"/>
     <origin xyz="0.042 0 0.0955" rpy="0 0 0"/>
     <axis xyz="0 1 0"/>
-    <!-- an MG996R: ~1.0 N.m at 6 V. The head and its contents (0.62 kg,
-         ~85 mm from the pivot) need 0.5 N.m at worst. -->
+    <!-- an MG996R: ~1.0 N.m at 6 V. The head and its contents (0.47 kg,
+         ~77 mm from the pivot) need 0.35 N.m at worst. -->
     <limit lower="-0.44" upper="0.52" effort="1.0" velocity="6.0"/>
     <dynamics damping="0.05" friction="0.02"/>
   </joint>
@@ -190,8 +192,8 @@
   <!-- head: a box of 3 mm smoked acrylic, laser-cut, 120 x 176 x 120 mm (x, y, z), its floor 34 mm
        above the pivot and its centre 20 mm behind it, the mini PC flat on
        its floor. Its face is 2 mm smoked acrylic, bent R20 into the top,
-       black-masked inside except over the phone's screen, the phone glued
-       behind it. Plastic and acrylic all round, so the mini PC's Wi-Fi is
+       black-masked inside except over the two eye domes and the camera's
+       lens, with a 70 mm hole for each dome. Plastic and acrylic all round, so the mini PC's Wi-Fi is
        not inside aluminium. Behind the face's curved lip, a lid with
        vent slots over the mini PC; two grommeted cable exits in the back
        wall. Shell-only mass, a uniform box about its centre. -->
@@ -213,13 +215,12 @@
   </link>
 
   <!-- mini PC stick, 100 x 50 x 20 mm, lying flat on the head's floor
-       behind the phone, long side across, its ports 13 mm in front of the
-       head's back wall — room for the plugs, whose lead leaves through a
-       grommeted hole in that wall (the second hole is spare). One cable
-       crosses the neck: USB-C power from the bank up; the mini PC talks to
-       the ESP32 over Wi-Fi. The phone plugs into the PC, so it needs no lead
-       of its own. Mass is an ESTIMATE —
-       weigh it. -->
+       behind the eyes, long side across, its ports 13 mm in front of the
+       head's back wall — room for the plugs. Two leads cross the neck: USB-C
+       power from the bank up, in through one grommet in the back wall, and
+       the eyes' three wires (5 V, GND, data) from the controller through the
+       other. The mini PC talks to the ESP32 over Wi-Fi. The camera plugs into
+       the PC by USB. Mass is an ESTIMATE — weigh it. -->
   <link name="mini_pc_link">
     <visual><geometry><box size="0.050 0.100 0.020"/></geometry><material name="shell"/></visual>
     <inertial><mass value="0.200"/>
@@ -230,21 +231,56 @@
     <origin xyz="-0.035 0 0.047" rpy="0 0 0"/>
   </joint>
 
-  <!-- Redmi Note 9, landscape, across the head's face -->
-  <link name="phone_link">
-    <visual><geometry><box size="0.0089 0.1625 0.0771"/></geometry><material name="shell"/></visual>
-    <inertial><mass value="0.199"/>
-      <inertia ixx="5.4e-4" iyy="1.0e-4" izz="4.4e-4" ixy="0" ixz="0" iyz="0"/></inertial>
+  <!-- the eyes: two WS2812B rings of 16 LEDs (68 mm outside, 54 mm inside,
+       ~6 g), chained on one data line from the ESP32 in the wheel module,
+       each under a printed white PETG dome (~1.5 mm wall, 72 mm base, ~18 mm
+       proud of the face, ~10 g) clipped into a 70 mm hole in the face. The
+       ring sits inside the dome's base. Link origin on the face's surface at
+       the eye's centre; the cylinder stands for the dome. Masses ESTIMATED. -->
+  <link name="eye_left_link">
+    <visual>
+      <origin xyz="0.009 0 0" rpy="0 1.5708 0"/>
+      <geometry><cylinder radius="0.036" length="0.018"/></geometry>
+      <material name="diffuser"/>
+    </visual>
+    <inertial><origin xyz="0.004 0 0"/><mass value="0.016"/>
+      <inertia ixx="1.037e-5" iyy="5.616e-6" izz="5.616e-6" ixy="0" ixz="0" iyz="0"/></inertial>
   </link>
-  <joint name="phone_mount" type="fixed">
-    <parent link="head_link"/><child link="phone_link"/>
-    <origin xyz="0.0335 0.0035 0.094" rpy="0 0 0"/>
+  <joint name="eye_left_mount" type="fixed">
+    <parent link="head_link"/><child link="eye_left_link"/>
+    <origin xyz="0.040 0.045 0.094" rpy="0 0 0"/>
+  </joint>
+  <link name="eye_right_link">
+    <visual>
+      <origin xyz="0.009 0 0" rpy="0 1.5708 0"/>
+      <geometry><cylinder radius="0.036" length="0.018"/></geometry>
+      <material name="diffuser"/>
+    </visual>
+    <inertial><origin xyz="0.004 0 0"/><mass value="0.016"/>
+      <inertia ixx="1.037e-5" iyy="5.616e-6" izz="5.616e-6" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <joint name="eye_right_mount" type="fixed">
+    <parent link="head_link"/><child link="eye_right_link"/>
+    <origin xyz="0.040 -0.045 0.094" rpy="0 0 0"/>
+  </joint>
+
+  <!-- vision: a ~32 x 32 mm USB camera board (~10 g, estimate) between the
+       eyes, behind the face, its lens through a small hole; USB to the mini
+       PC. The box covers the board and its lens. -->
+  <link name="camera_board_link">
+    <visual><geometry><box size="0.012 0.032 0.032"/></geometry><material name="dark"/></visual>
+    <inertial><mass value="0.010"/>
+      <inertia ixx="1.707e-6" iyy="9.73e-7" izz="9.73e-7" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <joint name="camera_board_mount" type="fixed">
+    <parent link="head_link"/><child link="camera_board_link"/>
+    <origin xyz="0.032 0 0.094" rpy="0 0 0"/>
   </joint>
 
   <link name="camera_link"/>
   <joint name="camera_mount" type="fixed">
-    <parent link="phone_link"/><child link="camera_link"/>
-    <origin xyz="0.005 0.068 0" rpy="0 0 0"/>
+    <parent link="camera_board_link"/><child link="camera_link"/>
+    <origin xyz="0.008 0 0" rpy="0 0 0"/>
   </joint>
   <link name="camera_optical_frame"/>
   <joint name="camera_optical_mount" type="fixed">

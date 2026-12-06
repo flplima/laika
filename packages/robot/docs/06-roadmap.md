@@ -37,7 +37,7 @@ mirrors it line for line.
 - **Weigh the steppers, the wheels and the mini PC.** All three are catalogue
   or listing figures in the URDF.
 - **Thermals in the head.** A passively-cooled 10 W part in a closed box with
-  the phone. Vents real, temperature measured under load, before the enclosure
+  the eyes' LEDs. Vents real, temperature measured under load, before the enclosure
   is final.
 - **The servo rail under stall**, and the bank's behaviour when the robot
   brakes hard: a PD bank that sees reverse current trips. Two 2200 µF on each
@@ -144,8 +144,8 @@ are events on the existing log.
   battery) as events; `packages/shared/events.ts` is where their types go.
 - Motion intent arrives as events the Arduino consumes over serial. The balance
   loop stays on the Arduino at 100 Hz+, deterministically.
-- The phone is already the face: a robot face is another view of the same
-  state machine in `packages/client-mobile`.
+- The face is two LED rings on the ESP32: what they show (colour, blinks,
+  expressions) is state the mini PC sends over Wi-Fi.
 - `camera_link` is the vision sensor; `camera_optical_frame` is there for
   anything ROS-shaped.
 
