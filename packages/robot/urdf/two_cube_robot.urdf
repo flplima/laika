@@ -2,7 +2,7 @@
 <!-- TWO CUBES: the robot as two modules and one joint. The wheel module
      below carries everything heavy — the power bank, both steppers, the
      ESP32-S3 controller, the IMU, the converter; the head above carries the mini PC,
-     two LED-jewel eyes under printed domes and, below them, the bare board of a cheap USB webcam. The neck between them is one of three servos; the other
+     two LED-jewel eyes behind the acrylic face and, below them, the bare board of a cheap USB webcam. The neck between them is one of three servos; the other
      two drive Vector-style arms with elbows, which reach over the head. Both are drawn as
      close to cubes as their contents allow: the wheel module is a
      160 x 160 x 175 mm box; the head is 120 x 176 x 120 mm, as deep as it
@@ -192,8 +192,8 @@
   <!-- head: a box of 3 mm smoked acrylic, laser-cut, 120 x 176 x 120 mm (x, y, z), its floor 34 mm
        above the pivot and its centre 20 mm behind it, the mini PC flat on
        its floor. Its face is 2 mm smoked acrylic, bent R20 into the top,
-       black-masked inside except over the two eye domes and the webcam's
-       lens and mic, with a 42 mm hole for each dome, an ~8 mm one for the lens and a ~2 mm one for the mic. Plastic and acrylic all round, so the mini PC's Wi-Fi is
+       black-masked inside, but not over the two eyes, which glow through it
+       (its back lightly sanded there, as the diffuser), with an ~8 mm hole for the webcam's lens and a ~2 mm one for its mic. Plastic and acrylic all round, so the mini PC's Wi-Fi is
        not inside aluminium. Behind the face's curved lip, a lid with
        vent slots over the mini PC; two grommeted cable exits in the back
        wall. Shell-only mass, a uniform box about its centre. -->
@@ -233,19 +233,24 @@
 
   <!-- the eyes: two WS2812B "Jewel" boards of 7 LEDs (one in the centre,
        six round it; round PCB 23 mm across, ~1.5 g), chained on one data line
-       from the ESP32 in the wheel module, each under a printed white PETG
-       dome (~1.5 mm wall, 44 mm base, ~16 mm proud of the face, ~5 g)
-       clipped into a 42 mm hole in the face. The jewel sits inside the
-       dome's base. Link origin on the face's surface at
-       the eye's centre; the cylinder stands for the dome. Masses ESTIMATED. -->
+       from the ESP32 in the wheel module. Each sits ~12 mm BEHIND the face's
+       smoked acrylic, at the back of a 3D-printed black PETG light shroud: a
+       tube, 36 mm outside, ~1.5 mm wall, 12 mm long, its front edge pressed
+       against the acrylic through a thin foam gasket, closed at the back by a
+       printed holder the jewel sits in (shroud + holder ~4 g). The shroud
+       keeps the light off the webcam below and out of the other eye; the
+       acrylic over each eye is sanded on its back to diffuse the dots. Link
+       origin on the face's outer surface at the eye's centre; the cylinder
+       stands for the shroud and its holder (x from -3 to -16.5 mm).
+       Nothing sticks out of the face. Masses ESTIMATED. -->
   <link name="eye_left_link">
     <visual>
-      <origin xyz="0.008 0 0" rpy="0 1.5708 0"/>
-      <geometry><cylinder radius="0.022" length="0.016"/></geometry>
-      <material name="diffuser"/>
+      <origin xyz="-0.0083 0 0" rpy="0 1.5708 0"/>
+      <geometry><cylinder radius="0.018" length="0.0165"/></geometry>
+      <material name="dark"/>
     </visual>
-    <inertial><origin xyz="0.0045 0 0"/><mass value="0.0065"/>
-      <inertia ixx="1.573e-6" iyy="9.252e-7" izz="9.252e-7" ixy="0" ixz="0" iyz="0"/></inertial>
+    <inertial><origin xyz="-0.009 0 0"/><mass value="0.0055"/>
+      <inertia ixx="1.78e-6" iyy="1.02e-6" izz="1.02e-6" ixy="0" ixz="0" iyz="0"/></inertial>
   </link>
   <joint name="eye_left_mount" type="fixed">
     <parent link="head_link"/><child link="eye_left_link"/>
@@ -253,12 +258,12 @@
   </joint>
   <link name="eye_right_link">
     <visual>
-      <origin xyz="0.008 0 0" rpy="0 1.5708 0"/>
-      <geometry><cylinder radius="0.022" length="0.016"/></geometry>
-      <material name="diffuser"/>
+      <origin xyz="-0.0083 0 0" rpy="0 1.5708 0"/>
+      <geometry><cylinder radius="0.018" length="0.0165"/></geometry>
+      <material name="dark"/>
     </visual>
-    <inertial><origin xyz="0.0045 0 0"/><mass value="0.0065"/>
-      <inertia ixx="1.573e-6" iyy="9.252e-7" izz="9.252e-7" ixy="0" ixz="0" iyz="0"/></inertial>
+    <inertial><origin xyz="-0.009 0 0"/><mass value="0.0055"/>
+      <inertia ixx="1.78e-6" iyy="1.02e-6" izz="1.02e-6" ixy="0" ixz="0" iyz="0"/></inertial>
   </link>
   <joint name="eye_right_mount" type="fixed">
     <parent link="head_link"/><child link="eye_right_link"/>
@@ -269,8 +274,8 @@
        built-in mic, its plastic case removed. ESTIMATE, the board is not
        measured yet (measure it): 55 mm wide x 25 mm tall x 15 mm deep
        including the lens, ~12 g. It sits BELOW the eyes, centred across the
-       face (y = 0), its lens centre at z = 0.057 (the domes reach down to
-       z = 0.072, the head's floor is at 0.037 and the board's bottom edge at
+       face (y = 0), its lens centre at z = 0.057 (the shrouds reach down to
+       z = 0.076, the head's floor is at 0.037 and the board's bottom edge at
        0.0445), its front, the lens barrel's tip, touching the face's inside
        (x = 0.038). Behind it the mini PC's front edge is at x = -0.010.
        The face has an ~8 mm lens hole in front of the lens and a ~2 mm mic

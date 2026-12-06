@@ -92,10 +92,37 @@
       <input id="c-neck" type="range" min="-0.44" max="0.52" step="0.01" value="0"></div>
     <div class="row switch"><label for="c-level">Keep the face level <kbd>F</kbd></label>
       <input id="c-level" type="checkbox"></div>
-    <div class="row switch"><label for="c-eyes">Eye colour</label>
-      <input id="c-eyes" type="color" value="#4fc3ff"></div>
     <div class="row switch"><label for="c-lamp">Lamp (the power bank's) <kbd>L</kbd></label>
       <input id="c-lamp" type="checkbox"></div>
+
+    <h3 id="eyes-h">Eyes</h3>
+    <div id="eyes-panel" role="group" aria-labelledby="eyes-h">
+      <div class="jewels" id="eye-jewels"></div>
+      <div class="btns eye-sel" role="group" aria-label="Select LEDs">
+        <button type="button" data-sel="all">All</button>
+        <button type="button" data-sel="left">Left</button>
+        <button type="button" data-sel="right">Right</button>
+        <button type="button" data-sel="none">None</button>
+      </div>
+      <p class="hint" id="eye-sel-hint">Click a dot to select it; shift- or ⌘-click adds.</p>
+      <div class="row switch"><label for="eye-color">Colour</label>
+        <input id="eye-color" type="color" value="#4fc3ff"></div>
+      <div class="row"><label for="eye-level">Intensity<span id="eye-level-v">100 %</span></label>
+        <input id="eye-level" type="range" min="0" max="100" step="1" value="100"></div>
+      <div class="row switch"><label for="eye-mirror">Mirror eyes</label>
+        <input id="eye-mirror" type="checkbox" checked></div>
+      <div class="btns eye-fx" role="group" aria-label="Eye effects">
+        <button type="button" data-fx="blink" aria-pressed="false">Blink</button>
+        <button type="button" data-fx="breathe" aria-pressed="false">Breathe</button>
+        <button type="button" data-fx="spin" aria-pressed="false">Spin</button>
+        <button type="button" data-fx="look-left" aria-pressed="false">Look left</button>
+        <button type="button" data-fx="look-right" aria-pressed="false">Look right</button>
+        <button type="button" data-fx="rainbow" aria-pressed="false">Rainbow</button>
+        <button type="button" data-fx="sleep" aria-pressed="false">Sleep</button>
+        <button type="button" id="eye-reset">Reset</button>
+      </div>
+      <p class="hint" id="eye-draw" aria-live="off">—</p>
+    </div>
 
     <h3>Arms</h3>
     <div class="row"><label>Shoulder<span id="v-shoulder">—</span></label>

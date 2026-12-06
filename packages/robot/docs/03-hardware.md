@@ -19,20 +19,26 @@ cubes, the direction now, carry no phone: their face is below.
 | Part | Qty | Mass | Role |
 |---|---|---|---|
 | WS2812B "Jewel" board, 7 LEDs (5050: one in the centre, six round it), round PCB 23 mm | 2 | ~1.5 g each (est.) | the light of the eyes |
-| Dome diffuser, printed in white PETG: ~1.5 mm wall, 44 mm base, ~16 mm proud, clips into a 42 mm hole in the face | 2 | ~5 g each (est.) | turns 7 points into one round eye |
+| Light shroud with holder, printed in black PETG: a tube 36 mm outside, ~1.5 mm wall, 12 mm long, closed at the back by a holder the jewel sits in | 2 | ~4 g each (est.) | keeps each eye's light off the webcam and out of the other eye; holds the jewel 12 mm behind the face |
+| Thin foam gasket, a 36 mm ring | 2 | — | seals the shroud's front edge against the acrylic |
+| The face's acrylic over each eye, 34 mm circle, back lightly sanded (or a 0.5 mm frosted film) | 2 | — | the diffuser: blends the 7 dots into one soft disc |
 | A cheap 1080p UVC webcam with a mic, case removed: its bare board (~55 × 25 × 15 mm with the lens; **estimate, measure the board**), with 2 standoffs; about R$ 36 | 1 | ~12 g (est.) | vision and hearing; its lens below the eyes |
 | 74AHCT125 level shifter | 1 | — | the ESP32's 3.3 V data at 5 V |
 | 330 Ω resistor, 1000 µF (≥ 6.3 V) capacitor | 1 each | — | in series on the data line; across 5 V at the first jewel |
 | 3-core cable, ~45 cm to the head, ~12 cm between jewels | — | — | 5 V, GND, data |
 
+- **No hole in the face.** The eyes sit behind the 2 mm smoked acrylic, ~12 mm
+  back, each at the bottom of its shroud; the face has holes only for the
+  webcam's lens and mic. The smoked acrylic (~20 % transmission) eats about
+  half of the eye's light, hence the 50 % cap below.
 - **Wiring.** One ESP32-S3 GPIO → 74AHCT125 (on the controller's perfboard)
   → 330 Ω → up through the neck with 5 V and GND, in through the head's
   second back grommet → the right jewel's DIN; its DOUT → the left jewel.
 - **Power.** The 5 V comes from the controller's MP1584, which already makes
   the ESP32's 5 V from the 20 V bus; no new converter. The firmware caps
-  brightness at ~30 %: 14 LEDs × 60 mA × 0.3 ≈ 0.25 A, budgeted as **0.3 A**
+  brightness at ~50 %: 14 LEDs × 60 mA × 0.5 ≈ 0.42 A, budgeted as **0.45 A**
   at worst (0.84 A uncapped). With the ESP32's Wi-Fi peaks (~0.5 A) that is
-  ~0.8 A. The small module should hold ~1.5 A continuously — an estimate, so
+  ~0.95 A. The small module should hold ~1.5 A continuously — an estimate, so
   check its temperature with every LED white. The servos' 6 V rail is too high for a
   WS2812B.
 - **Level.** A WS2812B on 5 V wants a data high of ~3.5 V and the ESP32 gives
@@ -43,8 +49,9 @@ cubes, the direction now, carry no phone: their face is below.
   The board sits behind the face, centred below the eyes, its lens through an
   ~8 mm hole and its mic under a ~2 mm one 20 mm to the right. The size is an
   ESTIMATE (55 × 25 × 15 mm, ~12 g): measure the board you get and move the
-  holes. Its field of view is checked against the domes, which start ~65°
-  off the lens's axis, to the sides, and 15 mm above it.
+  holes. Nothing stands in its view: the face is flat and the eyes glow
+  through it, 27 mm to each side and 19 mm above its axis, with the shrouds
+  keeping their light out of its board.
 - **Microphone.** The webcam's mic is the robot's microphone; the phone's
   mics left with the phone.
 - **Still missing:** the phone's speaker. The two cubes have no voice until a
