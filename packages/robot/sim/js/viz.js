@@ -2,7 +2,7 @@
 // straight from the physics read-back each frame.
 import * as THREE from 'three';
 import { quatFromRPY } from './urdf.js';
-import { buildDetails, Cables, CASE_MATS, EYE_LEDS, EYE_GLOW, paintEyeLed } from './details.js';
+import { buildDetails, Cables, CASE_MATS, EYE_LEDS, EYE_GLOW, SUNGLASSES, paintEyeLed } from './details.js';
 
 const CYL_FIX = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
 
@@ -116,6 +116,15 @@ export class RobotView {
     }
   }
 
+  // The kids' sunglasses on the head, or not: an accessory, drawn only on the
+  // whole robot (never in a build step), outside the physics.
+  setSunglasses(on) {
+    SUNGLASSES.on = !!on;
+    for (const mesh of this.linkMeshes.get('head_link') ?? []) {
+      if (mesh.userData.part === 'sunglasses') mesh.visible = SUNGLASSES.on && !this.build;
+    }
+  }
+
   // See-through cases: the module's walls, the head's shell and the face.
   setCaseOpacity(v) {
     this.caseOpacity = v;
@@ -164,7 +173,7 @@ export class RobotView {
     this.build = shown ? { shown, current } : null;
     for (const meshes of this.linkMeshes.values()) {
       for (const mesh of meshes) {
-        if (!mesh.userData.standIn) mesh.visible = !shown || shown.has(mesh.userData.part);
+        if (!mesh.userData.standIn) mesh.visible = mesh.userData.part === 'sunglasses' ? !shown && SUNGLASSES.on : !shown || shown.has(mesh.userData.part);
         if (!this.focused) mesh.material = this.#restingMaterial(mesh);
       }
     }

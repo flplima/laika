@@ -87,6 +87,10 @@ export const MATS = {
   rocker: std({ color: 0xb8231d, roughness: 0.5 }),
   fuse: new THREE.MeshStandardMaterial({ color: 0xe8e2c8, roughness: 0.2, transparent: true, opacity: 0.6 }),
   grommet: std({ color: 0x111113, roughness: 0.9 }),
+  rubber: std({ color: 0x18191b, roughness: 0.95 }),                             // the nose rest
+  // The kids' sunglasses: a glossy frame and dark tinted lenses.
+  glassesFrame: std({ color: 0x1d3f8f, roughness: 0.35, metalness: 0.05 }),
+  glassesLens: new THREE.MeshPhysicalMaterial({ color: 0x111418, roughness: 0.05, metalness: 0.1, clearcoat: 1, transparent: true, opacity: 0.72, depthWrite: false, side: THREE.DoubleSide }),
   // The bank's lamp and its beam through the smoked front: what the lamp
   // switch (setLamp) turns on and off.
   lamp: new THREE.MeshStandardMaterial({ color: 0xe9e4d6, emissive: 0xffe9b0, emissiveIntensity: 0, roughness: 0.3 }),
@@ -545,7 +549,7 @@ const ARM_DRIVE = { shoulderY: 0.034, elbowY: 0.062, gap: [0.050, 0.067], r: 0.0
 // ends and the vents begin, and the radii of its holes: one for the
 // webcam's lens, one for its mic, and the radius of each eye's lit disc (the
 // cap's inside: 26 mm across).
-const FACE = { bend: 0.020, corner: 0.016, topBack: -0.014, lensHole: 0.004, micHole: 0.001, micY: 0.020, eyeSand: 0.013 };
+const FACE = { bend: 0.020, corner: 0.016, topBack: 0.005, lensHole: 0.004, micHole: 0.001, micY: 0.020, eyeSand: 0.013 };
 // The eye's light shroud, a PET soda-bottle cap, in the eye's frame (x out of
 // the face, 0 on its outer surface, the acrylic 2 mm deep): a ring of
 // double-sided foam tape against the acrylic's back, the cap's mouth on it
@@ -556,9 +560,25 @@ const SHROUD = { acrylic: 0.002, gasket: 0.001, length: 0.013, outer: 0.015, wal
 // The eyes' WS2812B Jewel: 7 LEDs (one in the centre, six round it), a round
 // black PCB 23 mm across, 1.6 mm thick.
 const JEWEL = { radius: 0.0115, pcb: 0.0016, spacing: 0.0075 };
+// The kids' sunglasses the head is shaped to wear — an ESTIMATE of a typical
+// frame, to check against a real pair: lenses 46 x 38 mm, centres 61 mm apart
+// (a 15 mm bridge), a 3.5 mm rim, the front 120 mm wide, 4 mm thick, standing
+// 4 mm off the face on the nose rest; temples 2.5 x 5 mm and 120 mm long,
+// hinged 12 mm above the lenses' centres. In the head frame: the lenses'
+// centre height is the eyes'.
+const GLASSES = { lens: [0.046, 0.038], lensY: 0.0305, rim: 0.0035, width: 0.120, depth: 0.004, standOff: 0.004,
+  temple: [0.0025, 0.005], templeLen: 0.120, hinge: 0.012, bridge: [0.015, 0.006] };
+// The nose rest: a 10 mm hemispherical rubber bumper glued to the face between
+// the eyes, its top 5 mm above their centres (the bridge sits on it). The
+// temples' grooves: two 3 x 3 mm acrylic strips along each side wall, 6 mm
+// apart, from 8 mm behind the face to the back wall.
+const NOSE = { r: 0.005, top: 0.005 };
+const GROOVE = { strip: 0.003, gap: 0.006, from: 0.008 };
+// Whether the sunglasses are drawn (the sidebar's toggle; RobotView.setSunglasses).
+export const SUNGLASSES = { on: false };
 // The head's two cable exits in its back wall, (y, z) in the head frame:
 // power from the bank in one, the eyes' 5 V, GND and data in the other.
-const HEAD_EXITS = [[0.040, 0.050], [-0.020, 0.050]];
+const HEAD_EXITS = [[PC_PORTS.usbC, 0.047], [-0.020, 0.050]];   // the first in line with the mini PC's USB-C
 // A flat shape (x, y) turned to face +x: its x along the link's y, its y up.
 const FACING_X = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(V(0, 1, 0), V(0, 0, 1), V(1, 0, 0)));
 
@@ -837,7 +857,7 @@ function eye(g, link) {
   // the skirt, with the tape round it, and the closed top
   along(new THREE.ExtrudeGeometry(ringShape(outer + tape, outer - wall), { depth: length, bevelEnabled: false, curveSegments: 48 }), back);
   along(disc(outer + tape, holder), back);
-  cyl(g, 0.0012, 0.0004, 'x', MATS.pinHole, V(back - 0.0001, 0.006, -0.006), 10);   // the wires' hole in the top
+  cyl(g, 0.0012, 0.0004, 'x', MATS.pinHole, V(back - 0.0001, right ? 0.006 : -0.006, -0.005), 10);   // the wires' hole in the top, toward the nose
   item('led-jewels');
   {
     const pcbBack = topIn + 0.0004;                                                  // on a film of hot glue
@@ -878,6 +898,45 @@ function webcamBoard(g, link, m) {
   for (const y of [-0.023, 0.023]) cyl(g, 0.0018, lens - pcb, 'x', MATS.steel, V((lens + pcb) / 2, y, -0.0075), 10);   // standoffs to the face
 }
 
+// The kids' sunglasses (GLASSES), worn: the frame on the nose rest, two dark
+// lenses in front of the eyes, the temples back along the side walls' grooves
+// and their tips hooked down behind the back wall. A visual accessory: not in
+// the URDF, the physics or the build; drawn only while SUNGLASSES.on.
+function sunglasses(g, link, m, front, s, c) {
+  part('sunglasses');
+  const G = GLASSES, [lw, lh] = G.lens, [, , ez] = m.joints.eye_left_mount.origin.xyz;
+  const back = front + G.standOff, fx = back + G.depth / 2;            // the frame's front, 4 mm thick
+  const lensShape = (sh = new THREE.Shape()) => roundRect(lw, lh, [0.015, 0.015, 0.009, 0.009], sh);
+  const yz = FACING_X;
+  for (const sy of [1, -1]) {
+    // the rim: the lens's outline grown by the rim, with the lens cut out
+    const rim = roundRect(lw + 2 * G.rim, lh + 2 * G.rim, [0.017, 0.017, 0.011, 0.011]);
+    const hole = new THREE.Path(); lensShape(hole); rim.holes.push(hole);
+    add(g, new THREE.ExtrudeGeometry(rim, { depth: G.depth, bevelEnabled: false, curveSegments: 16 }), MATS.glassesFrame, V(back, sy * G.lensY, ez), yz);
+    const lens = add(g, new THREE.ExtrudeGeometry(lensShape(), { depth: 0.0015, bevelEnabled: false, curveSegments: 16 }), MATS.glassesLens, V(fx - 0.00075, sy * G.lensY, ez), yz);
+    lens.castShadow = false; lens.renderOrder = 11;                    // over the eyes' glow: the tint dims it
+    // the end piece out to the hinge, and the hinge
+    const outer = G.lensY + lw / 2 + G.rim, end = G.width / 2;
+    box(g, [G.depth, end - outer + 0.001, 0.010], MATS.glassesFrame, V(fx, sy * (outer + end) / 2, ez + G.hinge - 0.002));
+    // the temple: straight back in its groove (pressed against the wall; drawn 0.3 mm off
+    // it), then its tip curves down behind the back wall
+    const ty = sy * (s[1] / 2 + 0.0003 + G.temple[0] / 2), tz = ez + G.hinge, x1 = c.x - s[0] / 2, straight = back - x1;
+    box(g, [straight + G.depth, G.temple[0], G.temple[1]], MATS.glassesFrame, V((back + G.depth + x1) / 2, ty, tz));
+    const tip = G.templeLen - straight, R = 0.010, arc = Math.min(tip, R * Math.PI / 2);
+    const curve = new THREE.CatmullRomCurve3(Array.from({ length: 7 }, (_, i) => {
+      const a = (i / 6) * (arc / R);
+      return V(x1 - R * Math.sin(a), ty, tz - R * (1 - Math.cos(a)));
+    }).concat([V(x1 - R, ty, tz - R - (tip - arc))]));
+    add(g, new THREE.TubeGeometry(curve, 16, G.temple[0] * 0.6, 8, false), MATS.glassesFrame);
+  }
+  // the bridge, between the rims, on the nose rest
+  // (its bottom edge where the dome meets the frame's back, standOff out of the face)
+  const seat = ez + NOSE.top - NOSE.r + Math.sqrt(NOSE.r ** 2 - G.standOff ** 2);
+  box(g, [G.depth, G.bridge[0] + 0.002, G.bridge[1]], MATS.glassesFrame, V(fx, c.y, seat + G.bridge[1] / 2));
+  g.traverse((o) => { if (o.isMesh && o.userData.part === 'sunglasses') o.visible = SUNGLASSES.on; });
+  part(link.name);
+}
+
 // The head: a box of 3 mm smoked acrylic, laser-cut, with the eyes behind its face and the webcam's lens in it, the mini PC on its
 // floor, slots in the top, two grommets in its back wall for the cables that
 // cross the neck; a U-bracket drops through its floor to the horn.
@@ -905,14 +964,25 @@ function cubeHead(g, link, m) {
       add(g, geo, MATS.clear, V(0, sy > 0 ? s[1] / 2 : -s[1] / 2 + t, 0), new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), Math.PI / 2));
     }
   }
+  // The temples' grooves: two strips of 3 mm acrylic along each side wall,
+  // GROOVE.gap apart, centred at the hinges' height; the temples lie between them.
+  {
+    item('temple-rails');
+    const [, , ez] = m.joints.eye_left_mount.origin.xyz, zc = ez + GLASSES.hinge, x0 = front - GROOVE.from, x1 = c.x - s[0] / 2, w = GROOVE.strip;
+    for (const sy of [1, -1]) for (const dz of [-1, 1]) {
+      box(g, [x0 - x1, w, w], MATS.clear, V((x0 + x1) / 2, sy * (s[1] / 2 + w / 2), zc + dz * (GROOVE.gap + w) / 2));
+    }
+    item(null);
+  }
   // Top behind the face: a lid with vent slots over the mini PC.
   const ventEnd = FACE.topBack, back = c.x - s[0] / 2;
   for (const sy of [1, -1]) box(g, [ventEnd - back, 0.020, t], MATS.clear, V((ventEnd + back) / 2, sy * (s[1] / 2 - 0.010), top - t / 2));
   box(g, [0.008, s[1] - 0.040, t], MATS.clear, V(back + 0.004, c.y, top - t / 2));
-  for (let i = 0; i < 7; i++) box(g, [0.0035, s[1] - 0.040, t], MATS.clear, V(back + 0.0135 + i * 0.008, c.y, top - t / 2));
+  const bars = Math.floor((ventEnd - back - 0.0135 - 0.00175) / 0.008) + 1;   // 3.5 mm bars on 8 mm, the slots between
+  for (let i = 0; i < bars; i++) box(g, [0.0035, s[1] - 0.040, t], MATS.clear, V(back + 0.0135 + i * 0.008, c.y, top - t / 2));
   {
     // and the strip between the last slot and the face, up to the acrylic
-    const x0 = back + 0.0135 + 6 * 0.008 + 0.00175;
+    const x0 = back + 0.0135 + (bars - 1) * 0.008 + 0.00175;
     if (ventEnd - x0 > 0.0002) box(g, [ventEnd - x0, s[1] - 0.040, t], MATS.clear, V((x0 + ventEnd) / 2, c.y, top - t / 2));
   }
   // The face: one piece of smoked acrylic, flat where the eyes are, bent
@@ -947,6 +1017,16 @@ function cubeHead(g, link, m) {
     add(g, topShape, MATS.acrylic, V(ventEnd + topD / 2, c.y, top));
     add(g, topShape, MATS.mask, V(ventEnd + topD / 2, c.y, top - 0.0016));
   }
+  // The nose rest: a rubber bumper on the face between the eyes, which the
+  // sunglasses' bridge sits on.
+  {
+    item('nose-rest');
+    const [, , ez] = m.joints.eye_left_mount.origin.xyz;
+    const dome = new THREE.SphereGeometry(NOSE.r, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2);
+    add(g, dome, MATS.rubber, V(front, c.y, ez + NOSE.top - NOSE.r), new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), -Math.PI / 2));   // the dome faces +x
+    item(null);
+  }
+  sunglasses(g, link, m, front, s, c);
   // Neck: the horn at the pivot, a U-bracket up to the floor.
   part('neck-bracket');
   // (The horn itself is the neck servo's, drawn with it.)
@@ -1105,31 +1185,31 @@ export const CABLES = [
     ['lift_forearm_link', 0, 0.1376, 0.020], ['lift_forearm_link', 0, 0.1376, 0.060], ['lift_forearm_link', 0, 0.1393, 0.0825]] },
   // The one cable that crosses the neck: bank C2 -> out of the module's open
   // top, up behind the neck, in through the head's back grommet -> a
-  // right-angle plug in the mini PC's USB-C (there are 17 mm behind it).
+  // right-angle plug in the mini PC's USB-C (there are 13 mm behind it).
   { wires: ['cableBlack'], r: 0.0022, ends: ['usbc', 'usbcL'], pts: [
     ['powerbank_link', BANK_PORTS.x, BANK_PORTS.usbC[1], 0.079], ['powerbank_link', BANK_PORTS.x - 0.006, 0.040, 0.100],
-    ['base_link', -0.052, 0.042, 0.125], ['head_link', -0.092, 0.040, 0.050], ['head_link', -0.080, 0.040, 0.050],
-    ['head_link', -0.072, 0.036, 0.050], ['mini_pc_link', -0.036, PC_PORTS.usbC, 0], ['mini_pc_link', -0.0265, PC_PORTS.usbC, 0]] },
-  // webcam -> mini PC, inside the head: from its right edge, back, along the
-  // PC's side to a right-angle USB-A on its back.
+    ['base_link', -0.046, 0.038, 0.140], ['head_link', -0.062, PC_PORTS.usbC, 0.048], ['head_link', -0.048, PC_PORTS.usbC, 0.047],
+    ['mini_pc_link', -0.036, PC_PORTS.usbC, 0], ['mini_pc_link', -0.0265, PC_PORTS.usbC, 0]] },
+  // webcam -> mini PC, inside the head: from its connector on the back, back
+  // over the PC's top, and down behind it to a right-angle USB-A.
   { wires: ['cableBlack'], r: 0.0016, ends: [null, 'usbaL'], pts: [
-    ['webcam_link', -0.0098, -0.0235, -0.006], ['webcam_link', -0.016, -0.027, -0.002], ['head_link', 0.000, -0.034, 0.060],
-    ['head_link', -0.030, -0.058, 0.062], ['head_link', -0.062, -0.052, 0.062], ['head_link', -0.071, -0.020, 0.064],
-    ['head_link', -0.068, PC_PORTS.usbA[0], 0.060], ['mini_pc_link', -0.036, PC_PORTS.usbA[0], 0], ['mini_pc_link', -0.0265, PC_PORTS.usbA[0], 0]] },
+    ['webcam_link', -0.0098, -0.0235, -0.006], ['webcam_link', -0.0112, -0.026, 0.004], ['webcam_link', -0.013, -0.029, 0.0155],
+    ['head_link', 0.006, -0.034, 0.0655], ['head_link', -0.014, -0.036, 0.0645], ['head_link', -0.034, -0.016, 0.064], ['head_link', -0.038, 0.008, 0.059], ['head_link', -0.0395, 0.013, 0.052],
+    ['mini_pc_link', -0.036, PC_PORTS.usbA[0], 0], ['mini_pc_link', -0.0265, PC_PORTS.usbA[0], 0]] },
   // The eyes' lead: a 3-pin header on the controller (5 V, GND, data) -> up
   // out of the module's open top, behind the neck -> in through the head's
   // second back grommet -> over the mini PC -> the right jewel's pads.
   { wires: ['cableRed', 'cableBlack', 'cableGreen'], r: 0.0006, ends: [ON_PINS('servo', [1, 0, 0]), null], pts: [
     ['mcu_link', 0.035, EYE_HEADER, PLUG_TOP], ['mcu_link', 0.035, EYE_HEADER, 0.015], ['base_link', 0.062, 0.030, 0.004],
     ['base_link', 0.070, 0.024, 0.030], ['base_link', 0.070, 0.024, 0.070], ['base_link', 0.062, 0.026, 0.100],
-    ['base_link', 0.030, 0.030, 0.112], ['base_link', -0.010, 0.012, 0.118], ['base_link', -0.044, -0.018, 0.122],
-    ['head_link', -0.092, -0.020, 0.050], ['head_link', -0.076, -0.020, 0.052], ['head_link', -0.060, -0.022, 0.066],
-    ['head_link', -0.010, -0.036, 0.066], ['eye_right_link', -0.026, 0.004, -0.012], ['eye_right_link', -0.0152, 0.004, -0.0095]] },
+    ['base_link', 0.030, 0.030, 0.104], ['base_link', -0.010, 0.012, 0.097], ['base_link', -0.042, -0.018, 0.112],
+    ['head_link', -0.062, -0.020, 0.050], ['head_link', -0.048, -0.020, 0.050], ['head_link', -0.040, -0.021, 0.052], ['head_link', -0.033, -0.024, 0.066],
+    ['head_link', 0.000, -0.030, 0.070], ['eye_right_link', -0.028, 0.006, -0.010], ['eye_right_link', -0.0165, 0.006, -0.006]] },
   // The chain: the right jewel's data out, 5 V and GND -> between the eyes, over the webcam ->
   // the left jewel's pads.
   { wires: ['cableRed', 'cableBlack', 'cableGreen'], r: 0.0006, pts: [
-    ['eye_right_link', -0.0152, 0.008, -0.0095], ['eye_right_link', -0.026, 0.016, -0.014], ['head_link', 0.014, 0.000, 0.088],
-    ['eye_left_link', -0.026, -0.016, -0.014], ['eye_left_link', -0.0152, -0.008, -0.0095]] },
+    ['eye_right_link', -0.0165, 0.006, -0.003], ['eye_right_link', -0.026, 0.012, -0.003], ['head_link', 0.014, 0.000, 0.083],
+    ['eye_left_link', -0.026, -0.012, -0.003], ['eye_left_link', -0.0165, -0.006, -0.003]] },
 ];
 
 // Each cable's build step, in the order above (build.js shows a cable from

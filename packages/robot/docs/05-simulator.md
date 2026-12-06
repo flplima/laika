@@ -195,7 +195,13 @@ and data (the rest goes over Wi-Fi). In the head, the second jewel chains off
 the first and the webcam plugs into the PC. The eyes are drawn behind the
 face, each jewel glued inside a taped PET bottle cap, and glow through the
 smoked acrylic as soft 26 mm discs (the caps show with **Case opacity** down).
-**Eyes**, under Head, sets every LED (below). Each multi-core lead is drawn as its wires side
+**Eyes**, under Head, sets every LED (below). **Sunglasses**, also under
+Head (off by default), puts a pair of kids' sunglasses on the head: the frame
+on the nose rest, two dark tinted lenses that dim the eyes' glow, the temples
+back along the side grooves. They are an accessory, drawn on the whole robot
+only (not in the build steps) and left out of the physics (~20 g); from the
+console, `__sim.sunglasses(true)` / `(false)`, and `__sim.sunglasses()` reads
+it. Each multi-core lead is drawn as its wires side
 by side, with its plugs at the ends.
 
 ## The parts render

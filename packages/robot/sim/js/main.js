@@ -117,7 +117,7 @@ $('legend').innerHTML = Object.values(KINDS)
 
 // ---------------------------------------------------------------- UI
 const ui = {
-  drive: $('c-drive'), turn: $('c-turn'), neck: $('c-neck'), level: $('c-level'), lamp: $('c-lamp'),
+  drive: $('c-drive'), turn: $('c-turn'), neck: $('c-neck'), level: $('c-level'), lamp: $('c-lamp'), sunglasses: $('c-sunglasses'),
   shoulder: $('c-shoulder'), elbow: $('c-elbow'),
   balance: $('c-balance'), kp: $('c-kp'), kd: $('c-kd'), ki: $('c-ki'), kv: $('c-kv'),
   lean: $('c-lean'), torque: $('c-torque'), servo: $('c-servo'), slow: $('c-slow'),
@@ -183,6 +183,7 @@ for (const el of Object.values(ui)) el.addEventListener('input', readUI);
 
 ui.collision.addEventListener('input', () => view.showCollision(ui.collision.checked));
 ui.lamp.addEventListener('input', () => setLamp(ui.lamp.checked));
+ui.sunglasses.addEventListener('input', () => view.setSunglasses(ui.sunglasses.checked));
 const eyes = createEyes();
 eyes.paint = (i, r, g, b) => view.paintEyeLed(i, r, g, b);
 view.onEyeGlow = () => eyes.repaint();
@@ -526,6 +527,8 @@ globalThis.__sim = { model, world, physics, controller, view, testWorld, inspect
   settle: (seconds) => { for (let i = 0; i < seconds / FIXED_DT; i++) { controller.step(FIXED_DT); world.step(); } return controller.telemetry; },
   setPaused: (v) => { paused = v; },
   setStep, get step() { return step; }, BUILD_STEPS,
+  // The kids' sunglasses on (true) or off (false), as the sidebar's toggle; no argument reads it.
+  sunglasses: (on) => { if (on !== undefined) { ui.sunglasses.checked = !!on; view.setSunglasses(!!on); } return ui.sunglasses.checked; },
 };
 globalThis.__sim.audit = makeAudit(globalThis.__sim);   // await __sim.audit.parts() / .cables() — see audit.js
 

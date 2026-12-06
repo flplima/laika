@@ -27,6 +27,9 @@ cubes, the direction now, carry no phone: their face is below.
 | 74AHCT125 level shifter | 1 | — | the ESP32's 3.3 V data at 5 V |
 | 330 Ω resistor, 1000 µF (≥ 6.3 V) capacitor | 1 each | — | in series on the data line; across 5 V at the first jewel |
 | 3-core cable, ~45 cm to the head, ~12 cm between jewels | — | — | 5 V, GND, data |
+| Hemispherical rubber bumper, 10 mm, self-adhesive (or a printed bump) | 1 | ~1 g | the nose rest: glued between the eyes, it carries the sunglasses' bridge |
+| 3 × 3 mm acrylic strips, ~80 mm long (offcuts of the head's sheet) | 4 | ~1 g each | two along each side wall, 6 mm apart: the grooves the sunglasses' temples lie in |
+| **Optional:** a pair of children's sunglasses, typical kids' size (front ~120 mm, lenses ~46 × 38 mm, bridge ~15 mm, temples ~120 mm, hinge span ~115–120 mm; **an estimate: measure the pair you buy**) | 1 | ~20 g | a face accessory: the head is shaped to wear them |
 
 - **No hole in the face.** The eyes sit behind the 2 mm smoked acrylic, ~12 mm
   back, each glued inside the top of its bottle cap; the face has holes only for the
@@ -51,8 +54,18 @@ cubes, the direction now, carry no phone: their face is below.
   ~8 mm hole and its mic under a ~2 mm one 20 mm to the right. The size is an
   ESTIMATE (55 × 25 × 15 mm, ~12 g): measure the board you get and move the
   holes. Nothing stands in its view: the face is flat and the eyes glow
-  through it, 27 mm to each side and 19 mm above its axis, with the taped caps
+  through it, 30 mm to each side and 32 mm above its axis, with the taped caps
   keeping their light out of its board.
+- **Sunglasses (optional).** The head is shaped to wear a pair of real kids'
+  sunglasses: the eyes are at the lenses' centres (61 mm apart), the bridge
+  sits on the nose rest so the frame stands ~4 mm off the face, the temples
+  lie in the side grooves and their tips hook down behind the back wall. The
+  webcam's lens is 32 mm below the eyes, in the open gap under the bridge:
+  the frame's lower rim is ~9 mm above it and only ~4 mm ahead, outside a
+  cheap webcam's ~±21° vertical view. Kids' size because it fits a 118 mm head; an
+  adult pair (~140 mm front, ~70 mm between lens centres) would need the head
+  ~20 mm wider and the eyes 10 mm further apart, for no gain inside. Check your pair: if its lens
+  centres are not ~61 mm apart, move the eyes (two numbers in the URDF).
 - **Microphone.** The webcam's mic is the robot's microphone; the phone's
   mics left with the phone.
 - **Still missing:** the phone's speaker. The two cubes have no voice until a
