@@ -54,15 +54,17 @@ cubes, the direction now, carry no phone: their face is below.
   ~8 mm hole and its mic under a ~2 mm one 20 mm to the right. The size is an
   ESTIMATE (55 × 25 × 15 mm, ~12 g): measure the board you get and move the
   holes. Nothing stands in its view: the face is flat and the eyes glow
-  through it, 30 mm to each side and 32 mm above its axis, with the taped caps
+  through it, 30 mm to each side and 28 mm above its axis, with the taped caps
   keeping their light out of its board.
 - **Sunglasses (optional).** The head is shaped to wear a pair of real kids'
   sunglasses: the eyes are at the lenses' centres (61 mm apart), the bridge
   sits on the nose rest so the frame stands ~4 mm off the face, the temples
   lie in the side grooves and their tips hook down behind the back wall. The
-  webcam's lens is 32 mm below the eyes, in the open gap under the bridge:
-  the frame's lower rim is ~9 mm above it and only ~4 mm ahead, outside a
-  cheap webcam's ~±21° vertical view. Kids' size because it fits a 118 mm head; an
+  webcam's lens is 28 mm below the eyes, in the open gap under the bridge:
+  right above the lens there is nothing but that gap, and the frame's lower
+  rims, ~5 mm higher and 12 mm or more to the side where they come lowest,
+  stay outside a cheap webcam's ~±21° × ±35° view (~7 mm clear at its
+  corners). Kids' size because it fits a 118 mm head; an
   adult pair (~140 mm front, ~70 mm between lens centres) would need the head
   ~20 mm wider and the eyes 10 mm further apart, for no gain inside. Check your pair: if its lens
   centres are not ~61 mm apart, move the eyes (two numbers in the URDF).
