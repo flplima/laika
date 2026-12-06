@@ -180,8 +180,8 @@ its top. The other bodies in this file still carry the older 148 × 72 × 48 mm,
     Every part was re-checked for overlaps (none but the deliberate ones),
     and the thinnest acrylic left between two openings is 2.3 mm.
 - **The head is 120 × 176 × 120 mm** — as deep as it is tall, wider so that
-  the two eyes sit side by side. The eyes and the camera are its front, the
-  mini PC lies on its floor behind them under a vented lid, and the camera
+  the two eyes sit side by side. The eyes and the webcam are its front, the
+  mini PC lies on its floor behind them under a vented lid, and the webcam
   plugs into the PC. Two cables cross the neck, each through a grommet in the
   back wall: USB-C power up to the PC, and the eyes' 5 V, GND and data from
   the controller. The PC talks to the ESP32 over Wi-Fi. It sits 20 mm behind
@@ -270,18 +270,25 @@ toughness, so the module's bottom edges get a rubber U-channel against knocks.
 
 The head's front is **one piece of 2 mm smoked acrylic**, flat where the eyes
 are, bent through a 20 mm radius into the top of the head, corners rounded,
-black-masked on the inside. It is open in three places: a 42 mm hole for each
-eye's dome, centred 45 mm either side, and a small one between them for the
-camera's lens.
+black-masked on the inside. It is open in four places: a 42 mm hole for each
+eye's dome, centred 45 mm either side, and, centred below them (lens 37 mm
+below the eyes' centres), an ~8 mm hole for the webcam's lens and a ~2 mm one,
+20 mm to its right, for its mic.
 
 **The eyes** (2026-12-05; before, a phone behind a window in the mask) are two
 WS2812B "Jewel" boards, each of 7 LEDs (one in the centre, six round it, a
 round PCB 23 mm across; first drawn as 16-LED rings, 68 mm). Each sits inside
-a 44 mm dome of white PETG, 16 mm proud, that clips into its hole. The vision
-sensor is a small USB camera board between them. Parts, wiring and the 5 V
+a 44 mm dome of white PETG, 16 mm proud, that clips into its hole. Below them, behind the face, is
+the bare board of a cheap 1080p UVC webcam (case removed; 55 × 25 × 15 mm and
+~12 g, an estimate to measure): the robot's eye and its microphone. Parts, wiring and the 5 V
 budget (14 LEDs, ~0.3 A capped) are in
-[`03-hardware.md`](03-hardware.md#the-two-cubes-face-two-led-eyes-and-a-camera).
+[`03-hardware.md`](03-hardware.md#the-two-cubes-face-two-led-eyes-and-a-webcam).
 The dome is not drawn as a printable file yet.
+
+The phone also gave the robot its microphones and its speaker. The webcam's
+mic is the microphone now; the **speaker is still missing**. The webcam adds
+2 g and sits 37 mm below the eyes, so the head's mass, centre of mass and
+neck load are unchanged to the figures below.
 
 What the change moved, against the phone:
 
@@ -492,7 +499,7 @@ that easy here: 0.12 J falling onto the rear edge against 0.5 J to roll over it.
 ### Measured in the sandbox
 
 - 4.07 kg with the arms and ballast, CoM 57 mm above the axle, 0.349 m to the top of the head, the
-  camera at 0.30 m.
+  webcam at 0.26 m.
 - Trim 6.7° nose-down; switched off from upright or through the sit, it
   rests on the rear edge at −14° every time; switched on, it is up within a
   second.
@@ -504,7 +511,7 @@ that easy here: 0.12 J falling onto the rear edge against 0.5 J to roll over it.
 
 ### What it costs
 
-- **It is small.** 0.35 m to the top of the head, the camera at 0.30 m: a
+- **It is small.** 0.35 m to the top of the head, the webcam at 0.26 m: a
   floor-level viewpoint, and a robot that reads as a toy rather than a
   companion.
 - **It stands nose-down** by 5°, the price of falling backward.

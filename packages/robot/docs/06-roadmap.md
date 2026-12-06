@@ -146,7 +146,7 @@ are events on the existing log.
   loop stays on the Arduino at 100 Hz+, deterministically.
 - The face is two LED jewels on the ESP32: what they show (colour, blinks,
   expressions) is state the mini PC sends over Wi-Fi.
-- `camera_link` is the vision sensor; `camera_optical_frame` is there for
+- `camera_link` is the vision sensor (the webcam's lens; its mic is the microphone); `camera_optical_frame` is there for
   anything ROS-shaped.
 
 None of this is designed yet.

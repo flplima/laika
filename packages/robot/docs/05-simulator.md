@@ -158,7 +158,7 @@ the step rate rather than jumping it. Both live in the sandbox:
 
 Since 2026-10-24 the sandbox loads one body, the two cubes
 (`urdf/two_cube_robot.urdf`): the wheel module with the bank, the steppers and
-the electronics, the head with the eyes, the camera and the mini PC, the neck between
+the electronics, the head with the eyes, the webcam and the mini PC, the neck between
 them. There is no body selector, no ride-height or knee-spring control. The
 controller still reads its leg type from the URDF, so the wheel-legged,
 hip-only and no-legs URDFs in `urdf/` would still balance if pointed at, but
@@ -192,7 +192,7 @@ the servo rail back to the board and the four 3-wire servo leads from it, the
 4-wire stepper leads with their JSTs, the I²C to the MPU-6050, and the two
 leads that cross the neck: USB-C power to the mini PC and the eyes' 5 V, GND
 and data (the rest goes over Wi-Fi). In the head, the second jewel chains off
-the first and the camera plugs into the PC. The eyes are drawn as lit domes
+the first and the webcam plugs into the PC. The eyes are drawn as lit domes
 with their jewels inside; **Eye colour**, under Head, repaints them. Each multi-core lead is drawn as its wires side
 by side, with its plugs at the ends.
 

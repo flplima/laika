@@ -2,7 +2,7 @@
 <!-- TWO CUBES: the robot as two modules and one joint. The wheel module
      below carries everything heavy — the power bank, both steppers, the
      ESP32-S3 controller, the IMU, the converter; the head above carries the mini PC,
-     two LED-jewel eyes under printed domes and a small USB camera. The neck between them is one of three servos; the other
+     two LED-jewel eyes under printed domes and, below them, the bare board of a cheap USB webcam. The neck between them is one of three servos; the other
      two drive Vector-style arms with elbows, which reach over the head. Both are drawn as
      close to cubes as their contents allow: the wheel module is a
      160 x 160 x 175 mm box; the head is 120 x 176 x 120 mm, as deep as it
@@ -192,8 +192,8 @@
   <!-- head: a box of 3 mm smoked acrylic, laser-cut, 120 x 176 x 120 mm (x, y, z), its floor 34 mm
        above the pivot and its centre 20 mm behind it, the mini PC flat on
        its floor. Its face is 2 mm smoked acrylic, bent R20 into the top,
-       black-masked inside except over the two eye domes and the camera's
-       lens, with a 42 mm hole for each dome. Plastic and acrylic all round, so the mini PC's Wi-Fi is
+       black-masked inside except over the two eye domes and the webcam's
+       lens and mic, with a 42 mm hole for each dome, an ~8 mm one for the lens and a ~2 mm one for the mic. Plastic and acrylic all round, so the mini PC's Wi-Fi is
        not inside aluminium. Behind the face's curved lip, a lid with
        vent slots over the mini PC; two grommeted cable exits in the back
        wall. Shell-only mass, a uniform box about its centre. -->
@@ -219,7 +219,7 @@
        head's back wall — room for the plugs. Two leads cross the neck: USB-C
        power from the bank up, in through one grommet in the back wall, and
        the eyes' three wires (5 V, GND, data) from the controller through the
-       other. The mini PC talks to the ESP32 over Wi-Fi. The camera plugs into
+       other. The mini PC talks to the ESP32 over Wi-Fi. The webcam plugs into
        the PC by USB. Mass is an ESTIMATE — weigh it. -->
   <link name="mini_pc_link">
     <visual><geometry><box size="0.050 0.100 0.020"/></geometry><material name="shell"/></visual>
@@ -265,23 +265,32 @@
     <origin xyz="0.040 -0.045 0.094" rpy="0 0 0"/>
   </joint>
 
-  <!-- vision: a ~32 x 32 mm USB camera board (~10 g, estimate) between the
-       eyes, behind the face, its lens through a small hole; USB to the mini
-       PC. The box covers the board and its lens. -->
-  <link name="camera_board_link">
-    <visual><geometry><box size="0.012 0.032 0.032"/></geometry><material name="dark"/></visual>
-    <inertial><mass value="0.010"/>
-      <inertia ixx="1.707e-6" iyy="9.73e-7" izz="9.73e-7" ixy="0" ixz="0" iyz="0"/></inertial>
+  <!-- vision and hearing: the bare board of a cheap 1080p UVC webcam with a
+       built-in mic, its plastic case removed. ESTIMATE, the board is not
+       measured yet (measure it): 55 mm wide x 25 mm tall x 15 mm deep
+       including the lens, ~12 g. It sits BELOW the eyes, centred across the
+       face (y = 0), its lens centre at z = 0.057 (the domes reach down to
+       z = 0.072, the head's floor is at 0.037 and the board's bottom edge at
+       0.0445), its front, the lens barrel's tip, touching the face's inside
+       (x = 0.038). Behind it the mini PC's front edge is at x = -0.010.
+       The face has an ~8 mm lens hole in front of the lens and a ~2 mm mic
+       hole 20 mm to its right (-y). USB to the mini PC, no driver: UVC. The
+       box covers the board and its lens; the link origin is the board's
+       centre. -->
+  <link name="webcam_link">
+    <visual><geometry><box size="0.015 0.055 0.025"/></geometry><material name="dark"/></visual>
+    <inertial><mass value="0.012"/>
+      <inertia ixx="3.65e-6" iyy="8.5e-7" izz="3.25e-6" ixy="0" ixz="0" iyz="0"/></inertial>
   </link>
-  <joint name="camera_board_mount" type="fixed">
-    <parent link="head_link"/><child link="camera_board_link"/>
-    <origin xyz="0.032 0 0.094" rpy="0 0 0"/>
+  <joint name="webcam_mount" type="fixed">
+    <parent link="head_link"/><child link="webcam_link"/>
+    <origin xyz="0.0305 0 0.057" rpy="0 0 0"/>
   </joint>
 
   <link name="camera_link"/>
   <joint name="camera_mount" type="fixed">
-    <parent link="camera_board_link"/><child link="camera_link"/>
-    <origin xyz="0.008 0 0" rpy="0 0 0"/>
+    <parent link="webcam_link"/><child link="camera_link"/>
+    <origin xyz="0.0075 0 0" rpy="0 0 0"/>
   </joint>
   <link name="camera_optical_frame"/>
   <joint name="camera_optical_mount" type="fixed">

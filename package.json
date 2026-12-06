@@ -1,6 +1,6 @@
 {
   "name": "laika",
-  "version": "0.0.471",
+  "version": "0.0.472",
   "private": true,
   "description": "A personal AI assistant you talk to in a chat: an Effect-TS event-sourced server, a React web app and native iOS/macOS apps.",
   "license": "MIT",

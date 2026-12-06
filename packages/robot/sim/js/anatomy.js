@@ -65,13 +65,13 @@ nose-down.`,
   {
     id: 'head', name: 'Head', group: 'body', links: ['head_link'],
     joints: ['neck_tilt'],
-    role: 'The upper cube: the eyes, the camera and the brain, on the neck servo.',
+    role: 'The upper cube: the eyes, the webcam and the brain, on the neck servo.',
     detail: `A box of 3 mm smoked acrylic, laser-cut, 120 deep × 176 wide × 120 tall — as deep as it is tall, and
 wider so that the two eyes sit side by side on its face. Its face is one piece of
 2 mm smoked acrylic (~20 % transmission), flat where the eyes are and bent
 through a 20 mm radius into the top of the head, corners rounded, black-masked
 on the inside, with a 42 mm hole for each eye's dome and a small one for the
-camera's lens: switched off it is one black glass face with two white domes on
+webcam's lens and a tiny one for its mic: switched off it is one black glass face with two white domes on
 it. The mini PC lies on the floor behind them, under a lid with vent slots.
 Plastic and acrylic all round, so the PC's Wi-Fi is not inside aluminium. A
 U-bracket drops through its floor to the neck servo's horn. Two grommeted
@@ -82,9 +82,9 @@ pivot with its face flush with the module's front, the domes 16 mm proud of
 it, 42 mm above the module's top edge: looking up 25° its rear corner comes
 within 4 mm of it, looking down 30° is free.`,
     facts: [
-      ['Mass', '0.225 kg — shell only; 0.45 kg with the eyes, the camera and the mini PC'],
+      ['Mass', '0.225 kg — shell only; 0.45 kg with the eyes, the webcam and the mini PC'],
       ['Size', '120 × 176 × 120 mm (deep × wide × tall)'],
-      ['Face', '2 mm smoked acrylic, 170 mm wide, bent R20 into the top; black mask inside; two 42 mm holes and the lens\'s'],
+      ['Face', '2 mm smoked acrylic, 170 mm wide, bent R20 into the top; black mask inside; two 42 mm holes, an 8 mm one for the lens and a 2 mm one for the mic'],
       ['Joint', 'neck_tilt · revolute · 30° down, 25° up — one of the robot\'s two servos'],
       ['Servo', 'MG996R — ~1.0 N·m at 6 V, nearly three times what the head needs'],
       ['Load', '~0.34 N·m at worst'],
@@ -113,7 +113,7 @@ it — the only other things that ever touch the ground.`,
     detail: `ASAWAKA / Aitek model 8000: Intel Celeron J4105, 8 GB LPDDR4, 128 GB eMMC,
 passively cooled, running Linux. It lies flat on the head's floor behind the
 eyes, ports to the back: USB-C power from the bank's second port, one USB-A to
-the camera. It does not balance the robot — it sends setpoints, and what the
+the webcam. It does not balance the robot — it sends setpoints, and what the
 eyes should show, to the ESP32 in the wheel module over Wi-Fi (UDP on the
 robot's own network) and reads
 telemetry back. Its heat leaves through the vent slots
@@ -124,7 +124,7 @@ in the head's lid.`,
       ['OS', 'Linux (replaced Windows 11)'],
       ['Size', '100 × 50 × 20 mm'],
       ['Mass', '0.200 kg — estimate, weigh it'],
-      ['Ports used', 'USB-C in (bank) · USB-A → camera · Wi-Fi → ESP32'],
+      ['Ports used', 'USB-C in (bank) · USB-A → webcam · Wi-Fi → ESP32'],
     ],
     mount: 'Flat on the head\'s floor, 35 mm behind the neck pivot, long side across, its ports 13 mm in front of the back wall\'s two cable exits.',
     doc: '../docs/03-hardware.md',
@@ -206,23 +206,28 @@ expressions are the firmware's to draw; the mini PC says which.`,
     doc: '../docs/03-hardware.md',
   },
   {
-    id: 'camera', name: 'Camera', group: 'brain',
-    links: ['camera_board_link', 'camera_link', 'camera_optical_frame'], anchor: 'camera_board_link',
-    role: 'The vision sensor, between the eyes.',
-    detail: `A small USB camera board (about 32 × 32 mm, ~10 g) behind the face between
-the eyes, its lens through a small hole, plugged into the mini PC. Its pose is
+    id: 'camera', name: 'Webcam', group: 'brain',
+    links: ['webcam_link', 'camera_link', 'camera_optical_frame'], anchor: 'webcam_link',
+    role: 'The vision sensor and the microphone, below the eyes.',
+    detail: `The bare board of a cheap 1080p USB webcam (UVC, built-in mic), its plastic
+case removed: about 55 × 25 mm and 15 mm deep with its lens, ~12 g — an ESTIMATE,
+the board is not measured yet. It sits behind the face, centred below the eyes,
+its lens through an 8 mm hole and its mic under a 2 mm one beside it, plugged
+into the mini PC by USB with no driver. Its mic is the robot's microphone (the
+phone's left with the phone); the speaker is still missing. Its pose is
 published twice: camera_link at the lens in the body convention (x forward, z
 up) for everything in this file, and camera_optical_frame in the ROS optical
 convention (z forward, y down) that vision tooling expects. Publishing both
-avoids a silent 90° error the day something reads the camera pose. The model
-of board is not chosen yet.`,
+avoids a silent 90° error the day something reads the camera pose. The exact
+webcam is not chosen yet.`,
     facts: [
-      ['Part', 'USB (UVC) camera board, ~32 × 32 mm'],
-      ['Mass', '0.010 kg — estimate'],
-      ['Height', '~0.30 m off the ground, standing'],
+      ['Part', 'bare board of a cheap 1080p USB (UVC) webcam with a mic · ~55 × 25 × 15 mm, estimate'],
+      ['Mass', '0.012 kg — estimate'],
+      ['Hearing', 'its built-in mic, through a 2 mm hole 20 mm right of the lens'],
+      ['Height', '~0.26 m off the ground, standing'],
       ['Frames', 'camera_link · camera_optical_frame (rpy −90°, 0, −90°)'],
     ],
-    mount: 'On standoffs from the strip of face between the domes — it tilts with the neck.',
+    mount: 'On two standoffs behind the face, centred below the eyes, its lens barrel touching the face\'s inside — it tilts with the neck.',
     doc: '../docs/03-hardware.md',
   },
   // ---------------------------------------------------------------- motion
@@ -352,7 +357,7 @@ export const RELATIONS = [
   // data ----------------------------------------------------------------
   { from: 'imu',     to: 'controller', kind: 'data', label: 'I²C · gyro and accel at 1 kHz, fused on the ESP32' },
   { from: 'controller', to: 'minipc', kind: 'data', bidir: true, label: 'Wi-Fi (UDP) · setpoints down, telemetry up — nothing through the neck' },
-  { from: 'camera',     to: 'minipc', kind: 'data', label: 'USB · video, which also powers the camera' },
+  { from: 'camera',     to: 'minipc', kind: 'data', label: 'USB · video and sound, which also powers the webcam' },
 
   // command -------------------------------------------------------------
   { from: 'controller', to: 'motors', kind: 'command', label: 'step + dir pulses from RMT hardware · wheel speed from the balance loop; the step count is the only odometry' },

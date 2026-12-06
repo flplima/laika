@@ -14,13 +14,13 @@ as the head.
 That brief is the wheel-legged model's, and so is most of this page. The two
 cubes, the direction now, carry no phone: their face is below.
 
-## The two cubes' face: two LED eyes and a camera
+## The two cubes' face: two LED eyes and a webcam
 
 | Part | Qty | Mass | Role |
 |---|---|---|---|
 | WS2812B "Jewel" board, 7 LEDs (5050: one in the centre, six round it), round PCB 23 mm | 2 | ~1.5 g each (est.) | the light of the eyes |
 | Dome diffuser, printed in white PETG: ~1.5 mm wall, 44 mm base, ~16 mm proud, clips into a 42 mm hole in the face | 2 | ~5 g each (est.) | turns 7 points into one round eye |
-| USB camera board, ~32 × 32 mm, with 2 standoffs | 1 | ~10 g (est.) | vision; its lens between the eyes |
+| A cheap 1080p UVC webcam with a mic, case removed: its bare board (~55 × 25 × 15 mm with the lens; **estimate, measure the board**), with 2 standoffs; about R$ 36 | 1 | ~12 g (est.) | vision and hearing; its lens below the eyes |
 | 74AHCT125 level shifter | 1 | — | the ESP32's 3.3 V data at 5 V |
 | 330 Ω resistor, 1000 µF (≥ 6.3 V) capacitor | 1 each | — | in series on the data line; across 5 V at the first jewel |
 | 3-core cable, ~45 cm to the head, ~12 cm between jewels | — | — | 5 V, GND, data |
@@ -37,11 +37,18 @@ cubes, the direction now, carry no phone: their face is below.
   WS2812B.
 - **Level.** A WS2812B on 5 V wants a data high of ~3.5 V and the ESP32 gives
   3.3 V, hence the 74AHCT125.
-- **Camera.** USB to the mini PC, which powers it. No model is chosen: pick
-  one whose lens can reach the face, and check its field of view against the
-  domes (they start ~65° off the lens's axis, to the sides).
-- **Not replaced:** the phone's speaker and microphones. The two cubes have
-  no voice until a part is chosen for it.
+- **Webcam.** Any cheap 1080p UVC webcam with a built-in mic: take off its
+  plastic case and keep only the bare board, with its cable shortened (or a
+  short USB lead). USB to the mini PC, which powers it; no driver, it is UVC.
+  The board sits behind the face, centred below the eyes, its lens through an
+  ~8 mm hole and its mic under a ~2 mm one 20 mm to the right. The size is an
+  ESTIMATE (55 × 25 × 15 mm, ~12 g): measure the board you get and move the
+  holes. Its field of view is checked against the domes, which start ~65°
+  off the lens's axis, to the sides, and 15 mm above it.
+- **Microphone.** The webcam's mic is the robot's microphone; the phone's
+  mics left with the phone.
+- **Still missing:** the phone's speaker. The two cubes have no voice until a
+  part is chosen for it.
 
 ## The robot in one diagram
 
