@@ -26,8 +26,8 @@ export const MATS = {
   clearEdge: new THREE.LineBasicMaterial({ color: 0x8a939e, transparent: true, opacity: 0.6 }),
   holder: std({ color: 0x2b2e33, roughness: 0.7, metalness: 0.05, side: THREE.DoubleSide }),
   // The face: 2 mm smoked acrylic (~20 % transmission), glossy, and the
-  // matt black mask on its inside, both open over the eyes' domes and the
-  // camera's lens.
+  // matt black mask on its inside, both open over the eyes' domes, the
+  // webcam's lens and its mic.
   acrylic: new THREE.MeshPhysicalMaterial({ color: 0x07080a, roughness: 0.06, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.04,
     transparent: true, opacity: 0.86, side: THREE.DoubleSide, depthWrite: false }),
   mask: std({ color: 0x050506, roughness: 0.95, side: THREE.DoubleSide }),
@@ -382,7 +382,7 @@ const PARTS = {
   head_link: cubeHead,
   eye_left_link: eye,
   eye_right_link: eye,
-  camera_board_link: cameraBoard,
+  webcam_link: webcamBoard,
   lift_arm_link(g, link, m) {
     // Upper arms outside the head, cut from 3/4" x 1/8" aluminium flat bar
     // (19 x 3.2 mm), each held to the end of the 1/2" tube by a printed hub
@@ -521,8 +521,8 @@ const ARM_DRIVE = { shoulderY: 0.034, elbowY: 0.062, gap: [0.050, 0.067], r: 0.0
 
 // The face (head frame): bend radius, corner radius, where the acrylic's top
 // ends and the vents begin, and the radii of its holes: one per eye's dome,
-// one for the camera's lens.
-const FACE = { bend: 0.020, corner: 0.016, topBack: -0.014, domeHole: 0.021, lensHole: 0.0045 };
+// one for the webcam's lens, one for its mic.
+const FACE = { bend: 0.020, corner: 0.016, topBack: -0.014, domeHole: 0.021, lensHole: 0.004, micHole: 0.001, micY: 0.020 };
 // The eyes' WS2812B Jewel: 7 LEDs (one in the centre, six round it), a round
 // black PCB 23 mm across, 1.6 mm thick.
 const JEWEL = { radius: 0.0115, pcb: 0.0016, spacing: 0.0075 };
@@ -812,20 +812,25 @@ function eye(g, link) {
   add(g, skirt, MATS.diffuser, V(-0.0025, 0, 0), AX.x).castShadow = false;
 }
 
-// The camera: a 32 x 32 mm USB board behind the face, its lens forward to the
-// face's small hole, on two standoffs from the strip between the eyes.
-function cameraBoard(g, link, m) {
+// The webcam: the bare board of a cheap 1080p UVC webcam (case removed), 55 x 25 mm
+// and 15 mm deep with its lens (an ESTIMATE: measure it), below the eyes. Its lens
+// barrel runs forward to the face's small hole, its mic sits beside it under the
+// face's 2 mm one. Held behind the face on two standoffs.
+function webcamBoard(g, link, m) {
   const lens = m.joints.camera_mount.origin.xyz[0];                          // the lens's front, on the face
-  item('usb-camera');
-  box(g, [0.0016, 0.032, 0.032], faceMaterials(MATS.pcbGreen, boardTexture(MATS.pcbGreen.color.getHex(), [0.032, 0.032], 'USB CAMERA'), 'x'), V(-0.0052, 0, 0));
-  box(g, [0.008, 0.014, 0.014], MATS.chip, V(-0.0004, 0, 0));                // the lens holder
-  cyl(g, 0.004, lens - 0.0036, 'x', MATS.header, V((lens + 0.0036) / 2, 0, 0), 24);
+  const pcb = -lens + 0.0008;                                                // the board's plane, at the back
+  item('webcam');
+  box(g, [0.0016, 0.055, 0.025], faceMaterials(MATS.pcbGreen, boardTexture(MATS.pcbGreen.color.getHex(), [0.055, 0.025], 'WEBCAM'), 'x'), V(pcb, 0, 0));
+  box(g, [0.008, 0.016, 0.016], MATS.chip, V(pcb + 0.0048, 0, 0));           // the lens holder
+  cyl(g, 0.0045, lens - (pcb + 0.0088), 'x', MATS.header, V((lens + pcb + 0.0088) / 2, 0, 0), 24);
   cyl(g, 0.0028, 0.0006, 'x', MATS.lens, V(lens + 0.0001, 0, 0), 24);
-  box(g, [0.004, 0.010, 0.005], MATS.nylon, V(-0.008, 0, -0.011));           // its lead's connector
-  for (const z of [-0.012, 0.012]) cyl(g, 0.0018, 0.0104, 'x', MATS.steel, V(0.0008, 0, z), 10);   // standoffs to the face
+  cyl(g, 0.0016, 0.0016, 'x', MATS.chip, V(pcb + 0.0016, -0.020, 0), 14);    // the mic, under a 2 mm hole in the face
+  cyl(g, 0.0012, lens - (pcb + 0.0024), 'x', MATS.nylon, V((lens + pcb + 0.0024) / 2, -0.020, 0), 10);   // its sound port to the face
+  box(g, [0.0035, 0.010, 0.005], MATS.nylon, V(pcb - 0.0008, -0.0235, -0.006));  // its lead's connector, on the back
+  for (const y of [-0.023, 0.023]) cyl(g, 0.0018, lens - pcb, 'x', MATS.steel, V((lens + pcb) / 2, y, -0.0075), 10);   // standoffs to the face
 }
 
-// The head: a box of 3 mm smoked acrylic, laser-cut, with the eyes and the camera on its face, the mini PC on its
+// The head: a box of 3 mm smoked acrylic, laser-cut, with the eyes and the webcam's lens on its face, the mini PC on its
 // floor, slots in the top, two grommets in its back wall for the cables that
 // cross the neck; a U-bracket drops through its floor to the horn.
 function cubeHead(g, link, m) {
@@ -864,7 +869,7 @@ function cubeHead(g, link, m) {
   }
   // The face: one piece of smoked acrylic, flat where the eyes are, bent
   // through a 20 mm radius into the top of the head, corners rounded; the mask
-  // on its inside. Both are open over the two domes and the camera's lens.
+  // on its inside. Both are open over the two domes, the webcam's lens and its mic.
   const faceBot = bot + t + 0.0005;                    // standing on the floor's front edge, not in it
   const W = s[1] - 2 * t, flatH = top - R - faceBot, topD = front - R - ventEnd;
   part('face');
@@ -873,9 +878,9 @@ function cubeHead(g, link, m) {
     const zc = faceBot + flatH / 2;
     const holed = () => {
       const shape = roundRect(W, flatH, [FACE.corner, FACE.corner, 0, 0]);
-      for (const [joint, r] of [['eye_left_mount', FACE.domeHole], ['eye_right_mount', FACE.domeHole], ['camera_board_mount', FACE.lensHole]]) {
+      for (const [joint, r, dy] of [['eye_left_mount', FACE.domeHole], ['eye_right_mount', FACE.domeHole], ['webcam_mount', FACE.lensHole], ['webcam_mount', FACE.micHole, -FACE.micY]]) {
         const [, y, z] = m.joints[joint].origin.xyz;
-        shape.holes.push(new THREE.Path().absarc(y - c.y, z - zc, r, 0, Math.PI * 2, true));
+        shape.holes.push(new THREE.Path().absarc(y + (dy ?? 0) - c.y, z - zc, r, 0, Math.PI * 2, true));
       }
       return new THREE.ShapeGeometry(shape, 32);
     };
@@ -967,7 +972,7 @@ export function buildDetails(link, model) {
 //                                                           └▶ 6 V buck (+2 × 2200 µF) ─▶ controller 6 V ─▶ 4 servos
 //   bank C2 ─USB-C─▶ mini PC (head) ··Wi-Fi··▶ ESP32-S3 ─I²C─▶ MPU-6050
 //   MP1584 5 V + ESP32 data (via a 74AHCT125) ─▶ right eye ─▶ left eye
-//   camera ─USB─▶ mini PC
+//   webcam ─USB─▶ mini PC
 const P = MOD.pd, F = MOD.fuse, R = MOD.rocker, Bk = MOD.buck;
 const servoPin = (i, z = PLUG_TOP) => ['mcu_link', 0.035, SERVO_HEADERS[i], z];
 const J = [0.044, -0.067, 0.002];       // where the 20 V splits: to the controller, and to the XL4016
@@ -1053,10 +1058,10 @@ export const CABLES = [
     ['powerbank_link', BANK_PORTS.x, BANK_PORTS.usbC[1], 0.079], ['powerbank_link', BANK_PORTS.x - 0.006, 0.040, 0.100],
     ['base_link', -0.052, 0.042, 0.125], ['head_link', -0.092, 0.040, 0.050], ['head_link', -0.080, 0.040, 0.050],
     ['head_link', -0.072, 0.036, 0.050], ['mini_pc_link', -0.036, PC_PORTS.usbC, 0], ['mini_pc_link', -0.0265, PC_PORTS.usbC, 0]] },
-  // camera -> mini PC, inside the head: down behind the right eye, along the
+  // webcam -> mini PC, inside the head: from its right edge, back, along the
   // PC's side to a right-angle USB-A on its back.
   { wires: ['cableBlack'], r: 0.0016, ends: [null, 'usbaL'], pts: [
-    ['camera_board_link', -0.010, 0, -0.011], ['camera_board_link', -0.018, -0.004, -0.024], ['head_link', 0.000, -0.030, 0.064],
+    ['webcam_link', -0.0098, -0.0235, -0.006], ['webcam_link', -0.016, -0.027, -0.002], ['head_link', 0.000, -0.034, 0.060],
     ['head_link', -0.030, -0.058, 0.062], ['head_link', -0.062, -0.052, 0.062], ['head_link', -0.071, -0.020, 0.064],
     ['head_link', -0.068, PC_PORTS.usbA[0], 0.060], ['mini_pc_link', -0.036, PC_PORTS.usbA[0], 0], ['mini_pc_link', -0.0265, PC_PORTS.usbA[0], 0]] },
   // The eyes' lead: a 3-pin header on the controller (5 V, GND, data) -> up
@@ -1068,10 +1073,10 @@ export const CABLES = [
     ['base_link', 0.030, 0.030, 0.112], ['base_link', -0.010, 0.012, 0.118], ['base_link', -0.044, -0.018, 0.122],
     ['head_link', -0.092, -0.020, 0.050], ['head_link', -0.076, -0.020, 0.052], ['head_link', -0.060, -0.022, 0.066],
     ['head_link', -0.010, -0.036, 0.066], ['eye_right_link', -0.012, 0.004, -0.012], ['eye_right_link', -0.001, 0.004, -0.0095]] },
-  // The chain: the right jewel's data out, 5 V and GND -> under the camera ->
+  // The chain: the right jewel's data out, 5 V and GND -> between the eyes, over the webcam ->
   // the left jewel's pads.
   { wires: ['cableRed', 'cableBlack', 'cableGreen'], r: 0.0006, pts: [
-    ['eye_right_link', -0.001, 0.008, -0.0095], ['eye_right_link', -0.012, 0.016, -0.014], ['head_link', 0.020, 0.000, 0.058],
+    ['eye_right_link', -0.001, 0.008, -0.0095], ['eye_right_link', -0.012, 0.016, -0.014], ['head_link', 0.024, 0.000, 0.088],
     ['eye_left_link', -0.012, -0.016, -0.014], ['eye_left_link', -0.001, -0.008, -0.0095]] },
 ];
 
@@ -1081,11 +1086,11 @@ export const CABLES = [
 const CABLE_ITEMS = [
   'cable-usb-pd', 'wire-pd-fuse', 'wire-fuse-switch', 'wire-switch-split', 'wire-split-controller', 'wire-caps-20v', 'wire-split-xl4016',
   'wire-6v', 'lead-neck', 'lead-stepper-left', 'lead-stepper-right', 'lead-imu', 'lead-shoulder', 'lead-elbow', 'lead-mg90s',
-  'cable-usb-pc', 'cable-usb-camera', 'lead-eyes', 'lead-eyes-chain',
+  'cable-usb-pc', 'cable-usb-webcam', 'lead-eyes', 'lead-eyes-chain',
 ];
 const CABLE_PARTS = [
   'usb-pd', 'wire-20v', 'wire-20v', 'wire-20v', 'wire-20v', 'wire-20v', 'wire-20v', 'wire-6v', 'lead-neck',
-  'lead-steppers', 'lead-steppers', 'lead-imu', 'lead-arms', 'lead-arms', 'lead-mg90s', 'usb-pc', 'usb-camera', 'lead-eyes', 'lead-eyes',
+  'lead-steppers', 'lead-steppers', 'lead-imu', 'lead-arms', 'lead-arms', 'lead-mg90s', 'usb-pc', 'webcam', 'lead-eyes', 'lead-eyes',
 ];
 if (CABLE_PARTS.length !== CABLES.length) throw new Error(`details.js: ${CABLES.length} cables, ${CABLE_PARTS.length} build parts`);
 if (CABLE_ITEMS.length !== CABLES.length) throw new Error(`details.js: ${CABLES.length} cables, ${CABLE_ITEMS.length} items`);
