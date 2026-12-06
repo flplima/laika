@@ -5,7 +5,7 @@
      two LED-jewel eyes behind the acrylic face and, below them, the bare board of a cheap USB webcam. The neck between them is one of three servos; the other
      two drive Vector-style arms with elbows, which reach over the head. Both are drawn as
      close to cubes as their contents allow: the wheel module is a
-     160 x 160 x 175 mm box; the head is 88 x 118 x 88 mm, as small as the
+     160 x 160 x 175 mm box; the head is 88 x 118 x 76 mm, as small as the
      mini PC, the webcam and the eyes allow, and as wide as a pair of kids'
      sunglasses' hinges, which it is shaped to wear. The
      bank is the 222 Wh "Powerkit"-style station (155 x 98 x 87 mm,
@@ -188,13 +188,13 @@
     <origin xyz="0.042 0 0.0955" rpy="0 0 0"/>
     <axis xyz="0 1 0"/>
     <!-- an MG996R: ~1.0 N.m at 6 V. The head and its contents (0.33 kg,
-         ~59 mm from the pivot) need ~0.19 N.m at worst, ~0.21 with the
+         ~56 mm from the pivot) need ~0.18 N.m at worst, ~0.20 with the
          sunglasses on. -->
     <limit lower="-0.44" upper="0.52" effort="1.0" velocity="6.0"/>
     <dynamics damping="0.05" friction="0.02"/>
   </joint>
 
-  <!-- head: a box of 3 mm smoked acrylic, laser-cut, 88 x 118 x 88 mm (x, y, z),
+  <!-- head: a box of 3 mm smoked acrylic, laser-cut, 88 x 118 x 76 mm (x, y, z),
        its floor 34 mm above the pivot, its face 40 mm ahead of it. It was
        120 x 176 x 120 only because a phone lay across its face; without it:
        - 88 deep is the face (2), the webcam board (15), 5 mm for its USB
@@ -202,10 +202,13 @@
          plugs, and the back wall (3);
        - 118 wide is a pair of kids' sunglasses' hinge span (the temples grip
          the side walls) and holds the mini PC's 100 mm across with 6 to spare;
-       - 88 tall is the floor, the webcam board under the eyes, the eye caps
-         above it, and the face flat up to the caps' top edges (the R20 bend
-         starts 20 mm under the top, at z = 0.102; the caps reach 0.100).
-       Its face is 2 mm smoked acrylic, bent R20 into the top, black-masked
+       - 76 tall is the floor (3), 1 mm of air, the webcam board (25, an
+         estimate), the eye caps (30) right above it, and the face flat up
+         to the caps' top edges (z = 0.094), then bent R16 into the top (over
+         a 32 mm PVC pipe). That stack is the limit: with R20 it would be
+         80 mm, with R10 70 mm, and the board and the caps cannot overlap,
+         as both stand against the face.
+       Its face is 2 mm smoked acrylic, bent R16 into the top, black-masked
        inside, but not over the two eyes, which glow through it, with an ~8 mm
        hole for the webcam's lens and a ~2 mm one for its mic. Plastic and
        acrylic all round, so the mini PC's Wi-Fi is not inside aluminium.
@@ -215,31 +218,31 @@
        assumed, an ESTIMATE to check against a real pair: front ~120 mm wide,
        lenses ~46 x 38 mm, bridge ~15 mm (lens centres ~61 mm apart), temples
        ~120 mm long, hinge span ~115-120 mm. So the eyes sit at the lens
-       centres (y = +-30 mm, z = 85 mm); a nose rest (a 10 mm hemispherical
+       centres (y = +-30 mm, z = 78.5 mm); a nose rest (a 10 mm hemispherical
        rubber bumper, 5 mm proud, glued to the acrylic between the eyes, its
        top 5 mm above their centres) carries the bridge, so the frame stands
        ~4 mm off the face; each side wall carries two 3 x 3 mm acrylic strips glued 6 mm
        apart along it (a groove 12 mm above the eyes' centres, from 8 mm
        behind the face to the back), which the temples lie in, and the
-       temples' tips hook down behind the back wall. The webcam's lens, 32 mm
+       temples' tips hook down behind the back wall. The webcam's lens, 28 mm
        below the eyes, is in the gap under the bridge, clear of the lenses and
-       the frame. The glasses (~20 g) are a visual accessory: not in this
+       the frame (their lower rims are 22.5 mm below the eyes' centres). The glasses (~20 g) are a visual accessory: not in this
        model. Shell mass (panels, strips, nose rest) scaled from the 120 x 176
        x 120 head's estimate by panel area, a uniform box about its centre. -->
   <link name="head_link">
     <visual>
-      <origin xyz="-0.004 0 0.078"/>
-      <geometry><box size="0.088 0.118 0.088"/></geometry>
+      <origin xyz="-0.004 0 0.072"/>
+      <geometry><box size="0.088 0.118 0.076"/></geometry>
       <material name="dark"/>
     </visual>
     <collision>
-      <origin xyz="-0.004 0 0.078"/>
-      <geometry><box size="0.088 0.118 0.088"/></geometry>
+      <origin xyz="-0.004 0 0.072"/>
+      <geometry><box size="0.088 0.118 0.076"/></geometry>
     </collision>
     <inertial>
-      <origin xyz="-0.004 0 0.078"/>
-      <mass value="0.115"/>
-      <inertia ixx="2.077e-4" iyy="1.484e-4" izz="2.077e-4" ixy="0" ixz="0" iyz="0"/>
+      <origin xyz="-0.004 0 0.072"/>
+      <mass value="0.107"/>
+      <inertia ixx="1.757e-4" iyy="1.206e-4" izz="1.932e-4" ixy="0" ixz="0" iyz="0"/>
     </inertial>
   </link>
 
@@ -288,7 +291,7 @@
   </link>
   <joint name="eye_left_mount" type="fixed">
     <parent link="head_link"/><child link="eye_left_link"/>
-    <origin xyz="0.040 0.030 0.085" rpy="0 0 0"/>
+    <origin xyz="0.040 0.030 0.0785" rpy="0 0 0"/>
   </joint>
   <link name="eye_right_link">
     <visual>
@@ -301,17 +304,17 @@
   </link>
   <joint name="eye_right_mount" type="fixed">
     <parent link="head_link"/><child link="eye_right_link"/>
-    <origin xyz="0.040 -0.030 0.085" rpy="0 0 0"/>
+    <origin xyz="0.040 -0.030 0.0785" rpy="0 0 0"/>
   </joint>
 
   <!-- vision and hearing: the bare board of a cheap 1080p UVC webcam with a
        built-in mic, its plastic case removed. ESTIMATE, the board is not
        measured yet (measure it): 55 mm wide x 25 mm tall x 15 mm deep
        including the lens, ~12 g. It sits BELOW the eyes, centred across the
-       face (y = 0), its lens centre at z = 0.053, 32 mm below the eyes, in
+       face (y = 0), its lens centre at z = 0.0505, 28 mm below the eyes, in
        the gap under the sunglasses' bridge (the eye caps reach down to
-       z = 0.070 and the board's top to 0.0655; the head's floor is at 0.037
-       and the board's bottom edge at 0.0405), its front, the lens barrel's tip, touching the face's inside
+       z = 0.0633 and the board's top to 0.063; the head's floor is at 0.037
+       and the board's bottom edge at 0.038), its front, the lens barrel's tip, touching the face's inside
        (x = 0.038). Behind it the mini PC's front edge is at x = 0.018.
        The face has an ~8 mm lens hole in front of the lens and a ~2 mm mic
        hole 20 mm to its right (-y). USB to the mini PC, no driver: UVC. The
@@ -324,7 +327,7 @@
   </link>
   <joint name="webcam_mount" type="fixed">
     <parent link="head_link"/><child link="webcam_link"/>
-    <origin xyz="0.0305 0 0.053" rpy="0 0 0"/>
+    <origin xyz="0.0305 0 0.0505" rpy="0 0 0"/>
   </joint>
 
   <link name="camera_link"/>

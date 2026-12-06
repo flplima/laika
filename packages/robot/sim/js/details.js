@@ -549,7 +549,7 @@ const ARM_DRIVE = { shoulderY: 0.034, elbowY: 0.062, gap: [0.050, 0.067], r: 0.0
 // ends and the vents begin, and the radii of its holes: one for the
 // webcam's lens, one for its mic, and the radius of each eye's lit disc (the
 // cap's inside: 26 mm across).
-const FACE = { bend: 0.020, corner: 0.016, topBack: 0.005, lensHole: 0.004, micHole: 0.001, micY: 0.020, eyeSand: 0.013 };
+const FACE = { bend: 0.016, corner: 0.016, topBack: 0.005, lensHole: 0.004, micHole: 0.001, micY: 0.020, eyeSand: 0.013 };
 // The eye's light shroud, a PET soda-bottle cap, in the eye's frame (x out of
 // the face, 0 on its outer surface, the acrylic 2 mm deep): a ring of
 // double-sided foam tape against the acrylic's back, the cap's mouth on it
@@ -986,7 +986,7 @@ function cubeHead(g, link, m) {
     if (ventEnd - x0 > 0.0002) box(g, [ventEnd - x0, s[1] - 0.040, t], MATS.clear, V((x0 + ventEnd) / 2, c.y, top - t / 2));
   }
   // The face: one piece of smoked acrylic, flat where the eyes are, bent
-  // through a 20 mm radius into the top of the head, corners rounded; the mask
+  // through a 16 mm radius into the top of the head, corners rounded; the mask
   // on its inside. The acrylic is whole over the two eyes, open for the webcam's lens and its mic.
   const faceBot = bot + t + 0.0005;                    // standing on the floor's front edge, not in it
   const W = s[1] - 2 * t, flatH = top - R - faceBot, topD = front - R - ventEnd;
@@ -1193,7 +1193,7 @@ export const CABLES = [
   // webcam -> mini PC, inside the head: from its connector on the back, back
   // over the PC's top, and down behind it to a right-angle USB-A.
   { wires: ['cableBlack'], r: 0.0016, ends: [null, 'usbaL'], pts: [
-    ['webcam_link', -0.0098, -0.0235, -0.006], ['webcam_link', -0.0112, -0.026, 0.004], ['webcam_link', -0.013, -0.029, 0.0155],
+    ['webcam_link', -0.0098, -0.0235, -0.006], ['webcam_link', -0.0100, -0.026, 0.004], ['webcam_link', -0.0108, -0.029, 0.0150],
     ['head_link', 0.006, -0.034, 0.0655], ['head_link', -0.014, -0.036, 0.0645], ['head_link', -0.034, -0.016, 0.064], ['head_link', -0.038, 0.008, 0.059], ['head_link', -0.0395, 0.013, 0.052],
     ['mini_pc_link', -0.036, PC_PORTS.usbA[0], 0], ['mini_pc_link', -0.0265, PC_PORTS.usbA[0], 0]] },
   // The eyes' lead: a 3-pin header on the controller (5 V, GND, data) -> up
@@ -1208,7 +1208,7 @@ export const CABLES = [
   // The chain: the right jewel's data out, 5 V and GND -> between the eyes, over the webcam ->
   // the left jewel's pads.
   { wires: ['cableRed', 'cableBlack', 'cableGreen'], r: 0.0006, pts: [
-    ['eye_right_link', -0.0165, 0.006, -0.003], ['eye_right_link', -0.026, 0.012, -0.003], ['head_link', 0.014, 0.000, 0.083],
+    ['eye_right_link', -0.0165, 0.006, -0.003], ['eye_right_link', -0.026, 0.012, -0.003], ['head_link', 0.014, 0.000, 0.077],
     ['eye_left_link', -0.026, -0.012, -0.003], ['eye_left_link', -0.0165, -0.006, -0.003]] },
 ];
 
