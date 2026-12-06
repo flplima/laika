@@ -311,7 +311,7 @@ export const ITEM_NAMES = {
   '20t': '2 × GT2 20T pulley, 5 mm bore',
   'belts-160': '2 × 160 mm closed GT2 belt',
   'motor-brackets': '2 steel L brackets for NEMA 17',
-  ballast: '2 ballast stacks: M10 washers on an M6 bolt, 125 g each',
+  ballast: '2 ballast stacks: M10 washers on an M6 bolt, 165 g each',
   mpu6050: 'MPU-6050 (GY-521)',
   'imu-standoffs': '4 standoffs and foam tape',
   buck: 'XL4016 converter, set to 6 V',
