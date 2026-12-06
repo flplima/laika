@@ -2,12 +2,12 @@
 <!-- TWO CUBES: the robot as two modules and one joint. The wheel module
      below carries everything heavy — the power bank, both steppers, the
      ESP32-S3 controller, the IMU, the converter; the head above carries the mini PC,
-     two LED-jewel eyes behind the acrylic face and, between and below them, an ESP32-CAM whose OV5640 camera looks out under the eyes and which drives them. The neck between them is one of three servos; the other
+     two LED-jewel eyes behind the acrylic face and, between them, an ESP32-CAM whose OV5640 camera looks out between the eyes and which drives them. The neck between them is one of three servos; the other
      two drive Vector-style arms with elbows, which reach over the head. Both are drawn as
      close to cubes as their contents allow: the wheel module is a
-     160 x 160 x 175 mm box; the head is 88 x 118 x 76 mm, as small as the
-     mini PC, the ESP32-CAM and the eyes allow, and as wide as a pair of kids'
-     sunglasses' hinges, which it is shaped to wear. The
+     160 x 160 x 175 mm box; the head is 88 x 138 x 54 mm, as wide as a pair
+     of adult sunglasses' hinges and as tall as their lenses, which it is
+     shaped to wear. The
      bank is the 222 Wh "Powerkit"-style station (155 x 98 x 87 mm,
      1.345 kg) the build will actually use, standing at the BACK of the
      module so that, with nothing driving the wheels, the robot sits down
@@ -189,62 +189,69 @@
     <origin xyz="0.042 0 0.0955" rpy="0 0 0"/>
     <axis xyz="0 1 0"/>
     <!-- an MG996R: ~1.0 N.m at 6 V. The head and its contents (0.33 kg,
-         ~56 mm from the pivot) need ~0.18 N.m at worst, ~0.20 with the
+         ~53 mm from the pivot) need ~0.17 N.m at worst, ~0.19 with the
          sunglasses on. -->
     <limit lower="-0.44" upper="0.52" effort="1.0" velocity="6.0"/>
     <dynamics damping="0.05" friction="0.02"/>
   </joint>
 
-  <!-- head: a box of 3 mm smoked acrylic, laser-cut, 88 x 118 x 76 mm (x, y, z),
+  <!-- head: a box of 3 mm smoked acrylic, laser-cut, 88 x 138 x 54 mm (x, y, z),
        its floor 34 mm above the pivot, its face 40 mm ahead of it. It was
-       120 x 176 x 120 only because a phone lay across its face; without it:
+       120 x 176 x 120 only because a phone lay across its face, then
+       88 x 118 x 76 while it wore kids' sunglasses; now:
        - 88 deep is the face (2), the OV5640 and the ESP32-CAM with its pins
          (20, see below), the mini PC (50) lying flat, long side across, 13 mm for its
          plugs, and the back wall (3);
-       - 118 wide is a pair of kids' sunglasses' hinge span (the temples grip
-         the side walls) and holds the mini PC's 100 mm across with 6 to spare;
-       - 76 tall was the floor (3), 1 mm of air, a webcam board (25), the eye
-         caps (30) right above it, and the face flat up to the caps' top
-         edges (z = 0.094), then bent R16 into the top (over a 32 mm PVC
-         pipe). The ESP32-CAM that replaced the webcam stands between the
-         caps, but its pins' Dupont housing has to pass over the mini PC's
-         top (z 0.058), which keeps its bottom 10 mm off the floor and the
-         camera's lens, the eyes and the bend where they were: still 76.
-       Its face is 2 mm smoked acrylic, bent R16 into the top, black-masked
-       inside, but not over the two eyes, which glow through it, with an 8 mm
-       hole for the OV5640's lens barrel (there is no mic any more). Plastic and
-       acrylic all round, so the mini PC's Wi-Fi is not inside aluminium.
-       Behind the face's curved lip, a lid with vent slots over the mini PC;
-       two grommeted cable exits in the back wall.
-       It is shaped to wear a pair of real children's sunglasses. The frame
-       assumed, an ESTIMATE to check against a real pair: front ~120 mm wide,
-       lenses ~46 x 38 mm, bridge ~15 mm (lens centres ~61 mm apart), temples
-       ~120 mm long, hinge span ~115-120 mm. So the eyes sit at the lens
-       centres (y = +-30 mm, z = 78.5 mm); a nose rest (a 10 mm hemispherical
-       rubber bumper, 5 mm proud, glued to the acrylic between the eyes, its
-       top 5 mm above their centres) carries the bridge, so the frame stands
-       ~4 mm off the face; each side wall carries two 3 x 3 mm acrylic strips glued 6 mm
-       apart along it (a groove 12 mm above the eyes' centres, from 8 mm
-       behind the face to the back), which the temples lie in, and the
-       temples' tips hook down behind the back wall. The camera's lens, 28 mm
-       below the eyes, is in the gap under the bridge, clear of the lenses and
-       the frame (their lower rims are 22.5 mm below the eyes' centres). The glasses (~20 g) are a visual accessory: not in this
-       model. Shell mass (panels, strips, nose rest) scaled from the 120 x 176
-       x 120 head's estimate by panel area, a uniform box about its centre. -->
+       - 138 wide is a pair of adult sunglasses' hinge span (the temples lie
+         in the side walls' grooves); it holds the mini PC's 100 mm across
+         with 16 to spare a side;
+       - 54 tall is the sunglasses' lenses: 45 mm tall in a ~51 mm frame,
+         centred on the eyes, with ~1.5 mm of face above and below. What is
+         inside needs less: the floor (3), the mini PC (20), the head board
+         on it (12) and the lid (3) come to 38; the eye caps (30) with the
+         ESP32-CAM lying across between them (27 tall) sit at the eyes'
+         height, 27 mm up, the caps' top 2 mm under the face's bend (R10).
+         The 76 mm head needed its height for the camera below the eyes; the
+         camera now looks out between them.
+       Its face is 2 mm smoked acrylic, bent R10 into the top (over a 20 mm
+       pipe), black-masked inside, but not over the two eyes, which glow
+       through it, with an 8 mm hole for the OV5640's lens barrel between
+       them. Plastic and acrylic all round, so the mini PC's Wi-Fi is not
+       inside aluminium. Behind the face's curved lip, a lid with vent slots
+       over the mini PC; two grommeted cable exits in the back wall.
+       It is shaped to wear a pair of real adult sunglasses. The frame
+       assumed, an ESTIMATE to check against a real pair: front ~140 mm wide,
+       lenses ~55 x 45 mm, bridge ~18 mm (lens centres ~73 mm apart), temples
+       ~140 mm long, hinge span ~135-140 mm. So the eyes sit at the lens
+       centres (y = +-36.5 mm, z = 61 mm, 27 above the head's bottom); a nose
+       rest (a 10 mm hemispherical rubber bumper, 5 mm proud, glued to the
+       acrylic above the camera's hole, its centre 10 mm above the eyes'
+       centres) carries the bridge, so the frame stands ~4 mm off the face
+       with the bridge's bottom ~13 mm above the eyes; each side wall carries
+       two 3 x 3 mm acrylic strips glued 6 mm apart along it (a groove 14 mm
+       above the eyes' centres, from 8 mm behind the face to the back), which
+       the temples lie in, and the temples' tips hook down behind the back
+       wall. The camera's lens is at the eyes' height, centred, in the 18 mm
+       between the lenses under the bridge: the rims' inner edges (2.5 mm
+       rims) are 6.5 mm to each side and 4-8 mm ahead, ~37 deg off its axis,
+       outside a ~+-35 deg view; the bridge is 13 mm above it. The glasses
+       (~25 g) are a visual accessory: not in this model. Shell mass (panels,
+       strips, nose rest) scaled from the 88 x 118 x 76 head's estimate by
+       panel area, a uniform box about its centre. -->
   <link name="head_link">
     <visual>
-      <origin xyz="-0.004 0 0.072"/>
-      <geometry><box size="0.088 0.118 0.076"/></geometry>
+      <origin xyz="-0.004 0 0.061"/>
+      <geometry><box size="0.088 0.138 0.054"/></geometry>
       <material name="dark"/>
     </visual>
     <collision>
-      <origin xyz="-0.004 0 0.072"/>
-      <geometry><box size="0.088 0.118 0.076"/></geometry>
+      <origin xyz="-0.004 0 0.061"/>
+      <geometry><box size="0.088 0.138 0.054"/></geometry>
     </collision>
     <inertial>
-      <origin xyz="-0.004 0 0.072"/>
-      <mass value="0.107"/>
-      <inertia ixx="1.757e-4" iyy="1.206e-4" izz="1.932e-4" ixy="0" ixz="0" iyz="0"/>
+      <origin xyz="-0.004 0 0.061"/>
+      <mass value="0.100"/>
+      <inertia ixx="1.830e-4" iyy="8.883e-5" izz="2.232e-4" ixy="0" ixz="0" iyz="0"/>
     </inertial>
   </link>
 
@@ -277,8 +284,8 @@
        acrylic with a ring of double-sided foam tape (the gasket): the LEDs
        end up ~12 mm behind the face. A disc of baking paper inside the mouth
        (or the acrylic's back sanded) diffuses the 7 dots into one ~26 mm
-       disc. The cap keeps the light off the camera below and out of the
-       other eye. Link origin on the face's outer surface at the eye's
+       disc. The cap keeps the light off the camera between the eyes and out
+       of the other eye. Link origin on the face's outer surface at the eye's
        centre; the cylinder stands for the taped cap with its jewel (x from
        -3 to -16 mm: 2 mm of acrylic, 1 mm of foam tape, 13 mm of cap).
        Nothing sticks out of the face. Masses ESTIMATED (cap 2 g, tape and
@@ -294,7 +301,7 @@
   </link>
   <joint name="eye_left_mount" type="fixed">
     <parent link="head_link"/><child link="eye_left_link"/>
-    <origin xyz="0.040 0.030 0.0785" rpy="0 0 0"/>
+    <origin xyz="0.040 0.0365 0.061" rpy="0 0 0"/>
   </joint>
   <link name="eye_right_link">
     <visual>
@@ -307,7 +314,7 @@
   </link>
   <joint name="eye_right_mount" type="fixed">
     <parent link="head_link"/><child link="eye_right_link"/>
-    <origin xyz="0.040 -0.030 0.0785" rpy="0 0 0"/>
+    <origin xyz="0.040 -0.0365 0.061" rpy="0 0 0"/>
   </joint>
 
   <!-- vision and the eyes' driver: an ESP32-CAM (AI-Thinker style: ESP32,
@@ -318,15 +325,16 @@
        With it the stack would be ~19 mm thick, ~14 mm more, and there are
        only 20 mm between the face and the mini PC.
        The board, 40.5 x 27 x 4.5 mm (ESTIMATE, measure it; ~10 g with its
-       pins), stands upright parallel to the face, centred (y = 0), between
-       the two eye caps (27 mm wide in their 29.6 mm gap), its camera side
-       forward, its PCB antenna UP (z 0.081-0.0875, between the eyes, behind
-       the acrylic: the furthest it can be from the mini PC), its two rows of
-       8 male pins pointing back from the bottom half (to x = 0.019, 1 mm
-       short of the mini PC's front edge). Its bottom is 10 mm above the
-       head's floor so the Dupont housing on its 5V, GND, IO12 and IO13 pins
-       passes over the mini PC's top (z >= 0.058, the PC's top at 0.057).
-       Held by foam tape to the face's mask between the eyes, at its top.
+       pins), stands parallel to the face, centred, lying on its side between
+       the two eye caps at their height (40.5 mm across in their 43 mm gap,
+       27 tall): its camera side forward, its PCB antenna to the left (+y,
+       beside the left eye's cap, behind the acrylic), its two rows of 8 male
+       pins pointing back from its right half (to x = 0.019, 1 mm short of
+       the mini PC's front edge), the 5V/GND/IO12/IO13 row on top so the
+       Dupont housing on those pins passes over the mini PC's top (z 0.071,
+       the PC's top at 0.057). Link frame: x toward the face, z along the
+       board toward the antenna, rolled -90 deg about x so z points left.
+       Held by foam tape to the face's mask between the eyes.
        Depth from the face: acrylic 2, foam tape 1, the OV5640's housing 3.5,
        1.5 of air, the board 4.5, its pins 8.5, 1 mm: the 22 mm the webcam
        took, so the head stays 88 deep.
@@ -341,18 +349,20 @@
   </link>
   <joint name="esp32cam_mount" type="fixed">
     <parent link="head_link"/><child link="esp32cam_link"/>
-    <origin xyz="0.02975 0 0.06725" rpy="0 0 0"/>
+    <origin xyz="0.02975 0 0.061" rpy="-1.5708 0 0"/>
   </joint>
 
   <!-- the OV5640 camera module on its flex from the ESP32-CAM: an 8.5 mm
        square housing 3.5 mm deep with a ~6.5 mm lens barrel 2.5 mm proud
        (ESTIMATE, ~3 g with the flex). It is stuck to the back of the face
        with a 1 mm square of foam tape, its barrel in the face's 8 mm hole,
-       the lens 0.5 mm inside the face's outer surface: the hole is where the
-       webcam's lens was, 28 mm below the eyes, centred, in the gap under the
-       sunglasses' bridge. Its flex rises ~15 mm to the connector on the
-       board's front, under the shield, in front of the SD slot. The box is
-       the housing and the barrel; the link origin is its centre. -->
+       the lens 0.5 mm inside the face's outer surface: the hole is between
+       the eyes, at their height, centred, under the sunglasses' bridge. The
+       board's centre is right behind it; its flex runs ~6 mm sideways to the
+       connector on the board's front, under the shield, in front of the SD
+       slot, the rest folded. Rolled back +90 deg about x, so the camera
+       stands upright while the board lies on its side. The box is the
+       housing and the barrel; the link origin is its centre. -->
   <link name="ov5640_link">
     <visual><geometry><box size="0.006 0.0085 0.0085"/></geometry><material name="dark"/></visual>
     <inertial><mass value="0.003"/>
@@ -360,7 +370,7 @@
   </link>
   <joint name="ov5640_mount" type="fixed">
     <parent link="esp32cam_link"/><child link="ov5640_link"/>
-    <origin xyz="0.00675 0 -0.01675" rpy="0 0 0"/>
+    <origin xyz="0.00675 0 0" rpy="1.5708 0 0"/>
   </joint>
 
   <!-- the head board: a 30 x 24 mm piece of perfboard on foam tape on the

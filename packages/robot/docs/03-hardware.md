@@ -23,7 +23,7 @@ cubes, the direction now, carry no phone: their face is below.
 | Black electrical tape, hot glue | — | — | the tape round each cap so no light leaks through its plastic; the glue holds the jewel in the cap |
 | Double-sided foam tape, a ring on each cap's rim | 2 | — | the gasket: sticks the cap's mouth to the back of the acrylic and seals it |
 | Baking paper, a 26 mm disc in each cap's mouth (or the face's acrylic sanded on its back there) | 2 | — | the diffuser: blends the 7 dots into one soft 26 mm disc |
-| **ESP32-CAM kit**, about R$ 115: an AI-Thinker-style ESP32-CAM (ESP32, Wi-Fi + BT, 4 MB PSRAM, PCB antenna, micro-SD slot, white flash LED on GPIO4, 5 V in; ~40.5 × 27 × 4.5 mm, **estimate, measure it**), an OV5640 5 MP camera on a short (~21 mm) flex, and the ESP32-CAM-MB programmer base (micro-USB, USB-serial) | 1 | ~10 g board, ~3 g camera (est.); the MB (~8 g) stays on the bench | vision (the OV5640 looks out under the eyes) and the eyes' driver (GPIO13) |
+| **ESP32-CAM kit**, about R$ 115: an AI-Thinker-style ESP32-CAM (ESP32, Wi-Fi + BT, 4 MB PSRAM, PCB antenna, micro-SD slot, white flash LED on GPIO4, 5 V in; ~40.5 × 27 × 4.5 mm, **estimate, measure it**), an OV5640 5 MP camera on a short (~21 mm) flex, and the ESP32-CAM-MB programmer base (micro-USB, USB-serial) | 1 | ~10 g board, ~3 g camera (est.); the MB (~8 g) stays on the bench | vision (the OV5640 looks out between the eyes) and the eyes' driver (GPIO13) |
 | Perfboard, ~30 × 24 mm, on foam tape (the **head board**) | 1 | ~7 g with its parts (est.) | where the head's 5 V comes in and is shared; carries the parts below |
 | 2-way screw terminal | 1 | — | the head's 5 V in |
 | 470 µF / 10 V capacitor | 1 | — | across the head's 5 V: the ESP32-CAM browns out on a soft supply when Wi-Fi and the camera peak |
@@ -31,9 +31,9 @@ cubes, the direction now, carry no phone: their face is below.
 | 1000 µF (≥ 6.3 V) capacitor | 1 | — | across 5 V at the first jewel |
 | Head 5 V lead: a USB-A plug on 2 × 22 AWG, ~45 cm | 1 | — | from a USB-A port on the bank, up through the neck, to the head board |
 | 3-core leads, ~6 cm head board → ESP32-CAM (a 4-pin Dupont housing at the camera board), ~6 cm head board → right jewel, ~12 cm between jewels | 3 | — | 5 V, GND and IO13; 5 V, GND and data |
-| Hemispherical rubber bumper, 10 mm, self-adhesive (or a printed bump) | 1 | ~1 g | the nose rest: glued between the eyes, it carries the sunglasses' bridge |
+| Hemispherical rubber bumper, 10 mm, self-adhesive (or a printed bump) | 1 | ~1 g | the nose rest: glued between the eyes, above the camera's hole, it carries the sunglasses' bridge |
 | 3 × 3 mm acrylic strips, ~80 mm long (offcuts of the head's sheet) | 4 | ~1 g each | two along each side wall, 6 mm apart: the grooves the sunglasses' temples lie in |
-| **Optional:** a pair of children's sunglasses, typical kids' size (front ~120 mm, lenses ~46 × 38 mm, bridge ~15 mm, temples ~120 mm, hinge span ~115–120 mm; **an estimate: measure the pair you buy**) | 1 | ~20 g | a face accessory: the head is shaped to wear them |
+| **Optional:** a pair of adult sunglasses, a typical frame (front ~140 mm, lenses ~55 × 45 mm, bridge ~18 mm so the lens centres are ~73 mm apart, temples ~140 mm, hinge span ~135–140 mm; **an estimate: measure the pair you buy**) | 1 | ~25 g | a face accessory: the head is shaped to wear them |
 
 - **One hole in the face.** The eyes sit behind the 2 mm smoked acrylic, ~12 mm
   back, each glued inside the top of its bottle cap; the face has one 8 mm hole,
@@ -46,13 +46,14 @@ cubes, the direction now, carry no phone: their face is below.
   USB-serial (≤ 2 Mbaud, ~200 kB/s) would carry a VGA stream at ~5 fps. And it
   is the **eyes' driver**: the data line that came up the neck from the
   ESP32-S3 is gone.
-- **Placement.** The board stands upright between the two eye caps (27 mm
-  wide in their 29.6 mm gap), its camera side to the face and its PCB antenna
-  up, between the eyes, behind the acrylic: as far from the mini PC as the
-  head allows. Its bottom is 10 mm off the head's floor, so the Dupont housing
-  on its pins clears the mini PC's top. The OV5640 is stuck to the back of the
-  face with a square of foam tape, its lens barrel in the 8 mm hole, 28 mm below
-  the eyes (where the webcam's lens was), and its flex rises ~15 mm to the
+- **Placement.** The board lies on its side between the two eye caps, at
+  their height (40.5 mm across in their 43 mm gap), its camera side to the
+  face, its PCB antenna to the left beside the left eye's cap, and the row
+  with 5V, GND, IO12 and IO13 on top, so the Dupont housing on those pins
+  passes over the mini PC's top (14 mm above it). The OV5640 is stuck to the
+  back of the face with a square of foam tape right in front of the board's
+  centre, its lens barrel in the 8 mm hole, between the eyes and at their
+  height, and its flex runs ~6 mm sideways to the
   board's connector. From the face back: 2 mm of acrylic, 1 of tape, the camera's
   3.5 mm housing, 1.5 of air, the board's 4.5, its pins' 8.5, 1 mm, the mini PC:
   the 22 mm the webcam took. **Without the MB**: on it the stack is ~19 mm
@@ -125,21 +126,28 @@ cubes, the direction now, carry no phone: their face is below.
 - **Level.** A WS2812B on 5 V wants a data high of ~3.5 V and the ESP32 gives
   3.3 V, hence the 74AHCT125.
 - **Antenna.** The head is acrylic and plastic all round; the board's PCB
-  antenna is at its top, between the eyes, ~24 mm above the mini PC's top and
-  ahead of its front edge, the most distance the head has.
-- **Sunglasses (optional).** The head is shaped to wear a pair of real kids'
-  sunglasses: the eyes are at the lenses' centres (61 mm apart), the bridge
-  sits on the nose rest so the frame stands ~4 mm off the face, the temples
-  lie in the side grooves and their tips hook down behind the back wall. The
-  camera's lens is 28 mm below the eyes, in the open gap under the bridge:
-  right above the lens there is nothing but that gap, and the frame's lower
-  rims, ~5 mm higher and 12 mm or more to the side where they come lowest,
-  stay outside the camera's view (checked for a ~±21° × ±35° view; the
-  OV5640's stock lens is similar, check yours). Kids' size because it fits a
-  118 mm head; an adult pair (~140 mm front, ~70 mm between lens centres)
-  would need the head ~20 mm wider and the eyes 10 mm further apart, for no
-  gain inside. Check your pair: if its lens centres are not ~61 mm apart, move
-  the eyes (two numbers in the URDF).
+  antenna is at its left end, behind the face beside the left eye, ~10 mm
+  ahead of the mini PC's front edge and level with its top. That is closer
+  than in the 76 mm head (24 mm above the PC), the price of the lower head.
+  If the stream drops frames, the board's IPEX connector takes an external
+  antenna (move its 0 Ω link), stuck flat under the lid.
+- **Sunglasses (optional).** The head is shaped to wear a pair of real adult
+  sunglasses, assumed (an ESTIMATE, check a real pair) with a ~140 mm front,
+  ~55 × 45 mm lenses, an ~18 mm bridge (lens centres ~73 mm apart), ~140 mm
+  temples and a ~135–140 mm hinge span: the eyes are at the lenses' centres,
+  the head is 138 mm wide so the temples lie in the side grooves (their tips
+  hook down behind the back wall), and the bridge sits on the nose rest so
+  the frame stands ~4 mm off the face. The head is 54 mm tall for the
+  lenses: a ~51 mm frame, ~1.5 mm of face above and below it. The camera's
+  lens is between the eyes, at their height, under the bridge: the bridge's
+  bottom is ~13 mm above it, the nose rest 5 mm above it (outside a ~±21°
+  vertical view), and the rims' inner edges, 6.5 mm to each side and 4–8 mm
+  ahead, are ~37° off its axis, just outside a ~±35° horizontal view
+  (checked with 2.5 mm rims; the OV5640's stock lens is similar, check
+  yours: a pair with thicker rims or a narrower bridge will show at the
+  image's sides). Check your pair: if its lens centres are not ~73 mm
+  apart, move the eyes (two numbers in the URDF); if its lenses are taller
+  than ~45 mm, they overhang the head.
 - **Lost with the webcam: the microphone.** The webcam's mic was the robot's
   only one (the phone's left with the phone). The two cubes now have **no
   microphone and no speaker**. Follow-up, not designed: a USB mini mic on the

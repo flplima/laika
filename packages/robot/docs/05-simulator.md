@@ -193,16 +193,16 @@ the servo rail back to the board and the four 3-wire servo leads from it, the
 leads that cross the neck, both power from the bank: USB-C to the mini PC and
 the head's 5 V from a USB-A port (the data goes over Wi-Fi). In the head, the
 5 V lands on the head board on the mini PC's top, which feeds the ESP32-CAM
-(standing between the eyes, antenna up; its OV5640 taped behind the face's
+(lying on its side between the eyes, antenna to the left; its OV5640 taped behind the face's
 lens hole, on its flex) and, through its 74AHCT125, the right jewel; the
 second jewel chains off the first. The eyes are drawn behind the
 face, each jewel glued inside a taped PET bottle cap, and glow through the
 smoked acrylic as soft 26 mm discs (the caps show with **Case opacity** down).
 **Eyes**, under Head, sets every LED (below). **Sunglasses**, also under
-Head (off by default), puts a pair of kids' sunglasses on the head: the frame
+Head (off by default), puts a pair of adult sunglasses on the head: the frame
 on the nose rest, two dark tinted lenses that dim the eyes' glow, the temples
 back along the side grooves. They are an accessory, drawn on the whole robot
-only (not in the build steps) and left out of the physics (~20 g); from the
+only (not in the build steps) and left out of the physics (~25 g); from the
 console, `__sim.sunglasses(true)` / `(false)`, and `__sim.sunglasses()` reads
 it. Each multi-core lead is drawn as its wires side
 by side, with its plugs at the ends.

@@ -98,8 +98,13 @@ Order to build and test, each step before the next:
 4. **OTA:** update the firmware over Wi-Fi once, so the MB can stay on the
    bench.
 5. **Into the head:** the head board on the mini PC, the camera taped behind
-   the face, the board between the eye caps; check the image through the
-   hole, the flash LED dark, and the sunglasses out of the view.
+   the face, the board on its side between the eye caps; check the image
+   through the hole, the flash LED dark, and the sunglasses out of the view:
+   the camera looks out between the lenses now, so their rims' inner edges
+   sit just outside the image's sides (a pair with thick rims shows there;
+   crop it in firmware or pick a thinner pair). Then the stream with the
+   head closed and the mini PC loaded: the board's antenna is ~10 mm from
+   the PC; if frames drop, an external antenna on its IPEX connector.
 6. **Thermals:** the head closed, the mini PC loaded, the camera streaming:
    the ESP32-CAM's and the OV5640's temperature (the OV5640 runs warm).
 7. **The ESP32-S3** loses its eye output last, once the head works on its own.

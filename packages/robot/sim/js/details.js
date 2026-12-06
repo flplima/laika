@@ -88,7 +88,7 @@ export const MATS = {
   fuse: new THREE.MeshStandardMaterial({ color: 0xe8e2c8, roughness: 0.2, transparent: true, opacity: 0.6 }),
   grommet: std({ color: 0x111113, roughness: 0.9 }),
   rubber: std({ color: 0x18191b, roughness: 0.95 }),                             // the nose rest
-  // The kids' sunglasses: a glossy frame and dark tinted lenses.
+  // The adult sunglasses: a glossy frame and dark tinted lenses.
   glassesFrame: std({ color: 0x1d3f8f, roughness: 0.35, metalness: 0.05 }),
   glassesLens: new THREE.MeshPhysicalMaterial({ color: 0x111418, roughness: 0.05, metalness: 0.1, clearcoat: 1, transparent: true, opacity: 0.72, depthWrite: false, side: THREE.DoubleSide }),
   // The bank's lamp and its beam through the smoked front: what the lamp
@@ -547,17 +547,18 @@ const ARM_DRIVE = { shoulderY: 0.034, elbowY: 0.062, gap: [0.050, 0.067], r: 0.0
 // ends and the vents begin, the radius of its one hole, for the OV5640's
 // lens barrel, and the radius of each eye's lit disc (the cap's inside: 26 mm
 // across).
-const FACE = { bend: 0.016, corner: 0.016, topBack: 0.005, lensHole: 0.004, eyeSand: 0.013 };
+const FACE = { bend: 0.010, corner: 0.016, topBack: 0.005, lensHole: 0.004, eyeSand: 0.013 };
 // The ESP32-CAM (AI-Thinker style), in its link frame (x out of its camera
-// side, toward the face; z up along the board, the PCB antenna at the top):
+// side, toward the face; z along the board toward the PCB antenna; the board
+// lies on its side in the head, so this z points left):
 // 40.5 x 27 mm, a 1 mm PCB whose back is at x = -2.25 mm, the ESP32-S module
 // under its shield, 3.5 mm proud, over the upper middle, the bare PCB antenna
 // above it, the camera's FPC connector under the shield, the micro-SD slot
 // below that and the white flash LED (GPIO4) in its corner. Two rows of 8 male
 // pins (22.86 mm apart) point back from the bottom half: their 2.5 mm plastic,
 // then 6 mm of pin. ESTIMATES from the common board: measure yours. Pin k
-// counts up from the bottom; the 5V/GND/IO12/IO13 row is on the robot's
-// right (-y), 5V at the top (k = 7), IO4 at the bottom.
+// counts up from the pins' end of the board; the 5V/GND/IO12/IO13 row is at
+// -y here (on top in the head), 5V nearest the antenna (k = 7), IO4 at the end.
 const CAM = { size: [0.027, 0.0405], pcb: 0.001, back: -0.00225, shield: [0.017, 0.0172, 0.0035], shieldZ: 0.0050,
   antenna: 0.0065, connZ: -0.0055, sd: [0.014, 0.0125, 0.0018], sdZ: -0.0135, sdY: -0.0005, led: [0.0115, -0.0175],
   rowY: 0.01143, pin0: -0.01795, spacer: 0.0025, pin: 0.006 };
@@ -584,19 +585,19 @@ const SHROUD = { acrylic: 0.002, gasket: 0.001, length: 0.013, outer: 0.015, wal
 // The eyes' WS2812B Jewel: 7 LEDs (one in the centre, six round it), a round
 // black PCB 23 mm across, 1.6 mm thick.
 const JEWEL = { radius: 0.0115, pcb: 0.0016, spacing: 0.0075 };
-// The kids' sunglasses the head is shaped to wear — an ESTIMATE of a typical
-// frame, to check against a real pair: lenses 46 x 38 mm, centres 61 mm apart
-// (a 15 mm bridge), a 3.5 mm rim, the front 120 mm wide, 4 mm thick, standing
-// 4 mm off the face on the nose rest; temples 2.5 x 5 mm and 120 mm long,
-// hinged 12 mm above the lenses' centres. In the head frame: the lenses'
+// The adult sunglasses the head is shaped to wear — an ESTIMATE of a typical
+// frame, to check against a real pair: lenses 55 x 45 mm, centres 73 mm apart
+// (an 18 mm bridge), a 2.5 mm rim, the front 140 mm wide, 4 mm thick, standing
+// 4 mm off the face on the nose rest; temples 2.5 x 5 mm and 140 mm long,
+// hinged 14 mm above the lenses' centres. In the head frame: the lenses'
 // centre height is the eyes'.
-const GLASSES = { lens: [0.046, 0.038], lensY: 0.0305, rim: 0.0035, width: 0.120, depth: 0.004, standOff: 0.004,
-  temple: [0.0025, 0.005], templeLen: 0.120, hinge: 0.012, bridge: [0.015, 0.006] };
+const GLASSES = { lens: [0.055, 0.045], lensY: 0.0365, rim: 0.0025, width: 0.140, depth: 0.004, standOff: 0.004,
+  temple: [0.0025, 0.005], templeLen: 0.140, hinge: 0.014, bridge: [0.018, 0.005] };
 // The nose rest: a 10 mm hemispherical rubber bumper glued to the face between
-// the eyes, its top 5 mm above their centres (the bridge sits on it). The
-// temples' grooves: two 3 x 3 mm acrylic strips along each side wall, 6 mm
-// apart, from 8 mm behind the face to the back wall.
-const NOSE = { r: 0.005, top: 0.005 };
+// the eyes, above the camera's hole, its top 15 mm above their centres (the
+// bridge sits on it). The temples' grooves: two 3 x 3 mm acrylic strips along
+// each side wall, 6 mm apart, from 8 mm behind the face to the back wall.
+const NOSE = { r: 0.005, top: 0.015 };
 const GROOVE = { strip: 0.003, gap: 0.006, from: 0.008 };
 // Whether the sunglasses are drawn (the sidebar's toggle; RobotView.setSunglasses).
 export const SUNGLASSES = { on: false };
@@ -882,7 +883,7 @@ function eye(g, link) {
   // the skirt, with the tape round it, and the closed top
   along(new THREE.ExtrudeGeometry(ringShape(outer + tape, outer - wall), { depth: length, bevelEnabled: false, curveSegments: 48 }), back);
   along(disc(outer + tape, holder), back);
-  cyl(g, 0.0012, 0.0004, 'x', MATS.pinHole, V(back - 0.0001, right ? 0.006 : -0.006, -0.005), 10);   // the wires' hole in the top, toward the nose
+  cyl(g, 0.0012, 0.0004, 'x', MATS.pinHole, V(back - 0.0001, right ? 0.006 : -0.006, 0.005), 10);   // the wires' hole in the top, toward the nose, up
   item('led-jewels');
   {
     const pcbBack = topIn + 0.0004;                                                  // on a film of hot glue
@@ -905,8 +906,8 @@ function eye(g, link) {
   if (right) { item('eye-capacitor'); cyl(g, 0.004, 0.010, 'y', MATS.cap, V(back - 0.0045, -0.003, 0.003), 16); }
 }
 
-// The ESP32-CAM (CAM), standing between the eye caps, its camera side to the
-// face, antenna up: the board, the shield over the ESP32-S, the PCB antenna's
+// The ESP32-CAM (CAM), lying on its side between the eye caps, its camera
+// side to the face, antenna to the left: the board, the shield over the ESP32-S, the PCB antenna's
 // meander, the FPC connector the OV5640's flex plugs into, the micro-SD slot
 // (unused), the flash LED under a square of black tape, and on its back the
 // two rows of male pins, the reset button and the 3.3 V regulator. The
@@ -946,14 +947,16 @@ function ov5640(g, link, m) {
   box(g, [hd, hw, hw], MATS.chip, V(x0 + hd / 2, 0, 0));
   cyl(g, br, bl, 'x', MATS.header, V(x0 + hd + bl / 2, 0, 0), 24);
   cyl(g, 0.0021, 0.0003, 'x', MATS.lens, V(x0 + hd + bl + 0.00005, 0, 0), 24);
-  // the flex, a thin amber ribbon: up behind the housing, then back into the
-  // connector under the ESP32-CAM's shield (the rest of its ~21 mm folded)
-  const conn = m.joints.ov5640_mount.origin.xyz, cz = CAM.connZ - conn[2], fx = x0 - 0.001;
-  const top = cz + 0.0003;
+  // the flex, a thin amber ribbon: from behind the housing toward the
+  // connector under the ESP32-CAM's shield, then back into it (the rest of
+  // its ~21 mm folded). The connector, from the board's frame into this one.
+  const j = m.joints.ov5640_mount.origin, conn = V(CAM.back + CAM.pcb + 0.0012, 0, CAM.connZ)
+    .sub(V(...j.xyz)).applyQuaternion(quatFromRPY(j.rpy).invert());
+  const fx = x0 - 0.001, cx = conn.x + 0.0008, to = V(0, conn.y, conn.z), L = to.length() + 0.0003;
   MATS.flex ??= std({ color: 0xc98a2b, roughness: 0.5 });
-  box(g, [0.0003, 0.008, top - (-hw / 2)], MATS.flex, V(fx, 0, (top - hw / 2) / 2));
-  const cx = CAM.back + CAM.pcb + 0.0012 - conn[0] + 0.0008;                                 // just in front of the connector
-  box(g, [fx - cx, 0.008, 0.0003], MATS.flex, V((fx + cx) / 2, 0, top));
+  const along = new THREE.Quaternion().setFromUnitVectors(V(0, 0, 1), to.clone().normalize());
+  box(g, [0.0003, 0.008, L], MATS.flex, V(fx, conn.y / 2, conn.z / 2), along);       // across, behind the housing
+  box(g, [fx - cx, 0.008, 0.0003], MATS.flex, V((fx + cx) / 2, conn.y, conn.z), along);   // and back into the connector
   item('ov5640-tape');
   const ring = new THREE.Shape(); roundRect(hw, hw, [0.0005, 0.0005, 0.0005, 0.0005], ring);
   ring.holes.push(new THREE.Path().absarc(0, 0, br + 0.0005, 0, Math.PI * 2, true));
@@ -981,7 +984,7 @@ function headBoard(g) {
   header(g, V(HB.eyeHeader[0], HB.eyeHeader[1], t), 3, 'y');                                    // to the right jewel
 }
 
-// The kids' sunglasses (GLASSES), worn: the frame on the nose rest, two dark
+// The adult sunglasses (GLASSES), worn: the frame on the nose rest, two dark
 // lenses in front of the eyes, the temples back along the side walls' grooves
 // and their tips hooked down behind the back wall. A visual accessory: not in
 // the URDF, the physics or the build; drawn only while SUNGLASSES.on.
@@ -989,11 +992,11 @@ function sunglasses(g, link, m, front, s, c) {
   part('sunglasses');
   const G = GLASSES, [lw, lh] = G.lens, [, , ez] = m.joints.eye_left_mount.origin.xyz;
   const back = front + G.standOff, fx = back + G.depth / 2;            // the frame's front, 4 mm thick
-  const lensShape = (sh = new THREE.Shape()) => roundRect(lw, lh, [0.015, 0.015, 0.009, 0.009], sh);
+  const lensShape = (sh = new THREE.Shape()) => roundRect(lw, lh, [0.018, 0.018, 0.012, 0.012], sh);
   const yz = FACING_X;
   for (const sy of [1, -1]) {
     // the rim: the lens's outline grown by the rim, with the lens cut out
-    const rim = roundRect(lw + 2 * G.rim, lh + 2 * G.rim, [0.017, 0.017, 0.011, 0.011]);
+    const rim = roundRect(lw + 2 * G.rim, lh + 2 * G.rim, [0.0205, 0.0205, 0.0145, 0.0145]);
     const hole = new THREE.Path(); lensShape(hole); rim.holes.push(hole);
     add(g, new THREE.ExtrudeGeometry(rim, { depth: G.depth, bevelEnabled: false, curveSegments: 16 }), MATS.glassesFrame, V(back, sy * G.lensY, ez), yz);
     const lens = add(g, new THREE.ExtrudeGeometry(lensShape(), { depth: 0.0015, bevelEnabled: false, curveSegments: 16 }), MATS.glassesLens, V(fx - 0.00075, sy * G.lensY, ez), yz);
@@ -1290,18 +1293,18 @@ export const CABLES = [
   { wires: ['cableRed', 'cableBlack', 'cableGreen'], r: 0.0006,
     ends: [ON_PINS('servo', [0, 1, 0]), { kind: 'dupont', dir: [-1, 0, 0], across: [0, 0, 1] }], pts: [
     ['head_board_link', HB.camHeader[0], HB.camHeader[1], HB_PLUG_TOP], ['head_board_link', HB.camHeader[0], HB.camHeader[1], 0.016],
-    ['head_link', 0.006, -0.030, 0.078], ['head_link', 0.003, -0.016, 0.068],
+    ['head_link', 0.006, -0.030, 0.079], ['head_link', 0.001, -0.012, 0.077],
     ['esp32cam_link', -0.026, -CAM.rowY, camPinZ(5.5)], ['esp32cam_link', CAM.back - CAM.spacer - 0.014, -CAM.rowY, camPinZ(5.5)]] },
   // The head board -> the right jewel: 5 V, GND and the lifted data, round
   // behind the right eye's cap to its pads.
   { wires: ['cableRed', 'cableBlack', 'cableGreen'], r: 0.0006, ends: [ON_PINS('servo', [0, 1, 0]), null], pts: [
     ['head_board_link', HB.eyeHeader[0], HB.eyeHeader[1], HB_PLUG_TOP], ['head_board_link', HB.eyeHeader[0], HB.eyeHeader[1], 0.016],
-    ['head_link', 0.008, -0.028, 0.078], ['eye_right_link', -0.028, 0.006, -0.006], ['eye_right_link', -0.0165, 0.006, -0.006]] },
-  // The chain: the right jewel's data out, 5 V and GND -> between the eyes, behind the ESP32-CAM ->
-  // the left jewel's pads.
+    ['head_link', 0.016, -0.038, 0.079], ['head_link', 0.021, -0.032, 0.073], ['eye_right_link', -0.0195, 0.006, 0.006], ['eye_right_link', -0.0165, 0.006, 0.006]] },
+  // The chain: the right jewel's data out, 5 V and GND -> up behind the cap,
+  // over the ESP32-CAM's top edge, between the eyes -> the left jewel's pads.
   { wires: ['cableRed', 'cableBlack', 'cableGreen'], r: 0.0006, pts: [
-    ['eye_right_link', -0.0165, 0.006, -0.003], ['eye_right_link', -0.026, 0.012, -0.003], ['head_link', 0.014, 0.000, 0.077],
-    ['eye_left_link', -0.026, -0.012, -0.003], ['eye_left_link', -0.0165, -0.006, -0.003]] },
+    ['eye_right_link', -0.0165, 0.006, 0.003], ['eye_right_link', -0.0195, 0.010, 0.010], ['head_link', 0.021, -0.012, 0.079],
+    ['head_link', 0.021, 0.012, 0.079], ['eye_left_link', -0.0195, -0.010, 0.010], ['eye_left_link', -0.0165, -0.006, 0.003]] },
 ];
 
 // Each cable's build step, in the order above (build.js shows a cable from

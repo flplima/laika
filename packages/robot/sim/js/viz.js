@@ -116,7 +116,7 @@ export class RobotView {
     }
   }
 
-  // The kids' sunglasses on the head, or not: an accessory, drawn only on the
+  // The adult sunglasses on the head, or not: an accessory, drawn only on the
   // whole robot (never in a build step), outside the physics.
   setSunglasses(on) {
     SUNGLASSES.on = !!on;

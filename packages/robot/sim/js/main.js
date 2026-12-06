@@ -527,7 +527,7 @@ globalThis.__sim = { model, world, physics, controller, view, testWorld, inspect
   settle: (seconds) => { for (let i = 0; i < seconds / FIXED_DT; i++) { controller.step(FIXED_DT); world.step(); } return controller.telemetry; },
   setPaused: (v) => { paused = v; },
   setStep, get step() { return step; }, BUILD_STEPS,
-  // The kids' sunglasses on (true) or off (false), as the sidebar's toggle; no argument reads it.
+  // The adult sunglasses on (true) or off (false), as the sidebar's toggle; no argument reads it.
   sunglasses: (on) => { if (on !== undefined) { ui.sunglasses.checked = !!on; view.setSunglasses(!!on); } return ui.sunglasses.checked; },
 };
 globalThis.__sim.audit = makeAudit(globalThis.__sim);   // await __sim.audit.parts() / .cables() — see audit.js
