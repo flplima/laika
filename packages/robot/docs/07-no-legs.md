@@ -185,7 +185,7 @@ its top. The other bodies in this file still carry the older 148 × 72 × 48 mm,
   plugs into the PC. Two cables cross the neck, each through a grommet in the
   back wall: USB-C power up to the PC, and the eyes' 5 V, GND and data from
   the controller. The PC talks to the ESP32 over Wi-Fi. It sits 20 mm behind
-  the pivot, its face flush with the module's front (the domes 16 mm proud), 42 mm above the module's top edge: looking up 25° brings its rear
+  the pivot, its face flush with the module's front (nothing proud of it), 42 mm above the module's top edge: looking up 25° brings its rear
   corner within 4 mm of it, looking down 30° is free.
 
 **Solid, and kept out of itself.** In the sandbox every part of the robot
@@ -270,20 +270,30 @@ toughness, so the module's bottom edges get a rubber U-channel against knocks.
 
 The head's front is **one piece of 2 mm smoked acrylic**, flat where the eyes
 are, bent through a 20 mm radius into the top of the head, corners rounded,
-black-masked on the inside. It is open in four places: a 42 mm hole for each
-eye's dome, centred 45 mm either side, and, centred below them (lens 37 mm
+black-masked on the inside. It is whole over the eyes (a 34 mm circle of its
+back, centred 45 mm either side, is lightly sanded: the diffuser, and the mask
+is open there) and open in two places only: centred below them (lens 37 mm
 below the eyes' centres), an ~8 mm hole for the webcam's lens and a ~2 mm one,
 20 mm to its right, for its mic.
 
 **The eyes** (2026-12-05; before, a phone behind a window in the mask) are two
 WS2812B "Jewel" boards, each of 7 LEDs (one in the centre, six round it, a
-round PCB 23 mm across; first drawn as 16-LED rings, 68 mm). Each sits inside
-a 44 mm dome of white PETG, 16 mm proud, that clips into its hole. Below them, behind the face, is
+round PCB 23 mm across; first drawn as 16-LED rings, 68 mm). Each sits 12 mm
+*behind* the acrylic, at the back of a 3D-printed black PETG light shroud
+(a tube 36 mm across, ~1.5 mm wall, 12 mm long, its front edge pressed against
+the acrylic through a thin foam gasket, the jewel in a printed holder that
+closes the back): no light leaks sideways to the webcam or between the eyes.
+The smoked acrylic eats about half the light, so the firmware cap is 50 %
+(2026-12-06; first domes proud of the face in 42 mm holes). Below them, behind the face, is
 the bare board of a cheap 1080p UVC webcam (case removed; 55 × 25 × 15 mm and
 ~12 g, an estimate to measure): the robot's eye and its microphone. Parts, wiring and the 5 V
-budget (14 LEDs, ~0.3 A capped) are in
+budget (14 LEDs, ~0.45 A capped) are in
 [`03-hardware.md`](03-hardware.md#the-two-cubes-face-two-led-eyes-and-a-webcam).
-The dome is not drawn as a printable file yet.
+The shroud is not drawn as a printable file yet.
+Moving the eyes behind the face (domes out, shrouds and holders in, ~4 g each
+plus the jewel's 1.5 g) took 2 g off the head: 0.448 kg, its centre of mass
+~0.5 mm further back, the robot 4.07 kg, so the neck load, the trim and the
+ballast stand as below.
 
 The phone also gave the robot its microphones and its speaker. The webcam's
 mic is the microphone now; the **speaker is still missing**. The webcam adds
@@ -302,7 +312,7 @@ What the change moved, against the phone:
 - The robot went from 4.53 to **4.07 kg**.
 - In the sandbox it takes 4.5 N·s shoves both ways (5 N·s is now marginal:
   it held in the 4.53 kg robot) and sits down backward, every arm pose
-  still clears the head (the arms keep out of the domes too), and the neck
+  still clears the head (nothing sticks out of the face now, so the arms keep out of the head's box only), and the neck
   can look up ~20° while balancing, from ~14°.
 
 What is easy to buy (an online store, searched 2026-10-24; only two

@@ -723,7 +723,6 @@ export class RobotController {
       const bs = m.links.base_link.collisions[0].geometry.size, w = m.joints.wheel_left.origin.xyz;
       this.keepOut = {
         head: [hc[0] - hs[0] / 2, hc[0] + hs[0] / 2, hc[2] - hs[2] / 2, hc[2] + hs[2] / 2],
-        domes: domeBox(m),
         pivot: m.joints.neck_tilt.origin.xyz,
         module: [-bs[0] / 2, bs[0] / 2, -bs[2] / 2, bs[2] / 2 + 0.012],     // + the servos above the top edge
         wheel: [w[0], w[2], this.wheelRadius],
@@ -734,7 +733,7 @@ export class RobotController {
     const inHead = (x, z) => {
       const dx = x - K.pivot[0], dz = z - K.pivot[2], c = Math.cos(-n), sn = Math.sin(-n);
       const hx = dx * c + dz * sn, hz = -dx * sn + dz * c;
-      return Math.max(inBox(hx, hz, K.head), K.domes ? inBox(hx, hz, K.domes) : 0);
+      return inBox(hx, hz, K.head);
     };
     const inWheel = (x, z) => Math.max(0, K.wheel[2] + M - Math.hypot(x - K.wheel[0], z - K.wheel[1]));
     // The floor, at the body's actual pitch, while it balances — parking and
@@ -941,15 +940,6 @@ export class RobotController {
     this.cmd.drive = 0; this.cmd.turn = 0;
     this.applied.drive = 0; this.applied.turn = 0;
   }
-}
-
-// The eyes' domes in the neck's x-z plane, in front of the head's box, or
-// null on a head without them.
-function domeBox(model) {
-  const j = model.joints.eye_left_mount;
-  if (!j) return null;
-  const { radius, length } = model.links[j.child].visuals[0].geometry, [x, , z] = j.origin.xyz;
-  return [x, x + length, z - radius, z + radius];
 }
 
 // The body pitch at which the box the wheels hang from touches the floor

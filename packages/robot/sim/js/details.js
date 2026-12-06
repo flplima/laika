@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { quatFromRPY } from './urdf.js';
 import { moduleLayout, WALL, FLOOR_TOP, PILLOW_LAYERS, PLACES, ANGLE, BEARING, NEMA_L } from './acrylic.js';
+import { LED_SPOT } from './eyes.js';
 import { boardTexture, perfTexture, chipTexture, shieldTexture, socketTexture, faceMaterials } from './textures.js';
 
 const std = (o) => new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0.1, ...o });
@@ -26,8 +27,9 @@ export const MATS = {
   clearEdge: new THREE.LineBasicMaterial({ color: 0x8a939e, transparent: true, opacity: 0.6 }),
   holder: std({ color: 0x2b2e33, roughness: 0.7, metalness: 0.05, side: THREE.DoubleSide }),
   // The face: 2 mm smoked acrylic (~20 % transmission), glossy, and the
-  // matt black mask on its inside, both open over the eyes' domes, the
-  // webcam's lens and its mic.
+  // matt black mask on its inside. The acrylic is open over the webcam's lens
+  // and its mic only; the mask is also open over the two eyes, which glow
+  // through the acrylic.
   acrylic: new THREE.MeshPhysicalMaterial({ color: 0x07080a, roughness: 0.06, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.04,
     transparent: true, opacity: 0.86, side: THREE.DoubleSide, depthWrite: false }),
   mask: std({ color: 0x050506, roughness: 0.95, side: THREE.DoubleSide }),
@@ -62,11 +64,12 @@ export const MATS = {
   aluminium: std({ color: 0xb7bcc2, roughness: 0.35, metalness: 0.85 }),
   bank: std({ color: 0x33363c, roughness: 0.6, metalness: 0.2 }),
   pc: std({ color: 0x2a2c30, roughness: 0.55, metalness: 0.3 }),
-  // The eyes: the white PETG dome, lit from inside, and the jewel's LEDs.
-  // setEyeColor paints both.
-  diffuser: new THREE.MeshStandardMaterial({ color: 0xe8edf0, emissive: 0x4fc3ff, emissiveIntensity: 0.75, roughness: 0.55,
-    transparent: true, opacity: 0.5, depthWrite: false }),
-  ledLit: new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x9fe3ff, emissiveIntensity: 2.2, roughness: 0.3 }),
+  // The eyes: the black PETG shroud and its holder, the foam gasket, and the
+  // acrylic's sanded patch. The LEDs and the light they throw through the
+  // face have a material each (EYE_LEDS, below).
+  shroud: std({ color: 0x0e0f11, roughness: 0.8, metalness: 0.02, side: THREE.DoubleSide }),
+  foam: std({ color: 0x1b1c1e, roughness: 1 }),
+  frost: new THREE.MeshStandardMaterial({ color: 0xdfe4e8, roughness: 0.9, transparent: true, opacity: 0.1, depthWrite: false }),
   screen: new THREE.MeshStandardMaterial({ color: 0x0c1a2a, emissive: 0x2f7fd8, emissiveIntensity: 0.55, roughness: 0.2 }),
   lens: std({ color: 0x0a0a0c, roughness: 0.2, metalness: 0.3 }),
   led: new THREE.MeshStandardMaterial({ color: 0xfff4d6, emissive: 0xffe9b0, emissiveIntensity: 0.9, roughness: 0.3 }),
@@ -102,12 +105,30 @@ MATS.acrylic.userData.baseOpacity = 0.86;
 MATS.clear.userData.baseOpacity = 0.5;
 export const CASE_MATS = [MATS.plate, MATS.clear, MATS.holder, MATS.acrylic, MATS.mask];
 
-// The eyes' colour: the LEDs, and the light they throw into the domes (paler
-// on the LEDs themselves, as a lit LED looks).
-export const EYE_MATS = [MATS.diffuser, MATS.ledLit];
-export function setEyeColor(css) {
-  MATS.diffuser.emissive.set(css);
-  MATS.ledLit.emissive.set(css).lerp(new THREE.Color(0xffffff), 0.35);
+// The eyes' LEDs, one pair of materials each (left eye 0-6, right eye 7-13,
+// 0 the centre of each): the lit 5050 window, and the soft disc of light it
+// throws through the sanded acrylic (a radial gradient, added to the face).
+// Their colours are written in place every frame by paintEyeLed; nothing is
+// allocated.
+const GLOW_MAP = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.45, 'rgba(255,255,255,0.55)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+})();
+export const EYE_LEDS = Array.from({ length: 14 }, () => ({
+  lit: new THREE.MeshStandardMaterial({ color: 0x8e8e86, emissive: 0x000000, emissiveIntensity: 2.2, roughness: 0.3 }),
+  glow: new THREE.MeshBasicMaterial({ map: GLOW_MAP, color: 0x000000, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }),
+}));
+// How much of the light the face lets out: all of it, until the case goes
+// see-through (then the discs fade, and the LEDs inside show).
+export const EYE_GLOW = { gain: 0.6 };
+export function paintEyeLed(i, r, g, b) {
+  const { lit, glow } = EYE_LEDS[i], m = Math.max(r, g, b);
+  lit.emissive.setRGB(0.65 * r + 0.35 * m, 0.65 * g + 0.35 * m, 0.65 * b + 0.35 * m);
+  glow.color.setRGB(r * EYE_GLOW.gain, g * EYE_GLOW.gain, b * EYE_GLOW.gain);
 }
 // A rounded rectangle as a THREE.Shape, centred, with per-corner radii
 // [bottom-left, bottom-right, top-right, top-left].
@@ -520,9 +541,14 @@ const ARM_HUB = { r: 0.017, body: [0.083, 0.102], socket: 0.010, plate: [0.120, 
 const ARM_DRIVE = { shoulderY: 0.034, elbowY: 0.062, gap: [0.050, 0.067], r: 0.0095, drop: 0.050, ahead: 0.008 };
 
 // The face (head frame): bend radius, corner radius, where the acrylic's top
-// ends and the vents begin, and the radii of its holes: one per eye's dome,
-// one for the webcam's lens, one for its mic.
-const FACE = { bend: 0.020, corner: 0.016, topBack: -0.014, domeHole: 0.021, lensHole: 0.004, micHole: 0.001, micY: 0.020 };
+// ends and the vents begin, and the radii of its holes: one for the
+// webcam's lens, one for its mic, and the radius of each eye's sanded patch.
+const FACE = { bend: 0.020, corner: 0.016, topBack: -0.014, lensHole: 0.004, micHole: 0.001, micY: 0.020, eyeSand: 0.017 };
+// The eye's light shroud, in the eye's frame (x out of the face, 0 on its outer
+// surface, the acrylic 2 mm deep): a foam gasket against the acrylic's back, the
+// tube behind it, the holder closing its back, the jewel's board against the
+// holder with its LEDs forward, 12 mm behind the face.
+const SHROUD = { acrylic: 0.002, gasket: 0.001, length: 0.012, outer: 0.018, wall: 0.0015, holder: 0.0015 };
 // The eyes' WS2812B Jewel: 7 LEDs (one in the centre, six round it), a round
 // black PCB 23 mm across, 1.6 mm thick.
 const JEWEL = { radius: 0.0115, pcb: 0.0016, spacing: 0.0075 };
@@ -784,32 +810,48 @@ function cubeModule(g, link, m) {
   }
 }
 
-// One eye, in its link frame (origin on the face's surface, x out of the
-// face): the 7-LED jewel inside the dome's base, the dome over it, and the
-// dome's skirt that clips into the face's 42 mm hole.
+// One eye, in its link frame (origin on the face's outer surface, x out of
+// the face): the circle of acrylic sanded on its back, a foam gasket, the
+// black light shroud (a tube), the holder that closes its back, and the 7-LED
+// jewel in it, LEDs forward, 12 mm behind the face. Nothing sticks out of the face.
 function eye(g, link) {
-  const { radius: r, length: h } = link.visuals[0].geometry;
+  const right = link.name === 'eye_right_link', first = right ? 7 : 0;
+  const { acrylic, gasket, length, outer, wall, holder } = SHROUD;
+  const front = -acrylic, tubeFront = front - gasket, tubeBack = tubeFront - length, back = tubeBack - holder;
+  const ringShape = (ro, ri) => { const sh = new THREE.Shape().absarc(0, 0, ro, 0, Math.PI * 2, false); sh.holes.push(new THREE.Path().absarc(0, 0, ri, 0, Math.PI * 2, true)); return sh; };
+  const disc = (r, depth) => new THREE.ExtrudeGeometry(new THREE.Shape().absarc(0, 0, r, 0, Math.PI * 2, false), { depth, bevelEnabled: false, curveSegments: 48 });
+  const along = (geo, x0) => add(g, geo, MATS.shroud, V(x0, 0, 0), FACING_X);   // extruded +z -> +x from x0
+  item('diffuser-patch');
+  {
+    const patch = add(g, new THREE.CircleGeometry(FACE.eyeSand, 48), MATS.frost, V(front + 0.0001, 0, 0), FACING_X);
+    patch.castShadow = false; patch.receiveShadow = false;
+  }
+  item('gaskets');
+  add(g, new THREE.ExtrudeGeometry(ringShape(outer, outer - wall), { depth: gasket, bevelEnabled: false, curveSegments: 48 }), MATS.foam, V(tubeFront, 0, 0), FACING_X);
+  item('shrouds');
+  along(new THREE.ExtrudeGeometry(ringShape(outer, outer - wall), { depth: length, bevelEnabled: false, curveSegments: 48 }), tubeBack);
+  along(disc(outer, holder), back);                                               // the holder's back plate
+  add(g, new THREE.ExtrudeGeometry(ringShape(JEWEL.radius + 0.0012, JEWEL.radius), { depth: 0.0018, bevelEnabled: false, curveSegments: 48 }),
+    MATS.shroud, V(tubeBack, 0, 0), FACING_X);                                       // the lip that seats the jewel
   item('led-jewels');
   {
+    const pcbBack = tubeBack + 0.0005;                                               // the board rests against the holder's lip
     const board = new THREE.Shape().absarc(0, 0, JEWEL.radius, 0, Math.PI * 2, false);
     add(g, new THREE.ExtrudeGeometry(board, { depth: JEWEL.pcb, bevelEnabled: false, curveSegments: 48 }),
-      MATS.pcbBlack ??= std({ color: 0x1a1c20, roughness: 0.6 }), V(-0.0004, 0, 0), FACING_X);
-    // seven 5050s: one in the centre, six round it
-    const spots = [[0, 0], ...Array.from({ length: 6 }, (_, i) => [JEWEL.spacing * Math.cos(i * Math.PI / 3), JEWEL.spacing * Math.sin(i * Math.PI / 3)])];
-    for (const [y, z] of spots) {
-      box(g, [0.0016, 0.005, 0.005], MATS.nylon, V(-0.0004 + JEWEL.pcb + 0.0008, y, z));       // the 5050's body
-      cyl(g, 0.0019, 0.0004, 'x', MATS.ledLit, V(-0.0004 + JEWEL.pcb + 0.0018, y, z), 12);    // its lit window
-    }
+      MATS.pcbBlack ??= std({ color: 0x1a1c20, roughness: 0.6 }), V(pcbBack, 0, 0), FACING_X);
+    // seven 5050s: one in the centre, six round it — LED_SPOT, the same layout the panel draws
+    LED_SPOT.forEach(([y, z], i) => {
+      box(g, [0.0016, 0.005, 0.005], MATS.nylon, V(pcbBack + JEWEL.pcb + 0.0008, y, z));       // the 5050's body
+      const lit = cyl(g, 0.0019, 0.0004, 'x', EYE_LEDS[first + i].lit, V(pcbBack + JEWEL.pcb + 0.0018, y, z), 12);   // its lit window
+      lit.userData.led = first + i;
+      // the soft disc of its light, on the acrylic's sanded back, seen from the front
+      const glow = add(g, new THREE.CircleGeometry(0.0095, 24), EYE_LEDS[first + i].glow, V(0.0004, y, z), FACING_X);
+      glow.castShadow = false; glow.receiveShadow = false; glow.renderOrder = 10; glow.userData.led = first + i;
+      glow.userData.part = PART; glow.userData.item = 'diffuser-patch';
+    });
   }
-  // The 1000 uF across the jewels' 5 V, behind the first jewel.
-  if (link.name === 'eye_right_link') { item('eye-capacitor'); cyl(g, 0.004, 0.010, 'y', MATS.cap, V(-0.0058, -0.003, 0.003), 16); }
-  item('domes');
-  // A spherical cap of base radius r and height h.
-  const R = (r * r + h * h) / (2 * h);
-  const cap = new THREE.SphereGeometry(R, 48, 16, 0, Math.PI * 2, 0, Math.asin(r / R));
-  add(g, cap, MATS.diffuser, V(h - R, 0, 0), AX.x).castShadow = false;
-  const skirt = new THREE.CylinderGeometry(FACE.domeHole - 0.0002, FACE.domeHole - 0.0002, 0.005, 48, 1, true);
-  add(g, skirt, MATS.diffuser, V(-0.0025, 0, 0), AX.x).castShadow = false;
+  // The 1000 uF across the jewels' 5 V, behind the first jewel's holder.
+  if (right) { item('eye-capacitor'); cyl(g, 0.004, 0.010, 'y', MATS.cap, V(back - 0.0045, -0.003, 0.003), 16); }
 }
 
 // The webcam: the bare board of a cheap 1080p UVC webcam (case removed), 55 x 25 mm
@@ -830,7 +872,7 @@ function webcamBoard(g, link, m) {
   for (const y of [-0.023, 0.023]) cyl(g, 0.0018, lens - pcb, 'x', MATS.steel, V((lens + pcb) / 2, y, -0.0075), 10);   // standoffs to the face
 }
 
-// The head: a box of 3 mm smoked acrylic, laser-cut, with the eyes and the webcam's lens on its face, the mini PC on its
+// The head: a box of 3 mm smoked acrylic, laser-cut, with the eyes behind its face and the webcam's lens in it, the mini PC on its
 // floor, slots in the top, two grommets in its back wall for the cables that
 // cross the neck; a U-bracket drops through its floor to the horn.
 function cubeHead(g, link, m) {
@@ -869,23 +911,27 @@ function cubeHead(g, link, m) {
   }
   // The face: one piece of smoked acrylic, flat where the eyes are, bent
   // through a 20 mm radius into the top of the head, corners rounded; the mask
-  // on its inside. Both are open over the two domes, the webcam's lens and its mic.
+  // on its inside. The acrylic is whole over the two eyes, open for the webcam's lens and its mic.
   const faceBot = bot + t + 0.0005;                    // standing on the floor's front edge, not in it
   const W = s[1] - 2 * t, flatH = top - R - faceBot, topD = front - R - ventEnd;
   part('face');
   {
     const yz = FACING_X;
     const zc = faceBot + flatH / 2;
-    const holed = () => {
+    // The acrylic is open for the webcam's lens and mic; the mask is open for
+    // the two eyes as well, which glow through the acrylic.
+    const holed = (eyes) => {
       const shape = roundRect(W, flatH, [FACE.corner, FACE.corner, 0, 0]);
-      for (const [joint, r, dy] of [['eye_left_mount', FACE.domeHole], ['eye_right_mount', FACE.domeHole], ['webcam_mount', FACE.lensHole], ['webcam_mount', FACE.micHole, -FACE.micY]]) {
+      const holes = [['webcam_mount', FACE.lensHole], ['webcam_mount', FACE.micHole, -FACE.micY]];
+      if (eyes) holes.push(['eye_left_mount', FACE.eyeSand], ['eye_right_mount', FACE.eyeSand]);
+      for (const [joint, r, dy] of holes) {
         const [, y, z] = m.joints[joint].origin.xyz;
         shape.holes.push(new THREE.Path().absarc(y + (dy ?? 0) - c.y, z - zc, r, 0, Math.PI * 2, true));
       }
       return new THREE.ShapeGeometry(shape, 32);
     };
-    add(g, holed(), MATS.acrylic, V(front, c.y, zc), yz);
-    add(g, holed(), MATS.mask, V(front - 0.0016, c.y, zc), yz);
+    add(g, holed(false), MATS.acrylic, V(front, c.y, zc), yz);
+    add(g, holed(true), MATS.mask, V(front - 0.0016, c.y, zc), yz);
     // the bend
     const bend = new THREE.CylinderGeometry(R, R, W, 32, 1, true, 0, Math.PI / 2);
     add(g, bend, MATS.acrylic, V(front - R, c.y, top - R));
@@ -1072,12 +1118,12 @@ export const CABLES = [
     ['base_link', 0.070, 0.024, 0.030], ['base_link', 0.070, 0.024, 0.070], ['base_link', 0.062, 0.026, 0.100],
     ['base_link', 0.030, 0.030, 0.112], ['base_link', -0.010, 0.012, 0.118], ['base_link', -0.044, -0.018, 0.122],
     ['head_link', -0.092, -0.020, 0.050], ['head_link', -0.076, -0.020, 0.052], ['head_link', -0.060, -0.022, 0.066],
-    ['head_link', -0.010, -0.036, 0.066], ['eye_right_link', -0.012, 0.004, -0.012], ['eye_right_link', -0.001, 0.004, -0.0095]] },
+    ['head_link', -0.010, -0.036, 0.066], ['eye_right_link', -0.026, 0.004, -0.012], ['eye_right_link', -0.0152, 0.004, -0.0095]] },
   // The chain: the right jewel's data out, 5 V and GND -> between the eyes, over the webcam ->
   // the left jewel's pads.
   { wires: ['cableRed', 'cableBlack', 'cableGreen'], r: 0.0006, pts: [
-    ['eye_right_link', -0.001, 0.008, -0.0095], ['eye_right_link', -0.012, 0.016, -0.014], ['head_link', 0.024, 0.000, 0.088],
-    ['eye_left_link', -0.012, -0.016, -0.014], ['eye_left_link', -0.001, -0.008, -0.0095]] },
+    ['eye_right_link', -0.0152, 0.008, -0.0095], ['eye_right_link', -0.026, 0.016, -0.014], ['head_link', 0.014, 0.000, 0.088],
+    ['eye_left_link', -0.026, -0.016, -0.014], ['eye_left_link', -0.0152, -0.008, -0.0095]] },
 ];
 
 // Each cable's build step, in the order above (build.js shows a cable from

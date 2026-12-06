@@ -5,6 +5,8 @@ import { parseURDF } from './urdf.js';
 import { RobotPhysics } from './physics.js';
 import { RobotView } from './viz.js';
 import { setLamp } from './details.js';
+import { createEyes } from './eyes.js';
+import { mountEyePanel } from './eyes-panel.js';
 import { TestWorld } from './world.js';
 import { RobotController, POSES, armFK, ARM } from './control.js';
 import { Inspector } from './inspector.js';
@@ -181,8 +183,11 @@ for (const el of Object.values(ui)) el.addEventListener('input', readUI);
 
 ui.collision.addEventListener('input', () => view.showCollision(ui.collision.checked));
 ui.lamp.addEventListener('input', () => setLamp(ui.lamp.checked));
-$('c-eyes').addEventListener('input', () => view.setEyeColor($('c-eyes').value));
-view.setEyeColor($('c-eyes').value);
+const eyes = createEyes();
+eyes.paint = (i, r, g, b) => view.paintEyeLed(i, r, g, b);
+view.onEyeGlow = () => eyes.repaint();
+mountEyePanel($('eyes-panel'), eyes);
+eyes.update(performance.now() / 1000);
 ui.caseOpacity.addEventListener('input', () => { view.setCaseOpacity(+ui.caseOpacity.value); $('v-case').textContent = (+ui.caseOpacity.value * 100).toFixed(0) + ' %'; });
 ui.cables.addEventListener('input', () => { view.cablesOn = ui.cables.checked; view.showCables(ui.cables.checked && !ui.primitives.checked); });
 ui.primitives.addEventListener('input', () => view.showPrimitives(ui.primitives.checked));
@@ -516,7 +521,7 @@ addEventListener('keydown', (e) => {
 }
 
 // Exposed for automated checks and console poking.
-globalThis.__sim = { model, world, physics, controller, view, testWorld, inspector, ui, THREE, camera, controls,
+globalThis.__sim = { model, world, physics, controller, view, testWorld, inspector, ui, THREE, camera, controls, eyes,
   masses: () => Object.fromEntries([...physics.bodies].map(([k, b]) => [k, +b.mass().toFixed(4)])),
   settle: (seconds) => { for (let i = 0; i < seconds / FIXED_DT; i++) { controller.step(FIXED_DT); world.step(); } return controller.telemetry; },
   setPaused: (v) => { paused = v; },
@@ -549,6 +554,7 @@ function tick(now) {
     if (steps === 8) acc = 0;
   }
 
+  eyes.update(now / 1000);
   view.sync(physics);
   testWorld.sync();
   inspector.update(camera, real);

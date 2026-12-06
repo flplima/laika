@@ -178,7 +178,7 @@ against the head, the module, the wheels and the floor before taking it —
 see 07-no-legs.md. **Case opacity** is the first control in the panel.
 
 **Control** is the top of the right-hand panel: Stand / Park / Get up /
-Reset, speed and turn, the neck and *keep the face level*, the shoulder and
+Reset, speed and turn, the neck and *keep the face level*, the eyes (below), the shoulder and
 elbow with the hooks' position read out, the named arm poses (fold, carry,
 pick up, reach, over the head, wave), and a shove or a knock-over to test
 with. Keys: WASD drive, Q/E shoulder, Z/X elbow, 1–6 poses, P stand/park,
@@ -192,8 +192,10 @@ the servo rail back to the board and the four 3-wire servo leads from it, the
 4-wire stepper leads with their JSTs, the I²C to the MPU-6050, and the two
 leads that cross the neck: USB-C power to the mini PC and the eyes' 5 V, GND
 and data (the rest goes over Wi-Fi). In the head, the second jewel chains off
-the first and the webcam plugs into the PC. The eyes are drawn as lit domes
-with their jewels inside; **Eye colour**, under Head, repaints them. Each multi-core lead is drawn as its wires side
+the first and the webcam plugs into the PC. The eyes are drawn behind the
+face, each jewel at the back of its black shroud, and glow through the
+smoked acrylic as soft discs (the shroud shows with **Case opacity** down).
+**Eyes**, under Head, sets every LED (below). Each multi-core lead is drawn as its wires side
 by side, with its plugs at the ends.
 
 ## The parts render
@@ -221,6 +223,57 @@ plates, the lid and the phone holder so the interior can be read; **Show
 cables**; and **URDF boxes instead of parts**, which swaps back to the
 primitives the physics and the checker actually see. Picking and the anatomy
 inspector's x-ray work on the parts the same as on the boxes.
+
+## The eyes panel
+
+**Eyes**, under Head in the Control section, sets what each of the 14 LEDs
+shows, and the 3D eyes follow it live: every LED has its own emissive colour
+and its own soft disc of light, which glows through the smoked face. With
+**Case opacity** down the discs fade and the jewels inside their shrouds show.
+
+- **The diagram** draws the two jewels as seen from the front, laid out like
+  the board (one dot in the centre, six round it), so the robot's left eye is
+  on the right. Each dot is a button showing its LED's colour and brightness.
+  Click one to select it; Shift- or ⌘-click adds (or removes) one; **All**,
+  **Left**, **Right** and **None** select in bulk. Tab and Space or Enter do
+  the same from the keyboard.
+- **Colour** and **Intensity** (0–100 %) edit the selection. 100 % is the
+  firmware's cap (50 % of full duty, because the smoked face eats half the
+  light), not full duty. **Mirror eyes** (on by default) applies each edit to
+  the matching LED of the other eye, across the face's midline: the ring's
+  angle θ becomes 180° − θ, so an outer dot stays an outer dot.
+- **Effects** run on top of the per-LED colours, one at a time, and a second
+  click on the running one stops it: **Blink** (a quick close every 3 s),
+  **Breathe** (4 s), **Spin** (a dot chasing round each ring), **Look left** and
+  **Look right** (the light slides to the robot's own side), **Rainbow**
+  (replaces the colours, keeps the intensities) and **Sleep** (fades off over
+  1.5 s and stays off). **Reset** is the default colour, full intensity, no
+  effect.
+- The line under the buttons is the 5 V draw now (each channel 20 mA at the
+  cap), against the 0.42 A worst case; see `03-hardware.md`.
+
+The state is on the debug handle, in the shape Laika will send the ESP32: an
+index 0–13 (left eye 0–6, right eye 7–13, 0 the centre of each, 1–6 the ring
+from the robot's left, counter-clockwise seen from the front), a colour and an
+intensity.
+
+```js
+__sim.eyes.set(3, { color: '#ff3b30', intensity: 0.5 }) // one LED; either field may be left out
+__sim.eyes.set([0, 7], { color: '#ffffff' })            // several
+__sim.eyes.setAll({ intensity: 0.2 })
+__sim.eyes.get(3)        // { color, intensity }: what was set
+__sim.eyes.shown(3)      // "#rrggbb": what it shows now, effect included
+__sim.eyes.effect('blink') // blink breathe spin look-left look-right rainbow sleep; again to stop; null stops
+__sim.eyes.running       // the effect's name, or null
+__sim.eyes.state()       // { effect, leds: [{ color, intensity, shown } × 14] }
+__sim.eyes.reset()
+__sim.eyes.amps()        // the 5 V draw now, in amps
+```
+
+The state and effects live in `sim/js/eyes.js`, the panel in
+`sim/js/eyes-panel.js`. Nothing is allocated per frame: each frame writes the
+14 materials' colours in place (`RobotView.paintEyeLed`), and the panel's dots
+are updated at most 20 times a second.
 
 ## The build tutorial
 

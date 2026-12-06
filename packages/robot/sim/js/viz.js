@@ -2,7 +2,7 @@
 // straight from the physics read-back each frame.
 import * as THREE from 'three';
 import { quatFromRPY } from './urdf.js';
-import { buildDetails, Cables, CASE_MATS, EYE_MATS, setEyeColor } from './details.js';
+import { buildDetails, Cables, CASE_MATS, EYE_LEDS, EYE_GLOW, paintEyeLed } from './details.js';
 
 const CYL_FIX = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
 
@@ -104,10 +104,16 @@ export class RobotView {
     for (const p of this.primitives) { p.mesh.visible = on; p.detail.visible = !on; }
     this.cables.setVisible(!on && this.cablesOn);
   }
-  // The eyes' colour, on the parts and on the x-rayed copies already made.
-  setEyeColor(css) {
-    setEyeColor(css);
-    for (const m of EYE_MATS) this.dimMats.get(m)?.emissive.copy(m.emissive);
+  // One LED of the eyes, painted in place (no allocation), on the part and
+  // on the x-rayed or build-step copies of its materials already made.
+  paintEyeLed(i, r, g, b) {
+    paintEyeLed(i, r, g, b);
+    const { lit, glow } = EYE_LEDS[i];
+    for (const cache of [this.dimMats, this.hiMats, this.hoverMats]) {
+      const l = cache?.get(lit), w = cache?.get(glow);
+      if (l) l.emissive.copy(lit.emissive);
+      if (w) w.color.copy(glow.color);
+    }
   }
 
   // See-through cases: the module's walls, the head's shell and the face.
@@ -119,6 +125,9 @@ export class RobotView {
       m.transparent = o < 0.999; m.opacity = o; m.depthWrite = o >= 0.999;
       m.needsUpdate = true;
     }
+    // The light through the face fades as the face goes see-through.
+    EYE_GLOW.gain = 0.6 * v;
+    this.onEyeGlow?.();
   }
 
   // Every visual mesh, for picking.

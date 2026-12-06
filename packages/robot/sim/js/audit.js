@@ -22,8 +22,7 @@ let bvh = null;
 const lib = async () => (bvh ??= await import(BVH_URL));
 
 // Parts that pass through holes in other parts: the axle through its sleeve
-// and wheel, the tube through the walls and the hubs, the domes' skirts in
-// the face, pins through the arm
+// and wheel, the tube through the walls and the hubs, pins through the arm
 // bars, bolts and standoffs into the floor, the rocker through its wall, a
 // pulley on its motor's shaft.
 export const THROUGH = new Set([
@@ -31,7 +30,6 @@ export const THROUGH = new Set([
   'lift_forearm_link × lift_plate_link', 'lift_arm_link × lift_forearm_link', 'arm-drive × lift_arm_link',
   'motor-mounts × motor_left_link', 'motor-mounts × motor_right_link', 'ballast_left_link × module-box', 'ballast_right_link × module-box',
   'module-box × shelf', 'imu_link × module-box',
-  'eye_left_link × face', 'eye_right_link × face',           // each dome clipped into its hole
 ]);
 
 export const DEFAULT_POSES = [null, 'fold', 'carry', 'pick', 'reach', 'up', 'back',
