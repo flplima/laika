@@ -185,13 +185,14 @@ of production, so test each board on arrival (many are clones).`,
     links: ['eye_left_link', 'eye_right_link'], anchor: 'eye_left_link',
     role: 'The face: two soft discs of light glowing through the smoked acrylic.',
     detail: `Two WS2812B "Jewel" boards (7 5050 LEDs each: one in the centre, six round
-it, on a round black PCB 23 mm across), one per eye, each 12 mm behind the
-face at the back of a 3D-printed black PETG light shroud (a tube 36 mm across,
-1.5 mm wall, 12 mm long, its front edge pressed against the acrylic through a
-thin foam gasket, closed behind by a printed holder). The shroud keeps the
-light off the webcam below and out of the other eye; the acrylic over each eye
-is lightly sanded on its back (or a 0.5 mm frosted film) so the seven dots
-blend into one soft disc. No hole in the face, nothing proud of it.
+it, on a round black PCB 23 mm across), one per eye, each hot-glued inside the
+closed top of a standard PET soda-bottle cap (~30 mm outside, ~26 inside,
+~13 mm deep), LEDs toward its mouth, the wires out through a small hole in the
+top. The cap is wrapped in black electrical tape, and its mouth is stuck to the
+back of the face with double-sided foam tape, so the LEDs are ~12 mm behind
+it. The cap keeps the light off the webcam below and out of the other eye; a
+disc of baking paper in its mouth (or the acrylic's back sanded) blends the
+seven dots into one soft 26 mm disc. No hole in the face, nothing proud of it.
 The jewels are chained, so one data line drives all 14 LEDs:
 one GPIO of the ESP32 in the wheel module, lifted to 5 V by a 74AHCT125, up
 through the neck with 5 V and GND. The 5 V is the controller's MP1584, which
@@ -199,13 +200,13 @@ also feeds the ESP32; the firmware caps brightness at about 50 % (the smoked
 face eats about half the light), ~0.45 A with every LED white, and a 1000 µF sits at the first jewel. Colour, blinks and
 expressions are the firmware's to draw; the mini PC says which.`,
     facts: [
-      ['Part', '2 × WS2812B Jewel (7 LEDs) · round PCB 23 mm · 1.6 mm'],
-      ['Mass', '0.0015 kg jewel + 0.004 kg shroud and holder, each — estimates, weigh them'],
+      ['Part', '2 × WS2812B Jewel (7 LEDs) · round PCB 23 mm · 1.6 mm, each in a taped PET bottle cap'],
+      ['Mass', '0.0015 kg jewel + 0.003 kg taped cap and glue, each — estimates, weigh them'],
       ['Centres', '±45 mm either side, 60 mm above the head\'s floor'],
       ['Current', '~0.45 A at 5 V for all 14 white at the 50 % cap (0.84 A uncapped)'],
       ['Data', 'one wire, 800 kHz, through both jewels'],
     ],
-    mount: 'The jewel in its printed holder at the back of the shroud, the shroud\'s front edge against the acrylic\'s back with a foam gasket; the sandbox\'s Eyes panel sets each LED.',
+    mount: 'The jewel hot-glued inside the cap\'s top, the cap\'s mouth stuck to the acrylic\'s back with double-sided foam tape; the sandbox\'s Eyes panel sets each LED.',
     doc: '../docs/03-hardware.md',
   },
   {

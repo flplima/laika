@@ -193,8 +193,8 @@ the servo rail back to the board and the four 3-wire servo leads from it, the
 leads that cross the neck: USB-C power to the mini PC and the eyes' 5 V, GND
 and data (the rest goes over Wi-Fi). In the head, the second jewel chains off
 the first and the webcam plugs into the PC. The eyes are drawn behind the
-face, each jewel at the back of its black shroud, and glow through the
-smoked acrylic as soft discs (the shroud shows with **Case opacity** down).
+face, each jewel glued inside a taped PET bottle cap, and glow through the
+smoked acrylic as soft 26 mm discs (the caps show with **Case opacity** down).
 **Eyes**, under Head, sets every LED (below). Each multi-core lead is drawn as its wires side
 by side, with its plugs at the ends.
 
@@ -229,7 +229,7 @@ inspector's x-ray work on the parts the same as on the boxes.
 **Eyes**, under Head in the Control section, sets what each of the 14 LEDs
 shows, and the 3D eyes follow it live: every LED has its own emissive colour
 and its own soft disc of light, which glows through the smoked face. With
-**Case opacity** down the discs fade and the jewels inside their shrouds show.
+**Case opacity** down the discs fade and the jewels inside their caps show.
 
 - **The diagram** draws the two jewels as seen from the front, laid out like
   the board (one dot in the centre, six round it), so the robot's left eye is

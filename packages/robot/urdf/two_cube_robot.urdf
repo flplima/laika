@@ -233,24 +233,29 @@
 
   <!-- the eyes: two WS2812B "Jewel" boards of 7 LEDs (one in the centre,
        six round it; round PCB 23 mm across, ~1.5 g), chained on one data line
-       from the ESP32 in the wheel module. Each sits ~12 mm BEHIND the face's
-       smoked acrylic, at the back of a 3D-printed black PETG light shroud: a
-       tube, 36 mm outside, ~1.5 mm wall, 12 mm long, its front edge pressed
-       against the acrylic through a thin foam gasket, closed at the back by a
-       printed holder the jewel sits in (shroud + holder ~4 g). The shroud
-       keeps the light off the webcam below and out of the other eye; the
-       acrylic over each eye is sanded on its back to diffuse the dots. Link
-       origin on the face's outer surface at the eye's centre; the cylinder
-       stands for the shroud and its holder (x from -3 to -16.5 mm).
-       Nothing sticks out of the face. Masses ESTIMATED. -->
+       from the ESP32 in the wheel module. Each is hot-glued to the inside of
+       the closed top of a standard PET soda-bottle cap (~30 mm outside,
+       ~26 mm inside, ~13 mm deep, ~2 g), LEDs facing the open mouth, its
+       3 wires out through a small hole drilled in the cap's top. The cap is
+       wrapped in black electrical tape so no light leaks through its
+       plastic, and its mouth is stuck to the back of the face's smoked
+       acrylic with a ring of double-sided foam tape (the gasket): the LEDs
+       end up ~12 mm behind the face. A disc of baking paper inside the mouth
+       (or the acrylic's back sanded) diffuses the 7 dots into one ~26 mm
+       disc. The cap keeps the light off the webcam below and out of the
+       other eye. Link origin on the face's outer surface at the eye's
+       centre; the cylinder stands for the taped cap with its jewel (x from
+       -3 to -16 mm: 2 mm of acrylic, 1 mm of foam tape, 13 mm of cap).
+       Nothing sticks out of the face. Masses ESTIMATED (cap 2 g, tape and
+       glue ~1 g, jewel 1.5 g). -->
   <link name="eye_left_link">
     <visual>
-      <origin xyz="-0.0083 0 0" rpy="0 1.5708 0"/>
-      <geometry><cylinder radius="0.018" length="0.0165"/></geometry>
+      <origin xyz="-0.0095 0 0" rpy="0 1.5708 0"/>
+      <geometry><cylinder radius="0.015" length="0.013"/></geometry>
       <material name="dark"/>
     </visual>
-    <inertial><origin xyz="-0.009 0 0"/><mass value="0.0055"/>
-      <inertia ixx="1.78e-6" iyy="1.02e-6" izz="1.02e-6" ixy="0" ixz="0" iyz="0"/></inertial>
+    <inertial><origin xyz="-0.0095 0 0"/><mass value="0.0045"/>
+      <inertia ixx="5.06e-7" iyy="3.17e-7" izz="3.17e-7" ixy="0" ixz="0" iyz="0"/></inertial>
   </link>
   <joint name="eye_left_mount" type="fixed">
     <parent link="head_link"/><child link="eye_left_link"/>
@@ -258,12 +263,12 @@
   </joint>
   <link name="eye_right_link">
     <visual>
-      <origin xyz="-0.0083 0 0" rpy="0 1.5708 0"/>
-      <geometry><cylinder radius="0.018" length="0.0165"/></geometry>
+      <origin xyz="-0.0095 0 0" rpy="0 1.5708 0"/>
+      <geometry><cylinder radius="0.015" length="0.013"/></geometry>
       <material name="dark"/>
     </visual>
-    <inertial><origin xyz="-0.009 0 0"/><mass value="0.0055"/>
-      <inertia ixx="1.78e-6" iyy="1.02e-6" izz="1.02e-6" ixy="0" ixz="0" iyz="0"/></inertial>
+    <inertial><origin xyz="-0.0095 0 0"/><mass value="0.0045"/>
+      <inertia ixx="5.06e-7" iyy="3.17e-7" izz="3.17e-7" ixy="0" ixz="0" iyz="0"/></inertial>
   </link>
   <joint name="eye_right_mount" type="fixed">
     <parent link="head_link"/><child link="eye_right_link"/>
@@ -274,8 +279,8 @@
        built-in mic, its plastic case removed. ESTIMATE, the board is not
        measured yet (measure it): 55 mm wide x 25 mm tall x 15 mm deep
        including the lens, ~12 g. It sits BELOW the eyes, centred across the
-       face (y = 0), its lens centre at z = 0.057 (the shrouds reach down to
-       z = 0.076, the head's floor is at 0.037 and the board's bottom edge at
+       face (y = 0), its lens centre at z = 0.057 (the eye caps reach down to
+       z = 0.079, the head's floor is at 0.037 and the board's bottom edge at
        0.0445), its front, the lens barrel's tip, touching the face's inside
        (x = 0.038). Behind it the mini PC's front edge is at x = -0.010.
        The face has an ~8 mm lens hole in front of the lens and a ~2 mm mic

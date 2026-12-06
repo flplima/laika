@@ -19,16 +19,17 @@ cubes, the direction now, carry no phone: their face is below.
 | Part | Qty | Mass | Role |
 |---|---|---|---|
 | WS2812B "Jewel" board, 7 LEDs (5050: one in the centre, six round it), round PCB 23 mm | 2 | ~1.5 g each (est.) | the light of the eyes |
-| Light shroud with holder, printed in black PETG: a tube 36 mm outside, ~1.5 mm wall, 12 mm long, closed at the back by a holder the jewel sits in | 2 | ~4 g each (est.) | keeps each eye's light off the webcam and out of the other eye; holds the jewel 12 mm behind the face |
-| Thin foam gasket, a 36 mm ring | 2 | — | seals the shroud's front edge against the acrylic |
-| The face's acrylic over each eye, 34 mm circle, back lightly sanded (or a 0.5 mm frosted film) | 2 | — | the diffuser: blends the 7 dots into one soft disc |
+| Standard PET soda-bottle cap (~30 mm outside, ~26 mm inside, ~13 mm deep), a 3 mm hole drilled in its top for the wires, wrapped in black electrical tape | 2 | ~2 g each, ~3 g with tape and glue (est.) | the light shroud: keeps each eye's light off the webcam and out of the other eye; the jewel is hot-glued inside its closed top, so the LEDs sit ~12 mm behind the face |
+| Black electrical tape, hot glue | — | — | the tape round each cap so no light leaks through its plastic; the glue holds the jewel in the cap |
+| Double-sided foam tape, a ring on each cap's rim | 2 | — | the gasket: sticks the cap's mouth to the back of the acrylic and seals it |
+| Baking paper, a 26 mm disc in each cap's mouth (or the face's acrylic sanded on its back there) | 2 | — | the diffuser: blends the 7 dots into one soft 26 mm disc |
 | A cheap 1080p UVC webcam with a mic, case removed: its bare board (~55 × 25 × 15 mm with the lens; **estimate, measure the board**), with 2 standoffs; about R$ 36 | 1 | ~12 g (est.) | vision and hearing; its lens below the eyes |
 | 74AHCT125 level shifter | 1 | — | the ESP32's 3.3 V data at 5 V |
 | 330 Ω resistor, 1000 µF (≥ 6.3 V) capacitor | 1 each | — | in series on the data line; across 5 V at the first jewel |
 | 3-core cable, ~45 cm to the head, ~12 cm between jewels | — | — | 5 V, GND, data |
 
 - **No hole in the face.** The eyes sit behind the 2 mm smoked acrylic, ~12 mm
-  back, each at the bottom of its shroud; the face has holes only for the
+  back, each glued inside the top of its bottle cap; the face has holes only for the
   webcam's lens and mic. The smoked acrylic (~20 % transmission) eats about
   half of the eye's light, hence the 50 % cap below.
 - **Wiring.** One ESP32-S3 GPIO → 74AHCT125 (on the controller's perfboard)
@@ -50,7 +51,7 @@ cubes, the direction now, carry no phone: their face is below.
   ~8 mm hole and its mic under a ~2 mm one 20 mm to the right. The size is an
   ESTIMATE (55 × 25 × 15 mm, ~12 g): measure the board you get and move the
   holes. Nothing stands in its view: the face is flat and the eyes glow
-  through it, 27 mm to each side and 19 mm above its axis, with the shrouds
+  through it, 27 mm to each side and 19 mm above its axis, with the taped caps
   keeping their light out of its board.
 - **Microphone.** The webcam's mic is the robot's microphone; the phone's
   mics left with the phone.

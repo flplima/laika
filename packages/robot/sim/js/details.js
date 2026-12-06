@@ -64,10 +64,11 @@ export const MATS = {
   aluminium: std({ color: 0xb7bcc2, roughness: 0.35, metalness: 0.85 }),
   bank: std({ color: 0x33363c, roughness: 0.6, metalness: 0.2 }),
   pc: std({ color: 0x2a2c30, roughness: 0.55, metalness: 0.3 }),
-  // The eyes: the black PETG shroud and its holder, the foam gasket, and the
-  // acrylic's sanded patch. The LEDs and the light they throw through the
-  // face have a material each (EYE_LEDS, below).
-  shroud: std({ color: 0x0e0f11, roughness: 0.8, metalness: 0.02, side: THREE.DoubleSide }),
+  // The eyes: the PET bottle cap wrapped in black electrical tape, the foam
+  // tape that sticks it to the acrylic, and the baking-paper diffuser. The
+  // LEDs and the light they throw through the face have a material each
+  // (EYE_LEDS, below).
+  eyeCap: std({ color: 0x0c0d0f, roughness: 0.55, metalness: 0.02, side: THREE.DoubleSide }),   // the taped cap
   foam: std({ color: 0x1b1c1e, roughness: 1 }),
   frost: new THREE.MeshStandardMaterial({ color: 0xdfe4e8, roughness: 0.9, transparent: true, opacity: 0.1, depthWrite: false }),
   screen: new THREE.MeshStandardMaterial({ color: 0x0c1a2a, emissive: 0x2f7fd8, emissiveIntensity: 0.55, roughness: 0.2 }),
@@ -542,13 +543,16 @@ const ARM_DRIVE = { shoulderY: 0.034, elbowY: 0.062, gap: [0.050, 0.067], r: 0.0
 
 // The face (head frame): bend radius, corner radius, where the acrylic's top
 // ends and the vents begin, and the radii of its holes: one for the
-// webcam's lens, one for its mic, and the radius of each eye's sanded patch.
-const FACE = { bend: 0.020, corner: 0.016, topBack: -0.014, lensHole: 0.004, micHole: 0.001, micY: 0.020, eyeSand: 0.017 };
-// The eye's light shroud, in the eye's frame (x out of the face, 0 on its outer
-// surface, the acrylic 2 mm deep): a foam gasket against the acrylic's back, the
-// tube behind it, the holder closing its back, the jewel's board against the
-// holder with its LEDs forward, 12 mm behind the face.
-const SHROUD = { acrylic: 0.002, gasket: 0.001, length: 0.012, outer: 0.018, wall: 0.0015, holder: 0.0015 };
+// webcam's lens, one for its mic, and the radius of each eye's lit disc (the
+// cap's inside: 26 mm across).
+const FACE = { bend: 0.020, corner: 0.016, topBack: -0.014, lensHole: 0.004, micHole: 0.001, micY: 0.020, eyeSand: 0.013 };
+// The eye's light shroud, a PET soda-bottle cap, in the eye's frame (x out of
+// the face, 0 on its outer surface, the acrylic 2 mm deep): a ring of
+// double-sided foam tape against the acrylic's back, the cap's mouth on it
+// (30 mm outside, 26 inside, 13 deep, its closed top 1.5 mm thick) wrapped in
+// black electrical tape, a disc of baking paper inside the mouth, and the jewel
+// hot-glued to the inside of the top, LEDs toward the face, ~12 mm behind it.
+const SHROUD = { acrylic: 0.002, gasket: 0.001, length: 0.013, outer: 0.015, wall: 0.002, holder: 0.0015, tape: 0.0002 };
 // The eyes' WS2812B Jewel: 7 LEDs (one in the centre, six round it), a round
 // black PCB 23 mm across, 1.6 mm thick.
 const JEWEL = { radius: 0.0115, pcb: 0.0016, spacing: 0.0075 };
@@ -811,31 +815,32 @@ function cubeModule(g, link, m) {
 }
 
 // One eye, in its link frame (origin on the face's outer surface, x out of
-// the face): the circle of acrylic sanded on its back, a foam gasket, the
-// black light shroud (a tube), the holder that closes its back, and the 7-LED
-// jewel in it, LEDs forward, 12 mm behind the face. Nothing sticks out of the face.
+// the face): a ring of foam tape on the acrylic's back, the PET bottle cap
+// (wrapped in black electrical tape) on it, mouth forward, a disc of baking
+// paper in its mouth, and the 7-LED jewel hot-glued inside its closed top,
+// LEDs forward, ~12 mm behind the face. Nothing sticks out of the face.
 function eye(g, link) {
   const right = link.name === 'eye_right_link', first = right ? 7 : 0;
-  const { acrylic, gasket, length, outer, wall, holder } = SHROUD;
-  const front = -acrylic, tubeFront = front - gasket, tubeBack = tubeFront - length, back = tubeBack - holder;
+  const { acrylic, gasket, length, outer, wall, holder, tape } = SHROUD;
+  const front = -acrylic, mouth = front - gasket, back = mouth - length, topIn = back + holder;
   const ringShape = (ro, ri) => { const sh = new THREE.Shape().absarc(0, 0, ro, 0, Math.PI * 2, false); sh.holes.push(new THREE.Path().absarc(0, 0, ri, 0, Math.PI * 2, true)); return sh; };
   const disc = (r, depth) => new THREE.ExtrudeGeometry(new THREE.Shape().absarc(0, 0, r, 0, Math.PI * 2, false), { depth, bevelEnabled: false, curveSegments: 48 });
-  const along = (geo, x0) => add(g, geo, MATS.shroud, V(x0, 0, 0), FACING_X);   // extruded +z -> +x from x0
-  item('diffuser-patch');
+  const along = (geo, x0) => add(g, geo, MATS.eyeCap, V(x0, 0, 0), FACING_X);   // extruded +z -> +x from x0
+  item('diffuser-paper');
   {
-    const patch = add(g, new THREE.CircleGeometry(FACE.eyeSand, 48), MATS.frost, V(front + 0.0001, 0, 0), FACING_X);
-    patch.castShadow = false; patch.receiveShadow = false;
+    const paper = add(g, new THREE.CircleGeometry(outer - wall, 48), MATS.frost, V(mouth - 0.0003, 0, 0), FACING_X);
+    paper.castShadow = false; paper.receiveShadow = false;
   }
-  item('gaskets');
-  add(g, new THREE.ExtrudeGeometry(ringShape(outer, outer - wall), { depth: gasket, bevelEnabled: false, curveSegments: 48 }), MATS.foam, V(tubeFront, 0, 0), FACING_X);
-  item('shrouds');
-  along(new THREE.ExtrudeGeometry(ringShape(outer, outer - wall), { depth: length, bevelEnabled: false, curveSegments: 48 }), tubeBack);
-  along(disc(outer, holder), back);                                               // the holder's back plate
-  add(g, new THREE.ExtrudeGeometry(ringShape(JEWEL.radius + 0.0012, JEWEL.radius), { depth: 0.0018, bevelEnabled: false, curveSegments: 48 }),
-    MATS.shroud, V(tubeBack, 0, 0), FACING_X);                                       // the lip that seats the jewel
+  item('foam-tape');
+  add(g, new THREE.ExtrudeGeometry(ringShape(outer, outer - wall), { depth: gasket, bevelEnabled: false, curveSegments: 48 }), MATS.foam, V(mouth, 0, 0), FACING_X);
+  item('eye-caps');
+  // the skirt, with the tape round it, and the closed top
+  along(new THREE.ExtrudeGeometry(ringShape(outer + tape, outer - wall), { depth: length, bevelEnabled: false, curveSegments: 48 }), back);
+  along(disc(outer + tape, holder), back);
+  cyl(g, 0.0012, 0.0004, 'x', MATS.pinHole, V(back - 0.0001, 0.006, -0.006), 10);   // the wires' hole in the top
   item('led-jewels');
   {
-    const pcbBack = tubeBack + 0.0005;                                               // the board rests against the holder's lip
+    const pcbBack = topIn + 0.0004;                                                  // on a film of hot glue
     const board = new THREE.Shape().absarc(0, 0, JEWEL.radius, 0, Math.PI * 2, false);
     add(g, new THREE.ExtrudeGeometry(board, { depth: JEWEL.pcb, bevelEnabled: false, curveSegments: 48 }),
       MATS.pcbBlack ??= std({ color: 0x1a1c20, roughness: 0.6 }), V(pcbBack, 0, 0), FACING_X);
@@ -844,13 +849,14 @@ function eye(g, link) {
       box(g, [0.0016, 0.005, 0.005], MATS.nylon, V(pcbBack + JEWEL.pcb + 0.0008, y, z));       // the 5050's body
       const lit = cyl(g, 0.0019, 0.0004, 'x', EYE_LEDS[first + i].lit, V(pcbBack + JEWEL.pcb + 0.0018, y, z), 12);   // its lit window
       lit.userData.led = first + i;
-      // the soft disc of its light, on the acrylic's sanded back, seen from the front
-      const glow = add(g, new THREE.CircleGeometry(0.0095, 24), EYE_LEDS[first + i].glow, V(0.0004, y, z), FACING_X);
+      // the soft disc of its light, through the paper and the acrylic, seen
+      // from the front: together they fill the cap's 26 mm mouth
+      const glow = add(g, new THREE.CircleGeometry(0.0062, 24), EYE_LEDS[first + i].glow, V(0.0004, y, z), FACING_X);
       glow.castShadow = false; glow.receiveShadow = false; glow.renderOrder = 10; glow.userData.led = first + i;
-      glow.userData.part = PART; glow.userData.item = 'diffuser-patch';
+      glow.userData.part = PART; glow.userData.item = 'diffuser-paper';
     });
   }
-  // The 1000 uF across the jewels' 5 V, behind the first jewel's holder.
+  // The 1000 uF across the jewels' 5 V, behind the first jewel's cap.
   if (right) { item('eye-capacitor'); cyl(g, 0.004, 0.010, 'y', MATS.cap, V(back - 0.0045, -0.003, 0.003), 16); }
 }
 
