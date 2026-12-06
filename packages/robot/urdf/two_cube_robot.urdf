@@ -2,7 +2,7 @@
 <!-- TWO CUBES: the robot as two modules and one joint. The wheel module
      below carries everything heavy — the power bank, both steppers, the
      ESP32-S3 controller, the IMU, the converter; the head above carries the mini PC,
-     two LED-ring eyes under printed domes and a small USB camera. The neck between them is one of three servos; the other
+     two LED-jewel eyes under printed domes and a small USB camera. The neck between them is one of three servos; the other
      two drive Vector-style arms with elbows, which reach over the head. Both are drawn as
      close to cubes as their contents allow: the wheel module is a
      160 x 160 x 175 mm box; the head is 120 x 176 x 120 mm, as deep as it
@@ -110,7 +110,7 @@
 
   <!-- ballast: two stacks of steel washers (or M10 nuts on an M6 bolt) on
        the module's floor in its rear corners, beside the bank (where
-       nothing else fits), 24 mm across and 40 mm tall, 0.14 kg each —
+       nothing else fits), 24 mm across and 35 mm tall, 0.125 kg each —
        steel needs 1.45x the volume of lead. (0.265 kg each while the head
        carried a phone, whose weight sat well forward.) They are what lets
        the wheels sit at the module's centre:
@@ -118,22 +118,22 @@
        of mass would be ~5 mm AHEAD of the axle — the robot would fall on
        its face when the power goes. With them it is ~5 mm behind. -->
   <link name="ballast_left_link">
-    <visual><geometry><cylinder radius="0.012" length="0.040"/></geometry><material name="aluminium"/></visual>
-    <inertial><mass value="0.140"/>
-      <inertia ixx="2.371e-5" iyy="2.371e-5" izz="1.008e-5" ixy="0" ixz="0" iyz="0"/></inertial>
+    <visual><geometry><cylinder radius="0.012" length="0.035"/></geometry><material name="aluminium"/></visual>
+    <inertial><mass value="0.125"/>
+      <inertia ixx="1.726e-5" iyy="1.726e-5" izz="9.0e-6" ixy="0" ixz="0" iyz="0"/></inertial>
   </link>
   <joint name="ballast_left_mount" type="fixed">
     <parent link="base_link"/><child link="ballast_left_link"/>
-    <origin xyz="-0.065 0.060 -0.0635" rpy="0 0 0"/>
+    <origin xyz="-0.065 0.060 -0.066" rpy="0 0 0"/>
   </joint>
   <link name="ballast_right_link">
-    <visual><geometry><cylinder radius="0.012" length="0.040"/></geometry><material name="aluminium"/></visual>
-    <inertial><mass value="0.140"/>
-      <inertia ixx="2.371e-5" iyy="2.371e-5" izz="1.008e-5" ixy="0" ixz="0" iyz="0"/></inertial>
+    <visual><geometry><cylinder radius="0.012" length="0.035"/></geometry><material name="aluminium"/></visual>
+    <inertial><mass value="0.125"/>
+      <inertia ixx="1.726e-5" iyy="1.726e-5" izz="9.0e-6" ixy="0" ixz="0" iyz="0"/></inertial>
   </link>
   <joint name="ballast_right_mount" type="fixed">
     <parent link="base_link"/><child link="ballast_right_link"/>
-    <origin xyz="-0.065 -0.060 -0.0635" rpy="0 0 0"/>
+    <origin xyz="-0.065 -0.060 -0.066" rpy="0 0 0"/>
   </joint>
 
   <!-- the controller: one 80 x 60 mm perfboard carrying an ESP32-S3
@@ -193,7 +193,7 @@
        above the pivot and its centre 20 mm behind it, the mini PC flat on
        its floor. Its face is 2 mm smoked acrylic, bent R20 into the top,
        black-masked inside except over the two eye domes and the camera's
-       lens, with a 70 mm hole for each dome. Plastic and acrylic all round, so the mini PC's Wi-Fi is
+       lens, with a 42 mm hole for each dome. Plastic and acrylic all round, so the mini PC's Wi-Fi is
        not inside aluminium. Behind the face's curved lip, a lid with
        vent slots over the mini PC; two grommeted cable exits in the back
        wall. Shell-only mass, a uniform box about its centre. -->
@@ -231,20 +231,21 @@
     <origin xyz="-0.035 0 0.047" rpy="0 0 0"/>
   </joint>
 
-  <!-- the eyes: two WS2812B rings of 16 LEDs (68 mm outside, 54 mm inside,
-       ~6 g), chained on one data line from the ESP32 in the wheel module,
-       each under a printed white PETG dome (~1.5 mm wall, 72 mm base, ~18 mm
-       proud of the face, ~10 g) clipped into a 70 mm hole in the face. The
-       ring sits inside the dome's base. Link origin on the face's surface at
+  <!-- the eyes: two WS2812B "Jewel" boards of 7 LEDs (one in the centre,
+       six round it; round PCB 23 mm across, ~1.5 g), chained on one data line
+       from the ESP32 in the wheel module, each under a printed white PETG
+       dome (~1.5 mm wall, 44 mm base, ~16 mm proud of the face, ~5 g)
+       clipped into a 42 mm hole in the face. The jewel sits inside the
+       dome's base. Link origin on the face's surface at
        the eye's centre; the cylinder stands for the dome. Masses ESTIMATED. -->
   <link name="eye_left_link">
     <visual>
-      <origin xyz="0.009 0 0" rpy="0 1.5708 0"/>
-      <geometry><cylinder radius="0.036" length="0.018"/></geometry>
+      <origin xyz="0.008 0 0" rpy="0 1.5708 0"/>
+      <geometry><cylinder radius="0.022" length="0.016"/></geometry>
       <material name="diffuser"/>
     </visual>
-    <inertial><origin xyz="0.004 0 0"/><mass value="0.016"/>
-      <inertia ixx="1.037e-5" iyy="5.616e-6" izz="5.616e-6" ixy="0" ixz="0" iyz="0"/></inertial>
+    <inertial><origin xyz="0.0045 0 0"/><mass value="0.0065"/>
+      <inertia ixx="1.573e-6" iyy="9.252e-7" izz="9.252e-7" ixy="0" ixz="0" iyz="0"/></inertial>
   </link>
   <joint name="eye_left_mount" type="fixed">
     <parent link="head_link"/><child link="eye_left_link"/>
@@ -252,12 +253,12 @@
   </joint>
   <link name="eye_right_link">
     <visual>
-      <origin xyz="0.009 0 0" rpy="0 1.5708 0"/>
-      <geometry><cylinder radius="0.036" length="0.018"/></geometry>
+      <origin xyz="0.008 0 0" rpy="0 1.5708 0"/>
+      <geometry><cylinder radius="0.022" length="0.016"/></geometry>
       <material name="diffuser"/>
     </visual>
-    <inertial><origin xyz="0.004 0 0"/><mass value="0.016"/>
-      <inertia ixx="1.037e-5" iyy="5.616e-6" izz="5.616e-6" ixy="0" ixz="0" iyz="0"/></inertial>
+    <inertial><origin xyz="0.0045 0 0"/><mass value="0.0065"/>
+      <inertia ixx="1.573e-6" iyy="9.252e-7" izz="9.252e-7" ixy="0" ixz="0" iyz="0"/></inertial>
   </link>
   <joint name="eye_right_mount" type="fixed">
     <parent link="head_link"/><child link="eye_right_link"/>

@@ -27,12 +27,12 @@ in the git history (`urdf/two_wheel_base_robot.urdf` before 2026-10-24).
 | Cabin | 85 × 96 × 210 mm | same | 85 × 96 × **255** mm — a 45 mm motor bay under the floor | **none** — a 160 × 160 × 175 wheel module, a 120 × 176 × 120 head |
 | Links / joints | 18 / 17, 7 actuated | 16 / 15, 5 actuated | 14 / 13, **3** actuated | 14 / 13, **3** actuated |
 | Servos | 5 (hips, knees, neck) | 3 (hips, neck) | **1** (neck) | 3 (neck, shoulder, elbow) |
-| Mass | 4.19 kg | 3.91 kg | **3.32 kg** | 4.12 kg (the 1.345 kg bank, the arms, 0.28 kg ballast) |
+| Mass | 4.19 kg | 3.91 kg | **3.32 kg** | 4.07 kg (the 1.345 kg bank, the arms, 0.25 kg ballast) |
 | Ride height | 0.213 – 0.397 m, 0.30 m stance | **0.332 m, fixed** (see below) | **0.232 m, fixed** | 0.1075 m, fixed (the module's centre) |
 | Posture trim (body level) | yes | **yes** — 1° of hip standing | no | no — stands 5° nose-down on purpose (it sits backward); the neck can level the face |
 | Track | 306 mm | 306 mm | **206 mm** | 236 mm |
-| CoM above the axle (sandbox) | 180 mm | 210 mm | 139 mm | **58 mm** |
-| Fore-aft shove survived | 2.5 N·s | 2 N·s | **4 N·s** | **4 N·s** both ways, 5 forward (at the module's centre) |
+| CoM above the axle (sandbox) | 180 mm | 210 mm | 139 mm | **57 mm** |
+| Fore-aft shove survived | 2.5 N·s | 2 N·s | **4 N·s** | **4 N·s** both ways, 4.5 with margin, 5 marginal (at the module's centre) |
 | Top of head | 0.600 m | 0.551 m | 0.450 m | **0.349 m** |
 | Belt | 280 mm GT2, 98 mm centres | 280 mm, 98 mm centres | 160 mm GT2, 38 mm centres | 160 mm, 37 mm centres |
 | Plates to cut | 14 (5 chassis + 8 leg + top) | 10 (5 chassis + 4 leg + top) | **6** (5 chassis + top) | **3** (floor + 2 side walls) — printed now, like the rest; front, back and head printed, no lids |
@@ -185,7 +185,7 @@ its top. The other bodies in this file still carry the older 148 × 72 × 48 mm,
   plugs into the PC. Two cables cross the neck, each through a grommet in the
   back wall: USB-C power up to the PC, and the eyes' 5 V, GND and data from
   the controller. The PC talks to the ESP32 over Wi-Fi. It sits 20 mm behind
-  the pivot, its face flush with the module's front (the domes 18 mm proud), 42 mm above the module's top edge: looking up 25° brings its rear
+  the pivot, its face flush with the module's front (the domes 16 mm proud), 42 mm above the module's top edge: looking up 25° brings its rear
   corner within 4 mm of it, looking down 30° is free.
 
 **Solid, and kept out of itself.** In the sandbox every part of the robot
@@ -270,30 +270,33 @@ toughness, so the module's bottom edges get a rubber U-channel against knocks.
 
 The head's front is **one piece of 2 mm smoked acrylic**, flat where the eyes
 are, bent through a 20 mm radius into the top of the head, corners rounded,
-black-masked on the inside. It is open in three places: a 70 mm hole for each
+black-masked on the inside. It is open in three places: a 42 mm hole for each
 eye's dome, centred 45 mm either side, and a small one between them for the
 camera's lens.
 
 **The eyes** (2026-12-05; before, a phone behind a window in the mask) are two
-WS2812B rings of 16 LEDs, each inside a dome of white PETG that clips into its
-hole, and the vision sensor is a small USB camera board between them. Parts,
-wiring and the 5 V budget are in
+WS2812B "Jewel" boards, each of 7 LEDs (one in the centre, six round it, a
+round PCB 23 mm across; first drawn as 16-LED rings, 68 mm). Each sits inside
+a 44 mm dome of white PETG, 16 mm proud, that clips into its hole. The vision
+sensor is a small USB camera board between them. Parts, wiring and the 5 V
+budget (14 LEDs, ~0.3 A capped) are in
 [`03-hardware.md`](03-hardware.md#the-two-cubes-face-two-led-eyes-and-a-camera).
 The dome is not drawn as a printable file yet.
 
-What the change moved:
+What the change moved, against the phone:
 
-- The head went from 0.62 to **0.47 kg**, its centre of mass 77 mm from the
-  neck pivot (79 before) and 21 mm behind it (8 before): ~**0.35 N·m** at
+- The head went from 0.62 to **0.45 kg**, its centre of mass 77 mm from the
+  neck pivot (79 before) and 24 mm behind it (8 before): ~**0.34 N·m** at
   worst on the neck, from 0.49.
 - The phone's weight sat well forward, so without it, and with the old
-  ballast, the standing trim went from 6.7° to **10.7°** nose-down — 1.6°
-  short of the front edge. The ballast went from 0.265 to **0.14 kg** a side,
-  which puts the trim back at 6.7°.
-- The robot went from 4.53 to **4.12 kg**.
-- In the sandbox it still takes 4 N·s shoves both ways and sits down backward,
-  every arm pose still clears the head (the arms now keep out of the domes
-  too), and the neck can look up ~20° while balancing, from ~14°.
+  ballast, the standing trim went to 10.7° nose-down — 1.6° short of the
+  front edge. The ballast went from 0.265 to **0.125 kg** a side (35 mm
+  stacks), which puts the trim at 6.8°, the CoM ~6 mm behind the axle.
+- The robot went from 4.53 to **4.07 kg**.
+- In the sandbox it takes 4.5 N·s shoves both ways (5 N·s is now marginal:
+  it held in the 4.53 kg robot) and sits down backward, every arm pose
+  still clears the head (the arms keep out of the domes too), and the neck
+  can look up ~20° while balancing, from ~14°.
 
 What is easy to buy (an online store, searched 2026-10-24; only two
 searches got through, so the others were not checked):
@@ -368,7 +371,7 @@ to park, and push the robot back up after a fall forward.
   swinging; *park* — straight behind, plate on the floor.
 - **Balance.** CoM behind the axle, measured: ~6 mm at carry, 5–7 mm across
   the front poses (the folded forearm keeps the mass in), 9 mm straight up;
-  the axle sits at the module's centre, with 0.28 kg of ballast in the rear
+  the axle sits at the module's centre, with 0.25 kg of ballast in the rear
   corners holding the CoM back there (see below). The controller
   recomputes the trim from the CoM every step. Balancing, nothing goes further
   back than straight up (behind, the trim passes the front edge), and the hooks
@@ -410,12 +413,12 @@ its own: the axle had to sit 10.6 mm ahead of the module's centre to keep the
 **centre of mass 5 mm behind it**. To put the wheels at the centre of the
 module's sides, the motors moved back 9 mm (to the bank's face, the belt
 still on 37 mm centres) and two **stacks of steel washers (or M10 nuts on an
-M6 bolt), 24 mm across, 40 mm tall and 0.14 kg each** (75 mm and 0.265 kg
+M6 bolt), 24 mm across, 35 mm tall and 0.125 kg each** (75 mm and 0.265 kg
 while the head carried a phone), went into the rear
 corners of the floor beside the bank — the only room left (steel
 needs 1.45× the volume of lead, and those corners have the height). The CoM
 is back at 4.4–8 mm behind the axle across the arm poses, the edges are
-14° each way, and the robot weighed 4.65 kg (4.12 now). Motors behind the axle did not
+14° each way, and the robot weighed 4.65 kg (4.07 now). Motors behind the axle did not
 fit (beside the bank there is 37 mm to the wall, the belt takes 12 and a
 NEMA 17 is 40 long); motors on top of the bank would have covered its
 buttons and ports. With the ballast, getting up after a fall needed the arms
@@ -488,15 +491,15 @@ that easy here: 0.12 J falling onto the rear edge against 0.5 J to roll over it.
 
 ### Measured in the sandbox
 
-- 4.12 kg with the arms and ballast, CoM 58 mm above the axle, 0.349 m to the top of the head, the
+- 4.07 kg with the arms and ballast, CoM 57 mm above the axle, 0.349 m to the top of the head, the
   camera at 0.30 m.
 - Trim 6.7° nose-down; switched off from upright or through the sit, it
   rests on the rear edge at −14° every time; switched on, it is up within a
   second.
 - Drives 2.6 m in 5 s at −0.5 m/s, and forward until the test world's crate
   0.75 m ahead.
-- Takes 4 N·s shoves both ways and 5 N·s forward; 5 N·s backward is the
-  edge of it (applied at the module's centre, so not
+- Takes 4.5 N·s shoves both ways; 5 N·s is the edge of it either way
+  (applied at the module's centre, so not
   directly comparable with the cabin bodies' figures), pitching ~12°.
 
 ### What it costs
@@ -508,7 +511,7 @@ that easy here: 0.12 J falling onto the rear edge against 0.5 J to roll over it.
 - **A power cut while balancing is a coin toss.** Only the sit guarantees the
   backward fall; nothing passive can, because a balanced robot is balanced.
 - **The brain moves when the robot looks.** Every tilt flexes the two cables
-  through the neck, and the head is 0.47 kg on the servo — ~0.35 N·m at worst,
+  through the neck, and the head is 0.45 kg on the servo — ~0.34 N·m at worst,
   about a third of the MG996R's ~1 N·m.
 - **20 mm of clearance**: a 15 mm door sill, not a thick rug; 236 mm of track.
 

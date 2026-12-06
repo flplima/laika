@@ -144,7 +144,7 @@ are events on the existing log.
   battery) as events; `packages/shared/events.ts` is where their types go.
 - Motion intent arrives as events the Arduino consumes over serial. The balance
   loop stays on the Arduino at 100 Hz+, deterministically.
-- The face is two LED rings on the ESP32: what they show (colour, blinks,
+- The face is two LED jewels on the ESP32: what they show (colour, blinks,
   expressions) is state the mini PC sends over Wi-Fi.
 - `camera_link` is the vision sensor; `camera_optical_frame` is there for
   anything ROS-shaped.
