@@ -55,7 +55,7 @@ nose-down.`,
       ['Mass', '0.800 kg — structure, buck, boards\' wiring, neck servo; estimate'],
       ['Size', '160 × 160 × 175 mm, 17.5 mm off the ground'],
       ['Frame', 'base_link, at the box\'s centre, 0.105 m up; the axle 42.5 mm straight below'],
-      ['Ballast', '2 stacks of steel washers, 0.125 kg each, in the rear floor corners beside the bank — what lets the wheels sit at the centre'],
+      ['Ballast', '2 stacks of steel washers, 0.165 kg each (46 mm), in the rear floor corners beside the bank — what lets the wheels sit at the centre'],
       ['Houses', 'power bank (back) · steppers, controller (ESP32-S3 + 2 × TMC2208), buck, capacitors, neck and arm servos (front) · PD trigger, fuse, switch (right wall) · IMU (floor)'],
       ['Rests', 'parked on its wheels and the arms\' hooks at ~−2°; without the arms, on its rear bottom edge — the CoM is 5 mm behind the axle'],
       ['Stops', 'its bottom edges: 14° each way (the sandbox touches ~2° sooner)'],
@@ -66,27 +66,34 @@ nose-down.`,
     id: 'head', name: 'Head', group: 'body', links: ['head_link'],
     joints: ['neck_tilt'],
     role: 'The upper cube: the eyes, the webcam and the brain, on the neck servo.',
-    detail: `A box of 3 mm smoked acrylic, laser-cut, 120 deep × 176 wide × 120 tall — as deep as it is tall, and
-wider so that the two eyes sit side by side on its face. Its face is one piece of
+    detail: `A box of 3 mm smoked acrylic, laser-cut, 88 deep × 118 wide × 88 tall — as small as
+the mini PC (flat, long side across), the webcam board and the two eye caps
+allow, and as wide as a pair of kids' sunglasses' hinges: it is shaped to
+wear them (the sidebar's Sunglasses switch puts them on). The eyes sit where
+the lenses' centres fall, 61 mm apart; a rubber nose rest between them carries
+the bridge, and two thin acrylic strips along each side wall make the groove
+the temples lie in, their tips hooked down behind the back wall. Its face is one piece of
 2 mm smoked acrylic (~20 % transmission), flat where the eyes are and bent
 through a 20 mm radius into the top of the head, corners rounded, black-masked
 on the inside, whole over the eyes (it has only a small hole for the
-webcam's lens and a tiny one for its mic): switched off it is one black glass face, and lit the eyes glow through it as two soft discs. The mini PC lies on the floor behind them, under a lid with vent slots.
+webcam's lens and a tiny one for its mic, under the glasses' bridge): switched off it is one black glass face, and lit the eyes glow through it as two soft discs. The mini PC lies on the floor behind them, under a lid with vent slots.
 Plastic and acrylic all round, so the PC's Wi-Fi is not inside aluminium. A
 U-bracket drops through its floor to the neck servo's horn. Two grommeted
 holes in the back wall: one lets the bank's USB-C power in, the other the eyes'
 three wires from the controller, each with a service loop for the neck. The
-mini PC talks to the wheel module over Wi-Fi. The head sits 20 mm behind the
-pivot with its face flush with the module's front, nothing proud of
-it, 42 mm above the module's top edge: looking up 25° its rear corner comes
-within 4 mm of it, looking down 30° is free.`,
+mini PC talks to the wheel module over Wi-Fi. The face is 40 mm ahead of the
+pivot, flush with the module's front, the back 48 mm behind it,
+42 mm above the module's top edge: looking up 25° its rear corner stays
+18 mm above it, looking down 30° is free. It was 120 × 176 × 120 mm while a
+phone lay across its face.`,
     facts: [
-      ['Mass', '0.225 kg — shell only; 0.45 kg with the eyes, the webcam and the mini PC'],
-      ['Size', '120 × 176 × 120 mm (deep × wide × tall)'],
-      ['Face', '2 mm smoked acrylic, 170 mm wide, bent R20 into the top; black mask inside, open where the eyes glow through; an 8 mm hole for the lens and a 2 mm one for the mic'],
+      ['Mass', '0.115 kg — shell, rails and nose rest, an estimate; 0.336 kg with the eyes, the webcam and the mini PC'],
+      ['Size', '88 × 118 × 88 mm (deep × wide × tall)'],
+      ['Face', '2 mm smoked acrylic, 112 mm wide, bent R20 into the top; black mask inside, open where the eyes glow through; an 8 mm hole for the lens and a 2 mm one for the mic; a 10 mm rubber nose rest'],
+      ['Sunglasses', 'kids\', optional: front ~120 mm, lenses ~46 × 38 mm, centres ~61 mm apart, temples ~120 mm — an estimate, check a real pair'],
       ['Joint', 'neck_tilt · revolute · 30° down, 25° up — one of the robot\'s two servos'],
-      ['Servo', 'MG996R — ~1.0 N·m at 6 V, nearly three times what the head needs'],
-      ['Load', '~0.34 N·m at worst'],
+      ['Servo', 'MG996R — ~1.0 N·m at 6 V, five times what the head needs'],
+      ['Load', '~0.19 N·m at worst (~0.21 with the sunglasses)'],
       ['Crossing the neck', 'USB-C power for the mini PC and the eyes\' 3 wires (5 V, GND, data), near the axis; the rest goes over Wi-Fi'],
     ],
     mount: 'Pitches on base_link at (42, 0, 95.5) mm — the servo shaft, 8 mm above the module\'s top edge; the servo stands on a bracket from the front wall.',
@@ -125,7 +132,7 @@ in the head's lid.`,
       ['Mass', '0.200 kg — estimate, weigh it'],
       ['Ports used', 'USB-C in (bank) · USB-A → webcam · Wi-Fi → ESP32'],
     ],
-    mount: 'Flat on the head\'s floor, 35 mm behind the neck pivot, long side across, its ports 13 mm in front of the back wall\'s two cable exits.',
+    mount: 'Flat on the head\'s floor, its centre 7 mm behind the neck pivot, long side across, its ports 13 mm in front of the back wall\'s two cable exits; the USB-C\'s exit is in line with its port.',
     doc: '../docs/03-hardware.md',
   },
   {
@@ -202,7 +209,7 @@ expressions are the firmware's to draw; the mini PC says which.`,
     facts: [
       ['Part', '2 × WS2812B Jewel (7 LEDs) · round PCB 23 mm · 1.6 mm, each in a taped PET bottle cap'],
       ['Mass', '0.0015 kg jewel + 0.003 kg taped cap and glue, each — estimates, weigh them'],
-      ['Centres', '±45 mm either side, 60 mm above the head\'s floor'],
+      ['Centres', '±30 mm either side (the kids\' sunglasses\' lens centres), 51 mm above the head\'s bottom'],
       ['Current', '~0.45 A at 5 V for all 14 white at the 50 % cap (0.84 A uncapped)'],
       ['Data', 'one wire, 800 kHz, through both jewels'],
     ],
@@ -228,7 +235,7 @@ webcam is not chosen yet.`,
       ['Part', 'bare board of a cheap 1080p USB (UVC) webcam with a mic · ~55 × 25 × 15 mm, estimate'],
       ['Mass', '0.012 kg — estimate'],
       ['Hearing', 'its built-in mic, through a 2 mm hole 20 mm right of the lens'],
-      ['Height', '~0.26 m off the ground, standing'],
+      ['Height', '~0.25 m off the ground, standing'],
       ['Frames', 'camera_link · camera_optical_frame (rpy −90°, 0, −90°)'],
     ],
     mount: 'On two standoffs behind the face, centred below the eyes, its lens barrel touching the face\'s inside — it tilts with the neck.',

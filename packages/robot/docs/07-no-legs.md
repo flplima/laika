@@ -24,16 +24,16 @@ in the git history (`urdf/two_wheel_base_robot.urdf` before 2026-10-24).
 
 | | wheel-legs (the project) | hip only | wheels on the body | two cubes |
 |---|---|---|---|---|
-| Cabin | 85 × 96 × 210 mm | same | 85 × 96 × **255** mm — a 45 mm motor bay under the floor | **none** — a 160 × 160 × 175 wheel module, a 120 × 176 × 120 head |
+| Cabin | 85 × 96 × 210 mm | same | 85 × 96 × **255** mm — a 45 mm motor bay under the floor | **none** — a 160 × 160 × 175 wheel module, an 88 × 118 × 88 head |
 | Links / joints | 18 / 17, 7 actuated | 16 / 15, 5 actuated | 14 / 13, **3** actuated | 14 / 13, **3** actuated |
 | Servos | 5 (hips, knees, neck) | 3 (hips, neck) | **1** (neck) | 3 (neck, shoulder, elbow) |
-| Mass | 4.19 kg | 3.91 kg | **3.32 kg** | 4.07 kg (the 1.345 kg bank, the arms, 0.25 kg ballast) |
+| Mass | 4.19 kg | 3.91 kg | **3.32 kg** | 4.04 kg (the 1.345 kg bank, the arms, 0.33 kg ballast) |
 | Ride height | 0.213 – 0.397 m, 0.30 m stance | **0.332 m, fixed** (see below) | **0.232 m, fixed** | 0.1075 m, fixed (the module's centre) |
 | Posture trim (body level) | yes | **yes** — 1° of hip standing | no | no — stands 5° nose-down on purpose (it sits backward); the neck can level the face |
 | Track | 306 mm | 306 mm | **206 mm** | 236 mm |
-| CoM above the axle (sandbox) | 180 mm | 210 mm | 139 mm | **57 mm** |
+| CoM above the axle (sandbox) | 180 mm | 210 mm | 139 mm | **39 mm** (arms at rest; 46 with them up) |
 | Fore-aft shove survived | 2.5 N·s | 2 N·s | **4 N·s** | **4 N·s** both ways, 4.5 with margin, 5 marginal (at the module's centre) |
-| Top of head | 0.600 m | 0.551 m | 0.450 m | **0.349 m** |
+| Top of head | 0.600 m | 0.551 m | 0.450 m | **0.323 m** |
 | Belt | 280 mm GT2, 98 mm centres | 280 mm, 98 mm centres | 160 mm GT2, 38 mm centres | 160 mm, 37 mm centres |
 | Plates to cut | 14 (5 chassis + 8 leg + top) | 10 (5 chassis + 4 leg + top) | **6** (5 chassis + top) | **3** (floor + 2 side walls) — printed now, like the rest; front, back and head printed, no lids |
 | Modules | one | one | one | **two**, two cables through the neck |
@@ -179,14 +179,15 @@ its top. The other bodies in this file still carry the older 148 × 72 × 48 mm,
     balances, takes 4 N·s both ways, and now stays up after a 7 N·s knock.
     Every part was re-checked for overlaps (none but the deliberate ones),
     and the thinnest acrylic left between two openings is 2.3 mm.
-- **The head is 120 × 176 × 120 mm** — as deep as it is tall, wider so that
-  the two eyes sit side by side. The eyes and the webcam are its front, the
+- **The head is 88 × 118 × 88 mm** (120 × 176 × 120 while a phone lay
+  across its face; see [the smaller head](#the-smaller-head-and-its-sunglasses-2026-12-06)),
+  shaped to wear a pair of kids' sunglasses. The eyes and the webcam are its front, the
   mini PC lies on its floor behind them under a vented lid, and the webcam
   plugs into the PC. Two cables cross the neck, each through a grommet in the
   back wall: USB-C power up to the PC, and the eyes' 5 V, GND and data from
-  the controller. The PC talks to the ESP32 over Wi-Fi. It sits 20 mm behind
-  the pivot, its face flush with the module's front (nothing proud of it), 42 mm above the module's top edge: looking up 25° brings its rear
-  corner within 4 mm of it, looking down 30° is free.
+  the controller. The PC talks to the ESP32 over Wi-Fi. Its face is 40 mm
+  ahead of the pivot, flush with the module's front (only the nose rest is proud of it), its back 48 mm behind, 42 mm above the module's top edge: looking up 25° its rear
+  corner stays 18 mm above it, looking down 30° is free.
 
 **Solid, and kept out of itself.** In the sandbox every part of the robot
 collides with every other — the arm bars with the wheels, the crossbar with
@@ -271,7 +272,7 @@ toughness, so the module's bottom edges get a rubber U-channel against knocks.
 The head's front is **one piece of 2 mm smoked acrylic**, flat where the eyes
 are, bent through a 20 mm radius into the top of the head, corners rounded,
 black-masked on the inside. It is whole over the eyes (the mask is open over a
-26 mm circle, centred 45 mm either side, where each eye's bottle cap meets it) and open in two places only: centred below them (lens 37 mm
+26 mm circle, centred 30 mm either side, where each eye's bottle cap meets it) and open in two places only: centred below them (lens 32 mm
 below the eyes' centres), an ~8 mm hole for the webcam's lens and a ~2 mm one,
 20 mm to its right, for its mic.
 
@@ -335,6 +336,61 @@ off the floor. The mask is black vinyl (or black electrical tape) on the
 inside with the holes cut out — cheaper and neater than spray; one
 50 × 30 cm plate makes three faces.
 
+### The smaller head, and its sunglasses (2026-12-06)
+
+The head was 120 × 176 × 120 mm only because a phone lay across its face.
+With the phone gone it shrank to **88 × 118 × 88 mm**, as small as what is
+inside allows, and it is shaped to wear a pair of real **children's
+sunglasses**:
+
+- **Depth, 88 mm:** the face (2), the webcam board (15), 5 mm for its USB
+  lead, the mini PC (50) lying flat with its long side across, 13 mm behind
+  it for the plugs, the back wall (3).
+- **Width, 118 mm:** the sunglasses' hinge span, so the temples grip the side
+  walls; it also holds the mini PC's 100 mm with 6 mm a side.
+- **Height, 88 mm:** the floor, the webcam board, the eye caps above it, and
+  the face flat up to the caps' top edges (the R20 bend starts 20 mm under
+  the top). At 80 mm the caps' rims ran into the bend.
+- **The sunglasses**, an ESTIMATE of a typical kids' frame, to check against
+  a real pair: front ~120 mm, lenses ~46 × 38 mm, a ~15 mm bridge (lens
+  centres ~61 mm apart), temples ~120 mm, hinge span ~115–120 mm. Kids' size
+  because it fits: an adult pair (~140 mm, lens centres ~70 mm) would make
+  the head ~20 mm wider for nothing inside.
+- **The eyes** moved to the lens centres: ±30 mm (from ±45), 85 mm above the
+  neck pivot (51 mm above the head's bottom); the caps (30 mm) leave 30 mm
+  between them.
+- **The nose rest**, a 10 mm rubber bumper glued between the eyes with its top
+  5 mm above their centres, carries the bridge: the frame sits level, ~4 mm
+  off the face, and cannot slide down.
+- **The temples** lie in a groove on each side wall (two 3 × 3 mm acrylic
+  strips, 6 mm apart, 12 mm above the eyes), and their tips hook down behind
+  the back wall.
+- **The webcam** is 32 mm below the eyes (lens at 19 mm above the head's
+  bottom), in the open gap under the bridge: the frame's lower rims are
+  ~9 mm above it and ~4 mm ahead, outside its view.
+
+What it moved:
+
+- The head went from 0.45 to **0.34 kg** (shell 0.115 kg, an estimate scaled
+  from the old one by panel area), its centre of mass 59 mm from the pivot
+  and 4 mm behind it (76 and 25): ~**0.19 N·m** at worst on the neck, from
+  0.34; the glasses (~20 g, ~0.1 m out) add ~0.02. The sandbox leaves them
+  out of the physics.
+- Its mass now sits over the pivot instead of behind it, which brought the
+  robot's centre of mass ~1.2 mm forward: 0.4 mm behind the axle with the
+  arms reaching, too close to falling forward. The ballast went from 0.125 to
+  **0.165 kg** a side (46 mm stacks), which puts it back where it was
+  (3.3 mm behind at rest, 1.7–8.5 across the arm poses).
+- The robot went from 4.07 to **4.04 kg**; the top of the head from 0.349 to
+  0.323 m, the webcam from 0.26 to 0.25 m.
+- Looking up 25° the head's back corner stays 18 mm above the module (4 mm
+  before); the neck's limit while balancing stays ~20° up.
+- The arms run outside at ±127 mm, 68 mm clear of the side walls now, and
+  over a head 34 mm lower: every arm pose still clears it, with the
+  sunglasses on too.
+- The cost is shoves: lighter and lower on top, it takes 4.5 N·s forward no
+  longer (see below).
+
 ### The arms: shoulder and elbow
 
 Vector's forks (two arms that move as one, a plate with hooks across the
@@ -343,7 +399,7 @@ given an elbow so they can fold close in front, reach, wave, go over the head
 to park, and push the robot back up after a fall forward.
 
 - **Geometry.** Each arm is an upper arm and a forearm of 130 mm, outside the
-  head (±127 mm on printed hubs off the side walls — the head is 176 mm wide, and each hub holds a 608 and straddles a 16 mm 20T pulley; see `print/README.md`),
+  head (±127 mm on printed hubs off the side walls — the head is 118 mm wide, and each hub holds a 608 and straddles a 16 mm 20T pulley; see `print/README.md`),
   joined at their ends by a slim crossbar (261 × 6 × 12 mm) with two small
   hooks at its centre, 28 mm below its pivot — subtle, where the first lift
   had a 200 × 70 mm plate. Straight, 260 mm, the arms clear the head's top.
@@ -392,7 +448,7 @@ to park, and push the robot back up after a fall forward.
   swinging; *park* — straight behind, plate on the floor.
 - **Balance.** CoM behind the axle, measured: ~6 mm at carry, 5–7 mm across
   the front poses (the folded forearm keeps the mass in), 9 mm straight up;
-  the axle sits at the module's centre, with 0.25 kg of ballast in the rear
+  the axle sits at the module's centre, with 0.33 kg of ballast in the rear
   corners holding the CoM back there (see below). The controller
   recomputes the trim from the CoM every step. Balancing, nothing goes further
   back than straight up (behind, the trim passes the front edge), and the hooks
@@ -434,12 +490,13 @@ its own: the axle had to sit 10.6 mm ahead of the module's centre to keep the
 **centre of mass 5 mm behind it**. To put the wheels at the centre of the
 module's sides, the motors moved back 9 mm (to the bank's face, the belt
 still on 37 mm centres) and two **stacks of steel washers (or M10 nuts on an
-M6 bolt), 24 mm across, 35 mm tall and 0.125 kg each** (75 mm and 0.265 kg
-while the head carried a phone), went into the rear
+M6 bolt), 24 mm across, 46 mm tall and 0.165 kg each** (75 mm and 0.265 kg
+while the head carried a phone, 35 mm and 0.125 kg with the first LED-eyed
+head), went into the rear
 corners of the floor beside the bank — the only room left (steel
 needs 1.45× the volume of lead, and those corners have the height). The CoM
 is back at 4.4–8 mm behind the axle across the arm poses, the edges are
-14° each way, and the robot weighed 4.65 kg (4.07 now). Motors behind the axle did not
+14° each way, and the robot weighed 4.65 kg (4.04 now). Motors behind the axle did not
 fit (beside the bank there is 37 mm to the wall, the belt takes 12 and a
 NEMA 17 is 40 long); motors on top of the bank would have covered its
 buttons and ports. With the ballast, getting up after a fall needed the arms
@@ -512,28 +569,35 @@ that easy here: 0.12 J falling onto the rear edge against 0.5 J to roll over it.
 
 ### Measured in the sandbox
 
-- 4.07 kg with the arms and ballast, CoM 57 mm above the axle, 0.349 m to the top of the head, the
-  webcam at 0.26 m.
-- Trim 6.7° nose-down; switched off from upright or through the sit, it
-  rests on the rear edge at −14° every time; switched on, it is up within a
-  second.
+Re-measured with the smaller head (2026-12-06; arms at rest unless said):
+
+- 4.04 kg with the arms and ballast, CoM 39 mm above the axle (46 with the
+  arms up), 0.323 m to the top of the head, the webcam at 0.25 m.
+- CoM 3.3 mm behind the axle (1.7 reaching, 8.5 with the arms back), trim
+  4.8° nose-down; switched off it sits down backward onto the rear edge
+  (−12.7°).
 - Drives 2.6 m in 5 s at −0.5 m/s, and forward until the test world's crate
-  0.75 m ahead.
-- Takes 4.5 N·s shoves both ways; 5 N·s is the edge of it either way
-  (applied at the module's centre, so not
-  directly comparable with the cabin bodies' figures), pitching ~12°.
+  0.75 m ahead (measured with the 120 mm head).
+- Takes 4 N·s shoves both ways and 4.5 N·s backward; a 4.5 N·s shove
+  forward now knocks it over (it held with the heavier, taller head), and
+  5 N·s is past the edge either way (applied at the module's centre, so not
+  directly comparable with the cabin bodies' figures). A stiffer pitch-rate
+  gain (k_d 6 against the default 4) gets 4.5 N·s back both ways; the
+  defaults are unchanged until that is tried on the real robot.
+- Nodding the head through its full range at 1 Hz while balancing: up, the
+  body rocking ≤ 9°.
 
 ### What it costs
 
-- **It is small.** 0.35 m to the top of the head, the webcam at 0.26 m: a
+- **It is small.** 0.32 m to the top of the head, the webcam at 0.25 m: a
   floor-level viewpoint, and a robot that reads as a toy rather than a
   companion.
 - **It stands nose-down** by 5°, the price of falling backward.
 - **A power cut while balancing is a coin toss.** Only the sit guarantees the
   backward fall; nothing passive can, because a balanced robot is balanced.
 - **The brain moves when the robot looks.** Every tilt flexes the two cables
-  through the neck, and the head is 0.45 kg on the servo — ~0.34 N·m at worst,
-  about a third of the MG996R's ~1 N·m.
+  through the neck, and the head is 0.34 kg on the servo — ~0.19 N·m at worst
+  (~0.21 with the sunglasses), about a fifth of the MG996R's ~1 N·m.
 - **20 mm of clearance**: a 15 mm door sill, not a thick rug; 236 mm of track.
 
 ## What it buys
