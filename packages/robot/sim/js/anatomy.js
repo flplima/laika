@@ -55,7 +55,7 @@ nose-down.`,
       ['Mass', '0.800 kg — structure, buck, boards\' wiring, neck servo; estimate'],
       ['Size', '160 × 160 × 175 mm, 17.5 mm off the ground'],
       ['Frame', 'base_link, at the box\'s centre, 0.105 m up; the axle 42.5 mm straight below'],
-      ['Ballast', '2 stacks of steel washers, 0.14 kg each, in the rear floor corners beside the bank — what lets the wheels sit at the centre'],
+      ['Ballast', '2 stacks of steel washers, 0.125 kg each, in the rear floor corners beside the bank — what lets the wheels sit at the centre'],
       ['Houses', 'power bank (back) · steppers, controller (ESP32-S3 + 2 × TMC2208), buck, capacitors, neck and arm servos (front) · PD trigger, fuse, switch (right wall) · IMU (floor)'],
       ['Rests', 'parked on its wheels and the arms\' hooks at ~−2°; without the arms, on its rear bottom edge — the CoM is 5 mm behind the axle'],
       ['Stops', 'its bottom edges: 14° each way (the sandbox touches ~2° sooner)'],
@@ -70,7 +70,7 @@ nose-down.`,
 wider so that the two eyes sit side by side on its face. Its face is one piece of
 2 mm smoked acrylic (~20 % transmission), flat where the eyes are and bent
 through a 20 mm radius into the top of the head, corners rounded, black-masked
-on the inside, with a 70 mm hole for each eye's dome and a small one for the
+on the inside, with a 42 mm hole for each eye's dome and a small one for the
 camera's lens: switched off it is one black glass face with two white domes on
 it. The mini PC lies on the floor behind them, under a lid with vent slots.
 Plastic and acrylic all round, so the PC's Wi-Fi is not inside aluminium. A
@@ -78,16 +78,16 @@ U-bracket drops through its floor to the neck servo's horn. Two grommeted
 holes in the back wall: one lets the bank's USB-C power in, the other the eyes'
 three wires from the controller, each with a service loop for the neck. The
 mini PC talks to the wheel module over Wi-Fi. The head sits 20 mm behind the
-pivot with its face flush with the module's front, the domes 18 mm proud of
+pivot with its face flush with the module's front, the domes 16 mm proud of
 it, 42 mm above the module's top edge: looking up 25° its rear corner comes
 within 4 mm of it, looking down 30° is free.`,
     facts: [
-      ['Mass', '0.225 kg — shell only; 0.47 kg with the eyes, the camera and the mini PC'],
+      ['Mass', '0.225 kg — shell only; 0.45 kg with the eyes, the camera and the mini PC'],
       ['Size', '120 × 176 × 120 mm (deep × wide × tall)'],
-      ['Face', '2 mm smoked acrylic, 170 mm wide, bent R20 into the top; black mask inside; two 70 mm holes and the lens\'s'],
+      ['Face', '2 mm smoked acrylic, 170 mm wide, bent R20 into the top; black mask inside; two 42 mm holes and the lens\'s'],
       ['Joint', 'neck_tilt · revolute · 30° down, 25° up — one of the robot\'s two servos'],
       ['Servo', 'MG996R — ~1.0 N·m at 6 V, nearly three times what the head needs'],
-      ['Load', '~0.35 N·m at worst'],
+      ['Load', '~0.34 N·m at worst'],
       ['Crossing the neck', 'USB-C power for the mini PC and the eyes\' 3 wires (5 V, GND, data), near the axis; the rest goes over Wi-Fi'],
     ],
     mount: 'Pitches on base_link at (42, 0, 95.5) mm — the servo shaft, 8 mm above the module\'s top edge; the servo stands on a bracket from the front wall.',
@@ -145,7 +145,7 @@ RMT/MCPWM hardware and the four servos' pulses from its LEDC hardware — no
 timers shared, no interrupts fought over — which is why the PCA9685 is gone.
 The TMC2208s run in StealthChop: near-silent and with far less vibration
 reaching the IMU than the A4988s they replaced. It talks to the mini PC over
-Wi-Fi, and to its IMU over I²C. One more GPIO drives the eyes' 32 LEDs
+Wi-Fi, and to its IMU over I²C. One more GPIO drives the eyes' 14 LEDs
 through a 74AHCT125 (3.3 V → 5 V), the firmware capping their brightness at
 about 30 %. It replaced an Arduino UNO, a CNC Shield V3 with
 two A4988s, and a PCA9685.`,
@@ -182,26 +182,27 @@ of production, so test each board on arrival (many are clones).`,
     doc: '../docs/03-hardware.md',
   },
   {
-    id: 'eyes', name: 'Eyes · two LED rings', group: 'brain',
+    id: 'eyes', name: 'Eyes · two LED jewels', group: 'brain',
     links: ['eye_left_link', 'eye_right_link'], anchor: 'eye_left_link',
     role: 'The face: two lit domes, drawn in light.',
-    detail: `Two WS2812B rings of 16 LEDs (5050, 68 mm outside, 54 mm inside), one per
-eye, each inside a 3D-printed dome of white PETG (about 1.5 mm wall, 72 mm
-base, 18 mm proud of the face) that diffuses the LEDs and clips into a 70 mm
-hole in the face. The rings are chained, so one data line drives all 32 LEDs:
+    detail: `Two WS2812B "Jewel" boards (7 5050 LEDs each: one in the centre, six round
+it, on a round black PCB 23 mm across), one per eye, each inside a
+3D-printed dome of white PETG (about 1.5 mm wall, 44 mm base, 16 mm proud of
+the face) that diffuses the LEDs and clips into a 42 mm hole in the face.
+The jewels are chained, so one data line drives all 14 LEDs:
 one GPIO of the ESP32 in the wheel module, lifted to 5 V by a 74AHCT125, up
 through the neck with 5 V and GND. The 5 V is the controller's MP1584, which
-also feeds the ESP32; the firmware caps brightness at about 30 %, ~0.6 A with
-every LED white, and a 1000 µF sits at the first ring. Colour, blinks and
+also feeds the ESP32; the firmware caps brightness at about 30 %, ~0.3 A with
+every LED white, and a 1000 µF sits at the first jewel. Colour, blinks and
 expressions are the firmware's to draw; the mini PC says which.`,
     facts: [
-      ['Part', '2 × WS2812B 16-LED ring · 68 / 54 mm · 1.6 mm PCB'],
-      ['Mass', '0.006 kg ring + 0.010 kg dome, each — estimates, weigh them'],
+      ['Part', '2 × WS2812B Jewel (7 LEDs) · round PCB 23 mm · 1.6 mm'],
+      ['Mass', '0.0015 kg jewel + 0.005 kg dome, each — estimates, weigh them'],
       ['Centres', '±45 mm either side, 60 mm above the head\'s floor'],
-      ['Current', '~0.6 A at 5 V for all 32 white at the 30 % cap (~1.9 A uncapped)'],
-      ['Data', 'one wire, 800 kHz, through both rings'],
+      ['Current', '~0.3 A at 5 V for all 14 white at the 30 % cap (0.84 A uncapped)'],
+      ['Data', 'one wire, 800 kHz, through both jewels'],
     ],
-    mount: 'The ring inside the dome\'s base; the dome clipped into the face from the front.',
+    mount: 'The jewel inside the dome\'s base; the dome clipped into the face from the front.',
     doc: '../docs/03-hardware.md',
   },
   {
@@ -346,7 +347,7 @@ export const RELATIONS = [
   { from: 'powerbank', to: 'head',    kind: 'power', label: '20 V → 6 V buck (2 × 2200 µF) → controller 6 V → neck servo' },
   { from: 'powerbank', to: 'minipc',  kind: 'power', label: 'USB-C 2, up through the neck · ~15 W, nothing shared with the motors' },
   { from: 'powerbank', to: 'controller', kind: 'power', label: '20 V → a mini buck on the board → 5 V for the ESP32' },
-  { from: 'controller', to: 'eyes',   kind: 'power', label: '5 V and GND from the MP1584, through the neck · ≤ 0.6 A at the 30 % cap' },
+  { from: 'controller', to: 'eyes',   kind: 'power', label: '5 V and GND from the MP1584, through the neck · ≤ 0.3 A at the 30 % cap' },
 
   // data ----------------------------------------------------------------
   { from: 'imu',     to: 'controller', kind: 'data', label: 'I²C · gyro and accel at 1 kHz, fused on the ESP32' },
@@ -357,7 +358,7 @@ export const RELATIONS = [
   { from: 'controller', to: 'motors', kind: 'command', label: 'step + dir pulses from RMT hardware · wheel speed from the balance loop; the step count is the only odometry' },
   { from: 'controller', to: 'head', kind: 'command', label: 'neck angle, LEDC PWM' },
   { from: 'controller', to: 'lift', kind: 'command', label: 'shoulder, elbow and crossbar angles, LEDC PWM' },
-  { from: 'controller', to: 'eyes', kind: 'command', label: 'one WS2812B data line (GPIO → 74AHCT125), up the neck, ring to ring' },
+  { from: 'controller', to: 'eyes', kind: 'command', label: 'one WS2812B data line (GPIO → 74AHCT125), up the neck, jewel to jewel' },
   { from: 'powerbank', to: 'lift', kind: 'power', label: '6 V servo rail' },
   { from: 'chassis', to: 'lift',   kind: 'mechanical', label: 'shoulder on a shaft through both side walls, elbow by a concentric tube and belts; a micro servo keeps the crossbar level' },
 

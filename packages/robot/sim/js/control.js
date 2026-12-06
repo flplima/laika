@@ -443,7 +443,7 @@ export class RobotController {
       const sh = this.physics.jointAngle('lift'), { pin, elbow } = armFK(sh, this.physics.jointAngle('lift_elbow'));
       if (sh > -1.18 && sh < 1.17 && Math.max(pin[1], elbow[1]) > 0.12 && Math.min(pin[0], elbow[0]) < 0.10) neck = 0;
     }
-    // The head is 0.47 kg on a 1 N·m servo: a step in its command is a kick
+    // The head is 0.45 kg on a 1 N·m servo: a step in its command is a kick
     // back into the body that the balance loop has to catch. Shaped, the same
     // move costs a fraction of the pitch (see stabilityLimits).
     if (cmd.balance && !this.gettingUp && !this.waking && this.physics.joints.has('neck_tilt')) neck = this.neckWithinMargin(neck);

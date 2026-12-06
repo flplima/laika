@@ -18,28 +18,28 @@ cubes, the direction now, carry no phone: their face is below.
 
 | Part | Qty | Mass | Role |
 |---|---|---|---|
-| WS2812B ring, 16 LEDs (5050), 68 mm outside, 54 mm inside, 1.6 mm PCB | 2 | ~6 g each (est.) | the light of the eyes |
-| Dome diffuser, printed in white PETG: ~1.5 mm wall, 72 mm base, ~18 mm proud, clips into a 70 mm hole in the face | 2 | ~10 g each (est.) | turns 16 points into one round eye |
+| WS2812B "Jewel" board, 7 LEDs (5050: one in the centre, six round it), round PCB 23 mm | 2 | ~1.5 g each (est.) | the light of the eyes |
+| Dome diffuser, printed in white PETG: ~1.5 mm wall, 44 mm base, ~16 mm proud, clips into a 42 mm hole in the face | 2 | ~5 g each (est.) | turns 7 points into one round eye |
 | USB camera board, ~32 × 32 mm, with 2 standoffs | 1 | ~10 g (est.) | vision; its lens between the eyes |
 | 74AHCT125 level shifter | 1 | — | the ESP32's 3.3 V data at 5 V |
-| 330 Ω resistor, 1000 µF (≥ 6.3 V) capacitor | 1 each | — | in series on the data line; across 5 V at the first ring |
-| 3-core cable, ~45 cm to the head, ~12 cm between rings | — | — | 5 V, GND, data |
+| 330 Ω resistor, 1000 µF (≥ 6.3 V) capacitor | 1 each | — | in series on the data line; across 5 V at the first jewel |
+| 3-core cable, ~45 cm to the head, ~12 cm between jewels | — | — | 5 V, GND, data |
 
 - **Wiring.** One ESP32-S3 GPIO → 74AHCT125 (on the controller's perfboard)
   → 330 Ω → up through the neck with 5 V and GND, in through the head's
-  second back grommet → the right ring's DIN; its DOUT → the left ring.
+  second back grommet → the right jewel's DIN; its DOUT → the left jewel.
 - **Power.** The 5 V comes from the controller's MP1584, which already makes
   the ESP32's 5 V from the 20 V bus; no new converter. The firmware caps
-  brightness at ~30 %: 32 LEDs × 60 mA × 0.3 ≈ **0.6 A** at worst (1.9 A
-  uncapped). With the ESP32's Wi-Fi peaks (~0.5 A) that is ~1.1 A. The small
-  module should hold ~1.5 A continuously — an estimate, so check its
-  temperature with every LED white. The servos' 6 V rail is too high for a
+  brightness at ~30 %: 14 LEDs × 60 mA × 0.3 ≈ 0.25 A, budgeted as **0.3 A**
+  at worst (0.84 A uncapped). With the ESP32's Wi-Fi peaks (~0.5 A) that is
+  ~0.8 A. The small module should hold ~1.5 A continuously — an estimate, so
+  check its temperature with every LED white. The servos' 6 V rail is too high for a
   WS2812B.
 - **Level.** A WS2812B on 5 V wants a data high of ~3.5 V and the ESP32 gives
   3.3 V, hence the 74AHCT125.
 - **Camera.** USB to the mini PC, which powers it. No model is chosen: pick
   one whose lens can reach the face, and check its field of view against the
-  domes (they start ~60° off the lens's axis, to the sides).
+  domes (they start ~65° off the lens's axis, to the sides).
 - **Not replaced:** the phone's speaker and microphones. The two cubes have
   no voice until a part is chosen for it.
 

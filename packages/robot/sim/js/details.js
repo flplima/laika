@@ -62,10 +62,10 @@ export const MATS = {
   aluminium: std({ color: 0xb7bcc2, roughness: 0.35, metalness: 0.85 }),
   bank: std({ color: 0x33363c, roughness: 0.6, metalness: 0.2 }),
   pc: std({ color: 0x2a2c30, roughness: 0.55, metalness: 0.3 }),
-  // The eyes: the white PETG dome, lit from inside, and the ring's LEDs.
+  // The eyes: the white PETG dome, lit from inside, and the jewel's LEDs.
   // setEyeColor paints both.
   diffuser: new THREE.MeshStandardMaterial({ color: 0xe8edf0, emissive: 0x4fc3ff, emissiveIntensity: 0.75, roughness: 0.55,
-    transparent: true, opacity: 0.62, depthWrite: false }),
+    transparent: true, opacity: 0.5, depthWrite: false }),
   ledLit: new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x9fe3ff, emissiveIntensity: 2.2, roughness: 0.3 }),
   screen: new THREE.MeshStandardMaterial({ color: 0x0c1a2a, emissive: 0x2f7fd8, emissiveIntensity: 0.55, roughness: 0.2 }),
   lens: std({ color: 0x0a0a0c, roughness: 0.2, metalness: 0.3 }),
@@ -522,9 +522,10 @@ const ARM_DRIVE = { shoulderY: 0.034, elbowY: 0.062, gap: [0.050, 0.067], r: 0.0
 // The face (head frame): bend radius, corner radius, where the acrylic's top
 // ends and the vents begin, and the radii of its holes: one per eye's dome,
 // one for the camera's lens.
-const FACE = { bend: 0.020, corner: 0.016, topBack: -0.014, domeHole: 0.035, lensHole: 0.0045 };
-// The eyes' WS2812B ring: 16 LEDs, 68 mm outside, 54 mm inside, 1.6 mm PCB.
-const RING = { leds: 16, outer: 0.034, inner: 0.027, pcb: 0.0016 };
+const FACE = { bend: 0.020, corner: 0.016, topBack: -0.014, domeHole: 0.021, lensHole: 0.0045 };
+// The eyes' WS2812B Jewel: 7 LEDs (one in the centre, six round it), a round
+// black PCB 23 mm across, 1.6 mm thick.
+const JEWEL = { radius: 0.0115, pcb: 0.0016, spacing: 0.0075 };
 // The head's two cable exits in its back wall, (y, z) in the head frame:
 // power from the bank in one, the eyes' 5 V, GND and data in the other.
 const HEAD_EXITS = [[0.040, 0.050], [-0.020, 0.050]];
@@ -784,25 +785,24 @@ function cubeModule(g, link, m) {
 }
 
 // One eye, in its link frame (origin on the face's surface, x out of the
-// face): the 16-LED ring inside the dome's base, the dome over it, and the
-// dome's skirt that clips into the face's 70 mm hole.
+// face): the 7-LED jewel inside the dome's base, the dome over it, and the
+// dome's skirt that clips into the face's 42 mm hole.
 function eye(g, link) {
   const { radius: r, length: h } = link.visuals[0].geometry;
-  item('led-rings');
+  item('led-jewels');
   {
-    const board = new THREE.Shape().absarc(0, 0, RING.outer, 0, Math.PI * 2, false);
-    board.holes.push(new THREE.Path().absarc(0, 0, RING.inner, 0, Math.PI * 2, true));
-    add(g, new THREE.ExtrudeGeometry(board, { depth: RING.pcb, bevelEnabled: false, curveSegments: 48 }), MATS.cableWhite, V(-0.0004, 0, 0), FACING_X);
-    const mid = (RING.outer + RING.inner) / 2;
-    for (let i = 0; i < RING.leds; i++) {
-      const a = (i / RING.leds) * Math.PI * 2, q = new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), a);
-      const at = (x) => V(x, mid * Math.cos(a), mid * Math.sin(a));
-      box(g, [0.0016, 0.005, 0.005], MATS.nylon, at(-0.0004 + RING.pcb + 0.0008), q);        // the 5050's body
-      cyl(g, 0.0019, 0.0004, 'x', MATS.ledLit, at(-0.0004 + RING.pcb + 0.0018), 12);         // its lit window
+    const board = new THREE.Shape().absarc(0, 0, JEWEL.radius, 0, Math.PI * 2, false);
+    add(g, new THREE.ExtrudeGeometry(board, { depth: JEWEL.pcb, bevelEnabled: false, curveSegments: 48 }),
+      MATS.pcbBlack ??= std({ color: 0x1a1c20, roughness: 0.6 }), V(-0.0004, 0, 0), FACING_X);
+    // seven 5050s: one in the centre, six round it
+    const spots = [[0, 0], ...Array.from({ length: 6 }, (_, i) => [JEWEL.spacing * Math.cos(i * Math.PI / 3), JEWEL.spacing * Math.sin(i * Math.PI / 3)])];
+    for (const [y, z] of spots) {
+      box(g, [0.0016, 0.005, 0.005], MATS.nylon, V(-0.0004 + JEWEL.pcb + 0.0008, y, z));       // the 5050's body
+      cyl(g, 0.0019, 0.0004, 'x', MATS.ledLit, V(-0.0004 + JEWEL.pcb + 0.0018, y, z), 12);    // its lit window
     }
   }
-  // The 1000 uF across the rings' 5 V, behind the first ring's pads.
-  if (link.name === 'eye_right_link') { item('eye-capacitor'); cyl(g, 0.004, 0.010, 'y', MATS.cap, V(-0.0058, -0.012, -0.028), 16); }
+  // The 1000 uF across the jewels' 5 V, behind the first jewel.
+  if (link.name === 'eye_right_link') { item('eye-capacitor'); cyl(g, 0.004, 0.010, 'y', MATS.cap, V(-0.0058, -0.003, 0.003), 16); }
   item('domes');
   // A spherical cap of base radius r and height h.
   const R = (r * r + h * h) / (2 * h);
@@ -1061,18 +1061,18 @@ export const CABLES = [
     ['head_link', -0.068, PC_PORTS.usbA[0], 0.060], ['mini_pc_link', -0.036, PC_PORTS.usbA[0], 0], ['mini_pc_link', -0.0265, PC_PORTS.usbA[0], 0]] },
   // The eyes' lead: a 3-pin header on the controller (5 V, GND, data) -> up
   // out of the module's open top, behind the neck -> in through the head's
-  // second back grommet -> over the mini PC -> the right ring's pads.
+  // second back grommet -> over the mini PC -> the right jewel's pads.
   { wires: ['cableRed', 'cableBlack', 'cableGreen'], r: 0.0006, ends: [ON_PINS('servo', [1, 0, 0]), null], pts: [
     ['mcu_link', 0.035, EYE_HEADER, PLUG_TOP], ['mcu_link', 0.035, EYE_HEADER, 0.015], ['base_link', 0.062, 0.030, 0.004],
     ['base_link', 0.070, 0.024, 0.030], ['base_link', 0.070, 0.024, 0.070], ['base_link', 0.062, 0.026, 0.100],
     ['base_link', 0.030, 0.030, 0.112], ['base_link', -0.010, 0.012, 0.118], ['base_link', -0.044, -0.018, 0.122],
     ['head_link', -0.092, -0.020, 0.050], ['head_link', -0.076, -0.020, 0.052], ['head_link', -0.060, -0.022, 0.066],
-    ['head_link', -0.010, -0.036, 0.066], ['eye_right_link', -0.012, 0.004, -0.030], ['eye_right_link', -0.001, 0.004, -0.0305]] },
-  // The chain: the right ring's data out, 5 V and GND -> under the camera ->
-  // the left ring's pads.
+    ['head_link', -0.010, -0.036, 0.066], ['eye_right_link', -0.012, 0.004, -0.012], ['eye_right_link', -0.001, 0.004, -0.0095]] },
+  // The chain: the right jewel's data out, 5 V and GND -> under the camera ->
+  // the left jewel's pads.
   { wires: ['cableRed', 'cableBlack', 'cableGreen'], r: 0.0006, pts: [
-    ['eye_right_link', -0.001, 0.012, -0.0285], ['eye_right_link', -0.012, 0.022, -0.034], ['head_link', 0.020, 0.000, 0.058],
-    ['eye_left_link', -0.012, -0.022, -0.034], ['eye_left_link', -0.001, -0.012, -0.0285]] },
+    ['eye_right_link', -0.001, 0.008, -0.0095], ['eye_right_link', -0.012, 0.016, -0.014], ['head_link', 0.020, 0.000, 0.058],
+    ['eye_left_link', -0.012, -0.016, -0.014], ['eye_left_link', -0.001, -0.008, -0.0095]] },
 ];
 
 // Each cable's build step, in the order above (build.js shows a cable from
