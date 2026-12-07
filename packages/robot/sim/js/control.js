@@ -3,6 +3,7 @@
 // lengths — they are read back out of the URDF so the model stays the source
 // of truth.
 import * as THREE from 'three';
+import { makePebble } from './pebble.js';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
@@ -761,6 +762,8 @@ export class RobotController {
     const bs = m.links.base_link.collisions[0].geometry.size, w = m.joints.wheel_left.origin.xyz;
     const K = this.keepOut = {
       head: [hc[0] - hs[0] / 2, hc[0] + hs[0] / 2, hc[2] - hs[2] / 2, hc[2] + hs[2] / 2], headY: hs[1],
+      // the printed shell's own surface, sampled (the box above is its bounding box)
+      headPts: makePebble(hs, hc).samples(7, 16),
       tilt: m.joints.neck_tilt.origin.xyz, pan: m.joints.neck_pan?.origin.xyz ?? [0, 0, 0],
       module: [-bs[0] / 2, bs[0] / 2, -bs[2] / 2, bs[2] / 2 + 0.012],     // + the servos above the top edge
       wheel: [w[0], w[2], this.wheelRadius],
@@ -819,9 +822,12 @@ export class RobotController {
     const K = this.keepOut, M = 0.006, ph = this.physics;
     n ??= ph.joints.has('neck_tilt') ? ph.jointAngle('neck_tilt') : 0;
     p ??= ph.joints.has('neck_pan') ? ph.jointAngle('neck_pan') : 0;
-    const [x0, x1, z0, z1] = K.head, hw = K.headY / 2, cn = Math.cos(n), sn = Math.sin(n), cp = Math.cos(p), sp = Math.sin(p);
+    const cn = Math.cos(n), sn = Math.sin(n), cp = Math.cos(p), sp = Math.sin(p);
     const T = K.tilt, pts = [];
-    for (const hx of [x0, x1]) for (const hy of [-hw, hw]) for (const hz of [z0, z1]) {
+    // the shell, and the phone's box when one rides in the slot on top (this.phone, set by the sandbox)
+    const fon = this.phone, corners = fon ? [-1, 1].flatMap((a) => [-1, 1].flatMap((b) => [-1, 1].map((c) => [
+      fon.center[0] + a * fon.size[0] / 2, fon.center[1] + b * fon.size[1] / 2, fon.center[2] + c * fon.size[2] / 2]))) : [];
+    for (const [hx, hy, hz] of [...K.headPts, ...corners]) {
       // tilt about y at the tilt joint, then pan about z (a body without a pan stage has p = 0 and pan at the origin)
       const tx = T[0] + hx * cn + hz * sn, ty = T[1] + hy, tz = T[2] - hx * sn + hz * cn;
       pts.push([K.pan[0] + tx * cp - ty * sp, K.pan[2] + tz]);

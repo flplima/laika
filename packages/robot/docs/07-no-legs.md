@@ -24,7 +24,7 @@ in the git history (`urdf/two_wheel_base_robot.urdf` before 2026-10-24).
 
 | | wheel-legs (the project) | hip only | wheels on the body | two cubes |
 |---|---|---|---|---|
-| Cabin | 85 × 96 × 210 mm | same | 85 × 96 × **255** mm — a 45 mm motor bay under the floor | **none** — a 160 × 160 × 175 wheel module, an 88 × 138 × 54 head |
+| Cabin | 85 × 96 × 210 mm | same | 85 × 96 × **255** mm — a 45 mm motor bay under the floor | **none** — a 160 × 160 × 175 wheel module, a 110 × 168 × 82 printed head |
 | Links / joints | 18 / 17, 7 actuated | 16 / 15, 5 actuated | 14 / 13, **3** actuated | 24 / 23, 7 actuated (wheels, neck pan and tilt, shoulder, elbow, crossbar) |
 | Servos | 5 (hips, knees, neck) | 3 (hips, neck) | **1** (neck) | 5 (neck pan and tilt, shoulder, elbow, crossbar) |
 | Mass | 4.19 kg | 3.91 kg | **3.32 kg** | 4.13 kg (the 1.345 kg bank, the arms, 0.36 kg ballast) |
@@ -179,18 +179,18 @@ its top. The other bodies in this file still carry the older 148 × 72 × 48 mm,
     balances, takes 4 N·s both ways, and now stays up after a 7 N·s knock.
     Every part was re-checked for overlaps (none but the deliberate ones),
     and the thinnest acrylic left between two openings is 2.3 mm.
-- **The head is 88 × 138 × 54 mm** (120 × 176 × 120 while a phone lay
-  across its face, then 88 × 118 × 76; see [the smaller head](#the-smaller-head-and-its-sunglasses-2026-12-06)
-  and [the wider, shorter head](#the-wider-shorter-head-and-adult-sunglasses-2026-12-06)),
-  shaped to wear a pair of adult sunglasses. The eyes and the ESP32-CAM's
-  camera are its front, the mini PC lies on its floor behind them under a
-  vented lid. Two cables cross the neck, each through a grommet in the back
-  wall, both power from the bank: USB-C up to the PC, and 5 V from a USB-A
+- **The head is a printed PETG "pebble", 110 × 168 × 82 mm** (120 × 176 × 120 while a phone lay
+  across its face, then 88 × 118 × 76, then an 88 × 138 × 54 acrylic box; see [the smaller head](#the-smaller-head-and-its-sunglasses-2026-12-06),
+  [the wider, shorter head](#the-wider-shorter-head-and-adult-sunglasses-2026-12-06)
+  and [the Pebble](#the-pebble-a-printed-head-2026-12-06)),
+  shaped to wear a pair of adult sunglasses, with a slot on top for a phone. The eyes and the ESP32-CAM's
+  camera are its front, the mini PC lies on its floor behind them under
+  vents in the top. Two cables cross the neck, each through a grommet in the
+  back, both power from the bank: USB-C up to the PC, and 5 V from a USB-A
   port for the ESP32-CAM and the eyes. The PC talks to the ESP32-S3 and to
-  the ESP32-CAM over Wi-Fi. Its face is 40 mm
-  ahead of the pivot, flush with the module's front (only the nose rest is proud of it), its back 48 mm behind, 42 mm above the module's top edge: looking up 25° its rear
-  corner stays 18 mm above it (the sunglasses' temple tips 13 mm), looking
-  down 30° is free.
+  the ESP32-CAM over Wi-Fi. Its front is 52 mm
+  ahead of the pivot at its fullest (14 mm proud of the module's front; the sunglasses' frame 55), its back 58 mm behind, its floor 45 mm above the module's top edge: looking up 25° its lowest
+  point stays 23 mm above it, looking down 30° 20 mm.
 
 **Solid, and kept out of itself.** In the sandbox every part of the robot
 collides with every other — the arm bars with the wheels, the crossbar with
@@ -587,6 +587,120 @@ What it moved:
   from before.
 - Shoves not re-run for the 92 g.
 
+### The Pebble: a printed head (2026-12-06)
+
+The head is no longer a box. It is a **3D-printed PETG shell**, 1.6 mm walls,
+shaped like a river stone: **110 deep × 168 wide × 82 tall** (from
+88 × 138 × 54). From the front it is a rounded rectangle with ~36 mm
+corners; from the side the front bulges forward, 12 mm past the old acrylic
+face, and the top and back are one dome over a flat floor. The shape is one
+formula (a superellipsoid, `sim/js/pebble.js`), which the drawing, the arms'
+keep-out and the checks all read.
+
+Why: the acrylic box could only be bent along one line (acrylic does not form
+in two directions), so it read as a box wearing glasses. A print can be any
+shape, and it puts acrylic only where it is needed:
+
+- **Dark glass eyes.** Between the eyes the front is pressed 5 mm in to a
+  flat, and two windows are cut in it, 34 × 26 mm with 11 mm corners. Behind
+  each, flat 2 mm smoked acrylic, **38 × 32 mm** (the brief said 38 × 30: the
+  bottle cap's 30 mm mouth needs 1 mm of acrylic round it), sits in a 1 mm
+  printed seat; then the baking-paper diffuser and the taped cap with its
+  jewel, as before. Off, two dark windows; lit, the eyes glow through them.
+  The camera looks out through a 9 mm hole between them, at their height.
+- **The eyes rose 10 mm**, to 37 mm above the floor (65 above the pivot),
+  still 73 mm apart; the ESP32-CAM and its camera rose with them, and the
+  head's floor, the neck and its brackets did not move.
+- **Two halves**, split at the widest line, 6 mm ahead of the pivot: the
+  front (46 mm deep, ~55 g, ~4 h) prints standing on its rim, face up, the
+  back (64 mm, ~90 g, ~6 h) on its rim, dome up. The brief had the front
+  face-down; face up is what keeps the windows' seats and the recess free of
+  supports. Four M3 screws through the back half's sides go into heat
+  inserts in tabs of the front half; the U-bracket screws up into four
+  inserts in the floor. Settings in
+  [`03-hardware.md`](03-hardware.md#the-two-cubes-head-a-printed-pebble).
+- **Everything still fits inside:** the mini PC on its floor (its plugs
+  ~22 mm from the back, 13 needed), the ESP32-CAM and the OV5640's flex, the
+  head board, the eye caps, the two grommets in the back, six vent slots in
+  the top over the PC. The flash LED is taped over behind solid shell.
+- **The sunglasses** sit on a nose rest on the shell, above the camera's
+  hole. The 168 mm head is wider than their ~140 mm hinge span, so the
+  temples open ~28° past square (~13 mm a side at the head's widest line),
+  lie there between two printed ledges, then flex in round the curved side,
+  as on a real head, their tips bent down beside the back. A frame with stiff
+  hinges that do not open that far will press on the head: an ESTIMATE,
+  check a real pair.
+- **The collision shape** is two boxes inside the shell, one wide and low
+  (84 × 132 × 34), one narrower and taller (64 × 114 × 70); the drawing and
+  the keep-out use the real curve.
+
+**A phone slot on top (optional).** A channel across the top, open at both
+ends, 13 mm between its inner faces, its floor 25 mm under the top, takes a
+phone landscape on its long edge, rear camera forward and its camera end up,
+to record the drive with its own camera app. Printed flex tongues grip 8–12
+mm (a thin case included) and TPU pads at its ends lift it 3 mm off any
+button. It sits **36 mm behind the pivot**, over the axle, behind the vents
+and over the mini PC's back half (~27 mm above it): that is where its 0.21 kg
+moves the balance least, and the phone's lowest lens sees the head's top 21–25°
+below its axis, so the 1× video (±~21° vertical) just clears it (the 0.5×
+ultra-wide shows the top of the head). It takes 14 mm of the head's depth
+above the mini PC and nothing from the eyes, the camera or the vents.
+
+What it moved (sandbox, arms at rest unless said; the phone a 160 × 76 ×
+8.3 mm, 0.21 kg slab):
+
+| | no phone | phone in the slot |
+|---|---|---|
+| Robot | **4.24 kg** | 4.45 kg |
+| CoM behind the axle: rest / reaching / arms up | 3.35 / 1.9 / 6.45 mm | 3.35 / 2.0 / 6.3 mm |
+| CoM above the axle | 43.0 mm | 53.6 mm |
+| Trim | 4.45° | 3.6° |
+| Panned left / right | 2.5 / 3.0 mm behind | 0.4 / 0.9 mm behind |
+| Shoves (impulse at the module's centre) | holds 5 N·s both ways, falls at 5.5 | holds 5.5 N·s both ways |
+| Tilt servo, worst | ~0.21 N·m (0.394 kg, 54 mm from the pivot) | ~0.47 N·m (0.60 kg, 78 mm) |
+| Pan inertia | ~8.7e-4 kg·m², 0.026 N·m at 30 rad/s² | ~1.6e-3 kg·m², 0.048 N·m |
+
+- **The ballast went from 0.180 to 0.205 kg a side** (50 → 57 mm of
+  washers, the stack's bottom where it was): the shell's 65 g, high and
+  ahead of the axle, had taken the CoM to 2.6 mm behind it. 25 g a side put
+  it back at 3.35 mm, in the band; switched off it sits down backward.
+- **One ballast covers both.** The phone sits almost over the axle, so it
+  barely moves the CoM fore and aft; it raises it 11 mm, which makes the
+  robot a little slower to fall and took the shoves up half a step. What
+  changes is the margin at full pan: with the phone the CoM is only
+  0.4–0.9 mm behind the axle, so a power cut at full pan with a phone on top
+  could fall either way. Rather than a second ballast, **the firmware
+  centres the pan before it parks or powers down** (it already centres it
+  while the arms are over the head).
+- Both neck servos keep their margin: the MG996R carries under half its
+  ~1 N·m with the phone; the MG90S, at 0.048 N·m, a quarter of its 0.21.
+- **Clearances.** Nothing is more than 55 mm ahead of the tilt pivot (the
+  shell 52, the sunglasses' frame 55; the brief's limit was ~60). The turned
+  head stays inside an 86 mm radius of the pan axis, 39 mm inside the arms
+  (±125 mm inner face) at every pan. A phone's ends are 88 mm out when the
+  head is level; looking up 25°, its top back corner swings out to ~128 mm,
+  but 160 mm over the pivot, above every arm pose: the audits find nothing
+  across the arm poses, the wave, pan −90° to +90° in 0.4 rad steps and both
+  tilt ends. Looking up 25°
+  the lowest point of the shell stays 23 mm above the module's top edge,
+  looking down 30° 20 mm, at every pan; the tilt servo's ears 3.5 mm under
+  the floor, as before. The top of the head is 0.32 m off the ground
+  (0.37 m to the top of a phone), the camera 0.27 m.
+- **Gestures while balancing**, at normal and quick speed: no gesture takes
+  the pitch past **8.3°** without the phone (as before) or **9.8°** with it
+  (*Curious*, both), against the 14° edges.
+- **Audits.** Every part and cable was re-checked across 9 arm poses × pan
+  −90°, 0, +90° × the tilt's two ends, sunglasses on and off, phone on and
+  off, and with both on across 11 arm poses (the wave's two ends included) ×
+  pan ±23°, ±46°, ±69° × both tilt ends: nothing new. The two known findings
+  stand (the axles through the motor mounts, the lift plate in the fold
+  pose), and so does one from the pan's change that the ±90° set did not
+  sample: at pan −69° the mini PC's USB-C rubs the tilt servo 78 mm along
+  its route, in every arm pose (the acrylic head's leads also touched its
+  back there; the Pebble's do not). Getting there moved the temples' ledges
+  off the front corners, drew the slot's tongues just short of the phone
+  and bent the temples round the shell.
+
 ### The arms: shoulder and elbow
 
 Vector's forks (two arms that move as one, a plate with hooks across the
@@ -595,7 +709,7 @@ given an elbow so they can fold close in front, reach, wave, go over the head
 to park, and push the robot back up after a fall forward.
 
 - **Geometry.** Each arm is an upper arm and a forearm of 130 mm, outside the
-  head (±127 mm on printed hubs off the side walls — the head is 138 mm wide, and each hub holds a 608 and straddles a 16 mm 20T pulley; see `print/README.md`),
+  head (±127 mm on printed hubs off the side walls — the head is 168 mm wide, and each hub holds a 608 and straddles a 16 mm 20T pulley; see `print/README.md`),
   joined at their ends by a slim crossbar (261 × 6 × 12 mm) with two small
   hooks at its centre, 28 mm below its pivot — subtle, where the first lift
   had a 200 × 70 mm plate. Straight, 260 mm, the arms clear the head's top.
@@ -765,6 +879,11 @@ that easy here: 0.12 J falling onto the rear edge against 0.5 J to roll over it.
 
 ### Measured in the sandbox
 
+The Pebble's numbers (4.24 kg, CoM 3.35 mm behind the axle and 43 mm above
+it, trim 4.45°, 5 N·s shoves both ways, 0.32 m tall) are in
+[its section](#the-pebble-a-printed-head-2026-12-06); the list below is from
+before it.
+
 Re-measured with the smaller head (2026-12-06; arms at rest unless said; mass,
 CoM and trim again with the ESP32-CAM and with the wider, shorter head, the
 shoves not re-run for either):
@@ -787,15 +906,15 @@ shoves not re-run for either):
 
 ### What it costs
 
-- **It is small.** 0.29 m to the top of the head, the camera at 0.26 m: a
+- **It is small.** 0.32 m to the top of the head, the camera at 0.27 m: a
   floor-level viewpoint, and a robot that reads as a toy rather than a
   companion.
 - **It stands nose-down** by 5°, the price of falling backward.
 - **A power cut while balancing is a coin toss.** Only the sit guarantees the
   backward fall; nothing passive can, because a balanced robot is balanced.
 - **The brain moves when the robot looks.** Every pan twists the three leads
-  in the neck's hub and every tilt flexes them, and the head is 0.33 kg on the servo — ~0.17 N·m at worst
-  (~0.19 with the sunglasses), about a fifth of the MG996R's ~1 N·m.
+  in the neck's hub and every tilt flexes them, and the head is 0.39 kg on the servo — ~0.21 N·m at worst
+  (~0.23 with the sunglasses, ~0.47 with a phone in its slot), under half the MG996R's ~1 N·m.
 - **20 mm of clearance**: a 15 mm door sill, not a thick rug; 236 mm of track.
 
 ## What it buys

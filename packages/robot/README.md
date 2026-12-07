@@ -4,8 +4,8 @@ This directory documents the physical body Laika is being built into. It
 started as a **two-wheel-leg balancing robot** — a wheeled inverted pendulum on
 articulated legs — and the direction now (2026-10-24) is the **two cubes**: a
 wheel module with the bank, the motors and the electronics, and a head with two
-LED-jewel eyes behind the acrylic face, an ESP32-CAM that sees (an OV5640 camera) and drives the eyes, and the mini PC as its brain, on a two-servo neck that turns it left and right and tilts it up and down.
-The head (88 × 138 × 54 mm) is shaped to wear a pair of real adult sunglasses. The sandbox
+LED-jewel eyes behind dark glass windows, an ESP32-CAM that sees (an OV5640 camera) and drives the eyes, and the mini PC as its brain, on a two-servo neck that turns it left and right and tilts it up and down.
+The head is a 3D-printed PETG shell shaped like a river stone (110 × 168 × 82 mm), with a slot on top for a phone that records the drive, and it wears a pair of real adult sunglasses. The sandbox
 loads only the two cubes; see [`docs/07-no-legs.md`](docs/07-no-legs.md).
 
 Laika (the software in `packages/`) is the mind. This is the chassis it runs on.
@@ -90,7 +90,7 @@ it. The mount is in `packages/server/http/http.mounts.ts`; the handler is
 | Overall height | 0.600 m to the top of the head |
 | Wheel | 130 mm RC monster-truck, 60 mm wide, 350 mm track |
 | Brain | Intel Celeron J4105 mini PC stick, 8 GB / 128 GB, Linux |
-| Face | two WS2812B 7-LED jewels, each hot-glued inside a PET bottle cap wrapped in black tape, ~12 mm behind the smoked acrylic face, glow through it as the eyes; between them an ESP32-CAM drives them (GPIO13 through a 74AHCT125, commands from the mini PC over Wi-Fi) and its OV5640 camera, looking out of the face's one hole between them, is the vision sensor, streamed as MJPEG over Wi-Fi to the mini PC. No microphone (it left with the webcam it replaced) and no speaker yet. The two cubes' head is 88 × 138 × 54 mm, its eyes 73 mm apart, a nose rest between them and two side grooves, so it can wear adult sunglasses (optional) |
+| Face | two WS2812B 7-LED jewels, each hot-glued inside a PET bottle cap wrapped in black tape, ~12 mm behind 2 mm smoked acrylic in two windows of the printed head, glow through them as the eyes; between them an ESP32-CAM drives them (GPIO13 through a 74AHCT125, commands from the mini PC over Wi-Fi) and its OV5640 camera, looking out of the shell's 9 mm hole between them, is the vision sensor, streamed as MJPEG over Wi-Fi to the mini PC. No microphone (it left with the webcam it replaced) and no speaker yet. The two cubes' head is a printed PETG "pebble", 110 × 168 × 82 mm, in two halves; its eyes are 73 mm apart, a nose rest between them and two ledges on each side, so it can wear adult sunglasses (optional), and a 13 mm slot across its top holds a phone on its edge (optional) |
 | Low-level control | ESP32-S3 + 2 × TMC2208 on one perfboard — a PID cascade, or a trained policy (`ml/`); the two cubes' controller since 2026-10-25 (the legged model's BOM in `03-hardware.md` still lists the Arduino UNO it was designed with) |
 | Attitude | MPU-6050 IMU on the chassis floor |
 | Power | 222 Wh / 100 W USB-C PD bank: one port → 20 V bus + a 6 V/20 A servo rail; one port → mini PC; the two cubes add a USB-A port → the head's 5 V (ESP32-CAM and eyes) |

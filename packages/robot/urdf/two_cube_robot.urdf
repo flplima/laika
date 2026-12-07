@@ -2,12 +2,11 @@
 <!-- TWO CUBES: the robot as two modules and a two-servo neck. The wheel module
      below carries everything heavy — the power bank, both steppers, the
      ESP32-S3 controller, the IMU, the converter; the head above carries the mini PC,
-     two LED-jewel eyes behind the acrylic face and, between them, an ESP32-CAM whose OV5640 camera looks out between the eyes and which drives them. The neck between them is two of five servos (pan below tilt); the other
-     three drive Vector-style arms with elbows, which reach over the head. Both are drawn as
-     close to cubes as their contents allow: the wheel module is a
-     160 x 160 x 175 mm box; the head is 88 x 138 x 54 mm, as wide as a pair
-     of adult sunglasses' hinges and as tall as their lenses, which it is
-     shaped to wear. The
+     two LED-jewel eyes behind dark acrylic windows in its shell and, between them, an ESP32-CAM whose OV5640 camera looks out between the eyes and which drives them. The neck between them is two of five servos (pan below tilt); the other
+     three drive Vector-style arms with elbows, which reach over the head. The
+     wheel module is a 160 x 160 x 175 mm box; the head is the "Pebble", a
+     printed shell 110 x 168 x 82 mm, shaped to wear a pair of adult
+     sunglasses and to carry a phone on top (both optional). The
      bank is the 222 Wh "Powerkit"-style station (155 x 98 x 87 mm,
      1.345 kg) the build will actually use, standing at the BACK of the
      module so that, with nothing driving the wheels, the robot sits down
@@ -112,7 +111,7 @@
 
   <!-- ballast: two stacks of steel washers (or M10 nuts on an M6 bolt) on
        the module's floor in its rear corners, beside the bank (where
-       nothing else fits), 24 mm across and 50 mm tall, 0.180 kg each —
+       nothing else fits), 24 mm across and 57 mm tall, 0.205 kg each —
        steel needs 1.45x the volume of lead. (0.265 kg each while the head
        carried a phone, whose weight sat well forward; 0.125 kg with the
        first LED-eyed head, 120 x 176 x 120 mm, whose mass sat behind the
@@ -120,28 +119,32 @@
        forward and the stacks grew 11 mm to put it back; 0.165 kg, 46 mm,
        until the neck got its pan stage, whose tilt servo now rides ~32 mm
        ahead of the centre: the CoM came 0.5 mm forward, and 15 g a side put
-       it back.) They are what lets
+       it back; 0.180 kg, 50 mm, until the head became the printed Pebble,
+       65 g heavier and a little ahead of the axle: the CoM came 0.7 mm
+       forward, and 25 g a side put it back. A phone in the slot on top sits
+       over the axle and moves it only up, ~11 mm; turned to full pan, it
+       swings 36 mm forward, and the CoM with it to ~0.8 mm behind.) They are what lets
        the wheels sit at the module's centre:
        the arms and the motors are ahead of it, and without them the centre
        of mass would be ~5 mm AHEAD of the axle — the robot would fall on
        its face when the power goes. With them it is ~5 mm behind. -->
   <link name="ballast_left_link">
-    <visual><geometry><cylinder radius="0.012" length="0.050"/></geometry><material name="aluminium"/></visual>
-    <inertial><mass value="0.180"/>
-      <inertia ixx="4.398e-5" iyy="4.398e-5" izz="1.296e-5" ixy="0" ixz="0" iyz="0"/></inertial>
+    <visual><geometry><cylinder radius="0.012" length="0.057"/></geometry><material name="aluminium"/></visual>
+    <inertial><mass value="0.205"/>
+      <inertia ixx="6.289e-5" iyy="6.289e-5" izz="1.476e-5" ixy="0" ixz="0" iyz="0"/></inertial>
   </link>
   <joint name="ballast_left_mount" type="fixed">
     <parent link="base_link"/><child link="ballast_left_link"/>
-    <origin xyz="-0.065 0.060 -0.0585" rpy="0 0 0"/>
+    <origin xyz="-0.065 0.060 -0.055" rpy="0 0 0"/>
   </joint>
   <link name="ballast_right_link">
-    <visual><geometry><cylinder radius="0.012" length="0.050"/></geometry><material name="aluminium"/></visual>
-    <inertial><mass value="0.180"/>
-      <inertia ixx="4.398e-5" iyy="4.398e-5" izz="1.296e-5" ixy="0" ixz="0" iyz="0"/></inertial>
+    <visual><geometry><cylinder radius="0.012" length="0.057"/></geometry><material name="aluminium"/></visual>
+    <inertial><mass value="0.205"/>
+      <inertia ixx="6.289e-5" iyy="6.289e-5" izz="1.476e-5" ixy="0" ixz="0" iyz="0"/></inertial>
   </link>
   <joint name="ballast_right_mount" type="fixed">
     <parent link="base_link"/><child link="ballast_right_link"/>
-    <origin xyz="-0.065 -0.060 -0.0585" rpy="0 0 0"/>
+    <origin xyz="-0.065 -0.060 -0.055" rpy="0 0 0"/>
   </joint>
 
   <!-- the controller: one 80 x 60 mm perfboard carrying an ESP32-S3
@@ -197,8 +200,9 @@
          hub turns in a 6803-2RS (17 x 26 x 5 mm) in the plate, which takes
          the head's weight and every moment; the servo only turns it.
        - The pan axis needs inertia and friction, not gravity: the head, the
-         tilt servo and the sunglasses are ~8.6e-4 kg.m2 about it, so even the
-         controller's 30 rad/s2 asks 0.026 N.m, and the robot leaning 14 deg
+         tilt servo and the sunglasses are ~8.7e-4 kg.m2 about it (~1.6e-3
+         with a phone in the slot), so even the controller's 30 rad/s2 asks
+         0.026 N.m (0.048 with the phone), and the robot leaning 14 deg
          with the head looking down adds ~0.02. The MG90S gives ~5x that and
          weighs 13 g, against a second MG996R's 55 g up in the neck.
        - The pan stage: a printed turntable (the hub's top, 4 mm) 2 mm over
@@ -211,11 +215,12 @@
          gap under it 45 mm (42).
        - Range +-90 deg, the MG90S's own travel at 1:1. Nothing else cuts it:
          the turned head and the sunglasses stay inside an 86 mm radius,
-         39 mm inside the arms (+-125 mm inner face) in every arm pose; the
+         39 mm inside the arms (+-125 mm inner face) in every arm pose, and a
+         phone in the slot clears them at every pan and tilt; the
          crossbar, which spans the width, is kept off the turned head by the
          controller's keep-out (and the head centres while the arms are over
-         it); looking up 25 deg or down 30 deg the head's lowest corner
-         stays ~21 mm over the module's top edge at every pan, and the tilt
+         it); looking up 25 deg or down 30 deg the shell's lowest point
+         stays 23 / 20 mm over the module's top edge at every pan, and the tilt
          servo's ears 3.5 mm under the head's floor. The two power leads to
          the head are cable-tied to the turntable's back with ~80 mm of slack
          between the bank and the tie: the loop the pan winds and unwinds. -->
@@ -258,78 +263,105 @@
     <parent link="neck_link"/><child link="head_link"/>
     <origin xyz="0 0 0.015" rpy="0 0 0"/>
     <axis xyz="0 1 0"/>
-    <!-- an MG996R: ~1.0 N.m at 6 V. The head and its contents (0.33 kg,
-         ~47 mm from the pivot) need ~0.15 N.m at worst, ~0.17 with the
-         sunglasses on. -->
+    <!-- an MG996R: ~1.0 N.m at 6 V. The head and its contents (0.39 kg,
+         ~54 mm from the pivot) need ~0.21 N.m at worst, ~0.23 with the
+         sunglasses on; a phone in the slot (0.21 kg, 25 mm over the top)
+         takes it to ~0.47 N.m, still under half the servo's. -->
     <limit lower="-0.44" upper="0.52" effort="1.0" velocity="6.0"/>
     <dynamics damping="0.05" friction="0.02"/>
   </joint>
 
-  <!-- head: a box of 3 mm smoked acrylic, laser-cut, 88 x 138 x 54 mm (x, y, z),
-       its floor 28 mm above the pivot, its face 40 mm ahead of it. It was
-       120 x 176 x 120 only because a phone lay across its face, then
-       88 x 118 x 76 while it wore kids' sunglasses; now:
-       - 88 deep is the face (2), the OV5640 and the ESP32-CAM with its pins
-         (20, see below), the mini PC (50) lying flat, long side across, 13 mm for its
-         plugs, and the back wall (3);
-       - 138 wide is a pair of adult sunglasses' hinge span (the temples lie
-         in the side walls' grooves); it holds the mini PC's 100 mm across
-         with 16 to spare a side;
-       - 54 tall is the sunglasses' lenses: 45 mm tall in a ~51 mm frame,
-         centred on the eyes, with ~1.5 mm of face above and below. What is
-         inside needs less: the floor (3), the mini PC (20), the head board
-         on it (12) and the lid (3) come to 38; the eye caps (30) with the
-         ESP32-CAM lying across between them (27 tall) sit at the eyes'
-         height, 27 mm up, the caps' top 2 mm under the face's bend (R10).
-         The 76 mm head needed its height for the camera below the eyes; the
-         camera now looks out between them.
-       Its face is 2 mm smoked acrylic, bent R10 into the top (over a 20 mm
-       pipe), black-masked inside, but not over the two eyes, which glow
-       through it, with an 8 mm hole for the OV5640's lens barrel between
-       them. Plastic and acrylic all round, so the mini PC's Wi-Fi is not
-       inside aluminium. Behind the face's curved lip, a lid with vent slots
-       over the mini PC; two grommeted cable exits in the back wall.
-       It is shaped to wear a pair of real adult sunglasses. The frame
-       assumed, an ESTIMATE to check against a real pair: front ~140 mm wide,
-       lenses ~55 x 45 mm, bridge ~18 mm (lens centres ~73 mm apart), temples
-       ~140 mm long, hinge span ~135-140 mm. So the eyes sit at the lens
-       centres (y = +-36.5 mm, z = 55 mm, 27 above the head's bottom); a nose
-       rest (a 10 mm hemispherical rubber bumper, 5 mm proud, glued to the
-       acrylic above the camera's hole, its centre 10 mm above the eyes'
-       centres) carries the bridge, so the frame stands ~4 mm off the face
-       with the bridge's bottom ~13 mm above the eyes; each side wall carries
-       two 3 x 3 mm acrylic strips glued 6 mm apart along it (a groove 14 mm
-       above the eyes' centres, from 8 mm behind the face to the back), which
-       the temples lie in, and the temples' tips hook down behind the back
-       wall. The camera's lens is at the eyes' height, centred, in the 18 mm
-       between the lenses under the bridge: the rims' inner edges (2.5 mm
-       rims) are 6.5 mm to each side and 4-8 mm ahead, ~37 deg off its axis,
-       outside a ~+-35 deg view; the bridge is 13 mm above it. The glasses
-       (~25 g) are a visual accessory: not in this model. Shell mass (panels,
-       strips, nose rest) scaled from the 88 x 118 x 76 head's estimate by
-       panel area, a uniform box about its centre. -->
+  <!-- head: the "Pebble", a 3D-printed PETG shell (1.6 mm walls, a 2 mm
+       floor), 110 x 168 x 82 mm (x, y, z), its floor 28 mm above the pivot
+       as before, its face 52 mm ahead of it at its fullest. One smooth
+       river-stone shape (sim/js/pebble.js has it): a rounded rectangle in
+       front view (~36 mm corners), in side view a front that bulges 12 mm
+       past the old acrylic face (x = 40 mm) at its fullest, a domed top and
+       back, a flat floor. It replaced a box of smoked acrylic, 88 x 138 x 54
+       (88 x 118 x 76 and 120 x 176 x 120 before that):
+       - printed in two halves split at the widest line, x = 6 mm ahead of the
+         pivot, each on its rim: no supports. The front half (46 mm deep) is
+         the face; the back half (64 deep) the top, the vents, the phone slot
+         and the cable exits. Four M3 screws through the back half's sides
+         into heat inserts in tabs of the front half, and the U-bracket's four
+         screws into inserts in both floors, hold them together;
+       - the eyes are windows: two rounded rectangles, 34 x 26 mm (11 mm
+         corners), 73 mm apart, in a flat pressed 5 mm into the front (a
+         120 x 50 mm recess, its edge a 3 mm slope). Behind each window a flat
+         piece of 2 mm smoked acrylic, 38 x 30 mm, glued into a printed seat
+         (a 1 mm rim) against the wall's inside; behind it the baking paper
+         and the taped bottle cap with its jewel, as before. Off, the eyes are
+         dark glass; lit, the jewels glow through. The camera looks out of a
+         9 mm hole between them at their height, the frame clear, the flash
+         LED taped over;
+       - the eyes sit 37 mm above the head's floor (z = 65 mm; 27 before):
+         the brief raised them 10 mm, and the head grew 10 mm taller than the
+         design's 72 to keep them in its middle third. The 82 mm leaves the
+         mini PC (20 on the floor), the head board on it (to 36.5) and the eye
+         caps (to 80) under the top, and the phone slot's floor 27 mm over
+         the mini PC;
+       - 110 deep is the eyes' acrylic and caps (24 mm behind the face's
+         flat), the mini PC (50), its plugs (13) and the curve of the back;
+         168 wide is the design's proportion; it holds the mini PC's 100 mm
+         with ~15 mm a side at the floor, where the shell curves in;
+       - the phone slot: a channel across the top, open at both ends (a phone
+         of any length fits), 13 mm between its walls (three printed flex
+         tongues a side grip 8-12 mm), its floor 25 mm under the top, centred
+         36 mm behind the pivot: behind the vents over the mini PC, over the
+         mini PC's ports, its phone's mass close over the axle. Two TPU pads
+         at its ends lift the phone 3 mm so no button on its lower edge is
+         pressed. The phone is not in this model: the sandbox adds its mass
+         and its box to this link when its toggle is on;
+       - vents: six 3 x 64 mm slots across the top over the mini PC; two
+         grommeted cable exits in the back.
+       It is shaped to wear a pair of real adult sunglasses (an ESTIMATE of
+       a typical frame: front ~140 mm wide, lenses ~55 x 45 mm, lens centres
+       ~73 mm apart, temples ~140 mm). The lenses sit over the eyes, the
+       bridge on a nose rest (a 10 mm hemispherical rubber bumper glued to
+       the face's flat above the camera's hole, 10 mm above the eyes'
+       centres), so the frame stands ~4 mm off the flat, 1.5 mm clear of the
+       curve round it. The hinges (140 mm apart) are narrower than the
+       head (168): each temple spreads ~13 mm to pass the widest line and
+       lies there in a printed ledge (two 2 mm ribs, 7 mm apart, 14 mm above
+       the eyes' centres, ~33 mm long), then flexes in round the curved
+       side, the spring of the temples holding the pair on; the tips bend
+       down beside the back. The glasses (~25 g) are a visual
+       accessory: not in this model.
+       Mass: the shell, ESTIMATED from its area (0.0535 m2 of 1.6 mm PETG,
+       109 g) plus the slot's walls and floor (18), the floor's extra, the
+       window seats and frames, the tabs, inserts and screws, the slot's TPU,
+       the two acrylic pieces and the nose rest: 0.165 kg (the acrylic box
+       was 0.100), its centre 3 mm behind the pivot and 67 mm up. Inertia as
+       the uniform box, which the checker holds every link to. The collision
+       shape is two boxes inside the shell, a cross in front view: a band
+       84 x 132 x 34 mm at the eyes' height and a core 64 x 114 x 70 mm. -->
   <link name="head_link">
     <visual>
-      <origin xyz="-0.004 0 0.055"/>
-      <geometry><box size="0.088 0.138 0.054"/></geometry>
+      <origin xyz="-0.003 0 0.069"/>
+      <geometry><box size="0.110 0.168 0.082"/></geometry>
       <material name="dark"/>
     </visual>
     <collision>
-      <origin xyz="-0.004 0 0.055"/>
-      <geometry><box size="0.088 0.138 0.054"/></geometry>
+      <origin xyz="-0.002 0 0.067"/>
+      <geometry><box size="0.084 0.132 0.034"/></geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.002 0 0.065"/>
+      <geometry><box size="0.064 0.114 0.070"/></geometry>
     </collision>
     <inertial>
-      <origin xyz="-0.004 0 0.055"/>
-      <mass value="0.100"/>
-      <inertia ixx="1.830e-4" iyy="8.883e-5" izz="2.232e-4" ixy="0" ixz="0" iyz="0"/>
+      <origin xyz="-0.003 0 0.067"/>
+      <mass value="0.165"/>
+      <inertia ixx="4.805e-4" iyy="2.588e-4" izz="5.545e-4" ixy="0" ixz="0" iyz="0"/>
     </inertial>
   </link>
 
   <!-- mini PC stick, 100 x 50 x 20 mm, lying flat on the head's floor
-       behind the eyes, long side across, its ports 13 mm in front of the
-       head's back wall — room for the plugs. Two leads cross the neck, both
+       (on a 1 mm foam pad) behind the eyes, long side across, its ports
+       ~22 mm in front of the shell's back — room for the plugs, under the
+       phone slot's floor. Two leads cross the neck, both
        from the bank's top: USB-C power up to the PC through one grommet in
-       the back wall, and the head's 5 V (a USB-A plug on a 2-core lead) to
+       the back, and the head's 5 V (a USB-A plug on a 2-core lead) to
        the head board through the other. No data crosses the neck: the mini
        PC talks to the ESP32-S3 and to the ESP32-CAM over Wi-Fi. Its USB-A
        ports are free. Mass is an ESTIMATE — weigh it. -->
@@ -350,13 +382,15 @@
        ~26 mm inside, ~13 mm deep, ~2 g), LEDs facing the open mouth, its
        3 wires out through a small hole drilled in the cap's top. The cap is
        wrapped in black electrical tape so no light leaks through its
-       plastic, and its mouth is stuck to the back of the face's smoked
-       acrylic with a ring of double-sided foam tape (the gasket): the LEDs
-       end up ~12 mm behind the face. A disc of baking paper inside the mouth
-       (or the acrylic's back sanded) diffuses the 7 dots into one ~26 mm
-       disc. The cap keeps the light off the camera between the eyes and out
-       of the other eye. Link origin on the face's outer surface at the eye's
-       centre; the cylinder stands for the taped cap with its jewel (x from
+       plastic, and its mouth is stuck to the back of the eye's piece of
+       smoked acrylic (behind its window in the shell) with a ring of
+       double-sided foam tape (the gasket): the LEDs end up ~12 mm behind the
+       acrylic. A disc of baking paper inside the mouth (or the acrylic's
+       back sanded) diffuses the 7 dots into one ~26 mm disc. The cap keeps
+       the light off the camera between the eyes and out of the other eye.
+       Link origin on the acrylic's front face at the eye's centre, 1.7 mm
+       behind the window's outer edge (the shell's 1.6 mm wall, 0.1 of
+       glue); the cylinder stands for the taped cap with its jewel (x from
        -3 to -16 mm: 2 mm of acrylic, 1 mm of foam tape, 13 mm of cap).
        Nothing sticks out of the face. Masses ESTIMATED (cap 2 g, tape and
        glue ~1 g, jewel 1.5 g). -->
@@ -371,7 +405,7 @@
   </link>
   <joint name="eye_left_mount" type="fixed">
     <parent link="head_link"/><child link="eye_left_link"/>
-    <origin xyz="0.040 0.0365 0.055" rpy="0 0 0"/>
+    <origin xyz="0.0453 0.0365 0.065" rpy="0 0 0"/>
   </joint>
   <link name="eye_right_link">
     <visual>
@@ -384,7 +418,7 @@
   </link>
   <joint name="eye_right_mount" type="fixed">
     <parent link="head_link"/><child link="eye_right_link"/>
-    <origin xyz="0.040 -0.0365 0.055" rpy="0 0 0"/>
+    <origin xyz="0.0453 -0.0365 0.065" rpy="0 0 0"/>
   </joint>
 
   <!-- vision and the eyes' driver: an ESP32-CAM (AI-Thinker style: ESP32,
@@ -398,16 +432,15 @@
        pins), stands parallel to the face, centred, lying on its side between
        the two eye caps at their height (40.5 mm across in their 43 mm gap,
        27 tall): its camera side forward, its PCB antenna to the left (+y,
-       beside the left eye's cap, behind the acrylic), its two rows of 8 male
-       pins pointing back from its right half (to x = 0.019, 1 mm short of
+       beside the left eye's cap), its two rows of 8 male
+       pins pointing back from its right half (to x = 0.026, 8 mm ahead of
        the mini PC's front edge), the 5V/GND/IO12/IO13 row on top so the
-       Dupont housing on those pins passes over the mini PC's top (z 0.065,
+       Dupont housing on those pins passes over the mini PC's top (z 0.075,
        the PC's top at 0.051). Link frame: x toward the face, z along the
        board toward the antenna, rolled -90 deg about x so z points left.
-       Held by foam tape to the face's mask between the eyes.
-       Depth from the face: acrylic 2, foam tape 1, the OV5640's housing 3.5,
-       1.5 of air, the board 4.5, its pins 8.5, 1 mm: the 22 mm the webcam
-       took, so the head stays 88 deep.
+       Held by foam tape to the shell's inside between the eyes.
+       Depth from the face's flat: the wall 1.6, foam tape 1, the OV5640's
+       housing 3.5, 1.5 of air, the board 4.5, its pins 8.5: 21 mm.
        The box is the board without its pins; the link origin is its centre.
        Data: video as MJPEG over Wi-Fi to the mini PC; the eyes' commands
        come back the same way (UDP); GPIO13 drives the jewels through the
@@ -419,14 +452,14 @@
   </link>
   <joint name="esp32cam_mount" type="fixed">
     <parent link="head_link"/><child link="esp32cam_link"/>
-    <origin xyz="0.02975 0 0.055" rpy="-1.5708 0 0"/>
+    <origin xyz="0.03715 0 0.065" rpy="-1.5708 0 0"/>
   </joint>
 
   <!-- the OV5640 camera module on its flex from the ESP32-CAM: an 8.5 mm
        square housing 3.5 mm deep with a ~6.5 mm lens barrel 2.5 mm proud
-       (ESTIMATE, ~3 g with the flex). It is stuck to the back of the face
-       with a 1 mm square of foam tape, its barrel in the face's 8 mm hole,
-       the lens 0.5 mm inside the face's outer surface: the hole is between
+       (ESTIMATE, ~3 g with the flex). It is stuck to the inside of the
+       shell with a 1 mm square of foam tape, its barrel in the face's 9 mm
+       hole, its tip flush with the flat's outer surface: the hole is between
        the eyes, at their height, centred, under the sunglasses' bridge. The
        board's centre is right behind it; its flex runs ~6 mm sideways to the
        connector on the board's front, under the shield, in front of the SD

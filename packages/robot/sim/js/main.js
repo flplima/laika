@@ -17,6 +17,7 @@ import { KINDS } from './anatomy.js';
 import { loadPolicy } from './policy.js';
 import { BUILD_STEPS, partItems, PART_ITEMS, ITEM_NAMES, ITEM_PURPOSE } from './build.js';
 import { makeAudit } from './audit.js';
+import { phonePayload } from './pebble.js';
 import { ItemPreview } from './preview.js';
 
 // One body: the two cubes — the wheel module with the bank, the head with the
@@ -123,7 +124,7 @@ $('legend').innerHTML = Object.values(KINDS)
 const tabs = mountTabs(document.querySelector('.tabs'));
 
 const ui = {
-  drive: $('c-drive'), turn: $('c-turn'), neck: $('c-neck'), pan: $('c-pan'), level: $('c-level'), lamp: $('c-lamp'), sunglasses: $('c-sunglasses'),
+  drive: $('c-drive'), turn: $('c-turn'), neck: $('c-neck'), pan: $('c-pan'), level: $('c-level'), lamp: $('c-lamp'), sunglasses: $('c-sunglasses'), phone: $('c-phone'),
   shoulder: $('c-shoulder'), elbow: $('c-elbow'),
   balance: $('c-balance'), kp: $('c-kp'), kd: $('c-kd'), ki: $('c-ki'), kv: $('c-kv'),
   lean: $('c-lean'), torque: $('c-torque'), servo: $('c-servo'), slow: $('c-slow'),
@@ -193,6 +194,9 @@ for (const el of Object.values(ui)) el.addEventListener('input', readUI);
 ui.collision.addEventListener('input', () => view.showCollision(ui.collision.checked));
 ui.lamp.addEventListener('input', () => setLamp(ui.lamp.checked));
 ui.sunglasses.addEventListener('input', () => view.setSunglasses(ui.sunglasses.checked));
+// The phone in the head's slot: drawn, and its mass and box added to the head's body.
+function setPhone(on) { view.setPhone(on); physics.setPayload('head_link', on ? phonePayload(view.model) : null); controller.phone = on ? phonePayload(view.model) : null; $('t-mass').textContent = physics.totalMass().toFixed(2) + ' kg'; }
+ui.phone.addEventListener('input', () => setPhone(ui.phone.checked));
 const eyes = createEyes();
 eyes.paint = (i, r, g, b) => view.paintEyeLed(i, r, g, b);
 view.onEyeGlow = () => eyes.repaint();
@@ -534,7 +538,8 @@ $('panel').addEventListener('scroll', () => { if (previewed) { previewed = null;
 // Every item the scene draws needs a name in the lists, and every listed item
 // something to light: say so in the Model panel if one does not.
 {
-  const drawn = new Set([...view.linkMeshes.values()].flat().filter((m) => !m.userData.standIn).map((m) => m.userData.item));
+  // (the sunglasses and the phone are accessories, never built)
+  const drawn = new Set([...view.linkMeshes.values()].flat().filter((m) => !m.userData.standIn && !['sunglasses', 'phone'].includes(m.userData.part)).map((m) => m.userData.item));
   for (const it of view.cables.items) drawn.add(it.def.item);
   const listed = new Set(Object.values(PART_ITEMS).flat());
   const issues = [
@@ -566,6 +571,8 @@ globalThis.__sim = { model, head, tabs, world, physics, controller, view, testWo
   setStep, get step() { return step; }, BUILD_STEPS,
   // The adult sunglasses on (true) or off (false), as the sidebar's toggle; no argument reads it.
   sunglasses: (on) => { if (on !== undefined) { ui.sunglasses.checked = !!on; view.setSunglasses(!!on); } return ui.sunglasses.checked; },
+  // The phone in the slot on top on (true) or off (false), as the Head tab's toggle; no argument reads it.
+  phone: (on) => { if (on !== undefined) { ui.phone.checked = !!on; setPhone(!!on); } return ui.phone.checked; },
 };
 globalThis.__sim.audit = makeAudit(globalThis.__sim);   // await __sim.audit.parts() / .cables() — see audit.js
 

@@ -55,7 +55,7 @@ nose-down.`,
       ['Mass', '0.939 kg — structure, buck, boards\' wiring, the neck plate with the pan servo, belt and bearing, the arm servos and drive; estimate'],
       ['Size', '160 × 160 × 175 mm, 17.5 mm off the ground'],
       ['Frame', 'base_link, at the box\'s centre, 0.105 m up; the axle 42.5 mm straight below'],
-      ['Ballast', '2 stacks of steel washers, 0.180 kg each (50 mm), in the rear floor corners beside the bank — what lets the wheels sit at the centre'],
+      ['Ballast', '2 stacks of steel washers, 0.205 kg each (57 mm), in the rear floor corners beside the bank — what lets the wheels sit at the centre'],
       ['Houses', 'power bank (back) · steppers, controller (ESP32-S3 + 2 × TMC2208), buck, capacitors, neck plate with the pan servo, arm servos (front) · PD trigger, fuse, switch (right wall) · IMU (floor)'],
       ['Rests', 'parked on its wheels and the arms\' hooks at ~−2°; without the arms, on its rear bottom edge — the CoM is 5 mm behind the axle'],
       ['Stops', 'its bottom edges: 14° each way (the sandbox touches ~2° sooner)'],
@@ -66,38 +66,47 @@ nose-down.`,
     id: 'head', name: 'Head', group: 'body', links: ['head_link'],
     joints: ['neck_tilt'],
     role: 'The upper cube: the eyes, the camera and the brain, on the neck.',
-    detail: `A box of 3 mm smoked acrylic, laser-cut, 88 deep × 138 wide × 54 tall — as wide as a
-pair of adult sunglasses' hinges and as tall as their lenses: it is shaped to
-wear them (the sidebar's Sunglasses switch puts them on). What is inside needs
-less height than the lenses do, now that the camera looks out between the
-eyes instead of below them. The eyes sit where the lenses' centres fall,
-73 mm apart; the camera's lens is between them, at their height, under the
-glasses' bridge, which rests on a rubber nose rest just above it; two thin
-acrylic strips along each side wall make the groove the temples lie in, their
-tips hooked down behind the back wall. Its face is one piece of
-2 mm smoked acrylic (~20 % transmission), flat where the eyes are and bent
-through a 10 mm radius into the top of the head, corners rounded, black-masked
-on the inside, whole over the eyes (it has only one small hole, for the
-camera's lens, between them): switched off it is one black glass face, and lit the eyes glow through it as two soft discs. The mini PC lies on the floor behind them, under a lid with vent slots.
-Plastic and acrylic all round, so the PC's Wi-Fi is not inside aluminium. A
-U-bracket drops through its floor to the tilt servo's horn, on the neck's pan
-stage. Two grommeted holes in the back wall, both for power from the bank,
+    detail: `The "Pebble": a 3D-printed PETG shell, 1.6 mm walls, shaped like a river
+stone — 110 deep × 168 wide × 82 tall. From the front it is a rounded
+rectangle with ~36 mm corners; from the side the front bulges forward, the top
+and back are one dome and the floor is flat. Between the eyes the front is
+pressed 5 mm in to a flat, and the two eye windows (34 × 26 mm, 11 mm corners)
+and the camera's 9 mm hole are cut in that flat. Behind each window, a flat
+piece of 2 mm smoked acrylic (38 × 32) sits in a 1 mm printed seat, then the
+baking-paper diffuser and the taped bottle cap with its jewel: switched off
+the windows are two dark glass eyes, lit they glow through them as soft discs.
+The eyes are 73 mm apart (the adult sunglasses' lens centres) and 37 mm above
+the floor. It prints in two halves split at its widest line, no supports, and
+four M3 screws through the back half's sides into heat inserts in the front
+half's tabs hold them together. It wears adult sunglasses (the sidebar's
+Sunglasses switch): the bridge on a rubber nose rest above the camera's hole,
+the temples spread ~13 mm a side and lying between two printed ledges on each
+curved side. The mini PC lies on the floor behind the eyes, under six vent
+slots in the top. Across the top, behind the vents, a channel 13 mm wide and
+25 mm deep, open at both ends, takes a phone standing on its long edge, its
+rear camera forward, to record the drive (the Head tab's iPhone switch).
+Plastic all round, so the PC's Wi-Fi is not inside metal. A U-bracket screws
+up into heat inserts in the floor from the tilt servo's horn, on the neck's
+pan stage. Two grommeted holes in the back, both for power from the bank,
 which reach the neck up through its hollow pan hub, with a loop behind the
 head for the tilt: USB-C for the mini PC, and a 2-wire 5 V lead from a USB-A
 port for the head board, which feeds the ESP32-CAM and the eyes. No data
 crosses the neck: the mini PC talks to the wheel module and to the ESP32-CAM
-over Wi-Fi. The face is 40 mm ahead of the
-pivot, flush with the module's front, the back 48 mm behind it,
-45 mm above the module's top edge: looking up 25° its rear corner stays
-22 mm above it, looking down 30° the front one 21 mm, at every pan angle. It was 120 × 176 × 120 mm while a phone lay across its face, then
-88 × 118 × 76 while it wore kids' sunglasses.`,
+over Wi-Fi. The front is 52 mm ahead of the pivot at its fullest, the back
+58 mm behind it, the floor 45 mm above the module's top edge: looking up 25°
+its lowest point stays 23 mm above it, looking down 30° 20 mm, at every pan
+angle. It was 120 × 176 × 120 mm while a phone lay across its face, then
+88 × 118 × 76 while it wore kids' sunglasses, then an 88 × 138 × 54 box of
+smoked acrylic.`,
     facts: [
-      ['Mass', '0.100 kg — shell, rails and nose rest, an estimate; 0.329 kg with the eyes, the ESP32-CAM, the head board and the mini PC'],
-      ['Size', '88 × 138 × 54 mm (deep × wide × tall): the sunglasses\' hinge span, and their 45 mm lenses with ~1.5 mm of face round the frame'],
-      ['Face', '2 mm smoked acrylic, 132 mm wide, bent R10 into the top; black mask inside, open where the eyes glow through; one 8 mm hole, for the lens, between the eyes; a 10 mm rubber nose rest above it'],
+      ['Mass', '0.165 kg — printed shell (~145 g PETG), inserts, screws, acrylic and nose rest, an estimate; 0.394 kg with the eyes, the ESP32-CAM, the head board and the mini PC'],
+      ['Size', '110 × 168 × 82 mm (deep × wide × tall), outside'],
+      ['Shell', 'PETG, 1.6 mm walls, 2 mm floor; two halves split 6 mm ahead of the pivot: front ~55 g, ~4 h; back ~90 g, ~6 h (0.2 mm layers, 15 % gyroid)'],
+      ['Eyes', 'two 34 × 26 mm windows with 11 mm corners in a flat pressed 5 mm into the front; 2 mm smoked acrylic, 38 × 32 mm, in a 1 mm seat behind each; the camera\'s 9 mm hole between them'],
+      ['Phone slot', 'optional: 13 mm wide, 25 mm deep, open at both ends, 36 mm behind the pivot; TPU end pads, printed flex tongues for 8–12 mm phones'],
       ['Sunglasses', 'adult, optional: front ~140 mm, lenses ~55 × 45 mm, centres ~73 mm apart (18 mm bridge), temples ~140 mm — an estimate, check a real pair'],
       ['Joints', 'neck_tilt · revolute · 30° down, 25° up, on neck_pan · ±90° — see Neck'],
-      ['Load', '~0.15 N·m at worst on the tilt (~0.17 with the sunglasses)'],
+      ['Load', '~0.21 N·m at worst on the tilt (~0.23 with the sunglasses, ~0.47 with a phone in the slot)'],
       ['Crossing the neck', 'power only: USB-C for the mini PC, and 5 V from a bank USB-A port for the ESP32-CAM and the eyes; the data goes over Wi-Fi'],
     ],
     mount: 'Pitches on the pan stage 15 mm over the pan joint — at (42, 0, 104.5) mm from base_link centred, 17 mm above the module\'s top edge; its floor 28 mm above the pivot.',
@@ -125,12 +134,12 @@ to the head and the tilt servo's lead come up through the hollow hub, so a pan
 twists them along the axis instead of dragging them round it, with ~80 mm of
 slack below for the twist. ±90° is the MG90S's own travel: the turned head and
 the sunglasses stay 39 mm inside the arms, the controller keeps the crossbar
-off the turned head and centres it while the arms are over it, and its corners
-stay ~21 mm above the module at every pan and tilt.`,
+off the turned head and centres it while the arms are over it, and its lowest
+point stays ~20 mm above the module at every pan and tilt.`,
     facts: [
       ['Pan', 'neck_pan · revolute about z · ±90° · MG90S (0.21 N·m at 6 V) through a 1:1 GT2 belt'],
       ['Tilt', 'neck_tilt · revolute about y · 30° down, 25° up · MG996R (~1.0 N·m at 6 V)'],
-      ['Pan load', 'inertia only: ~8.6e-4 kg·m² with the sunglasses — ~0.03 N·m at the controller\'s 30 rad/s², ~0.02 more leaning 14° with the head down'],
+      ['Pan load', 'inertia only: ~8.7e-4 kg·m² with the sunglasses (~1.6e-3 with a phone) — ~0.03 N·m at the controller\'s 30 rad/s² (~0.05 with the phone), ~0.02 more leaning 14° with the head down'],
       ['Mass', '0.070 kg on the pan stage (the MG996R and the printed hub) · 0.053 kg in the module (MG90S, pulley, belt, bearing, plates)'],
       ['Bearing', '6803-2RS, 17 × 26 × 5 mm, in the neck plate'],
       ['Through the hub', 'the mini PC\'s USB-C, the head\'s 5 V lead and the tilt servo\'s lead'],
@@ -163,7 +172,7 @@ ESP32-S3 in the wheel module over Wi-Fi (UDP on the robot's own network) and
 reads telemetry back; it reads the camera as an MJPEG stream from the
 ESP32-CAM 6 cm away, and sends it what the eyes should show, over the same
 network. Its heat leaves through the vent slots
-in the head's lid.`,
+in the head's top.`,
     facts: [
       ['CPU', 'Celeron J4105 · 4C/4T · 10 W'],
       ['Memory', '8 GB LPDDR4 · 128 GB eMMC'],
@@ -172,7 +181,7 @@ in the head's lid.`,
       ['Mass', '0.200 kg — estimate, weigh it'],
       ['Ports used', 'USB-C in (bank) · Wi-Fi → ESP32-S3 and ESP32-CAM; both USB-A free'],
     ],
-    mount: 'Flat on the head\'s floor, its centre 7 mm behind the neck pivot, long side across, its ports 13 mm in front of the back wall\'s two cable exits; the USB-C\'s exit is in line with its port.',
+    mount: 'Flat on a foam pad on the head\'s floor, its centre 7 mm behind the neck pivot, long side across, under the vents and the phone slot\'s floor; its ports ~22 mm in front of the back\'s two grommeted exits.',
     doc: '../docs/03-hardware.md',
   },
   {
@@ -230,28 +239,28 @@ of production, so test each board on arrival (many are clones).`,
   {
     id: 'eyes', name: 'Eyes · two LED jewels', group: 'brain',
     links: ['eye_left_link', 'eye_right_link'], anchor: 'eye_left_link',
-    role: 'The face: two soft discs of light glowing through the smoked acrylic.',
+    role: 'The face: two soft discs of light glowing through dark glass windows.',
     detail: `Two WS2812B "Jewel" boards (7 5050 LEDs each: one in the centre, six round
 it, on a round black PCB 23 mm across), one per eye, each hot-glued inside the
 closed top of a standard PET soda-bottle cap (~30 mm outside, ~26 inside,
 ~13 mm deep), LEDs toward its mouth, the wires out through a small hole in the
 top. The cap is wrapped in black electrical tape, and its mouth is stuck to the
-back of the face with double-sided foam tape, so the LEDs are ~12 mm behind
+back of the eye's acrylic with double-sided foam tape, so the LEDs are ~12 mm behind
 it. The cap keeps the light off the camera between the eyes and out of the other eye; a
 disc of baking paper in its mouth (or the acrylic's back sanded) blends the
-seven dots into one soft 26 mm disc. No hole in the face, nothing proud of it.
+seven dots into one soft 26 mm disc. Nothing proud of the shell.
 The jewels are chained, so one data line drives all 14 LEDs: GPIO13 of the
 ESP32-CAM, between them, lifted to 5 V by a 74AHCT125 on the head board. The
 5 V is the head's own, from a USB-A port on the bank through the head board,
 shared with the ESP32-CAM; the firmware caps brightness at about 50 % (the
-smoked face eats about half the light), ~0.45 A with every LED white, and a
+smoked acrylic eats about half the light), ~0.45 A with every LED white, and a
 1000 µF sits at the first jewel. Colour, blinks and expressions are the
 ESP32-CAM firmware's to draw; the mini PC says which, over Wi-Fi, in the
 shape of the sandbox's Eyes panel (__sim.eyes).`,
     facts: [
       ['Part', '2 × WS2812B Jewel (7 LEDs) · round PCB 23 mm · 1.6 mm, each in a taped PET bottle cap'],
       ['Mass', '0.0015 kg jewel + 0.003 kg taped cap and glue, each — estimates, weigh them'],
-      ['Centres', '±36.5 mm either side (the adult sunglasses\' lens centres), 27 mm above the head\'s bottom'],
+      ['Centres', '±36.5 mm either side (the adult sunglasses\' lens centres), 37 mm above the head\'s floor'],
       ['Current', '~0.45 A at 5 V for all 14 white at the 50 % cap (0.84 A uncapped)'],
       ['Data', 'one wire, 800 kHz, through both jewels'],
     ],
@@ -268,9 +277,9 @@ camera on a short flex, from a ~R$ 115 kit whose ESP32-CAM-MB programmer base
 stays on the bench. The board, 40.5 × 27 × 4.5 mm (an ESTIMATE, measure it),
 lies on its side between the two eye caps at their height, its camera side to
 the face and its antenna to the left, beside the left eye. The OV5640 is taped
-to the back of the face right in front of it, its lens barrel in the face's
-one 8 mm hole, between the eyes and at their height, under the sunglasses'
-bridge.
+to the inside of the shell right in front of it, its lens barrel in the
+shell's one 9 mm hole, between the eyes and at their height, under the
+sunglasses' bridge.
 It does two jobs. It streams the camera as MJPEG over Wi-Fi to the mini PC 6 cm
 behind it, and it drives the eyes: GPIO13 (free with the SD card unused, and
 not a boot-strapping pin) through the 74AHCT125 on the head board to the right
@@ -290,10 +299,10 @@ convention (z forward, y down).`,
       ['Eyes', 'GPIO13 → 74AHCT125 → 330 Ω → right jewel; commands over Wi-Fi (UDP)'],
       ['Power', '5 V from a bank USB-A port · ~0.4 A peak with Wi-Fi and the camera, ≤ 0.85 A with the eyes'],
       ['Hearing', 'none: the webcam\'s mic left with it — a follow-up'],
-      ['Height', '~0.26 m off the ground, standing'],
+      ['Height', '~0.27 m off the ground, standing'],
       ['Frames', 'camera_link · camera_optical_frame (rpy −90°, 0, −90°)'],
     ],
-    mount: 'Board on its side between the eye caps, taped to the mask, the 5V/GND/IO12/IO13 row on top; the camera taped behind the face\'s hole — it turns and tilts with the head.',
+    mount: 'Board on its side between the eye caps, on foam tape on the shell\'s inside, the 5V/GND/IO12/IO13 row on top; the camera taped behind the shell\'s 9 mm hole — it turns and tilts with the head.',
     doc: '../docs/03-hardware.md',
   },
   // ---------------------------------------------------------------- motion

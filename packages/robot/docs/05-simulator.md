@@ -219,18 +219,30 @@ the servo rail back to the board and the four 3-wire servo leads from it, the
 leads that cross the neck, both power from the bank: USB-C to the mini PC and
 the head's 5 V from a USB-A port (the data goes over Wi-Fi). In the head, the
 5 V lands on the head board on the mini PC's top, which feeds the ESP32-CAM
-(lying on its side between the eyes, antenna to the left; its OV5640 taped behind the face's
-lens hole, on its flex) and, through its 74AHCT125, the right jewel; the
-second jewel chains off the first. The eyes are drawn behind the
-face, each jewel glued inside a taped PET bottle cap, and glow through the
-smoked acrylic as soft 26 mm discs (the caps show with **Case opacity** down).
+(lying on its side between the eyes, antenna to the left; its OV5640 taped behind the shell's
+9 mm hole, on its flex) and, through its 74AHCT125, the right jewel; the
+second jewel chains off the first. The head is the printed "pebble"
+(`sim/js/pebble.js`): one smooth superellipsoid mesh with the two halves'
+seam, the windows, the camera's hole, the vents, the phone slot and the
+cable exits cut in it, the dark acrylic in each window. The eyes are drawn
+behind it, each jewel glued inside a taped PET bottle cap, and glow through
+the windows as soft 26 mm discs (the caps, the mini PC and the boards show
+with **Case opacity** down). Its collision shape is simpler: two boxes inside
+the shell, one wide and low, one narrower and taller.
 **Eyes**, in the Head tab, sets every LED (below). **Sunglasses**, also in the
 Head tab (off by default), puts a pair of adult sunglasses on the head: the frame
 on the nose rest, two dark tinted lenses that dim the eyes' glow, the temples
-back along the side grooves. They are an accessory, drawn on the whole robot
+along the curved sides between their printed ledges. They are an accessory, drawn on the whole robot
 only (not in the build steps) and left out of the physics (~25 g); from the
 console, `__sim.sunglasses(true)` / `(false)`, and `__sim.sunglasses()` reads
-it. Each multi-core lead is drawn as its wires side
+it. **iPhone on top**, below it (off by default), stands a phone in the
+head's slot: a generic slab, 160 × 76 × 8.3 mm and 0.21 kg, landscape on
+its long edge, its camera end up and its lenses forward, as it would sit to
+record the drive with its own camera app. It is drawn on the whole robot
+only, like the sunglasses, but it is in the physics: its mass and a box
+collider are added to the head's body (`RobotPhysics.setPayload`), and the
+arms' keep-out includes its corners. `__sim.phone(true)` / `(false)`, and
+`__sim.phone()` reads it. Each multi-core lead is drawn as its wires side
 by side, with its plugs at the ends.
 
 ## The parts render
