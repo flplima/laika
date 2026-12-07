@@ -1,6 +1,6 @@
 # Cut files
 
-`wheel-module-panels.dxf` / `.svg` — the wheel module's five panels, to have
+`wheel-module-panels.dxf` / `.svg` — the wheel module's five panels (the neck plate and the pan servo's plate are cut from the same sheet, to the sizes in `docs/03-hardware.md`), to have
 laser-cut from **3 mm smoked grey acrylic** ("acrílico fumê"; cast cuts cleanest), the same sheet
 as the head and the shelf. Millimetres; the set fits a 600 × 400 mm sheet. Every
 corner is rounded 1 mm (the tube slot's mouth 1.5 mm): acrylic cracks from a
@@ -9,8 +9,8 @@ sharp corner. Check that the rocker switch still snaps into its rounded cut-out.
 | Panel | Size | Holes |
 |---|---|---|
 | Left wall | 160 × 175 | axle sleeve (18 mm) + its 3 screws, the arms' tube slot (open from the top) + 3 screws, bracket and bank-hook screws |
-| Right wall | 160 × 175 | the same, and the rocker switch (19 × 13.5 mm) |
-| Front | 154 × 175 | brackets, the shelf's rail, the neck servo's bracket, the XL4016 |
+| Right wall | 160 × 175 | the same, the rocker switch (19 × 13.5 mm), and the neck plate's right flange (2 screws) |
+| Front | 154 × 175 | brackets, the shelf's rail, the neck plate's front flange (2 screws), the XL4016 |
 | Back | 154 × 175 | brackets |
 | Floor | 154 × 154 | ballast bolts (6.5 mm), pillow blocks, motor clamps, shelf standoffs, IMU, the bank's foot bracket, brackets |
 

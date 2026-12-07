@@ -25,18 +25,18 @@ in the git history (`urdf/two_wheel_base_robot.urdf` before 2026-10-24).
 | | wheel-legs (the project) | hip only | wheels on the body | two cubes |
 |---|---|---|---|---|
 | Cabin | 85 × 96 × 210 mm | same | 85 × 96 × **255** mm — a 45 mm motor bay under the floor | **none** — a 160 × 160 × 175 wheel module, an 88 × 138 × 54 head |
-| Links / joints | 18 / 17, 7 actuated | 16 / 15, 5 actuated | 14 / 13, **3** actuated | 14 / 13, **3** actuated |
-| Servos | 5 (hips, knees, neck) | 3 (hips, neck) | **1** (neck) | 3 (neck, shoulder, elbow) |
-| Mass | 4.19 kg | 3.91 kg | **3.32 kg** | 4.03 kg (the 1.345 kg bank, the arms, 0.33 kg ballast) |
+| Links / joints | 18 / 17, 7 actuated | 16 / 15, 5 actuated | 14 / 13, **3** actuated | 24 / 23, 7 actuated (wheels, neck pan and tilt, shoulder, elbow, crossbar) |
+| Servos | 5 (hips, knees, neck) | 3 (hips, neck) | **1** (neck) | 5 (neck pan and tilt, shoulder, elbow, crossbar) |
+| Mass | 4.19 kg | 3.91 kg | **3.32 kg** | 4.13 kg (the 1.345 kg bank, the arms, 0.36 kg ballast) |
 | Ride height | 0.213 – 0.397 m, 0.30 m stance | **0.332 m, fixed** (see below) | **0.232 m, fixed** | 0.1075 m, fixed (the module's centre) |
 | Posture trim (body level) | yes | **yes** — 1° of hip standing | no | no — stands 5° nose-down on purpose (it sits backward); the neck can level the face |
 | Track | 306 mm | 306 mm | **206 mm** | 236 mm |
 | CoM above the axle (sandbox) | 180 mm | 210 mm | 139 mm | **39 mm** (arms at rest; 46 with them up) |
 | Fore-aft shove survived | 2.5 N·s | 2 N·s | **4 N·s** | **4 N·s** both ways, 4.5 with margin, 5 marginal (at the module's centre) |
-| Top of head | 0.600 m | 0.551 m | 0.450 m | **0.289 m** |
+| Top of head | 0.600 m | 0.551 m | 0.450 m | **0.290 m** |
 | Belt | 280 mm GT2, 98 mm centres | 280 mm, 98 mm centres | 160 mm GT2, 38 mm centres | 160 mm, 37 mm centres |
 | Plates to cut | 14 (5 chassis + 8 leg + top) | 10 (5 chassis + 4 leg + top) | **6** (5 chassis + top) | **3** (floor + 2 side walls) — printed now, like the rest; front, back and head printed, no lids |
-| Modules | one | one | one | **two**, two cables through the neck |
+| Modules | one | one | one | **two**, two power leads through the neck's hollow hub |
 
 ## Hip only: one segment per side
 
@@ -117,11 +117,11 @@ its top. The other bodies in this file still carry the older 148 × 72 × 48 mm,
     stub axle through its wall. Above them the controller board on a shelf, low enough
     to stay under the lamp's beam; the converter and PD trigger stand on edge
     against the front wall under the window; the IMU is on the floor between
-    the motors; the **neck servo stands at the front of the open top**,
-    bolted through its ears to a printed bracket on the front wall (its ears
-    are square to its shaft, so it cannot hang from anything horizontal).
-    There is no crossbar: the front and back walls keep the box square, and
-    up there the servo's horn, the arm drive and the tube's bushings turn.
+    the motors; the **neck's pan stage sits at the front right of the open
+    top**, on an acrylic plate flush with the top edge, the pan MG90S hanging
+    under it and the tilt MG996R lying on its turntable (see *The neck: pan
+    and tilt*). There is no crossbar: the front and back walls keep the box
+    square, and up there the neck, the arm drive and the tube's bushings turn.
   - The electronics, from `03-hardware.md` with four servos instead of five:
     the PD trigger, a 5 A fuse and a rocker switch through the right wall on
     the 20 V line; the 20 A servo converter shrinks to a 6 V / 10 A buck with
@@ -500,6 +500,93 @@ What it moved:
   clear the head and the glasses by ≥ ~40 mm. Every part and cable was
   re-checked in all the audit's poses, sunglasses on and off: nothing new.
 - Shoves not re-run for the 7 g and the lower head.
+### The neck: pan and tilt
+
+**2026-12-06.** The head turns left and right on a second servo, under the
+tilt. Before, it only tilted, and looking to the side meant turning the
+whole robot on its wheels: slow, a scrub of both tyres, a heading the
+open-loop yaw does not hold, and the camera's base moving under it. A pan
+looks in a fraction of a second with the body still.
+
+- **Pan below tilt**, the usual order. The pan stage turns the tilt servo
+  and the head together about a vertical axis through (42, 0) mm, so a
+  look to the side stays level at any tilt, gravity only loads the tilt
+  servo, and the pan servo stays down in the module, its 13 g low. Tilt
+  over pan would have put a servo and its bracket 50 mm higher and tilted
+  the pan axis with the head.
+- **The servo: an MG90S**, the crossbar's part number. The pan needs
+  inertia and friction, not gravity: the head, the tilt servo and the
+  sunglasses are ~8.6e-4 kg·m² about the axis, so the controller's 30 rad/s²
+  asks 0.026 N·m, and the robot leaning 14° with the head down adds ~0.02.
+  The MG90S gives ~0.21 N·m at 6 V, about five times that, and weighs 13 g
+  against a second MG996R's 55 g.
+- **The mount.** The shoulder servo is under the pan axis, so the MG90S
+  hangs 30 mm to its right by its ears, through a small acrylic plate held
+  on three standoffs under the **neck plate**: 3 mm acrylic flush with the
+  top edge over the front right of the open top, on flanges screwed to the
+  front and right walls (the cut files have their holes). It turns the axis
+  1:1 through a 120 mm GT2 belt between two 30T pulleys, aluminium on its
+  horn and printed on the hub, like the arms. The hub turns in a 6803-2RS
+  (17 × 26 × 5 mm) in the plate, which takes the head's weight and every
+  moment; the servo only turns it.
+- **Height.** The hub's top is a printed turntable 2 mm over the top edge,
+  and the tilt MG996R lies on it, shaft along y, horn to the left, its ears
+  screwed to two printed lugs. Lying, its shaft is 10 mm over its base
+  instead of 30, so the tilt pivot rose only 9 mm (95.5 → 104.5 mm above
+  the module's centre; 1 mm of that leaves the leads a 5 mm channel under
+  the servo), and the head came 6 mm down its U-bracket (its floor 28 mm
+  over the pivot, from 34): **the head is 3 mm higher**, the visible gap
+  under it 45 mm (42), the top of the head 0.290 m (0.289; the trim is
+  lower).
+- **Range: ±90°**, the MG90S's own travel at 1:1, and nothing on the robot
+  cuts it shorter. The turned head and the sunglasses stay inside an 86 mm
+  radius of the axis, 39 mm inside the arms (±125 mm inner face) in every
+  arm pose; the crossbar, which spans the width, is kept off the turned
+  head by the controller's keep-out, and the pan centres while an arm is
+  over the head. Looking up 25° or down 30°, the head's lowest corner stays
+  ~21 mm over the module's top edge at every pan, the sunglasses' temples
+  with it, and the tilt servo's ears 3.5 mm under the head's floor.
+- **Cables.** The tilt servo's lead, the mini PC's USB-C and the head's 5 V
+  lead come up through the hub's hollow spool (a 13 mm bore), along a slot
+  in the turntable under the MG996R and up beside its top face, cable-tied
+  there, so a pan twists them along the axis instead of dragging them round
+  it. Below the hub ~80 mm of slack takes the twist. The two power leads
+  cross the arms' tube low, under the plane the turntable sweeps. The pan
+  servo's lead runs up the front right from the controller's fifth header;
+  both neck servos take the 6 V rail (its budget is in
+  [`03-hardware.md`](03-hardware.md#the-two-cubes-servo-rail-6-v-from-the-xl4016)).
+
+What it moved:
+
+- The robot is **4.125 kg** (4.033): 53 g in the module (the MG90S, its
+  pulley and belt, the bearing, the plates), the 70 g pan stage (the MG996R
+  and the hub; the front-wall bracket it stood on is gone), and the ballast.
+- **The ballast went from 0.165 to 0.180 kg a side** (46 → 50 mm of
+  washers). The tilt servo now rides ~32 mm ahead of the module's centre,
+  and the centre of mass came 0.5 mm forward, to 2.9 mm behind the axle at
+  rest and 1.0 reaching: too close to the edge of the band. 15 g a side
+  put it back: **3.3 mm behind at rest** (3.3 before), 1.45 reaching (1.44),
+  6.5 with the arms up (6.6), 40.4 mm above the axle (38.6), trim 4.7°
+  (4.9°).
+- **At full pan** the head's centre of mass swings 0.6 mm sideways and up
+  to 0.8 mm forward: 2.5 mm behind the axle panned left, 3.0 panned right,
+  trim 3.5–4.3°; panned left and looking down, 2.5 mm behind and 1.4 mm to
+  the side. The robot holds still there: over 20 s at ±90° it keeps its
+  heading exactly as it does centred (the sandbox's slow yaw creep, ~4.6°
+  in 20 s, is the same at 0 and ±90°, and was there before the pan).
+- **Gestures use the pan now.** *Shake* wiggles it ±20°, *Look around*
+  sweeps it to ±63° (with a tilt up), *Curious* turns it 14°. None turns
+  the wheels; they only do for what is past ±90° (a shake started at full
+  pan). Measured while balancing, at normal and quick speed, no gesture
+  took the pitch past **8.3°** (9.2 before, when the shake and the look
+  around yawed the robot).
+- Every part and cable was re-checked across 9 arm poses × pan −90°, 0,
+  +90° × the tilt's two ends, sunglasses on and off
+  (`__sim.audit.NECK_POSES`): nothing new; the two known findings (the
+  axles through the motor mounts, the lift plate in the fold pose) are
+  from before.
+- Shoves not re-run for the 92 g.
+
 ### The arms: shoulder and elbow
 
 Vector's forks (two arms that move as one, a plate with hooks across the
@@ -706,8 +793,8 @@ shoves not re-run for either):
 - **It stands nose-down** by 5°, the price of falling backward.
 - **A power cut while balancing is a coin toss.** Only the sit guarantees the
   backward fall; nothing passive can, because a balanced robot is balanced.
-- **The brain moves when the robot looks.** Every tilt flexes the two cables
-  through the neck, and the head is 0.33 kg on the servo — ~0.17 N·m at worst
+- **The brain moves when the robot looks.** Every pan twists the three leads
+  in the neck's hub and every tilt flexes them, and the head is 0.33 kg on the servo — ~0.17 N·m at worst
   (~0.19 with the sunglasses), about a fifth of the MG996R's ~1 N·m.
 - **20 mm of clearance**: a 15 mm door sill, not a thick rug; 236 mm of track.
 

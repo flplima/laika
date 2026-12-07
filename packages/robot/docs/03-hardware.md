@@ -154,6 +154,57 @@ cubes, the direction now, carry no phone: their face is below.
   mini PC's free USB-A port (13 mm of room behind it: a short right-angle
   extension), or an I²S MEMS mic.
 
+## The two cubes' neck: pan and tilt
+
+Two servos, pan below tilt (2026-12-06; before, a tilt MG996R alone, standing
+on the front wall). Why and how in
+[`07-no-legs.md`](07-no-legs.md#the-neck-pan-and-tilt).
+
+| Part | Qty | Mass | Role |
+|---|---|---|---|
+| MG90S micro servo, metal gears, 180° | 1 | 13 g | the pan: ~0.21 N·m at 6 V, ±90° at 1:1. The same part as the crossbar's |
+| MG996R servo | 1 | 55 g | the tilt (already on the list): now lying on the turntable |
+| 6803-2RS bearing, 17 × 26 × 5 mm | 1 | ~7 g (est.) | in the neck plate: takes the head's weight and every moment, so the pan servo only turns it |
+| GT2 30T aluminium pulley, 6.35 mm bore, 6 mm belt | 1 | ~7 g (est.) | on the MG90S's horn, the way the arm servos' are |
+| GT2 closed belt, 120 mm, 6 mm wide | 1 | ~2 g | 1:1 between the MG90S and the hub, 30 mm apart |
+| Pan hub, printed (print service): a hollow spool for the 6803's 17 mm bore (13 mm through it), 30T GT2 teeth under the plate, a ~60 × 53 mm turntable on top with the slot the leads leave by and two lugs | 1 | ~12 g (est.) | turns the tilt servo and the head; the leads come up through it |
+| 3 mm acrylic: the neck plate (51 × 93 mm, a 26 mm hole for the bearing) with a front and a right flange, and the pan servo's plate (39 × 47 mm, the MG90S's cut-out) | 1 set | ~25 g (est.) | cut with the module's panels: `cut/wheel-module-panels.*` has the flanges' holes |
+| M3 standoffs, 25 mm | 3 | ~2 g each | hang the servo plate under the neck plate |
+| M3 screws and nuts, M2 for the MG90S's ears | — | — | |
+
+- **Mass.** 0.053 kg goes into the module (MG90S, pulley, belt, bearing,
+  plates), 0.070 kg turns with the pan (the MG996R and the hub). The robot
+  is 4.125 kg; each ballast stack grew 15 g (0.165 → 0.180 kg) to keep the
+  centre of mass where it was (see 07).
+- **Wiring.** The pan servo's lead plugs into the controller's fifth servo
+  header (LEDC PWM on the ESP32-S3), beside the tilt's; both take the 6 V
+  rail. The tilt servo's lead, the mini PC's USB-C and the head's 5 V lead
+  come up through the hub's 13 mm bore, so a pan twists them along the axis;
+  ~80 mm of slack below the hub takes the twist.
+
+### The two cubes' servo rail: 6 V from the XL4016
+
+Five servos share it now (shoulder, elbow, crossbar, pan, tilt). Currents at
+6 V, **estimates** from listings; measure a stall on the bench:
+
+| Servo | holding / moving | stall |
+|---|---|---|
+| Shoulder, DS3218MG | ~0.3–1 A | ~3 A |
+| Elbow, DS3218MG | ~0.3–1 A | ~3 A |
+| Neck tilt, MG996R | ~0.2–0.5 A | ~2.5 A |
+| Neck pan, MG90S | ~0.1–0.3 A | ~0.7 A |
+| Crossbar, MG90S | ~0.1–0.3 A | ~0.7 A |
+| **Total** | **~1–3 A** | **~10 A**, all five at once |
+
+The XL4016 is sold as an 8 A module, ~5 A continuous without a fan (an
+estimate: the listing's numbers are for its peak). Gestures and the arms
+together stay inside ~3 A; the worst real case, both arm servos stalled on
+a load while the head moves, is ~7 A for a moment, inside the 8 A peak and
+carried by the rail's two 2200 µF capacitors. All five stalled at once (~10 A)
+would trip it: that is a jammed robot, and the converter's current limit is
+the fuse. The pan adds 0.7 A to that worst case and ~0.1–0.3 A in use. On
+the 20 V side, ~3 A at 6 V is ~1 A, against the line's 5 A fuse.
+
 ## The robot in one diagram
 
 ```

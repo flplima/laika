@@ -34,7 +34,7 @@ const boxSize = (link) => {
 const [X, Y, Z] = boxSize('base_link');
 const L = moduleLayout({
   X, Y, Z, B: boxSize('powerbank_link'), bank: jointXYZ('powerbank_mount'),
-  axle: jointXYZ('wheel_left'), lift: jointXYZ('lift'), neck: jointXYZ('neck_tilt'),
+  axle: jointXYZ('wheel_left'), lift: jointXYZ('lift'),
   motor: jointXYZ('motor_left_mount'), imu: jointXYZ('imu_mount'),
   ballast: ['ballast_left_mount', 'ballast_right_mount'].map((j) => jointXYZ(j).slice(0, 2)),
   rocker: PLACES.rocker, buck: PLACES.buck, shelfZ: PLACES.shelfZ,

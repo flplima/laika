@@ -123,7 +123,7 @@ $('legend').innerHTML = Object.values(KINDS)
 const tabs = mountTabs(document.querySelector('.tabs'));
 
 const ui = {
-  drive: $('c-drive'), turn: $('c-turn'), neck: $('c-neck'), level: $('c-level'), lamp: $('c-lamp'), sunglasses: $('c-sunglasses'),
+  drive: $('c-drive'), turn: $('c-turn'), neck: $('c-neck'), pan: $('c-pan'), level: $('c-level'), lamp: $('c-lamp'), sunglasses: $('c-sunglasses'),
   shoulder: $('c-shoulder'), elbow: $('c-elbow'),
   balance: $('c-balance'), kp: $('c-kp'), kd: $('c-kd'), ki: $('c-ki'), kv: $('c-kv'),
   lean: $('c-lean'), torque: $('c-torque'), servo: $('c-servo'), slow: $('c-slow'),
@@ -141,6 +141,7 @@ ui.turn.min = String(-Math.min(2.5, controller.turnLimit));
 ui.turn.max = String(Math.min(2.5, controller.turnLimit));
 
 const deg = (r) => (r * 180 / Math.PI).toFixed(1) + '°';
+const panText = (r) => (Math.abs(r) < 0.005 ? '0°' : `${Math.abs(r * 180 / Math.PI).toFixed(0)}° ${r > 0 ? 'left' : 'right'}`);
 ui.kp.value = String(controller.gains.kp); ui.kd.value = String(controller.gains.kd); ui.lean.value = String(controller.gains.maxLean);   // the body picks its defaults
 
 // The arm sliders span the servos' own range, from the URDF.
@@ -156,6 +157,7 @@ function readUI() {
   const g = controller.gains, c = controller.cmd;
   c.balance = ui.balance.checked;
   c.neck = +ui.neck.value;
+  c.pan = +ui.pan.value;
   c.levelFace = ui.level.checked;
   c.shoulder = +ui.shoulder.value;
   c.elbow = +ui.elbow.value;
@@ -168,6 +170,7 @@ function readUI() {
   $('v-drive').textContent = (+ui.drive.value).toFixed(2) + ' m/s';
   $('v-turn').textContent = (+ui.turn.value).toFixed(1) + ' rad/s';
   $('v-neck').textContent = deg(c.neck);
+  $('v-pan').textContent = panText(c.pan);
   $('v-shoulder').textContent = deg(c.shoulder);
   $('v-elbow').textContent = deg(c.elbow);
   {
@@ -195,21 +198,31 @@ eyes.paint = (i, r, g, b) => view.paintEyeLed(i, r, g, b);
 view.onEyeGlow = () => eyes.repaint();
 mountEyePanel($('eyes-panel'), eyes);
 
-// The head's moves (head.js): tilt presets and gestures, written to the neck
-// slider and, for a shake or a look around, to the balance controller's turn
-// command, so the heading hold and the slew limit stay in charge.
+// The head's moves (head.js): tilt and pan presets and gestures, written to
+// the two neck sliders and, only where a gesture asks for more pan than the
+// joint has, to the balance controller's turn command, so the heading hold
+// and the slew limit stay in charge.
 const neckJoint = model.joints.neck_tilt?.limit ?? { lower: -0.44, upper: 0.52 };
+const panJoint = model.joints.neck_pan?.limit;
+if (panJoint) { ui.pan.min = String(panJoint.lower); ui.pan.max = String(panJoint.upper); }
+else ui.pan.closest('.row').hidden = true;
 const head = createHead({
   lo: neckJoint.lower, hi: neckJoint.upper, eyes,
   read: () => +ui.neck.value,
   write: (r) => { ui.neck.value = String(r); controller.cmd.neck = +ui.neck.value; $('v-neck').textContent = deg(controller.cmd.neck); },
+  pan: panJoint && {
+    lo: panJoint.lower, hi: panJoint.upper,
+    read: () => +ui.pan.value,
+    write: (r) => { ui.pan.value = String(r); controller.cmd.pan = +ui.pan.value; $('v-pan').textContent = panText(controller.cmd.pan); },
+  },
   canYaw: () => controller.cmd.balance && !controller.gettingUp && !controller.waking,
   // "Keep the face level" would override the neck; a head move takes it over.
   onStart: () => { if (ui.level.checked) { ui.level.checked = false; readUI(); } },
 });
 mountHeadPanel($('head-panel'), head);
-// Dragging the neck slider by hand is taking over.
+// Dragging a neck slider by hand is taking over.
 ui.neck.addEventListener('input', () => head.stop());
+ui.pan.addEventListener('input', () => head.stop());
 eyes.update(performance.now() / 1000);
 ui.caseOpacity.addEventListener('input', () => { view.setCaseOpacity(+ui.caseOpacity.value); $('v-case').textContent = (+ui.caseOpacity.value * 100).toFixed(0) + ' %'; });
 ui.cables.addEventListener('input', () => { view.cablesOn = ui.cables.checked; view.showCables(ui.cables.checked && !ui.primitives.checked); });
@@ -299,6 +312,7 @@ function resetRobot() {
   physics.reset(spawn);
   controller.reset();
   ui.drive.value = '0'; ui.turn.value = '0'; waveT = 0;
+  ui.pan.value = '0';
   ui.shoulder.value = String(controller.cmd.shoulder); ui.elbow.value = String(controller.cmd.elbow);
   ui.balance.checked = true;
   head.stop();
@@ -618,7 +632,7 @@ function tick(now) {
     $('t-speed').textContent = (t.speed ?? 0).toFixed(2) + ' m/s';
     $('t-yaw').textContent = (t.yawRate ?? 0).toFixed(2);
     $('t-height').textContent = (t.height ?? 0).toFixed(3) + ' m';
-    $('t-neck').textContent = deg(physics.jointAngle('neck_tilt'));
+    $('t-neck').textContent = `${deg(physics.jointAngle('neck_tilt'))} · ${deg(physics.jointAngle('neck_pan'))}`;
     $('t-lean').textContent = deg(t.lean ?? 0);
     $('t-trim').textContent = deg(controller.integ);
     // Share of the last half second the drive wanted more torque than the

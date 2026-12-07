@@ -143,6 +143,15 @@ I²S MEMS mic, is the follow-up.
    zero pose — fails past 25 ms. The IMU's 100 Hz sample interval is already
    10 ms; nothing else may be added between it and the step generator.
 
+9. **Two neck servos, not one (the two cubes).** The ESP32-S3 drives the
+   pan MG90S and the tilt MG996R from two LEDC channels (headers 4 and 0),
+   as it drives the arms: Laika sends a pan and a tilt target, the firmware
+   shapes them (pan 4 rad/s and 30 rad/s², tilt 2.5 rad/s and 12 rad/s², as
+   `control.js`), keeps the tilt where the body can still balance, centres
+   the pan while an arm is over the head and stops it short of the
+   crossbar. Calibrate both
+   pulse widths against a protractor: the MG90S's 180° rarely is.
+
 ## Still open — the hardest one is unchanged
 
 **The estimator, not the controller.** The DMP retires most of this risk, not

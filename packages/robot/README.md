@@ -4,7 +4,7 @@ This directory documents the physical body Laika is being built into. It
 started as a **two-wheel-leg balancing robot** — a wheeled inverted pendulum on
 articulated legs — and the direction now (2026-10-24) is the **two cubes**: a
 wheel module with the bank, the motors and the electronics, and a head with two
-LED-jewel eyes behind the acrylic face, an ESP32-CAM that sees (an OV5640 camera) and drives the eyes, and the mini PC as its brain, on one neck servo.
+LED-jewel eyes behind the acrylic face, an ESP32-CAM that sees (an OV5640 camera) and drives the eyes, and the mini PC as its brain, on a two-servo neck that turns it left and right and tilts it up and down.
 The head (88 × 138 × 54 mm) is shaped to wear a pair of real adult sunglasses. The sandbox
 loads only the two cubes; see [`docs/07-no-legs.md`](docs/07-no-legs.md).
 
@@ -82,8 +82,8 @@ it. The mount is in `packages/server/http/http.mounts.ts`; the handler is
 
 | | |
 |---|---|
-| Configuration | two driven wheels on 2-DOF legs, 1-DOF neck |
-| Actuated joints | 7 — hip ×2, knee ×2, wheel ×2, neck tilt; a passive spring across each knee |
+| Configuration | two driven wheels on 2-DOF legs, 1-DOF neck; the two cubes: two driven wheels, a 2-DOF neck (pan below tilt) and two arms on a crossbar |
+| Actuated joints | 7 — hip ×2, knee ×2, wheel ×2, neck tilt; a passive spring across each knee. The two cubes: 7 too — wheel ×2, neck pan (MG90S, ±90°, belted 1:1) and tilt (MG996R), shoulder, elbow and crossbar servos |
 | Drive | 2 × NEMA 17 stepper, 3:1 GT2 belt, open loop, from the 20 V bus |
 | Mass | 4.573 kg |
 | Ride height | 0.30 m at the default stance (URDF zero pose 0.3815 m), 0.213–0.397 m under leg control |

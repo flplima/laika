@@ -1,9 +1,9 @@
 <?xml version="1.0"?>
-<!-- TWO CUBES: the robot as two modules and one joint. The wheel module
+<!-- TWO CUBES: the robot as two modules and a two-servo neck. The wheel module
      below carries everything heavy — the power bank, both steppers, the
      ESP32-S3 controller, the IMU, the converter; the head above carries the mini PC,
-     two LED-jewel eyes behind the acrylic face and, between them, an ESP32-CAM whose OV5640 camera looks out between the eyes and which drives them. The neck between them is one of three servos; the other
-     two drive Vector-style arms with elbows, which reach over the head. Both are drawn as
+     two LED-jewel eyes behind the acrylic face and, between them, an ESP32-CAM whose OV5640 camera looks out between the eyes and which drives them. The neck between them is two of five servos (pan below tilt); the other
+     three drive Vector-style arms with elbows, which reach over the head. Both are drawn as
      close to cubes as their contents allow: the wheel module is a
      160 x 160 x 175 mm box; the head is 88 x 138 x 54 mm, as wide as a pair
      of adult sunglasses' hinges and as tall as their lenses, which it is
@@ -49,8 +49,9 @@
          GT2 loop. The controller board lies above them, under the lamp's beam;
          the 6 V converter and the PD trigger stand on edge against the
          front wall below the window; the IMU is on the floor between the
-         motors; the neck servo stands at the FRONT of the open top on a
-         bracket from the front wall; the arm servos sit under the arms'
+         motors; the neck's pan servo hangs under an acrylic plate at the
+         front right of the open top, belted to the pan hub, and the tilt
+         servo lies on the turntable above it; the arm servos sit under the arms'
          axis, each on a short belt. No crossbar: the front and back walls
          keep the box square.
        - The axle is at the module's centre, and the bank and two lead
@@ -70,7 +71,7 @@
        its top stays 4 mm over the walls' bottom edges), screwed together
        through steel L brackets, the axles on flanged F625ZZ under acrylic
        rings and in acrylic pillow blocks (sim/js/acrylic.js has the layout and
-       tools/acrylic-panels.mjs makes the cut files) — the converter, the wiring, the neck servo and the two arm servos
+       tools/acrylic-panels.mjs makes the cut files) — the converter, the wiring, the neck plate with the pan servo, its belt and bearing, and the two arm servos
        with their belts, shaft and tube; an estimate. Inertia
        as a uniform box,
        which the checker holds every link to. -->
@@ -84,8 +85,8 @@
     </collision>
     <inertial>
       <origin xyz="0 0 0"/>
-      <mass value="0.947"/>
-      <inertia ixx="4.437e-3" iyy="4.437e-3" izz="4.041e-3" ixy="0" ixz="0" iyz="0"/>
+      <mass value="0.939"/>
+      <inertia ixx="4.400e-3" iyy="4.400e-3" izz="4.006e-3" ixy="0" ixz="0" iyz="0"/>
     </inertial>
   </link>
 
@@ -111,38 +112,41 @@
 
   <!-- ballast: two stacks of steel washers (or M10 nuts on an M6 bolt) on
        the module's floor in its rear corners, beside the bank (where
-       nothing else fits), 24 mm across and 46 mm tall, 0.165 kg each —
+       nothing else fits), 24 mm across and 50 mm tall, 0.180 kg each —
        steel needs 1.45x the volume of lead. (0.265 kg each while the head
        carried a phone, whose weight sat well forward; 0.125 kg with the
        first LED-eyed head, 120 x 176 x 120 mm, whose mass sat behind the
        neck pivot: the smaller head's sits over it, so the CoM came ~1.2 mm
-       forward and the stacks grew 11 mm to put it back.) They are what lets
+       forward and the stacks grew 11 mm to put it back; 0.165 kg, 46 mm,
+       until the neck got its pan stage, whose tilt servo now rides ~32 mm
+       ahead of the centre: the CoM came 0.5 mm forward, and 15 g a side put
+       it back.) They are what lets
        the wheels sit at the module's centre:
        the arms and the motors are ahead of it, and without them the centre
        of mass would be ~5 mm AHEAD of the axle — the robot would fall on
        its face when the power goes. With them it is ~5 mm behind. -->
   <link name="ballast_left_link">
-    <visual><geometry><cylinder radius="0.012" length="0.046"/></geometry><material name="aluminium"/></visual>
-    <inertial><mass value="0.165"/>
-      <inertia ixx="3.504e-5" iyy="3.504e-5" izz="1.188e-5" ixy="0" ixz="0" iyz="0"/></inertial>
+    <visual><geometry><cylinder radius="0.012" length="0.050"/></geometry><material name="aluminium"/></visual>
+    <inertial><mass value="0.180"/>
+      <inertia ixx="4.398e-5" iyy="4.398e-5" izz="1.296e-5" ixy="0" ixz="0" iyz="0"/></inertial>
   </link>
   <joint name="ballast_left_mount" type="fixed">
     <parent link="base_link"/><child link="ballast_left_link"/>
-    <origin xyz="-0.065 0.060 -0.0605" rpy="0 0 0"/>
+    <origin xyz="-0.065 0.060 -0.0585" rpy="0 0 0"/>
   </joint>
   <link name="ballast_right_link">
-    <visual><geometry><cylinder radius="0.012" length="0.046"/></geometry><material name="aluminium"/></visual>
-    <inertial><mass value="0.165"/>
-      <inertia ixx="3.504e-5" iyy="3.504e-5" izz="1.188e-5" ixy="0" ixz="0" iyz="0"/></inertial>
+    <visual><geometry><cylinder radius="0.012" length="0.050"/></geometry><material name="aluminium"/></visual>
+    <inertial><mass value="0.180"/>
+      <inertia ixx="4.398e-5" iyy="4.398e-5" izz="1.296e-5" ixy="0" ixz="0" iyz="0"/></inertial>
   </link>
   <joint name="ballast_right_mount" type="fixed">
     <parent link="base_link"/><child link="ballast_right_link"/>
-    <origin xyz="-0.065 -0.060 -0.0605" rpy="0 0 0"/>
+    <origin xyz="-0.065 -0.060 -0.0585" rpy="0 0 0"/>
   </joint>
 
   <!-- the controller: one 80 x 60 mm perfboard carrying an ESP32-S3
        DevKitC-1 N16R8 (63 x 28 mm; the balance loop, the step pulses in
-       hardware, the four servos' PWM in hardware, Wi-Fi to the mini PC),
+       hardware, the five servos' PWM in hardware, Wi-Fi to the mini PC),
        two TMC2208 v1.2 stepper drivers on the 20 V bus, an MP1584 buck
        (22 x 17 mm) making the ESP32's 5 V, and the servo headers. (The eyes are not its any more: the ESP32-CAM
        in the head drives them.) It replaced an Arduino UNO, a CNC Shield with two
@@ -174,29 +178,95 @@
   </joint>
 
   <!-- ================= HEAD MODULE ================= -->
-  <!-- the neck: a servo on a bracket at the FRONT of the
-       wheel module's open top (the bank fills the back up to the top),
-       shaft 8 mm above the top edge,
-       42 mm ahead of centre. A bracket rises from the horn to the head's
-       floor, 34 mm above the pivot; the head's face is 40 mm ahead of the
-       pivot, flush with the module's front, and the head reaches 48 mm behind
-       it. Looking up (negative) its rear bottom corner swings down: at 25 deg
-       it is still 18 mm above the top edge (4 mm when the head was 120 deep).
-       Looking down, the front corner is 40 mm ahead and 30 deg is free. The
-       42 mm gap under the head is the visible neck. -->
+  <!-- the neck: two servos, pan below tilt. The pan stage turns the tilt
+       servo and the head together about a vertical axis, so a look to the
+       side stays level at any tilt, gravity only ever loads the tilt servo
+       (the bigger one), and the pan servo stays down in the module, low,
+       where its mass costs nothing. (Tilt below pan would put the pan servo
+       inside the head, which is full, or under its floor, raising it ~25 mm,
+       and its axis would lean with every nod.)
+       - The pan axis is vertical through (42, 0) mm, where the tilt pivot
+         was. Its servo cannot sit under it: the shoulder servo is there,
+         1.5 mm to the left of the axis and 27 mm under the top edge. So an
+         MG90S (the crossbar's servo; 0.21 N.m at 6 V, 180 deg) hangs 30 mm
+         to the right of the axis by its ears from a 3 mm acrylic neck plate
+         that fills the front right of the open top, flush with its edge,
+         screwed to flanges on the front and right walls, and drives the axis
+         1:1 through a 120 mm closed GT2 belt between two 30T pulleys
+         (aluminium on its horn, printed on the hub), like the arms. The
+         hub turns in a 6803-2RS (17 x 26 x 5 mm) in the plate, which takes
+         the head's weight and every moment; the servo only turns it.
+       - The pan axis needs inertia and friction, not gravity: the head, the
+         tilt servo and the sunglasses are ~8.6e-4 kg.m2 about it, so even the
+         controller's 30 rad/s2 asks 0.026 N.m, and the robot leaning 14 deg
+         with the head looking down adds ~0.02. The MG90S gives ~5x that and
+         weighs 13 g, against a second MG996R's 55 g up in the neck.
+       - The pan stage: a printed turntable (the hub's top, 4 mm) 2 mm over
+         the top edge, with the tilt MG996R lying on it, shaft along y, horn
+         to the left, its ears screwed to two printed lugs. Lying, its shaft
+         is 10 mm over its base instead of 30, so the pivot rose only 9 mm
+         (95.5 -> 104.5 mm; 1 mm of it leaves the leads a 5 mm channel under
+         the servo) and the head came 6 mm down its U-bracket (its floor
+         28 mm over the pivot, from 34): the head is 3 mm higher, the visible
+         gap under it 45 mm (42).
+       - Range +-90 deg, the MG90S's own travel at 1:1. Nothing else cuts it:
+         the turned head and the sunglasses stay inside an 86 mm radius,
+         39 mm inside the arms (+-125 mm inner face) in every arm pose; the
+         crossbar, which spans the width, is kept off the turned head by the
+         controller's keep-out (and the head centres while the arms are over
+         it); looking up 25 deg or down 30 deg the head's lowest corner
+         stays ~21 mm over the module's top edge at every pan, and the tilt
+         servo's ears 3.5 mm under the head's floor. The two power leads to
+         the head are cable-tied to the turntable's back with ~80 mm of slack
+         between the bank and the tie: the loop the pan winds and unwinds. -->
+  <joint name="neck_pan" type="revolute">
+    <parent link="base_link"/><child link="neck_link"/>
+    <origin xyz="0.042 0 0.0895" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <!-- an MG90S through a 1:1 belt: ~0.21 N.m at 6 V, ~10 rad/s -->
+    <limit lower="-1.57" upper="1.57" effort="0.21" velocity="10.0"/>
+    <dynamics damping="0.02" friction="0.01"/>
+  </joint>
+  <!-- the pan stage: the tilt MG996R lying on the printed turntable (with
+       its spool and 30T teeth under the plate) and its two lugs. The box is
+       the servo's body (40.7 x 37 x 19.7 mm, its shaft 10 mm from the front
+       end); 0.055 kg servo + 0.015 kg printed parts and screws, an estimate. -->
+  <link name="neck_link">
+    <visual>
+      <origin xyz="-0.01035 -0.011 0.015"/>
+      <geometry><box size="0.0407 0.037 0.0197"/></geometry>
+      <material name="dark"/>
+    </visual>
+    <collision>
+      <origin xyz="-0.01035 -0.011 0.015"/>
+      <geometry><box size="0.0407 0.037 0.0197"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="-0.01035 -0.011 0.015"/>
+      <mass value="0.070"/>
+      <inertia ixx="1.025e-5" iyy="1.193e-5" izz="1.765e-5" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+  </link>
+  <!-- tilt: the MG996R's shaft, 15 mm over the pan joint (9 mm higher than
+       when it stood on the front wall). A U-bracket rises from the horn to
+       the head's floor, 28 mm above the pivot; the head's face is 40 mm
+       ahead of the pivot and its back 48 mm behind. Looking up (negative)
+       its rear bottom corner swings down to 5 mm above the pivot, 22 mm
+       above the module's top edge; looking down, the front corner stops
+       21 mm above it. The 45 mm gap under the head is the visible neck. -->
   <joint name="neck_tilt" type="revolute">
-    <parent link="base_link"/><child link="head_link"/>
-    <origin xyz="0.042 0 0.0955" rpy="0 0 0"/>
+    <parent link="neck_link"/><child link="head_link"/>
+    <origin xyz="0 0 0.015" rpy="0 0 0"/>
     <axis xyz="0 1 0"/>
     <!-- an MG996R: ~1.0 N.m at 6 V. The head and its contents (0.33 kg,
-         ~53 mm from the pivot) need ~0.17 N.m at worst, ~0.19 with the
+         ~47 mm from the pivot) need ~0.15 N.m at worst, ~0.17 with the
          sunglasses on. -->
     <limit lower="-0.44" upper="0.52" effort="1.0" velocity="6.0"/>
     <dynamics damping="0.05" friction="0.02"/>
   </joint>
 
   <!-- head: a box of 3 mm smoked acrylic, laser-cut, 88 x 138 x 54 mm (x, y, z),
-       its floor 34 mm above the pivot, its face 40 mm ahead of it. It was
+       its floor 28 mm above the pivot, its face 40 mm ahead of it. It was
        120 x 176 x 120 only because a phone lay across its face, then
        88 x 118 x 76 while it wore kids' sunglasses; now:
        - 88 deep is the face (2), the OV5640 and the ESP32-CAM with its pins
@@ -223,7 +293,7 @@
        assumed, an ESTIMATE to check against a real pair: front ~140 mm wide,
        lenses ~55 x 45 mm, bridge ~18 mm (lens centres ~73 mm apart), temples
        ~140 mm long, hinge span ~135-140 mm. So the eyes sit at the lens
-       centres (y = +-36.5 mm, z = 61 mm, 27 above the head's bottom); a nose
+       centres (y = +-36.5 mm, z = 55 mm, 27 above the head's bottom); a nose
        rest (a 10 mm hemispherical rubber bumper, 5 mm proud, glued to the
        acrylic above the camera's hole, its centre 10 mm above the eyes'
        centres) carries the bridge, so the frame stands ~4 mm off the face
@@ -240,16 +310,16 @@
        panel area, a uniform box about its centre. -->
   <link name="head_link">
     <visual>
-      <origin xyz="-0.004 0 0.061"/>
+      <origin xyz="-0.004 0 0.055"/>
       <geometry><box size="0.088 0.138 0.054"/></geometry>
       <material name="dark"/>
     </visual>
     <collision>
-      <origin xyz="-0.004 0 0.061"/>
+      <origin xyz="-0.004 0 0.055"/>
       <geometry><box size="0.088 0.138 0.054"/></geometry>
     </collision>
     <inertial>
-      <origin xyz="-0.004 0 0.061"/>
+      <origin xyz="-0.004 0 0.055"/>
       <mass value="0.100"/>
       <inertia ixx="1.830e-4" iyy="8.883e-5" izz="2.232e-4" ixy="0" ixz="0" iyz="0"/>
     </inertial>
@@ -270,7 +340,7 @@
   </link>
   <joint name="mini_pc_mount" type="fixed">
     <parent link="head_link"/><child link="mini_pc_link"/>
-    <origin xyz="-0.007 0 0.047" rpy="0 0 0"/>
+    <origin xyz="-0.007 0 0.041" rpy="0 0 0"/>
   </joint>
 
   <!-- the eyes: two WS2812B "Jewel" boards of 7 LEDs (one in the centre,
@@ -301,7 +371,7 @@
   </link>
   <joint name="eye_left_mount" type="fixed">
     <parent link="head_link"/><child link="eye_left_link"/>
-    <origin xyz="0.040 0.0365 0.061" rpy="0 0 0"/>
+    <origin xyz="0.040 0.0365 0.055" rpy="0 0 0"/>
   </joint>
   <link name="eye_right_link">
     <visual>
@@ -314,7 +384,7 @@
   </link>
   <joint name="eye_right_mount" type="fixed">
     <parent link="head_link"/><child link="eye_right_link"/>
-    <origin xyz="0.040 -0.0365 0.061" rpy="0 0 0"/>
+    <origin xyz="0.040 -0.0365 0.055" rpy="0 0 0"/>
   </joint>
 
   <!-- vision and the eyes' driver: an ESP32-CAM (AI-Thinker style: ESP32,
@@ -331,8 +401,8 @@
        beside the left eye's cap, behind the acrylic), its two rows of 8 male
        pins pointing back from its right half (to x = 0.019, 1 mm short of
        the mini PC's front edge), the 5V/GND/IO12/IO13 row on top so the
-       Dupont housing on those pins passes over the mini PC's top (z 0.071,
-       the PC's top at 0.057). Link frame: x toward the face, z along the
+       Dupont housing on those pins passes over the mini PC's top (z 0.065,
+       the PC's top at 0.051). Link frame: x toward the face, z along the
        board toward the antenna, rolled -90 deg about x so z points left.
        Held by foam tape to the face's mask between the eyes.
        Depth from the face: acrylic 2, foam tape 1, the OV5640's housing 3.5,
@@ -349,7 +419,7 @@
   </link>
   <joint name="esp32cam_mount" type="fixed">
     <parent link="head_link"/><child link="esp32cam_link"/>
-    <origin xyz="0.02975 0 0.061" rpy="-1.5708 0 0"/>
+    <origin xyz="0.02975 0 0.055" rpy="-1.5708 0 0"/>
   </joint>
 
   <!-- the OV5640 camera module on its flex from the ESP32-CAM: an 8.5 mm
@@ -390,7 +460,7 @@
   </link>
   <joint name="head_board_mount" type="fixed">
     <parent link="head_link"/><child link="head_board_link"/>
-    <origin xyz="-0.001 -0.040 0.0645" rpy="0 0 0"/>
+    <origin xyz="-0.001 -0.040 0.0585" rpy="0 0 0"/>
   </joint>
 
   <link name="camera_link"/>
