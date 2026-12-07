@@ -177,3 +177,30 @@ else by 24.5 mm, but that is a change in ground clearance, not in the lever.
   thigh and the leg into the chassis — and the stepper body now lives on the
   shin, where a deep crouch would drive it into the thigh plates. The limits
   need checking against the physical linkage, not the drawing.
+
+## The two cubes' neck: pan below tilt
+
+Everything above is the legged model. The two cubes (`two_cube_robot.urdf`,
+the sandbox's body) have a two-joint neck, and it is the one yaw axis on the
+robot:
+
+```
+base_link
+└── neck_link        (0.042, 0, 0.0895)   neck_pan   (revolute, z) — the printed hub and turntable, the tilt MG996R lying on it
+    └── head_link    +0.015 z             neck_tilt  (revolute, y)
+```
+
+| Joint | Type | Limits (rad) | Limits (deg) | Effort | Velocity |
+|---|---|---|---|---|---|
+| `neck_pan` | revolute | −1.57 … 1.57 | ±90° | 0.21 N·m | 10 rad/s |
+| `neck_tilt` | revolute | −0.44 … 0.52 | 25° up, 30° down | 1.0 N·m | 6 rad/s |
+
+Pan is below tilt, the usual order: a look to the side stays level at any
+tilt, gravity loads only the tilt servo, and the pan servo stays down in the
+module. Positive pan is the robot's left. The pan axis is 2 mm above the
+module's top edge, 42 mm ahead of the centre; the tilt axis is 15 mm above it.
+±90° is the MG90S's own travel at 1:1; nothing on the robot cuts it shorter
+(the head and the sunglasses stay 39 mm inside the arms in every pose). The
+pan needs inertia, not gravity: ~8.6e-4 kg·m² about the axis with the
+sunglasses on, 0.026 N·m at the controller's 30 rad/s² — the MG90S gives
+about five times that. See [`07-no-legs.md`](07-no-legs.md#the-neck-pan-and-tilt).

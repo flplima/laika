@@ -12,7 +12,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { quatFromRPY } from './urdf.js';
-import { moduleLayout, WALL, FLOOR_TOP, PILLOW_LAYERS, PLACES, ANGLE, BEARING, NEMA_L } from './acrylic.js';
+import { moduleLayout, WALL, FLOOR_TOP, PILLOW_LAYERS, PLACES, ANGLE, BEARING, NEMA_L, NECK } from './acrylic.js';
 import { LED_SPOT } from './eyes.js';
 import { boardTexture, perfTexture, chipTexture, shieldTexture, socketTexture, faceMaterials } from './textures.js';
 
@@ -204,6 +204,27 @@ function servo(g, pos, { shaftDir = 1, horn = true } = {}) {
   return s;
 }
 
+// A servo drawn the way it is built: its output shaft out of the top face,
+// along local +z, at `pos`, the top face at z = 0. L along x (the shaft
+// `fromEnd` from the -x end), W along y, H the case below the top; the
+// mounting ears on the L ends at `ear` above the bottom; the boss and spline
+// above the top, `boss` tall. Used for the neck's two (an MG996R, an MG90S);
+// the older servo() above stands for the arm servos.
+const SERVO_DIMS = {
+  mg996r: { L: 0.0407, W: 0.0197, H: 0.037, fromEnd: 0.010, ear: 0.0275, span: 0.054, boss: 0.0059, bossR: 0.0065 },
+  mg90s: { L: 0.0228, W: 0.0122, H: 0.0227, fromEnd: 0.006, ear: 0.015, span: 0.0322, boss: 0.0058, bossR: 0.0055 },
+};
+function servoUp(g, pos, quat, d, { horn = 0 } = {}) {
+  const s = new THREE.Group(); s.position.copy(pos); if (quat) s.quaternion.copy(quat); g.add(s);
+  const cx = d.L / 2 - d.fromEnd;
+  rbox(s, [d.L, d.W, d.H], 0.001, MATS.servo, V(cx, 0, -d.H / 2));
+  box(s, [d.span, d.W, 0.0025], MATS.servo, V(cx, 0, -d.H + d.ear + 0.00125));            // the ears
+  cyl(s, d.bossR, d.boss * 0.6, 'z', MATS.servo, V(0, 0, d.boss * 0.3));                    // the gear tower's boss
+  cyl(s, 0.0025, d.boss * 0.4, 'z', MATS.steel, V(0, 0, d.boss * 0.8));                     // spline
+  if (horn) cyl(s, horn, 0.002, 'z', MATS.horn, V(0, 0, d.boss + 0.001), 32);
+  return s;
+}
+
 // NEMA 17: 42 x 42 x 40 mm, chamfered, round boss and 5 mm shaft along +y
 // (the URDF's motor_*_link is axis-aligned with the shin, shaft toward the
 // pulley plane between the plates).
@@ -342,8 +363,8 @@ const PARTS = {
     // One 80 x 60 mm perfboard: the ESP32-S3 DevKitC-1 (63 x 28 mm) on its
     // headers, two TMC2208 v1.2 (15 x 20 mm) under heatsinks, an MP1584
     // (22 x 17 mm) making the ESP32's 5 V from the 20 V bus, the 20 V and
-    // 6 V screw terminals, the IMU's header, and the four servos' 3-pin
-    // headers (neck, shoulder, elbow, crossbar). The eyes are not its: the
+    // 6 V screw terminals, the IMU's header, and the five servos' 3-pin
+    // headers (neck tilt, shoulder, elbow, crossbar, neck pan). The eyes are not its: the
     // ESP32-CAM in the head drives them.
     pcb(g, [0.080, 0.060], MATS.pcbGreen, V(0, 0, PERF_TOP - 0.0008), { perf: true });    // perfboard
     // The DevKitC and both drivers plug in: female headers soldered to the
@@ -402,6 +423,7 @@ const PARTS = {
     box(g, [0.002, 0.015, 0.006], MATS.port, V(x, -0.040, 0));                          // HDMI
     for (let i = 0; i < 6; i++) box(g, [0.002, 0.060, 0.0006], MATS.chip, V(-0.015 + i * 0.006, 0, s[2] / 2 + 0.0002));
   },
+  neck_link: cubeNeck,
   head_link: cubeHead,
   eye_left_link: eye,
   eye_right_link: eye,
@@ -502,7 +524,7 @@ const PARTS = {
 const BANK_PORTS = { x: -0.024, usbA: [-0.030, -0.014, 0.002], usbC: [0.018, 0.030] };   // bank frame, on its top
 const PC_PORTS = { usbC: 0.032, usbA: [0.014, -0.004] };                                 // mini PC frame, on its back end
 const DRIVERS = [-0.020, 0.000];                                                         // TMC2208 x on the controller board (X, Y)
-const SERVO_HEADERS = [-0.026, -0.020, -0.014, -0.008];                                  // y of the neck, shoulder, elbow, crossbar headers
+const SERVO_HEADERS = [-0.028, -0.023, -0.018, -0.013, -0.008];                         // y of the neck tilt, shoulder, elbow, crossbar, neck pan headers
 const IMU_HEADER_Y = 0.004;                                                               // its 4 pins, along y at x -0.038, clear of the USB-Cs
 const PERF_TOP = -0.0082;                                                                 // the perfboard's top face, in mcu_link
 // A housing pushed onto a header's pins: its top, where the wires leave it
@@ -604,13 +626,13 @@ export const SUNGLASSES = { on: false };
 // The head's two cable exits in its back wall, (y, z) in the head frame:
 // the mini PC's power from the bank in one, the head's 5 V (from a USB-A port
 // on the bank) in the other.
-const HEAD_EXITS = [[PC_PORTS.usbC, 0.047], [-0.020, 0.050]];   // the first in line with the mini PC's USB-C
+const HEAD_EXITS = [[PC_PORTS.usbC, 0.041], [-0.020, 0.044]];   // the first in line with the mini PC's USB-C
 // A flat shape (x, y) turned to face +x: its x along the link's y, its y up.
 const FACING_X = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(V(0, 1, 0), V(0, 0, 1), V(1, 0, 0)));
 
 // The wheel module: a 160 x 160 x 175 mm box of smoked acrylic panels (the
-// side walls carry the stub axles), no lid: the top is open, the neck servo
-// stands at the front on a bracket. The bank stands at the back, its lamp
+// side walls carry the stub axles), no lid: the top is open, the neck's pan
+// stage on a plate at its front right. The bank stands at the back, its lamp
 // shining through the front; the steppers lie on the floor in front of it, the
 // controller board on a shelf above them, the buck and the 20 V capacitors
 // beside them, the PD trigger, fuse and main switch by the right wall, the
@@ -627,7 +649,7 @@ function cubeModule(g, link, m) {
   const w = WALL, xi = X / 2 - w, yi = Y / 2 - w, zf = -Z / 2 + FLOOR_TOP;
   const L = moduleLayout({
     X, Y, Z, bank, B, axle: m.joints.wheel_left.origin.xyz, lift: m.joints.lift?.origin.xyz ?? [0.022, 0, 0.078],
-    neck: m.joints.neck_tilt.origin.xyz, motor: m.joints.motor_left_mount.origin.xyz, imu: m.joints.imu_mount.origin.xyz,
+    motor: m.joints.motor_left_mount.origin.xyz, imu: m.joints.imu_mount.origin.xyz,
     ballast: ['ballast_left_mount', 'ballast_right_mount'].map((j) => m.joints[j].origin.xyz.slice(0, 2)),
     rocker: MOD.rocker, buck: MOD.buck, shelfZ: MOD.shelfZ,
   });
@@ -667,7 +689,6 @@ function cubeModule(g, link, m) {
       box(g, [th, wd, a], MATS.zinc, V(x - th / 2, y, z + a / 2));
     }
   }
-  const neck = m.joints.neck_tilt.origin.xyz, servoX = neck[0] + 0.012;
   // The bank's lamp shines through the smoked front: the light it throws
   // ahead, for the scene, a spotlight at its height.
   const lz = bank[2] + B[2] * 0.15;
@@ -792,20 +813,61 @@ function cubeModule(g, link, m) {
     for (const y of [-0.026, 0.026]) box(f, [0.008, 0.010, 0.010], MATS.cableBlue, V(0.018, y, 0.006));   // terminals
     for (const y of [-0.002, 0.008]) box(f, [0.004, 0.010, 0.010], MATS.cableBlue, V(0.012, y, 0.005));  // trimpots
   }
-  // The neck servo, standing, its shaft along y at the neck joint. Its ears
-  // are perpendicular to the shaft, so they bolt to a vertical acrylic
-  // bracket beside it, screwed to the front wall, on two standoffs — not to
-  // anything horizontal.
-  part('neck-servo'); item('mg996r');
-  const sz = neck[2] - 0.010;
-  item('mg996r');
-  servo(frame(g, V(servoX, -0.010, sz), [0, -Math.PI / 2, 0]), V(0, 0, 0), { shaftDir: 1 });
+  // The neck's pan stage (acrylic.js NECK; the URDF's neck_pan): an acrylic
+  // plate flush with the top edge over the front right of the open top, on
+  // flanges on the front and right walls; the 6803 in it on the pan axis; the
+  // MG90S hanging 30 mm to the right through the cut-out in a servo plate
+  // held under the neck plate on three standoffs, belted 1:1 to the hub.
+  // (The hub, its 30T teeth and the turntable turn with the pan: neck_link.)
   {
-    item('neck-servo-bracket');
-    const bx0 = servoX - 0.023, bx1 = xi, by = -0.010 - 0.010 - 0.0035;   // beside the body, away from the horn
-    panel([bx1 - bx0, 0.003, 0.062], V((bx0 + bx1) / 2, by, sz - 0.004));                 // 3 mm acrylic, laser-cut
-    panel([0.003, 0.012, 0.040], V(xi - 0.0015, by - 0.0075, 0.070));   // its flange on the front wall, glued on
-    for (const dz of [-0.024, 0.024]) cyl(g, 0.0022, 0.012, 'y', MATS.steel, V(servoX - 0.012, by + 0.0075, sz + dz), 8);   // standoffs to its ears
+    const N = NECK, pan = m.joints.neck_pan?.origin.xyz ?? [0.042, 0, 0.0895];
+    const zb = N.top - N.t, x0 = N.x0, x1 = xi, y0 = -yi, y1 = N.y1;
+    part('neck-plate'); item('neck-plate');
+    {
+      // the plate, with the bearing's hole
+      const sh = new THREE.Shape();
+      // notched at the back right corner, round the shoulder tube's sleeve
+      const nx = 0.041, ny = -0.073;
+      sh.moveTo(nx, y0); sh.lineTo(x1, y0); sh.lineTo(x1, y1); sh.lineTo(x0, y1); sh.lineTo(x0, ny); sh.lineTo(nx, ny); sh.lineTo(nx, y0);
+      sh.holes.push(new THREE.Path().absarc(pan[0], pan[1], N.bearing.od / 2, 0, Math.PI * 2, true));
+      const mesh = add(g, new THREE.ExtrudeGeometry(sh, { depth: N.t, bevelEnabled: false, curveSegments: 32 }), MATS.clear, V(0, 0, zb));
+      mesh.castShadow = false;
+      mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), MATS.clearEdge));
+    }
+    // its flanges: a strip on the front wall (the tilt servo's old holes), one on the right wall
+    panel([0.003, 0.012, 0.030], V(xi - 0.0015, N.frontY, zb - 0.015));
+    panel([0.026, 0.003, 0.012], V((N.rightHoles[0] + N.rightHoles[1]) / 2, -yi + 0.0015, zb - 0.006));
+    for (const z of N.frontHoles) cyl(g, 0.0016, 0.006, 'x', MATS.steel, V(xi - 0.003, N.frontY, z), 8);
+    for (const x of N.rightHoles) cyl(g, 0.0016, 0.006, 'y', MATS.steel, V(x, -yi + 0.003, N.rightZ), 8);
+    // the servo plate under it, the MG90S's ears on it, three standoffs up
+    // (a fourth, back left, would stand in the belt or on the shoulder tube)
+    const [sx, sy] = N.servo, D = SERVO_DIMS.mg90s, earTop = N.belt - 0.006 - D.boss - 0.0052, spZ = earTop - 0.0025 - 0.0015;
+    {
+      const sh = new THREE.Shape(), ax0 = 0.027, ax1 = 0.066, ay0 = -0.054, ay1 = -0.007;
+      sh.moveTo(ax0, ay0); sh.lineTo(ax1, ay0); sh.lineTo(ax1, ay1); sh.lineTo(ax0, ay1); sh.lineTo(ax0, ay0);
+      const cx = sx + D.L / 2 - D.fromEnd, hw = D.L / 2 + 0.0005, hh = D.W / 2 + 0.0005;
+      const hole = new THREE.Path(); hole.moveTo(cx - hw, sy - hh); hole.lineTo(cx + hw, sy - hh); hole.lineTo(cx + hw, sy + hh); hole.lineTo(cx - hw, sy + hh); hole.lineTo(cx - hw, sy - hh);
+      sh.holes.push(hole);
+      const mesh = add(g, new THREE.ExtrudeGeometry(sh, { depth: 0.003, bevelEnabled: false }), MATS.clear, V(0, 0, spZ - 0.0015));
+      mesh.castShadow = false;
+    }
+    for (const [x, y] of [[0.0565, -0.012], [0.032, -0.049], [0.0565, -0.049]]) cyl(g, 0.0016, zb - spZ - 0.0015, 'z', MATS.steel, V(x, y, (zb + spZ + 0.0015) / 2), 8);
+    item('pan-bearing');
+    {
+      const z = zb - 0.0003 + N.bearing.w / 2;                      // 0.3 mm below the plate, 1.7 mm proud: the hub's shoulder clears its outer race
+      const r = new THREE.Shape().absarc(0, 0, N.bearing.od / 2, 0, Math.PI * 2, false);
+      r.holes.push(new THREE.Path().absarc(0, 0, N.bearing.id / 2, 0, Math.PI * 2, true));
+      add(g, new THREE.ExtrudeGeometry(r, { depth: N.bearing.w, bevelEnabled: false, curveSegments: 32 }), MATS.steel, V(pan[0], pan[1], z - N.bearing.w / 2));
+    }
+    // the MG90S, standing, shaft up, its 30T on the horn, the belt
+    part('pan-servo'); item('mg90s-pan');
+    const hornZ = N.belt - 0.004 - 0.002 - D.boss;                  // its top face: the pulley's bottom, under it the horn and the boss
+    servoUp(g, V(sx, sy, hornZ), null, D, { horn: 0.009 });
+    item('pan-pulleys');
+    const f = frame(g, V(0, 0, 0), [Math.PI / 2, 0, 0]);            // local y -> up, local z -> -y: belt() draws in its x-z plane
+    pulley(f, V(sx, N.belt, -sy), N.r30, 0.008);
+    item('pan-belt');
+    belt(f, { x: sx, z: -sy }, N.r30, { x: pan[0], z: -pan[1] }, N.r30, N.belt);
   }
   // The arms: both servos lying in the top between the bank and the neck
   // servo, the shoulder's horn on the tube, the elbow's on the shaft in the
@@ -1023,6 +1085,47 @@ function sunglasses(g, link, m, front, s, c) {
   part(link.name);
 }
 
+// The neck's pan stage, in neck_link's frame (z up the pan axis, origin
+// on the bearing's top): the printed hub — its spool through the 6803, its
+// 30T teeth under the neck plate in the belt's plane, the turntable on top —
+// two lugs the tilt MG996R's ears screw to, and the MG996R lying on it,
+// shaft along y at the tilt joint, horn to the left.
+function cubeNeck(g, link, m) {
+  part('neck-servo'); item('neck-turntable');
+  const tilt = m.joints.neck_tilt.origin.xyz, D = SERVO_DIMS.mg996r, N = NECK;
+  const pan = m.joints.neck_pan.origin.xyz, tt = 0.004;              // the turntable's thickness
+  const bore = 0.0065, ri = N.bearing.id / 2 - 0.0002;              // the hub is hollow (13 mm): the leads come up through it
+  const ringZ = (ro, rin, z0, z1, mat = MATS.lid) => {             // turned, not extruded: an extruded ring trips the parts audit's BVH test
+    const geo = new THREE.LatheGeometry([[rin, 0], [ro, 0], [ro, z1 - z0], [rin, z1 - z0], [rin, 0]].map(([r, z]) => new THREE.Vector2(r, z)), 32);
+    geo.rotateX(Math.PI / 2);
+    return add(g, geo, mat, V(0, 0, z0));
+  };
+  {
+    // the turntable, with the slot the leads leave the bore by, back and to
+    // the left: the MG996R lies over the axis, so the slot runs out to a tab
+    // beside its top face, behind the horn, where the leads come up
+    const sh = new THREE.Shape();
+    sh.moveTo(-0.040, -0.032); sh.lineTo(0.020, -0.032); sh.lineTo(0.020, 0.010); sh.lineTo(-0.002, 0.010); sh.lineTo(-0.002, 0.021);
+    sh.lineTo(-0.028, 0.021); sh.lineTo(-0.028, 0.010); sh.lineTo(-0.040, 0.010); sh.lineTo(-0.040, -0.032);
+    const ex = -0.018, ey = 0.0125, a = Math.atan2(ey, ex), h = new THREE.Path();
+    h.absarc(0, 0, bore, a + Math.PI / 2, a + Math.PI * 1.5, false);
+    h.absarc(ex, ey, bore, a - Math.PI / 2, a + Math.PI / 2, false);
+    h.closePath();
+    sh.holes.push(h);
+    add(g, new THREE.ExtrudeGeometry(sh, { depth: tt, bevelEnabled: false, curveSegments: 16 }), MATS.lid, V(0, 0, 0));
+  }
+  ringZ(N.r30 - 0.0004, bore, N.belt - pan[2] - 0.004, N.belt - pan[2] + 0.004, MATS.pulley);    // its 30T teeth, printed (drawn at the root, under the belt)
+  for (const dz of [-0.004, 0.004]) ringZ(N.r30 + 0.0015, bore, N.belt - pan[2] + dz - 0.0004, N.belt - pan[2] + dz + 0.0004, MATS.pulley);
+  ringZ(ri, bore, N.belt - pan[2] + 0.0044, 0);                      // the spool, from the teeth up through the bearing
+  // the MG996R on its side: shaft along +y (its top face to the left), the body back along -x
+  const sy = -0.011 + 0.037 / 2;                                     // its top face
+  const q = new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), -Math.PI / 2).multiply(new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), Math.PI));   // local z -> +y, the body back along -x
+  const earY = sy - D.H + D.ear + 0.00125;
+  for (const x of [-0.034, 0.0135]) box(g, [0.006, 0.005, tilt[2] + D.W / 2 - tt], MATS.lid, V(x, earY - 0.00375, tt + (tilt[2] + D.W / 2 - tt) / 2));   // the lugs
+  item('mg996r');
+  servoUp(g, V(0, sy, tilt[2]), q, D, { horn: 0.0095 });
+}
+
 // The head: a box of 3 mm smoked acrylic, laser-cut, with the eyes behind its face and the camera's lens in it, the mini PC on its
 // floor, slots in the top, two grommets in its back wall for the cables that
 // cross the neck; a U-bracket drops through its floor to the horn.
@@ -1115,12 +1218,13 @@ function cubeHead(g, link, m) {
     item(null);
   }
   sunglasses(g, link, m, front, s, c);
-  // Neck: the horn at the pivot, a U-bracket up to the floor.
+  // Neck: the tilt servo's horn at the pivot (drawn with it, on the pan
+  // stage), a U-bracket from it and from an idler screw in the servo's back
+  // up to the floor.
   part('neck-bracket');
-  // (The horn itself is the neck servo's, drawn with it.)
-  for (const y of [0.0135, -0.0335]) box(g, [0.024, 0.004, bot - 0.004], MATS.bracket, V(0, y, (bot - 0.004) / 2));
-  box(g, [0.030, 0.052, 0.004], MATS.bracket, V(0, -0.010, bot - 0.002));
-  for (const [x, y] of [[0.010, 0.014], [-0.010, 0.014], [0.010, -0.034], [-0.010, -0.034]]) cyl(g, 0.0025, 0.002, 'z', MATS.steel, V(x, y, bot - 0.005), 10);   // nuts under the plate: the mini PC lies on the floor above
+  for (const y of [0.0185, -0.0335]) box(g, [0.024, 0.004, bot - 0.004], MATS.bracket, V(0, y, (bot - 0.004) / 2));
+  box(g, [0.030, 0.056, 0.004], MATS.bracket, V(0, -0.0075, bot - 0.002));
+  for (const [x, y] of [[0.010, 0.0185], [-0.010, 0.0185], [0.010, -0.0335], [-0.010, -0.0335]]) cyl(g, 0.0025, 0.002, 'z', MATS.steel, V(x, y, bot - 0.005), 10);   // nuts under the plate: the mini PC lies on the floor above
 }
 
 // The ballast: a stack of steel washers on a bolt, on the module's floor.
@@ -1189,7 +1293,7 @@ export function buildDetails(link, model) {
 // docs/03-hardware.md's, for the two cubes:
 //
 //   bank C1 ─USB-C─▶ PD trigger 20 V ─▶ fuse 5 A ─▶ switch ─┬▶ shield VMOT (+2 × 2200 µF) ─▶ 2 steppers
-//                                                           └▶ 6 V buck (+2 × 2200 µF) ─▶ controller 6 V ─▶ 4 servos
+//                                                           └▶ 6 V buck (+2 × 2200 µF) ─▶ controller 6 V ─▶ 5 servos
 //   bank C2 ─USB-C─▶ mini PC (head) ··Wi-Fi··▶ ESP32-S3 ─I²C─▶ MPU-6050
 //   bank USB-A 5 V ─▶ head board (470 µF) ─┬▶ ESP32-CAM ··Wi-Fi··▶ mini PC (video; eyes' commands back)
 //                                         └▶ right eye ─▶ left eye, data from ESP32-CAM GPIO13 via the 74AHCT125
@@ -1235,10 +1339,19 @@ export const CABLES = [
     ['base_link', Bk[0] - 0.007, Bk[1] + 0.026, Bk[2] + 0.019], ['base_link', 0.068, 0.004, -0.043], ['base_link', 0.068, 0.040, -0.043],
     ['base_link', 0.068, 0.068, -0.040], ['base_link', 0.066, 0.068, -0.015], ['base_link', 0.058, 0.064, 0.002], ['base_link', 0.050, 0.052, 0.004],
     ['base_link', 0.044, 0.040, -0.006], ['mcu_link', 0.036, 0.004, 0.003]] },
-  // The neck servo's header -> up the front, clear of the arm servos -> under the neck servo.
+  // The tilt servo's header -> up the front, clear of the arm servos -> under
+  // the pan hub, up through its hollow spool (panning twists the leads along
+  // the axis instead of dragging them round it) and out of the turntable's
+  // slot -> round the back of the lying MG996R to its lead's exit.
   { wires: ['cableBrown', 'cableRed', 'cableOrange'], r: 0.0007, ends: [ON_PINS('servo', [1, 0, 0]), null], pts: [
     servoPin(0), servoPin(0, 0.016), ['base_link', 0.071, 0.026, 0.020], ['base_link', 0.068, 0.010, 0.045],
-    ['base_link', 0.058, -0.004, 0.058], ['base_link', 0.052, -0.004, 0.0625]] },
+    ['base_link', 0.058, -0.003, 0.058], ['base_link', 0.047, -0.002, 0.066], ['neck_link', 0.002, -0.003, -0.018], ['neck_link', 0.002, -0.003, -0.012],
+    ['neck_link', 0.002, -0.003, -0.004], ['neck_link', 0.000, 0.000, 0.0026], ['neck_link', -0.008, 0.010, 0.0026], ['neck_link', -0.010, 0.0125, 0.009],
+    ['neck_link', -0.024, 0.0125, 0.010], ['neck_link', -0.040, 0.008, 0.009], ['neck_link', -0.040, -0.020, 0.010], ['neck_link', -0.034, -0.027, 0.010], ['neck_link', -0.030, -0.026, 0.010]] },
+  // The pan servo's header -> up the front right, under the servo plate -> the MG90S's lead, out of its far end.
+  { wires: ['cableBrown', 'cableRed', 'cableOrange'], r: 0.0007, ends: [ON_PINS('servo', [1, 0, 0]), null], pts: [
+    servoPin(4), servoPin(4, 0.016), ['base_link', 0.070, 0.012, 0.022], ['base_link', 0.068, -0.004, 0.044],
+    ['base_link', 0.066, -0.022, 0.050], ['base_link', 0.064, -0.030, 0.050], ['base_link', 0.0585, -0.030, 0.049]] },
   // Each TMC2208 -> over the board's back edge, down through the gap behind
   // the shelf, over the motors -> down between them -> its stepper's
   // connector, on the motor's inner face.
@@ -1271,21 +1384,32 @@ export const CABLES = [
     ['base_link', 0.034, 0.093, 0.058], ['base_link', 0.022, 0.1296, 0.054], ['base_link', 0.020, 0.1376, 0.060],
     ['lift_arm_link', 0, 0.1376, 0.022], ['lift_arm_link', 0, 0.1376, 0.070], ['lift_arm_link', 0, 0.1376, 0.110], ['lift_arm_link', 0, 0.1406, 0.130],
     ['lift_forearm_link', 0, 0.1376, 0.020], ['lift_forearm_link', 0, 0.1376, 0.060], ['lift_forearm_link', 0, 0.1393, 0.0825]] },
-  // The one cable that crosses the neck: bank C2 -> out of the module's open
-  // top, up behind the neck, in through the head's back grommet -> a
-  // right-angle plug in the mini PC's USB-C (there are 13 mm behind it).
+  // The two leads that cross the neck, both power: bank C2 -> the mini PC,
+  // and a bank USB-A -> the head board. Up from the bank, forward low over
+  // the arms' tube (under the plane the turntable sweeps), down beside the
+  // neck plate, under the pan hub and up through its hollow spool with the
+  // tilt servo's lead -> along the turntable's slot under the MG996R and up
+  // beside its top face, cable-tied there -> a loop behind the head for
+  // the tilt -> in through the back wall's grommets. Only the length inside
+  // the spool twists when the head pans; the ~80 mm of slack before the
+  // module's top takes it up.
+  // bank C2 -> a right-angle plug in the mini PC's USB-C (there are 13 mm behind it).
   { wires: ['cableBlack'], r: 0.0022, ends: ['usbc', 'usbcL'], pts: [
-    ['powerbank_link', BANK_PORTS.x, BANK_PORTS.usbC[1], 0.079], ['powerbank_link', BANK_PORTS.x - 0.006, 0.040, 0.100],
-    ['base_link', -0.046, 0.038, 0.140], ['head_link', -0.062, PC_PORTS.usbC, 0.048], ['head_link', -0.048, PC_PORTS.usbC, 0.047],
+    ['powerbank_link', BANK_PORTS.x, BANK_PORTS.usbC[1], 0.079], ['powerbank_link', BANK_PORTS.x, BANK_PORTS.usbC[1], 0.100],
+    ['base_link', -0.034, 0.028, 0.104], ['base_link', -0.010, 0.0255, 0.090], ['base_link', 0.012, 0.0245, 0.0865], ['base_link', 0.022, 0.0245, 0.0869], ['base_link', 0.030, 0.024, 0.0860],
+    ['base_link', 0.034, 0.022, 0.080], ['base_link', 0.036, 0.014, 0.0695], ['base_link', 0.041, 0.003, 0.068],
+    ['neck_link', -0.0015, -0.001, -0.018], ['neck_link', -0.0015, -0.001, -0.012], ['neck_link', -0.0015, -0.001, -0.004], ['neck_link', -0.003, 0.002, 0.0024],
+    ['neck_link', -0.0125, 0.010, 0.0024], ['neck_link', -0.0155, 0.0125, 0.009], ['neck_link', -0.028, 0.016, 0.013], ['head_link', -0.062, PC_PORTS.usbC, 0.020], ['head_link', -0.062, PC_PORTS.usbC, 0.042], ['head_link', -0.048, PC_PORTS.usbC, 0.041],
     ['mini_pc_link', -0.036, PC_PORTS.usbC, 0], ['mini_pc_link', -0.0265, PC_PORTS.usbC, 0]] },
-  // The head's 5 V: a USB-A plug in the bank's third USB-A port -> up beside
-  // the mini PC's lead, behind the neck -> in through the head's second
-  // back grommet -> up behind the mini PC and over its top -> the head
-  // board's screw terminal. Only power crosses the neck now.
+  // bank USB-A -> the head board's screw terminal: in through the second
+  // grommet, up behind the mini PC and over its top.
   { wires: ['cableRed', 'cableBlack'], r: 0.0011, ends: ['usba', null], pts: [
-    ['powerbank_link', BANK_PORTS.x, BANK_PORTS.usbA[2], 0.079], ['powerbank_link', BANK_PORTS.x, BANK_PORTS.usbA[2], 0.118],
-    ['base_link', -0.040, -0.006, 0.140], ['head_link', -0.062, -0.020, 0.050], ['head_link', -0.048, -0.020, 0.050],
-    ['head_link', -0.040, -0.024, 0.056], ['head_link', -0.037, -0.034, 0.0625],
+    ['powerbank_link', BANK_PORTS.x, BANK_PORTS.usbA[2], 0.079], ['powerbank_link', BANK_PORTS.x, BANK_PORTS.usbA[2], 0.112],
+    ['base_link', -0.030, 0.012, 0.108], ['base_link', -0.012, 0.0195, 0.090], ['base_link', 0.012, 0.0195, 0.0865], ['base_link', 0.022, 0.0195, 0.0869], ['base_link', 0.030, 0.0195, 0.0860],
+    ['base_link', 0.034, 0.0185, 0.080], ['base_link', 0.037, 0.010, 0.0705], ['base_link', 0.042, 0.0045, 0.068],
+    ['neck_link', 0.000, 0.0035, -0.018], ['neck_link', 0.000, 0.0035, -0.012], ['neck_link', 0.000, 0.0035, -0.004], ['neck_link', -0.002, 0.005, 0.0024],
+    ['neck_link', -0.017, 0.0115, 0.0024], ['neck_link', -0.021, 0.0125, 0.009], ['neck_link', -0.032, 0.012, 0.012], ['neck_link', -0.048, 0.004, 0.012], ['head_link', -0.062, -0.020, 0.024], ['head_link', -0.062, -0.020, 0.044], ['head_link', -0.048, -0.020, 0.044],
+    ['head_link', -0.040, -0.024, 0.05], ['head_link', -0.037, -0.034, 0.0565],
     ['head_board_link', -0.024, -0.006, 0.0005], ['head_board_link', -0.0152, -0.006, -0.0004]] },
   // The head board -> the ESP32-CAM: 5 V, GND and IO13, from a 3-pin housing
   // on the board's header to a 4-pin one on the camera board's 5V, GND, IO12
@@ -1293,18 +1417,18 @@ export const CABLES = [
   { wires: ['cableRed', 'cableBlack', 'cableGreen'], r: 0.0006,
     ends: [ON_PINS('servo', [0, 1, 0]), { kind: 'dupont', dir: [-1, 0, 0], across: [0, 0, 1] }], pts: [
     ['head_board_link', HB.camHeader[0], HB.camHeader[1], HB_PLUG_TOP], ['head_board_link', HB.camHeader[0], HB.camHeader[1], 0.016],
-    ['head_link', 0.006, -0.030, 0.079], ['head_link', 0.001, -0.012, 0.077],
+    ['head_link', 0.006, -0.030, 0.073], ['head_link', 0.001, -0.012, 0.071],
     ['esp32cam_link', -0.026, -CAM.rowY, camPinZ(5.5)], ['esp32cam_link', CAM.back - CAM.spacer - 0.014, -CAM.rowY, camPinZ(5.5)]] },
   // The head board -> the right jewel: 5 V, GND and the lifted data, round
   // behind the right eye's cap to its pads.
   { wires: ['cableRed', 'cableBlack', 'cableGreen'], r: 0.0006, ends: [ON_PINS('servo', [0, 1, 0]), null], pts: [
     ['head_board_link', HB.eyeHeader[0], HB.eyeHeader[1], HB_PLUG_TOP], ['head_board_link', HB.eyeHeader[0], HB.eyeHeader[1], 0.016],
-    ['head_link', 0.016, -0.038, 0.079], ['head_link', 0.021, -0.032, 0.073], ['eye_right_link', -0.0195, 0.006, 0.006], ['eye_right_link', -0.0165, 0.006, 0.006]] },
+    ['head_link', 0.016, -0.038, 0.073], ['head_link', 0.021, -0.032, 0.067], ['eye_right_link', -0.0195, 0.006, 0.006], ['eye_right_link', -0.0165, 0.006, 0.006]] },
   // The chain: the right jewel's data out, 5 V and GND -> up behind the cap,
   // over the ESP32-CAM's top edge, between the eyes -> the left jewel's pads.
   { wires: ['cableRed', 'cableBlack', 'cableGreen'], r: 0.0006, pts: [
-    ['eye_right_link', -0.0165, 0.006, 0.003], ['eye_right_link', -0.0195, 0.010, 0.010], ['head_link', 0.021, -0.012, 0.079],
-    ['head_link', 0.021, 0.012, 0.079], ['eye_left_link', -0.0195, -0.010, 0.010], ['eye_left_link', -0.0165, -0.006, 0.003]] },
+    ['eye_right_link', -0.0165, 0.006, 0.003], ['eye_right_link', -0.0195, 0.010, 0.010], ['head_link', 0.021, -0.012, 0.073],
+    ['head_link', 0.021, 0.012, 0.073], ['eye_left_link', -0.0195, -0.010, 0.010], ['eye_left_link', -0.0165, -0.006, 0.003]] },
 ];
 
 // Each cable's build step, in the order above (build.js shows a cable from
@@ -1312,11 +1436,11 @@ export const CABLES = [
 // ... and what each one is, for the parts lists (build.js names them).
 const CABLE_ITEMS = [
   'cable-usb-pd', 'wire-pd-fuse', 'wire-fuse-switch', 'wire-switch-split', 'wire-split-controller', 'wire-caps-20v', 'wire-split-xl4016',
-  'wire-6v', 'lead-neck', 'lead-stepper-left', 'lead-stepper-right', 'lead-imu', 'lead-shoulder', 'lead-elbow', 'lead-mg90s',
+  'wire-6v', 'lead-neck', 'lead-pan', 'lead-stepper-left', 'lead-stepper-right', 'lead-imu', 'lead-shoulder', 'lead-elbow', 'lead-mg90s',
   'cable-usb-pc', 'lead-head-power', 'lead-cam', 'lead-eyes', 'lead-eyes-chain',
 ];
 const CABLE_PARTS = [
-  'usb-pd', 'wire-20v', 'wire-20v', 'wire-20v', 'wire-20v', 'wire-20v', 'wire-20v', 'wire-6v', 'lead-neck',
+  'usb-pd', 'wire-20v', 'wire-20v', 'wire-20v', 'wire-20v', 'wire-20v', 'wire-20v', 'wire-6v', 'lead-neck', 'lead-pan',
   'lead-steppers', 'lead-steppers', 'lead-imu', 'lead-arms', 'lead-arms', 'lead-mg90s', 'usb-pc', 'lead-head', 'head-wiring', 'head-wiring', 'head-wiring',
 ];
 if (CABLE_PARTS.length !== CABLES.length) throw new Error(`details.js: ${CABLES.length} cables, ${CABLE_PARTS.length} build parts`);

@@ -115,7 +115,9 @@ world (2026-10-25):
 
 - **Cables too.** Every cable and plug was routed around the parts, not
   through them: tested the same way, in 14 arm and neck poses (a cable's
-  last 8 mm, where it plugs in, excepted). Getting there moved parts, not
+  last 8 mm, where it plugs in, excepted), and since the pan in
+  `__sim.audit.NECK_POSES` too: 9 arm poses × pan −90°, 0, +90° × the
+  tilt's two ends, with the sunglasses on and off. Getting there moved parts, not
   just wires: the PD trigger's port faced the back wall, the fuse sat in the
   rocker switch, the motor leads had a 1 mm gap to drop through, the phone's
   port had 4 mm to the head's wall (it moved 3.5 mm; slim right-angle
@@ -124,7 +126,10 @@ world (2026-10-25):
   the shoulder pivot — the one place the arm never sweeps.
 - **Re-checking.** `sim/js/audit.js` keeps both tests: in the browser
   console, `await __sim.audit.parts()` and `await __sim.audit.cables()` — an
-  empty list is clean. Run them after moving a part or a cable.
+  empty list is clean — and `{ poses: __sim.audit.NECK_POSES }` for the
+  neck's sweep. Run them after moving a part or a cable. Two findings are
+  known and stay: the axles through the motor mounts at rest, and the lift
+  plate grazing the module in the fold pose.
 
 The stall torque has a cost, and it is a real one: **the get-up after a fall
 forward no longer works.** It needs about 8 N·m at both the shoulder and the
@@ -188,7 +193,7 @@ grouped:
 |---|---|
 | **Build** | the build tutorial and its parts lists |
 | **Drive** | Stand / Park / Get up / Reset, speed and turn, shove and knock-over, the balance loop's gains, the controller (cascade or policy) |
-| **Head** | the neck, *keep the face level*, the lamp, the sunglasses, the head's moves (below), the Eyes |
+| **Head** | the neck (tilt and pan sliders), *keep the face level*, the lamp, the sunglasses, the head's moves (below), the Eyes |
 | **Arms** | shoulder and elbow with the hooks' position read out, the named poses (fold, carry, pick up, reach, over the head, wave) |
 | **Inspect** | Anatomy and the Model panel (its warnings too) |
 | **Scene** | Case opacity, World (crates, pause, time scale), View (camera, cables, collision shapes, frames, centre of mass) |
@@ -309,44 +314,56 @@ are updated at most 20 times a second.
 
 ## The head's moves
 
-The robot has **one** head joint, `neck_tilt` (pitch, −0.44 rad looking up to
-+0.52 looking down), and it can turn in place on its wheels. The Head tab's
-**Move** block uses only those two (`sim/js/head.js`; the buttons are
+The head has **two** joints: `neck_pan` (yaw, ±1.57 rad, positive to the
+robot's left) under `neck_tilt` (pitch, −0.44 rad looking up to +0.52 looking
+down), and the robot can still turn in place on its wheels. The Head tab's
+**Move** block drives them (`sim/js/head.js`; the buttons are
 `head-panel.js`):
 
-- **Look up / Level / Look down** tilt the neck to −0.35 / 0 / +0.4 rad. The
-  **Neck tilt** slider stays; it follows the moves and dragging it takes over.
+- **Look up / Level / Look down** tilt the neck to −0.35 / 0 / +0.4 rad;
+  **Look left / Centre / Look right** pan it to +1.2 / 0 / −1.2 rad. The
+  **Neck tilt** and **Neck pan** sliders stay; they follow the moves and
+  dragging one takes over.
 - **Slow / Normal / Quick** (0.5× / 1× / 1.8×) set the speed of every move
-  and gesture from then on. Moves are eased (smoothstep), never a step; the
-  controller still shapes the neck (2.5 rad/s, 12 rad/s²) and cuts it back to
+  and gesture from then on, the pan's included. Moves are eased
+  (smoothstep), never a step; the controller still shapes the neck (tilt
+  2.5 rad/s, 12 rad/s²; pan 4 rad/s, 30 rad/s²) and cuts the tilt back to
   what the body can balance.
-- **Gestures** are short timelines of a tilt channel and a yaw channel:
-  **Nod** and **Double nod** (down 0.27 rad and back); **Shake** (the whole
-  robot yaws ±0.22 rad, four swings, on its wheels); **Look around** (head up
-  a little, a slow yaw sweep ±0.6 rad, the eyes' Look left / Look right
-  effect in step, then the eyes' own effect is put back); **Curious** (a
-  quick up-tilt, a pause, a small turn); **Sleep** (head down slowly to
-  +0.42, the eyes run their Sleep effect); **Wake** (head up to level, the
-  Sleep effect off).
+- **Gestures** are short timelines of a tilt, a pan and a yaw channel:
+  **Nod** and **Double nod** (down 0.27 rad and back); **Shake** (the pan
+  wiggles ±0.35 rad about where it is, four swings); **Look around** (head
+  up a little, the pan sweeps to +1.1 and −1.1 rad and back, the eyes' Look
+  left / Look right effect in step, then the eyes' own effect is put back);
+  **Curious** (a quick up-tilt, a pause, a small pan to the left); **Sleep**
+  (head down slowly to +0.42, the eyes run their Sleep effect); **Wake**
+  (head up to level, the Sleep effect off).
 - **Stop** ends whatever runs and holds the pose it left.
 
-Yaw goes through the balance controller's own turn command, added to the Turn
-slider, so its slew limit (3 rad/s²), its envelope and its heading hold stay in
-charge. Sitting (Park), the wheels are unpowered: a gesture's yaw is skipped
-and only the tilt plays. A move or gesture turns *Keep the face level* off,
-since that would override the neck. The arms, and the eyes apart from what a
-gesture says above, are not touched. Measured while balancing, no gesture
-took the pitch past 9.2° (the standing trim is about 5°), at normal and quick
-speed.
+The wheels turn only for what the pan cannot reach: a pan key past ±1.57 rad
+(a shake started near full pan, say) sends the overflow to the balance
+controller's own turn command, added to the Turn slider, so its slew limit
+(3 rad/s²), its envelope and its heading hold stay in charge. Sitting
+(Park), the wheels are unpowered: that overflow is skipped. A move or
+gesture turns *Keep the face level* off, since that would override the
+neck. The pan centres while an arm is over the head, and stops short of
+where the crossbar would touch the turned head. The arms, and the eyes apart
+from what a gesture says above, are not touched. Measured while balancing
+(2026-12-06), no gesture took the pitch past 8.3° (the standing trim is
+about 5°), at normal and quick speed, and none turned the wheels. With the
+head held at full pan the robot keeps its heading exactly as it does
+centred (the sandbox's slow yaw creep, ~4.6° in 20 s, is the same at 0 and
+±90°, and on the robot before the pan).
 
 The debug handle mirrors what Laika will send:
 
 ```js
 __sim.head.tilt(-0.2, { speed: 'slow' })   // rad, or "up" | "level" | "down"; speed "slow"|"normal"|"quick" or a number
+__sim.head.pan(1.0, { speed: 'quick' })    // rad, positive to the left, or "left" | "centre" | "right"
+__sim.head.look(0.8, -0.2)                 // pan and tilt in one move, both arriving at once
 __sim.head.gesture('nod')                   // nod double-nod shake look-around curious sleep wake
 __sim.head.stop()
 __sim.head.speed = 'quick'                  // the default speed
-__sim.head.state()  // { tilt, limits, speed, running, progress, turn, yaw, last }
+__sim.head.state()  // { tilt, pan, limits, panLimits, speed, running, progress, turn, yaw, last }
 ```
 
 ## The build tutorial

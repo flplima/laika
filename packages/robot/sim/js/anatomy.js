@@ -45,18 +45,18 @@ them a shelf carries the controller board — an ESP32-S3 with two TMC2208
 stepper drivers on one perfboard — and four 2200 µF capacitors (two on the 20 V bus, two on the servo rail). Under the shelf, on edge against the front wall, the
 XL4016 makes the servos' 6 V; the PD trigger's lead runs along the right wall. The PD trigger, the
 5 A fuse and the main rocker switch sit by the right wall, the switch through
-it. The neck servo stands at the front of the open top, bolted through its
-ears to an acrylic bracket on the front wall; the two arm servos sit under the
+it. The neck's pan servo hangs under an acrylic plate across the front right
+of the open top, belted to the pan hub in the plate's bearing; the two arm servos sit under the
 arms' axis, each driving it through a short belt. The bank puts the centre
 of mass 5 mm behind the axle, on purpose: switched off from upright it always
 falls backward and sits on its rear bottom edge; balancing, it stands 5°
 nose-down.`,
     facts: [
-      ['Mass', '0.800 kg — structure, buck, boards\' wiring, neck servo; estimate'],
+      ['Mass', '0.939 kg — structure, buck, boards\' wiring, the neck plate with the pan servo, belt and bearing, the arm servos and drive; estimate'],
       ['Size', '160 × 160 × 175 mm, 17.5 mm off the ground'],
       ['Frame', 'base_link, at the box\'s centre, 0.105 m up; the axle 42.5 mm straight below'],
-      ['Ballast', '2 stacks of steel washers, 0.165 kg each (46 mm), in the rear floor corners beside the bank — what lets the wheels sit at the centre'],
-      ['Houses', 'power bank (back) · steppers, controller (ESP32-S3 + 2 × TMC2208), buck, capacitors, neck and arm servos (front) · PD trigger, fuse, switch (right wall) · IMU (floor)'],
+      ['Ballast', '2 stacks of steel washers, 0.180 kg each (50 mm), in the rear floor corners beside the bank — what lets the wheels sit at the centre'],
+      ['Houses', 'power bank (back) · steppers, controller (ESP32-S3 + 2 × TMC2208), buck, capacitors, neck plate with the pan servo, arm servos (front) · PD trigger, fuse, switch (right wall) · IMU (floor)'],
       ['Rests', 'parked on its wheels and the arms\' hooks at ~−2°; without the arms, on its rear bottom edge — the CoM is 5 mm behind the axle'],
       ['Stops', 'its bottom edges: 14° each way (the sandbox touches ~2° sooner)'],
     ],
@@ -65,7 +65,7 @@ nose-down.`,
   {
     id: 'head', name: 'Head', group: 'body', links: ['head_link'],
     joints: ['neck_tilt'],
-    role: 'The upper cube: the eyes, the camera and the brain, on the neck servo.',
+    role: 'The upper cube: the eyes, the camera and the brain, on the neck.',
     detail: `A box of 3 mm smoked acrylic, laser-cut, 88 deep × 138 wide × 54 tall — as wide as a
 pair of adult sunglasses' hinges and as tall as their lenses: it is shaped to
 wear them (the sidebar's Sunglasses switch puts them on). What is inside needs
@@ -80,28 +80,62 @@ through a 10 mm radius into the top of the head, corners rounded, black-masked
 on the inside, whole over the eyes (it has only one small hole, for the
 camera's lens, between them): switched off it is one black glass face, and lit the eyes glow through it as two soft discs. The mini PC lies on the floor behind them, under a lid with vent slots.
 Plastic and acrylic all round, so the PC's Wi-Fi is not inside aluminium. A
-U-bracket drops through its floor to the neck servo's horn. Two grommeted
-holes in the back wall, both for power from the bank, each with a service
-loop for the neck: USB-C for the mini PC, and a 2-wire 5 V lead from a USB-A
+U-bracket drops through its floor to the tilt servo's horn, on the neck's pan
+stage. Two grommeted holes in the back wall, both for power from the bank,
+which reach the neck up through its hollow pan hub, with a loop behind the
+head for the tilt: USB-C for the mini PC, and a 2-wire 5 V lead from a USB-A
 port for the head board, which feeds the ESP32-CAM and the eyes. No data
 crosses the neck: the mini PC talks to the wheel module and to the ESP32-CAM
 over Wi-Fi. The face is 40 mm ahead of the
 pivot, flush with the module's front, the back 48 mm behind it,
-42 mm above the module's top edge: looking up 25° its rear corner stays
-18 mm above it (the sunglasses' temple tips 13 mm), looking down 30° is
-free. It was 120 × 176 × 120 mm while a phone lay across its face, then
+45 mm above the module's top edge: looking up 25° its rear corner stays
+22 mm above it, looking down 30° the front one 21 mm, at every pan angle. It was 120 × 176 × 120 mm while a phone lay across its face, then
 88 × 118 × 76 while it wore kids' sunglasses.`,
     facts: [
       ['Mass', '0.100 kg — shell, rails and nose rest, an estimate; 0.329 kg with the eyes, the ESP32-CAM, the head board and the mini PC'],
       ['Size', '88 × 138 × 54 mm (deep × wide × tall): the sunglasses\' hinge span, and their 45 mm lenses with ~1.5 mm of face round the frame'],
       ['Face', '2 mm smoked acrylic, 132 mm wide, bent R10 into the top; black mask inside, open where the eyes glow through; one 8 mm hole, for the lens, between the eyes; a 10 mm rubber nose rest above it'],
       ['Sunglasses', 'adult, optional: front ~140 mm, lenses ~55 × 45 mm, centres ~73 mm apart (18 mm bridge), temples ~140 mm — an estimate, check a real pair'],
-      ['Joint', 'neck_tilt · revolute · 30° down, 25° up — one of the robot\'s two servos'],
-      ['Servo', 'MG996R — ~1.0 N·m at 6 V, five times what the head needs'],
-      ['Load', '~0.17 N·m at worst (~0.19 with the sunglasses)'],
+      ['Joints', 'neck_tilt · revolute · 30° down, 25° up, on neck_pan · ±90° — see Neck'],
+      ['Load', '~0.15 N·m at worst on the tilt (~0.17 with the sunglasses)'],
       ['Crossing the neck', 'power only: USB-C for the mini PC, and 5 V from a bank USB-A port for the ESP32-CAM and the eyes; the data goes over Wi-Fi'],
     ],
-    mount: 'Pitches on base_link at (42, 0, 95.5) mm — the servo shaft, 8 mm above the module\'s top edge; the servo stands on a bracket from the front wall.',
+    mount: 'Pitches on the pan stage 15 mm over the pan joint — at (42, 0, 104.5) mm from base_link centred, 17 mm above the module\'s top edge; its floor 28 mm above the pivot.',
+    doc: '../docs/07-no-legs.md',
+  },
+  {
+    id: 'neck', name: 'Neck · pan and tilt', group: 'body', links: ['neck_link'],
+    joints: ['neck_pan', 'neck_tilt'],
+    role: 'Two servos, pan below tilt: the head looks left and right as well as up and down.',
+    detail: `The pan is below the tilt: the pan stage turns the tilt servo and the head
+together about a vertical axis through (42, 0) mm, so a look to the side stays
+level at any tilt, gravity only loads the tilt servo, and the pan servo stays
+down in the module. It cannot sit under the axis — the shoulder servo is there
+— so an MG90S (the crossbar's servo) hangs 30 mm to its right by its ears from
+a small acrylic servo plate under the neck plate, a 3 mm acrylic plate flush
+with the top edge over the front right of the open top. It turns the axis 1:1
+through a 120 mm GT2 belt between two 30T pulleys, like the arms. The hub is
+printed: a hollow spool through a 6803 bearing in the plate (which takes the
+head's weight and every moment, so the servo only turns it), its 30T teeth
+under the plate, and the turntable on top, 2 mm over the top edge. The tilt
+MG996R lies on the turntable, shaft along y, its ears screwed to two printed
+lugs: lying, its shaft is only 10 mm over its base, so the pivot rose 9 mm and
+the head came 6 mm down its U-bracket — 3 mm higher in all. The two power leads
+to the head and the tilt servo's lead come up through the hollow hub, so a pan
+twists them along the axis instead of dragging them round it, with ~80 mm of
+slack below for the twist. ±90° is the MG90S's own travel: the turned head and
+the sunglasses stay 39 mm inside the arms, the controller keeps the crossbar
+off the turned head and centres it while the arms are over it, and its corners
+stay ~21 mm above the module at every pan and tilt.`,
+    facts: [
+      ['Pan', 'neck_pan · revolute about z · ±90° · MG90S (0.21 N·m at 6 V) through a 1:1 GT2 belt'],
+      ['Tilt', 'neck_tilt · revolute about y · 30° down, 25° up · MG996R (~1.0 N·m at 6 V)'],
+      ['Pan load', 'inertia only: ~8.6e-4 kg·m² with the sunglasses — ~0.03 N·m at the controller\'s 30 rad/s², ~0.02 more leaning 14° with the head down'],
+      ['Mass', '0.070 kg on the pan stage (the MG996R and the printed hub) · 0.053 kg in the module (MG90S, pulley, belt, bearing, plates)'],
+      ['Bearing', '6803-2RS, 17 × 26 × 5 mm, in the neck plate'],
+      ['Through the hub', 'the mini PC\'s USB-C, the head\'s 5 V lead and the tilt servo\'s lead'],
+    ],
+    mount: 'Pan axis vertical at (42, 0) mm, the turntable\'s underside 2 mm over the top edge; the tilt joint 15 mm above it.',
     doc: '../docs/07-no-legs.md',
   },
   {
@@ -143,7 +177,7 @@ in the head's lid.`,
   },
   {
     id: 'controller', name: 'Controller · ESP32-S3 + TMC2208', group: 'brain', links: ['mcu_link'],
-    role: 'The reflexes: the balance loop, the step pulses and the four servos run here.',
+    role: 'The reflexes: the balance loop, the step pulses and the five servos run here.',
     detail: `One 80 × 60 mm perfboard on the shelf above the steppers: an ESP32-S3
 DevKitC-1 N16R8 (63 × 28 mm) on headers, two TMC2208 v1.2 stepper drivers
 under heatsinks, an MP1584 buck
@@ -153,7 +187,7 @@ the cascaded balance controller, the two step pulse trains, the sit-down before
 the steppers are released — so a busy Linux box can never stall the loop that
 keeps the robot upright. Both cores run at 240 MHz with a floating-point unit,
 so a small trained policy fits beside the PID. The step pulses come from its
-RMT/MCPWM hardware and the four servos' pulses from its LEDC hardware — no
+RMT/MCPWM hardware and the five servos' pulses from its LEDC hardware — no
 timers shared, no interrupts fought over — which is why the PCA9685 is gone.
 The TMC2208s run in StealthChop: near-silent and with far less vibration
 reaching the IMU than the A4988s they replaced. It talks to the mini PC over
@@ -164,7 +198,7 @@ two A4988s, and a PCA9685.`,
     facts: [
       ['Mass', '0.040 kg, board and all'],
       ['Runs', 'pitch PD → wheel speed, speed PI → lean around the 5° trim; the sit-down'],
-      ['Drives', '2 steppers via TMC2208 (step/dir, UART config); 4 servos by LEDC PWM — neck, shoulder, elbow, crossbar'],
+      ['Drives', '2 steppers via TMC2208 (step/dir, UART config); 5 servos by LEDC PWM — neck tilt and pan, shoulder, elbow, crossbar'],
       ['Reads', 'MPU-6050 over I²C — no encoders, the step count is the odometry'],
       ['Logic', '3.3 V — servos accept it; test each before soldering'],
       ['Link', 'Wi-Fi (UDP) to the mini PC · USB-C only for flashing'],
@@ -190,7 +224,7 @@ of production, so test each board on arrival (many are clones).`,
       ['Position', '(35, 0, −77.5) mm from base_link'],
       ['Axes', 'aligned with base_link — no firmware rotation'],
     ],
-    mount: 'In the wheel module, never the head — neck_tilt would inject head motion into the pitch estimate.',
+    mount: 'In the wheel module, never the head — the neck would inject head motion into the pitch estimate.',
     doc: '../docs/03-hardware.md',
   },
   {
@@ -259,7 +293,7 @@ convention (z forward, y down).`,
       ['Height', '~0.26 m off the ground, standing'],
       ['Frames', 'camera_link · camera_optical_frame (rpy −90°, 0, −90°)'],
     ],
-    mount: 'Board on its side between the eye caps, taped to the mask, the 5V/GND/IO12/IO13 row on top; the camera taped behind the face\'s hole — it tilts with the neck.',
+    mount: 'Board on its side between the eye caps, taped to the mask, the 5V/GND/IO12/IO13 row on top; the camera taped behind the face\'s hole — it turns and tilts with the head.',
     doc: '../docs/03-hardware.md',
   },
   // ---------------------------------------------------------------- motion
@@ -382,7 +416,7 @@ computer, so a stall cannot brown out the brain.`,
 export const RELATIONS = [
   // power ---------------------------------------------------------------
   { from: 'powerbank', to: 'motors',  kind: 'power', label: 'USB-C 1 → PD trigger 20 V → 5 A fuse → switch → controller 20 V → TMC2208s (2 × 2200 µF) · ~20–40 W' },
-  { from: 'powerbank', to: 'head',    kind: 'power', label: '20 V → 6 V buck (2 × 2200 µF) → controller 6 V → neck servo' },
+  { from: 'powerbank', to: 'neck',    kind: 'power', label: '20 V → 6 V buck (2 × 2200 µF) → controller 6 V → the pan MG90S and the tilt MG996R' },
   { from: 'powerbank', to: 'minipc',  kind: 'power', label: 'USB-C 2, up through the neck · ~15 W, nothing shared with the motors' },
   { from: 'powerbank', to: 'controller', kind: 'power', label: '20 V → a mini buck on the board → 5 V for the ESP32' },
   { from: 'powerbank', to: 'camera',  kind: 'power', label: 'a USB-A port, 5 V up through the neck → head board (470 µF) · ≤ 0.85 A with the eyes' },
@@ -396,14 +430,15 @@ export const RELATIONS = [
 
   // command -------------------------------------------------------------
   { from: 'controller', to: 'motors', kind: 'command', label: 'step + dir pulses from RMT hardware · wheel speed from the balance loop; the step count is the only odometry' },
-  { from: 'controller', to: 'head', kind: 'command', label: 'neck angle, LEDC PWM' },
+  { from: 'controller', to: 'neck', kind: 'command', label: 'pan and tilt angles, LEDC PWM — the tilt\'s lead up through the pan hub' },
   { from: 'controller', to: 'lift', kind: 'command', label: 'shoulder, elbow and crossbar angles, LEDC PWM' },
   { from: 'camera', to: 'eyes', kind: 'command', label: 'one WS2812B data line: GPIO13 → 74AHCT125 → 330 Ω, jewel to jewel' },
   { from: 'powerbank', to: 'lift', kind: 'power', label: '6 V servo rail' },
   { from: 'chassis', to: 'lift',   kind: 'mechanical', label: 'shoulder on a shaft through both side walls, elbow by a concentric tube and belts; a micro servo keeps the crossbar level' },
 
   // mechanical ----------------------------------------------------------
-  { from: 'chassis', to: 'head',      kind: 'mechanical', label: 'neck_tilt · revolute, 30° down, 25° up' },
+  { from: 'chassis', to: 'neck',      kind: 'mechanical', label: 'neck_pan · revolute about z, ±90°, on a 6803 in the neck plate, belt-driven 1:1' },
+  { from: 'neck',    to: 'head',      kind: 'mechanical', label: 'neck_tilt · revolute, 30° down, 25° up' },
   { from: 'chassis', to: 'wheels',    kind: 'mechanical', label: 'wheel_left / wheel_right · continuous, stub axles through the side walls' },
   { from: 'motors',  to: 'wheels',    kind: 'mechanical', label: 'GT2 belt, 20T → 60T · 3:1, no backlash' },
   { from: 'wheels',  to: 'footprint', kind: 'mechanical', label: 'the two contact patches — the whole support polygon' },

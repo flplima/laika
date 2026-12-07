@@ -187,6 +187,11 @@ export class RobotController {
       neckRate: 2.5,
       neckAccel: 12,
       neckMargin: 0.09,   // rad: how far the trim the head asks for must stay from either edge
+      // The pan's command, shaped the same way. Its load is inertia only
+      // (~8.6e-4 kg·m² with the sunglasses), so 30 rad/s² is 0.026 N·m on the
+      // MG90S and a yaw kick into the body the heading hold does not notice.
+      panRate: 4.0,
+      panAccel: 30,
       kx: 0.3,          // station error (m) -> lean (rad)
       leanTau: 0.10,    // s, low-pass on the lean setpoint
       station: 0.25,    // m, how far off station the position term may argue for
@@ -206,7 +211,7 @@ export class RobotController {
       governUp: 0.4,    // and how slowly it is handed back
       governTau: 0.10,  // s, smoothing on the demand so transients do not flap it
     };
-    this.cmd = { drive: 0, turn: 0, drop: this.stanceDrop, neck: 0, levelFace: false, getUp: false,
+    this.cmd = { drive: 0, turn: 0, drop: this.stanceDrop, neck: 0, pan: 0, levelFace: false, getUp: false,
       shoulder: POSES.carry.s, elbow: POSES.carry.e, balance: true, mode: 'pid' };
     this.armCmd = { ...POSES.carry };                  // the slewed arm targets
     this.drop = this.stanceDrop;                       // the slewed height command
@@ -369,8 +374,11 @@ export class RobotController {
     const base = this.tmpBase ??= new THREE.Vector3(), bq = this.tmpBQ ??= new THREE.Quaternion();
     physics.linkTransform('wheel_left_link', axle, q);
     physics.linkTransform('base_link', base, bq);
-    const pivot = new THREE.Vector3(...j.origin.xyz).applyQuaternion(bq).add(base);
-    const axis = new THREE.Vector3(...(j.axis ?? [0, 1, 0])).applyQuaternion(bq).normalize();
+    // The pivot where the tilt joint's parent (the pan stage) has it now.
+    const pp = this.tmpPP ??= new THREE.Vector3(), pq = this.tmpPQ ??= new THREE.Quaternion();
+    physics.linkTransform(j.parent, pp, pq);
+    const pivot = new THREE.Vector3(...j.origin.xyz).applyQuaternion(pq).add(pp);
+    const axis = new THREE.Vector3(...(j.axis ?? [0, 1, 0])).applyQuaternion(pq).normalize();
     const M = physics.totalMass(), m = head.mass(), ch = new THREE.Vector3().copy(head.worldCom());
     const moved = ch.clone().sub(pivot).applyAxisAngle(axis, n - physics.jointAngle('neck_tilt')).add(pivot);
     const com = physics.centerOfMass().multiplyScalar(M).addScaledVector(ch, -m).addScaledVector(moved, m).divideScalar(M);
@@ -403,6 +411,7 @@ export class RobotController {
     const att = this.attitude();
     if (!this.legged) this.trim = this.trimNow();
     this.commandLift(dt);
+    this.commandPan(dt);
 
     // The delay line carries each controller's own command shape; switching
     // controllers mid-flight must not replay the other one's.
@@ -439,10 +448,7 @@ export class RobotController {
     // under the plate); otherwise the command, or minus the body's pitch when
     // asked to keep the face level.
     let neck = cmd.levelFace ? -att.pitch : cmd.neck;
-    if (this.physics.joints.has('lift')) {
-      const sh = this.physics.jointAngle('lift'), { pin, elbow } = armFK(sh, this.physics.jointAngle('lift_elbow'));
-      if (sh > -1.18 && sh < 1.17 && Math.max(pin[1], elbow[1]) > 0.12 && Math.min(pin[0], elbow[0]) < 0.10) neck = 0;
-    }
+    if (this.armsOverHead()) neck = 0;
     // The head is 0.45 kg on a 1 N·m servo: a step in its command is a kick
     // back into the body that the balance loop has to catch. Shaped, the same
     // move costs a fraction of the pitch (see stabilityLimits).
@@ -643,6 +649,43 @@ export class RobotController {
     });
   }
 
+  // Are the arms over the head? Then it stays level and centred: its corners
+  // must stay under the crossbar as it passes.
+  armsOverHead() {
+    if (!this.physics.joints.has('lift')) return false;
+    const sh = this.physics.jointAngle('lift'), { pin, elbow } = armFK(sh, this.physics.jointAngle('lift_elbow'));
+    return sh > -1.18 && sh < 1.17 && Math.max(pin[1], elbow[1]) > 0.12 && Math.min(pin[0], elbow[0]) < 0.10;
+  }
+
+  // The neck's pan: centred while the arms are over the head, never turned
+  // into the crossbar (a turned head is longer fore and aft, and the bar
+  // spans the whole width), and shaped. Its own delay line; the policy has no
+  // pan slot, so it runs the same either way.
+  commandPan(dt) {
+    const { physics, gains, cmd } = this;
+    if (!physics.joints.has('neck_pan')) return;
+    let pan = cmd.pan ?? 0;
+    if (this.armsOverHead()) pan = 0;
+    if (physics.joints.has('lift')) pan = this.panClearOfArms(pan);
+    pan = this.shape('pan', pan, gains.panRate, gains.panAccel, dt);
+    this.delayed('pan', { pan }, (c) => physics.setPosition('neck_pan', c.pan, 6, 0.05));
+  }
+
+  // The pan angle nearest `p` whose head stays clear of the crossbar where
+  // the arms are now: `p` if it is clear, else a bisection from where the
+  // head is (or from centre) toward it.
+  panClearOfArms(p) {
+    const n = this.physics.jointAngle('neck_tilt'), arm = this.armCmd;
+    const clear = (x) => this.headDepth(arm, n, x) === 0;
+    if (clear(p)) return p;
+    let a = this.physics.jointAngle('neck_pan');
+    if (!clear(a)) a = 0;
+    if (!clear(a)) return a;
+    let b = p;
+    for (let i = 0; i < 12; i++) { const mid = (a + b) / 2; if (clear(mid)) a = mid; else b = mid; }
+    return a;
+  }
+
   // The arms: shoulder and elbow servos, each slewed at its rated speed; the
   // plate's joint held at minus the forearm's absolute angle, which is what
   // the belts do. The rules below were each found by the robot falling over.
@@ -710,6 +753,24 @@ export class RobotController {
     physics.setPosition('lift_plate', -(sh + el) - turn, 40, 2);
   }
 
+  // The shapes the arms keep out of, in the module's frame, from the URDF.
+  initKeepOut() {
+    if (this.keepOut) return;
+    const m = this.model;
+    const hv = m.links.head_link.visuals[0], hs = hv.geometry.size, hc = hv.origin.xyz;
+    const bs = m.links.base_link.collisions[0].geometry.size, w = m.joints.wheel_left.origin.xyz;
+    const K = this.keepOut = {
+      head: [hc[0] - hs[0] / 2, hc[0] + hs[0] / 2, hc[2] - hs[2] / 2, hc[2] + hs[2] / 2], headY: hs[1],
+      tilt: m.joints.neck_tilt.origin.xyz, pan: m.joints.neck_pan?.origin.xyz ?? [0, 0, 0],
+      module: [-bs[0] / 2, bs[0] / 2, -bs[2] / 2, bs[2] / 2 + 0.012],     // + the servos above the top edge
+      wheel: [w[0], w[2], this.wheelRadius],
+    };
+    // The pan stage, swept: the turntable and the lying tilt servo turn
+    // inside a 52 mm radius round the pan axis, up to the servo's top.
+    const nv = m.links.neck_link?.visuals[0];
+    if (nv) K.neck = [K.pan[0] - 0.052, K.pan[0] + 0.052, bs[2] / 2, K.pan[2] + nv.origin.xyz[2] + nv.geometry.size[2] / 2 + 0.001];
+  }
+
   // The keep-out check. In the module's x-z plane, with the neck's current
   // angle: the crossbar (and its hooks) against the head's box, the module's
   // box, the wheels' discs (the bar runs the full width, past the wheels'
@@ -717,24 +778,11 @@ export class RobotController {
   // the module but inside the wheels' span, against the wheels and the floor. armDepth is how far in the
   // worst point is (0 when clear).
   armDepth({ s, e }) {
-    const m = this.model, M = 0.006;
-    if (!this.keepOut) {
-      const hv = m.links.head_link.visuals[0], hs = hv.geometry.size, hc = hv.origin.xyz;
-      const bs = m.links.base_link.collisions[0].geometry.size, w = m.joints.wheel_left.origin.xyz;
-      this.keepOut = {
-        head: [hc[0] - hs[0] / 2, hc[0] + hs[0] / 2, hc[2] - hs[2] / 2, hc[2] + hs[2] / 2],
-        pivot: m.joints.neck_tilt.origin.xyz,
-        module: [-bs[0] / 2, bs[0] / 2, -bs[2] / 2, bs[2] / 2 + 0.012],     // + the servos above the top edge
-        wheel: [w[0], w[2], this.wheelRadius],
-      };
-    }
-    const K = this.keepOut, n = this.physics.joints.has('neck_tilt') ? this.physics.jointAngle('neck_tilt') : 0;
+    const M = 0.006;
+    this.initKeepOut();
+    const K = this.keepOut;
     const inBox = (x, z, [x0, x1, z0, z1]) => Math.max(0, Math.min(x - (x0 - M), (x1 + M) - x, z - (z0 - M), (z1 + M) - z));
-    const inHead = (x, z) => {
-      const dx = x - K.pivot[0], dz = z - K.pivot[2], c = Math.cos(-n), sn = Math.sin(-n);
-      const hx = dx * c + dz * sn, hz = -dx * sn + dz * c;
-      return inBox(hx, hz, K.head);
-    };
+    const inHead = this.headSilhouette();
     const inWheel = (x, z) => Math.max(0, K.wheel[2] + M - Math.hypot(x - K.wheel[0], z - K.wheel[1]));
     // The floor, at the body's actual pitch, while it balances — parking and
     // getting up press the hooks into the floor on purpose. (Measured: asked
@@ -748,7 +796,7 @@ export class RobotController {
     // the crossbar's corners and the hooks' foot, level with the module
     for (const [ox, oz] of [[0, 0], [0.006, 0], [0, -0.012], [0.006, -0.012], [0.004, -ARM.hang], [0.016, -ARM.hang]]) {
       const x = pin[0] + ox, z = pin[1] + oz;
-      worst = Math.max(worst, inHead(x, z), inBox(x, z, K.module), inWheel(x, z), inFloor(x, z));
+      worst = Math.max(worst, inHead(x, z), inBox(x, z, K.module), K.neck ? inBox(x, z, K.neck) : 0, inWheel(x, z), inFloor(x, z));
     }
     // the arm bars, sampled along both segments
     const sh = ARM.shoulder;
@@ -761,6 +809,44 @@ export class RobotController {
     return worst;
   }
   armClear(pose) { return this.armDepth(pose) === 0; }
+
+  // The head as the crossbar sees it: the bar runs the full width, so what
+  // matters is the head box's shadow on the module's x-z plane, at tilt n
+  // and pan p (the joints' angles now by default) — a convex polygon. Returns
+  // depth(x, z): how far (x, z) is inside it, grown by the keep-out margin.
+  headSilhouette(n, p) {
+    this.initKeepOut();
+    const K = this.keepOut, M = 0.006, ph = this.physics;
+    n ??= ph.joints.has('neck_tilt') ? ph.jointAngle('neck_tilt') : 0;
+    p ??= ph.joints.has('neck_pan') ? ph.jointAngle('neck_pan') : 0;
+    const [x0, x1, z0, z1] = K.head, hw = K.headY / 2, cn = Math.cos(n), sn = Math.sin(n), cp = Math.cos(p), sp = Math.sin(p);
+    const T = K.tilt, pts = [];
+    for (const hx of [x0, x1]) for (const hy of [-hw, hw]) for (const hz of [z0, z1]) {
+      // tilt about y at the tilt joint, then pan about z (a body without a pan stage has p = 0 and pan at the origin)
+      const tx = T[0] + hx * cn + hz * sn, ty = T[1] + hy, tz = T[2] - hx * sn + hz * cn;
+      pts.push([K.pan[0] + tx * cp - ty * sp, K.pan[2] + tz]);
+    }
+    // convex hull (monotone chain), counter-clockwise
+    pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    const lower = [], upper = [];
+    for (const q of pts) { while (lower.length >= 2 && cross(lower.at(-2), lower.at(-1), q) <= 0) lower.pop(); lower.push(q); }
+    for (const q of [...pts].reverse()) { while (upper.length >= 2 && cross(upper.at(-2), upper.at(-1), q) <= 0) upper.pop(); upper.push(q); }
+    const hull = [...lower.slice(0, -1), ...upper.slice(0, -1)];
+    const edges = hull.map((a, i) => { const b = hull[(i + 1) % hull.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [a, (b[0] - a[0]) / L, (b[1] - a[1]) / L]; });
+    return (x, z) => {
+      let d = Infinity;
+      for (const [a, ux, uz] of edges) d = Math.min(d, ux * (z - a[1]) - uz * (x - a[0]) + M);   // inward distance (left of a CCW edge)
+      return Math.max(0, d);
+    };
+  }
+  // How far the crossbar and its hooks are inside the head, arms at {s, e}, tilt n, pan p.
+  headDepth({ s, e }, n, p) {
+    const inHead = this.headSilhouette(n, p), { pin } = armFK(s, e);
+    let worst = 0;
+    for (const [ox, oz] of [[0, 0], [0.006, 0], [0, -0.012], [0.006, -0.012], [0.004, -ARM.hang], [0.016, -ARM.hang]]) worst = Math.max(worst, inHead(pin[0] + ox, pin[1] + oz));
+    return worst;
+  }
 
   // Getting up after a fall forward: the arms reach for the floor ahead of the
   // robot — a point fixed in the world ahead of the axle, the hooks 30 mm

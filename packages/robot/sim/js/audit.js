@@ -3,9 +3,10 @@
 //   await __sim.audit.parts()            // parts passing into other parts
 //   await __sim.audit.cables()           // cables and plugs passing through parts
 //   await __sim.audit.cables({ poses })  // the same with the arms and neck posed
+//   await __sim.audit.parts({ poses: __sim.audit.NECK_POSES })   // arm poses × pan × tilt extremes
 //
 // Exact triangle intersection (three-mesh-bvh, loaded on first use). A pose is
-// { s, e, neck } — shoulder, elbow, neck — or a POSES name; the default set
+// { s, e, neck, pan } — shoulder, elbow, tilt, pan — or a POSES name; the default set
 // covers the arms' range. Both return a list of findings; empty is clean.
 //
 // What does not count: parts that only touch (each tested part is shrunk 1%
@@ -35,15 +36,21 @@ export const THROUGH = new Set([
 export const DEFAULT_POSES = [null, 'fold', 'carry', 'pick', 'reach', 'up', 'back',
   { s: -1.4, e: 0.5 }, { s: -0.7, e: 1.8 }, { s: 0.5, e: -0.6 }, { s: 1.0, e: 2.3 }, { s: 1.69, e: 1.0 }, { s: 1.2, e: 0.2, neck: 0.52 }, { s: 0.0, e: 0.0, neck: -0.44 }];
 
+// Every arm pose above × the pan at both ends and centred × the tilt at both
+// ends: what a turned head has to clear.
+export const NECK_POSES = ['fold', 'carry', 'pick', 'reach', 'up', 'back', { s: -1.4, e: 0.5 }, { s: 0.5, e: -0.6 }, { s: 1.69, e: 1.0 }]
+  .flatMap((a) => [-1.57, 0, 1.57].flatMap((pan) => [-0.44, 0.52].map((neck) => ({
+    ...(typeof a === 'string' ? { ...POSES[a], name: a } : a), pan, neck }))));
+
 export function makeAudit(sim) {
   const { physics, controller: c, view } = sim;
 
   function pose(p) {
     sim.setPaused(true);
-    physics.reset(); c.reset(); c.cmd.balance = true; sim.settle(2);
+    physics.reset(); c.reset(); c.cmd.balance = true; c.cmd.pan = 0; sim.settle(2);
     if (p) {
       const q = typeof p === 'string' ? { ...POSES[p] } : p;
-      c.cmd.shoulder = q.s; c.cmd.elbow = q.e; c.cmd.neck = q.neck ?? 0; c.liftFree = true; sim.settle(4);
+      c.cmd.shoulder = q.s; c.cmd.elbow = q.e; c.cmd.neck = q.neck ?? 0; c.cmd.pan = q.pan ?? 0; c.liftFree = true; sim.settle(4);
     }
     view.sync(physics);
   }
@@ -59,7 +66,7 @@ export function makeAudit(sim) {
     return list;
   }
 
-  const label = (p) => (p == null ? 'rest' : typeof p === 'string' ? p : `s ${p.s} e ${p.e}${p.neck ? ` neck ${p.neck}` : ''}`);
+  const label = (p) => (p == null ? 'rest' : typeof p === 'string' ? p : `${p.name ?? `s ${p.s} e ${p.e}`}${p.neck ? ` neck ${p.neck}` : ''}${p.pan ? ` pan ${p.pan}` : ''}`);
 
   async function parts({ poses = [null, 'pick', 'back'] } = {}) {
     await lib();
@@ -126,5 +133,5 @@ export function makeAudit(sim) {
     return [...found];
   }
 
-  return { parts, cables };
+  return { parts, cables, NECK_POSES };
 }

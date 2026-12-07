@@ -32,7 +32,7 @@
   <table>
     <tr><th>pitch</th><td id="t-pitch">—</td><th>roll</th><td id="t-roll">—</td></tr>
     <tr><th>speed</th><td id="t-speed">—</td><th>yaw rate</th><td id="t-yaw">—</td></tr>
-    <tr><th>body z</th><td id="t-height">—</td><th>neck</th><td id="t-neck">—</td></tr>
+    <tr><th>body z</th><td id="t-height">—</td><th>neck tilt · pan</th><td id="t-neck">—</td></tr>
     <tr><th>lean tgt</th><td id="t-lean">—</td><th>speed trim</th><td id="t-trim">—</td></tr>
     <tr><th>wheel L</th><td id="t-wl">—</td><th>wheel R</th><td id="t-wr">—</td></tr>
     <tr><th>mass</th><td id="t-mass">—</td><th>fps</th><td id="t-fps">—</td></tr>
@@ -153,6 +153,8 @@
     <h2>Head</h2>
     <div class="row"><label>Neck tilt<span id="v-neck">0°</span></label>
       <input id="c-neck" type="range" min="-0.44" max="0.52" step="0.01" value="0"></div>
+    <div class="row"><label>Neck pan<span id="v-pan">0°</span></label>
+      <input id="c-pan" type="range" min="-1.57" max="1.57" step="0.01" value="0" dir="rtl" title="Left is the robot's left"></div>
     <div class="row switch"><label for="c-level">Keep the face level <kbd>F</kbd></label>
       <input id="c-level" type="checkbox"></div>
     <div class="row switch"><label for="c-lamp">Lamp (the power bank's) <kbd>L</kbd></label>
@@ -166,6 +168,11 @@
         <button type="button" data-tilt="up">Look up</button>
         <button type="button" data-tilt="level">Level</button>
         <button type="button" data-tilt="down">Look down</button>
+      </div>
+      <div class="btns head-presets" role="group" aria-label="Pan presets">
+        <button type="button" data-pan="left">Look left</button>
+        <button type="button" data-pan="centre">Centre</button>
+        <button type="button" data-pan="right">Look right</button>
       </div>
       <div class="btns head-speed" role="group" aria-label="Head speed">
         <button type="button" data-speed="slow" aria-pressed="false">Slow</button>

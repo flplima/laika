@@ -58,19 +58,28 @@ export const ROCKER = [0.019, 0.0135];                    // rocker switch cut-o
 // Where the parts that are not URDF links sit, as far as the panels care:
 // the rocker switch through the right wall, the XL4016 screwed to the
 // front, the shelf whose rail screws to the front.
+// The neck's pan stage, in the module's frame (see the URDF's neck_pan): a
+// 3 mm acrylic plate flush with the top edge over the front right of the
+// open top, its 6803 bearing on the pan axis, the MG90S hanging under it by
+// its ears 30 mm to the right, belted 1:1 to the hub; the plate's front edge
+// on a flange on the front wall (the two holes the tilt servo's bracket had),
+// its right edge on a flange on the right wall. x0 stops 3 mm behind the
+// bearing, 1.6 mm over the arms' tube.
+export const NECK = { x0: 0.026, y1: 0.016, top: 0.0875, t: 0.003, bearing: { od: 0.026, id: 0.017, w: 0.005 },
+  servo: [0.042, -0.030], belt: 0.079, r30: 0.00955, frontHoles: [0.060, 0.080], frontY: -0.031, rightHoles: [0.050, 0.066], rightZ: 0.0785 };
+
 export const PLACES = {
   rocker: [-0.050, -0.0785, 0.055],
   buck: [0.0752, -0.030, -0.060],
   shelfZ: -0.035,
 };
 
-// dims: { X, Y, Z, axle, lift, neck, bank, B, motor, imu, ballast, rocker, buck, shelfZ }
+// dims: { X, Y, Z, axle, lift, bank, B, motor, imu, ballast, rocker, buck, shelfZ }
 // (positions in the module frame, as in the URDF; B the bank's size).
 export function moduleLayout(d) {
   const { X, Y, Z } = d, w = WALL;
   const xi = X / 2 - w, yi = Y / 2 - w, zf = -Z / 2 + FLOOR_TOP;   // inner faces, the floor's top
   const bankTop = d.bank[2] + d.B[2] / 2, b1 = d.bank[0] + d.B[0] / 2;
-  const servoX = d.neck[0] + 0.012;
 
   // ------------------------------------------------ what screws to the shell
   // Each item: where it is (3D), and the holes it needs in which panel.
@@ -127,7 +136,8 @@ export function moduleLayout(d) {
   for (const dx of [-0.008, 0.008]) for (const dy of [-0.006, 0.006]) holes.floor.push({ p: [d.imu[0] + dx, dy, -Z / 2], d: M3 });
   holes.floor.push({ p: [b1 + 0.008, 0, -Z / 2], d: M3 });                                      // the bank's foot bracket
   for (const y of [0.015, 0.060]) holes.front.push({ p: [X / 2, y, d.shelfZ - 0.0035], d: M3 });   // the shelf's front rail
-  for (const z of [0.060, 0.080]) holes.front.push({ p: [X / 2, -0.031, z], d: M3 });               // the neck servo's bracket
+  for (const z of NECK.frontHoles) holes.front.push({ p: [X / 2, NECK.frontY, z], d: M3 });           // the neck plate's front flange
+  for (const x of NECK.rightHoles) holes.right.push({ p: [x, -Y / 2, NECK.rightZ], d: M3 });          // and its right one
   for (const dy of [-0.0275, 0.0275]) for (const dz of [-0.0185, 0.0185]) holes.front.push({ p: [X / 2, d.buck[1] + dy, d.buck[2] + dz], d: M3 });   // the XL4016
   const cutouts = { right: [{ p: [d.rocker[0], -Y / 2, d.rocker[2]], size: ROCKER }] };
 
@@ -163,5 +173,5 @@ export function moduleLayout(d) {
     { name: 'pillow', title: 'Pillow layer', count: 2 * PILLOW_LAYERS, size: [mm(pb.size[0]), mm(ph)], holes: [{ u: 0, v: mm(pz), d: mm(F625) }] },
   ];
 
-  return { w, xi, yi, zf, brackets, sleeves, pillows, holes, cutouts, panels, parts, servoX, bankTop, b1 };
+  return { w, xi, yi, zf, brackets, sleeves, pillows, holes, cutouts, panels, parts, bankTop, b1 };
 }
