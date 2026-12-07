@@ -45,6 +45,14 @@ export class RobotPhysics {
 
   #massProps(owner) {
     const parts = [];
+    // a payload riding on one of the owner's links (the phone on the head)
+    const pl = this.payloads?.get(owner);
+    if (pl) {
+      const m = this.members.get(owner).find((x) => x.link === pl.link);
+      const [ixx, iyy, izz] = pl.inertia;
+      parts.push({ mass: pl.mass, com: m.pos.clone().add(new THREE.Vector3(...pl.center).applyQuaternion(m.quat)),
+        tensor: rotateTensor(tensorOf({ ixx, iyy, izz, ixy: 0, ixz: 0, iyz: 0 }), m.quat) });
+    }
     for (const m of this.members.get(owner) ?? []) {
       const inr = this.model.links[m.link].inertial;
       if (!inr || inr.mass <= 0) continue;
@@ -193,6 +201,31 @@ export class RobotPhysics {
       joint.configureMotorModel(RAPIER.MotorModel.ForceBased);
       this.joints.set(j.name, { joint, def: j });
     }
+  }
+
+  // A payload carried on a link — the phone in the head's slot — or none
+  // (null): its mass and inertia join the body's, and its box becomes one
+  // of the body's colliders. { link, mass, center, size, inertia } in the
+  // link's frame.
+  setPayload(link, payload) {
+    const owner = this.owner.get(link ?? payload?.link), body = this.bodies.get(owner);
+    if (!body) return;
+    (this.payloads ??= new Map());
+    const old = this.payloadColliders?.get(owner);
+    if (old) { this.world.removeCollider(old, true); this.payloadColliders.delete(owner); }
+    if (payload) this.payloads.set(owner, payload); else this.payloads.delete(owner);
+    const mp = this.#massProps(owner);
+    body.setAdditionalMassProperties(mp.mass, { x: mp.com.x, y: mp.com.y, z: mp.com.z },
+      { x: mp.moments.x, y: mp.moments.y, z: mp.moments.z }, { x: mp.frame.x, y: mp.frame.y, z: mp.frame.z, w: mp.frame.w }, true);
+    if (payload) {
+      const m = this.members.get(owner).find((x) => x.link === payload.link);
+      const p = m.pos.clone().add(new THREE.Vector3(...payload.center).applyQuaternion(m.quat));
+      const desc = this.RAPIER.ColliderDesc.cuboid(payload.size[0] / 2, payload.size[1] / 2, payload.size[2] / 2)
+        .setTranslation(p.x, p.y, p.z).setRotation({ x: m.quat.x, y: m.quat.y, z: m.quat.z, w: m.quat.w })
+        .setDensity(0).setFriction(0.7).setRestitution(0.02).setCollisionGroups(GROUP_ROBOT);
+      (this.payloadColliders ??= new Map()).set(owner, this.world.createCollider(desc, body));
+    }
+    body.recomputeMassPropertiesFromColliders();
   }
 
   // The first pair of colliders, one on each body, that intersect where the

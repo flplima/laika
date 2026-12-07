@@ -21,6 +21,7 @@ mirrors it line for line.
 | **Controller** | the PID cascade on the Arduino first; a trained policy (`ml/`) as the second controller once the body exists | both in the sandbox, switchable |
 | **Brain OS** | Linux on the mini PC stick | done |
 | **Two cubes' head** (2026-12-06) | an ESP32-CAM + OV5640 (a ~R$ 115 kit) is the camera and the eyes' driver; its 5 V from a spare bank USB-A port; Wi-Fi to the mini PC for both | `esp32cam_link`, `ov5640_link`, `head_board_link`; see [`03-hardware.md`](03-hardware.md#the-two-cubes-face-two-led-eyes-and-an-esp32-cam) |
+| **Two cubes' head shell** (2026-12-06) | a printed PETG "pebble" in two halves, 2 mm smoked acrylic in its two eye windows, a phone slot on top | `head_link`; see [`03-hardware.md`](03-hardware.md#the-two-cubes-head-a-printed-pebble) |
 
 ## Before ordering
 
@@ -37,14 +38,38 @@ mirrors it line for line.
   number, and the drive has 2× margin, not 3×.
 - **Weigh the steppers, the wheels and the mini PC.** All three are catalogue
   or listing figures in the URDF.
-- **Thermals in the head.** A passively-cooled 10 W part in a closed box with
-  the eyes' LEDs. Vents real, temperature measured under load, before the enclosure
-  is final.
+- **Thermals in the head.** A passively-cooled 10 W part in a closed PETG
+  shell with the eyes' LEDs. PETG softens at ~75 °C: measure the floor under
+  the mini PC and the vents' air under load, with a phone in the slot (it
+  sits over the PC's back half), before the halves are final.
 - **The servo rail under stall**, and the bank's behaviour when the robot
   brakes hard: a PD bank that sees reverse current trips. Two 2200 µF on each
   rail first; a Schottky in series on the 20 V line if it still resets.
 - **Multi-port power sharing.** With the mini PC on port 2 the robot bus may
   get 65 W, not 100. Measure what the bank actually delivers with both in use.
+
+## The printed head: build order
+
+The head is printed (2026-12-06). In this order, so each step is checked
+before it is closed in:
+
+1. **Print a test strip first:** a 40 mm piece of the front's flat with one
+   window, its seat and the camera's hole. Check a 2 mm acrylic piece drops
+   into the seat with no play, the OV5640's barrel fits the 9 mm hole, and the
+   cap's 30 mm mouth sits wholly on the acrylic.
+2. **Print the halves:** front face up (~4 h), back dome up (~6 h), PETG, no
+   supports (settings in [`03-hardware.md`](03-hardware.md#the-two-cubes-head-a-printed-pebble)).
+   Weigh them and put the numbers in the URDF.
+3. **Heat inserts:** four in the front half's tabs, four in the floor.
+4. **The windows:** acrylic into the seats, diffusers, caps and jewels; the
+   OV5640 and the ESP32-CAM; the head board; light the eyes on the bench.
+5. **The mini PC** on its foam pad, the two leads out through the grommets,
+   then the halves closed with the four M3 × 8; the nose rest.
+6. **On the neck:** the U-bracket's four M3 × 6 into the floor; check the
+   look up and down and the pan with the leads' loop. Then the sunglasses,
+   then a phone in the slot: the balance with it (the CoM stays ~3 mm behind
+   the axle centred, under 1 mm at full pan; centre the pan before
+   switching off with a phone on top).
 
 ## The one gap left open: the DXF
 
@@ -98,7 +123,7 @@ Order to build and test, each step before the next:
 4. **OTA:** update the firmware over Wi-Fi once, so the MB can stay on the
    bench.
 5. **Into the head:** the head board on the mini PC, the camera taped behind
-   the face, the board on its side between the eye caps; check the image
+   the shell's 9 mm hole, the board on its side between the eye caps; check the image
    through the hole, the flash LED dark, and the sunglasses out of the view:
    the camera looks out between the lenses now, so their rims' inner edges
    sit just outside the image's sides (a pair with thick rims shows there;

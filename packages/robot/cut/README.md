@@ -2,7 +2,8 @@
 
 `wheel-module-panels.dxf` / `.svg` — the wheel module's five panels (the neck plate and the pan servo's plate are cut from the same sheet, to the sizes in `docs/03-hardware.md`), to have
 laser-cut from **3 mm smoked grey acrylic** ("acrílico fumê"; cast cuts cleanest), the same sheet
-as the head and the shelf. Millimetres; the set fits a 600 × 400 mm sheet. Every
+as the shelf. (The head is printed now; its two eye pieces are 2 mm smoked acrylic,
+38 × 32 mm with 13 mm corners, cut from an offcut of a 2 mm sheet or by hand.) Millimetres; the set fits a 600 × 400 mm sheet. Every
 corner is rounded 1 mm (the tube slot's mouth 1.5 mm): acrylic cracks from a
 sharp corner. Check that the rocker switch still snaps into its rounded cut-out.
 

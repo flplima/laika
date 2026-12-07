@@ -200,7 +200,8 @@ tilt, gravity loads only the tilt servo, and the pan servo stays down in the
 module. Positive pan is the robot's left. The pan axis is 2 mm above the
 module's top edge, 42 mm ahead of the centre; the tilt axis is 15 mm above it.
 ±90° is the MG90S's own travel at 1:1; nothing on the robot cuts it shorter
-(the head and the sunglasses stay 39 mm inside the arms in every pose). The
-pan needs inertia, not gravity: ~8.6e-4 kg·m² about the axis with the
-sunglasses on, 0.026 N·m at the controller's 30 rad/s² — the MG90S gives
-about five times that. See [`07-no-legs.md`](07-no-legs.md#the-neck-pan-and-tilt).
+(the head and the sunglasses stay 39 mm inside the arms in every pose,
+and a phone in the head's slot clears them too, looking up or down at any pan). The pan needs inertia, not gravity:
+~8.7e-4 kg·m² about the axis with the sunglasses on, 0.026 N·m at the
+controller's 30 rad/s² — the MG90S gives about five times that; with a phone
+in the slot ~1.6e-3 kg·m², 0.048 N·m. See [`07-no-legs.md`](07-no-legs.md#the-neck-pan-and-tilt).

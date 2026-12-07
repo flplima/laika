@@ -2,7 +2,7 @@
 // straight from the physics read-back each frame.
 import * as THREE from 'three';
 import { quatFromRPY } from './urdf.js';
-import { buildDetails, Cables, CASE_MATS, EYE_LEDS, EYE_GLOW, SUNGLASSES, paintEyeLed } from './details.js';
+import { buildDetails, Cables, CASE_MATS, EYE_LEDS, EYE_GLOW, SUNGLASSES, PHONE_ON, paintEyeLed } from './details.js';
 
 const CYL_FIX = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
 
@@ -125,6 +125,15 @@ export class RobotView {
     }
   }
 
+  // The phone in the head's slot, or not: drawn only on the whole robot (never
+  // in a build step). Its mass is the physics' (RobotPhysics.setPayload).
+  setPhone(on) {
+    PHONE_ON.on = !!on;
+    for (const mesh of this.linkMeshes.get('head_link') ?? []) {
+      if (mesh.userData.part === 'phone') mesh.visible = PHONE_ON.on && !this.build;
+    }
+  }
+
   // See-through cases: the module's walls, the head's shell and the face.
   setCaseOpacity(v) {
     this.caseOpacity = v;
@@ -173,7 +182,8 @@ export class RobotView {
     this.build = shown ? { shown, current } : null;
     for (const meshes of this.linkMeshes.values()) {
       for (const mesh of meshes) {
-        if (!mesh.userData.standIn) mesh.visible = mesh.userData.part === 'sunglasses' ? !shown && SUNGLASSES.on : !shown || shown.has(mesh.userData.part);
+        const p = mesh.userData.part, extra = p === 'sunglasses' ? SUNGLASSES : p === 'phone' ? PHONE_ON : null;
+        if (!mesh.userData.standIn) mesh.visible = extra ? !shown && extra.on : !shown || shown.has(p);
         if (!this.focused) mesh.material = this.#restingMaterial(mesh);
       }
     }
