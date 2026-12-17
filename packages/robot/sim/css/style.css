@@ -232,18 +232,31 @@ body.building #hud{opacity:.35}
 #head-panel .btns button:focus-visible{outline:2px solid #4fd0ff;outline-offset:2px}
 
 /* ---------- which body: the switch above the tabs, and what only one has ---------- */
-body[data-legs=no] [data-only=legged],body[data-legs=yes] [data-only=wheels]{display:none!important}
+body[data-legs=no] [data-only=legged],body[data-legs=yes] [data-only=wheels],
+body[data-arms=joined] [data-only=two-arms],body[data-arms=two] [data-only=joined-arms]{display:none!important}
 #body-switch{display:flex;align-items:center;gap:0;padding:12px 46px 2px 16px;font-size:11.5px}   /* right: clear of the ☰ when it sticks */
 #body-switch span{color:var(--dim);margin-right:9px}
-#body-switch a{flex:1 1 auto;min-width:0;text-align:center;white-space:nowrap;padding:5px 8px;color:var(--dim);
+#body-switch a{flex:1 1 auto;min-width:0;text-align:center;white-space:nowrap;padding:5px 6px;color:var(--dim);
   text-decoration:none;background:var(--panel2);border:1px solid var(--line)}
-#body-switch a:first-of-type{border-radius:7px 0 0 7px;border-right:0}
+#body-switch a+a{border-left:0}
+#body-switch a:first-of-type{border-radius:7px 0 0 7px}
 #body-switch a:last-of-type{border-radius:0 7px 7px 0}
 #body-switch a:hover{color:#fff}
 #body-switch a[aria-current]{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
 #body-switch a:focus-visible{outline:2px solid #4fd0ff;outline-offset:2px;position:relative;z-index:1}
 .ctl .ride-presets{grid-template-columns:repeat(3,1fr)}
 body[data-legs=yes] .ctl .state-btns{grid-template-columns:repeat(3,1fr)}
+/* v3's arms */
+.ctl .thirds{grid-template-columns:repeat(3,1fr);margin-bottom:8px}
+.ctl .moves{grid-template-columns:repeat(4,1fr);margin-bottom:8px}
+.ctl .moves kbd{display:block;width:max-content;margin:3px auto 0}
+.ctl .moves button{padding:6px 2px;font-size:11px;touch-action:none;user-select:none}
+#two-arms .btns button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff}
+#two-arms .btns button:focus-visible{outline:2px solid #4fd0ff;outline-offset:2px}
+#two-arms .hands{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:0;font-size:11.5px}
+#two-arms .hands dt{color:var(--dim)} #two-arms .hands dd{margin:0;text-align:right;font:11px/1.5 ui-monospace,monospace}
+#two-arms .say{color:var(--ink);margin-bottom:9px;min-height:2.9em}
+#two-arms .warn{color:var(--warn);min-height:1.45em}
 #changes h3{font-size:12.5px;margin:14px 0 5px;color:#fff}
 #changes ul{margin:0;padding-left:17px;font-size:12px;line-height:1.45}
 #changes li{margin-bottom:5px}

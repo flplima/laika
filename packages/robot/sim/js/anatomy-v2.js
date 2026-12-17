@@ -185,4 +185,5 @@ const relations = [
   { from: 'shins', to: 'wheels', kind: 'mechanical', label: 'wheel_left / wheel_right · continuous, stub axles in two F625ZZ' },
 ];
 
+export const V2_RELATIONS = relations;            // anatomy-v3.js starts from them
 export const V2_ANATOMY = anatomyOf(elements, relations);

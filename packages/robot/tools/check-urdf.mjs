@@ -279,6 +279,40 @@ for (const j of joints) {
 }
 if (!problems.some((p) => p.includes('<limit>'))) pass('every revolute joint has a usable limit');
 
+// ---------------------------------------------------------------- two arms
+// v3: two arms that are each other's mirror image, each a chain of its own from
+// the module to its two jaws, with nothing between them.
+const J = Object.fromEntries(joints.map((j) => [j.attrs.name, j]));
+if (J.shoulder_yaw_left) {
+  const v3 = (n, tag, attr) => (kid(n, tag)?.attrs[attr] ?? '0 0 0').trim().split(/\s+/).map(Number);
+  const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 1e-9);
+  const CHAIN = ['shoulder_yaw', 'shoulder_pitch', 'elbow', 'wrist'], arms = joints.filter((j) => /^(shoulder|elbow|wrist|jaw)/.test(j.attrs.name));
+  const before = problems.length;
+  for (const n of [...CHAIN, 'jaw_a', 'jaw_b']) {
+    const l = J[`${n}_left`], o = J[`${n}_right`];
+    if (!l || !o) { bad(`${n}: both sides need one`); continue; }
+    const p = v3(l, 'origin', 'xyz'), q = v3(o, 'origin', 'xyz'), jaw = n.startsWith('jaw');
+    // the hands are the same part twice; the rest is mirrored in y
+    if (!near(q, jaw ? p : [p[0], -p[1], p[2]])) bad(`${n}_right is not the mirror of ${n}_left`);
+    for (const k of ['lower', 'upper', 'effort', 'velocity']) if (kid(l, 'limit').attrs[k] !== kid(o, 'limit').attrs[k]) bad(`${n}: ${k} differs between the sides`);
+  }
+  const [a, b] = ['a', 'b'].map((k) => J[`jaw_${k}_left`]);
+  if (!near(v3(a, 'axis', 'xyz'), v3(b, 'axis', 'xyz').map((v) => -v))) bad('the jaws must turn opposite ways');
+  for (const j of arms) {
+    const up = [], side = j.attrs.name.endsWith('left') ? 'left' : 'right';
+    for (let at = j; at && kid(at, 'parent').attrs.link !== 'base_link'; at = joints.find((x) => kid(x, 'child').attrs.link === kid(at, 'parent').attrs.link)) up.push(kid(at, 'parent').attrs.link);
+    if (up.some((l) => !l.endsWith(side))) bad(`${j.attrs.name} hangs from the other side's arm`);
+  }
+  // each limb's drawn beam has to reach towards the next joint, and stop before it
+  for (const [link, next] of [['upper_arm', 'elbow'], ['forearm', 'wrist']]) {
+    const to = v3(J[`${next}_left`], 'origin', 'xyz');
+    if (to[0] || to[1]) bad(`${next}: the limb must run along z`);
+    const top = Math.max(...kids(links[`${link}_left`], 'visual').map((n) => v3(n, 'origin', 'xyz')[2] + v3(kid(n, 'geometry'), 'box', 'size')[2] / 2));
+    if (top < to[2] * 0.6 || top > to[2] + 0.025) bad(`${link}: drawn to ${top} m, the next joint is at ${to[2]}`);
+  }
+  if (problems.length === before) pass(`two separate arms: mirrored, ${CHAIN.length} joints and two jaws each, nothing shared`);
+}
+
 // ---------------------------------------------------------------- shared parts
 // What a body on legs has of its own: the module's mass and height, and where
 // the motors and the wheels hang.

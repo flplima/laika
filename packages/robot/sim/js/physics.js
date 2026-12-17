@@ -125,7 +125,7 @@ export class RobotPhysics {
     // Knees under load need more of them: at 2 a knee carrying half of the two
     // cubes on legs sags 2 degrees under a servo that its spring has all but
     // unloaded, at 8 it is 0.4 (measured), for ~0.8 ms more a step.
-    if (model.joints.knee_left && model.joints.lift) world.integrationParameters.numInternalPgsIterations = 8;
+    if (model.joints.knee_left && (model.joints.lift || model.joints.shoulder_yaw_left)) world.integrationParameters.numInternalPgsIterations = 8;
 
     // Rest pose from forward kinematics, then offset to the spawn transform.
     const pose = new Map();
@@ -246,6 +246,19 @@ export class RobotPhysics {
       K += k;
     }
     e.joint.configureMotorPosition(t, K, damping);
+  }
+  // One servo turning two joints through a pair of equal gears, a gripper's
+  // jaws: both are given the same angle (their axes are mirrored), each gets half
+  // of the torque (the URDF's effort is already the half), scaled by `share`,
+  // and the gears' mesh pulls the two angles together. Without that last part a
+  // held object could swing sideways between two constant forces.
+  setGeared(a, b, target, K, damping, share, mesh) {
+    const A = this.joints.get(a), B = this.joints.get(b); if (!A || !B) return;
+    const qa = this.jointAngle(a), qb = this.jointAngle(b), cap = A.def.limit.effort * share;
+    const tau = Math.max(-cap, Math.min(cap, K * (target - (qa + qb) / 2)));
+    A.torque = B.torque = tau;
+    A.joint.configureMotorPosition(qa + (tau + mesh * (qb - qa) / 2) / K, K, damping);
+    B.joint.configureMotorPosition(qb + (tau + mesh * (qa - qb) / 2) / K, K, damping);
   }
   // The torque a position servo was last asked for, N·m, without its spring's.
   servoTorque(name) { return this.joints.get(name)?.torque ?? 0; }

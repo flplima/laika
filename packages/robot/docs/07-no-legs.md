@@ -16,6 +16,10 @@ as URDFs, and measured in the sandbox while it could load each of them; since
   **v2, the two cubes on legs** (2026-12-17), a future upgrade of the robot being
   built, behind a switch in the sandbox:
   [below](#v2-legs-under-the-two-cubes-2026-12-17).
+- [`urdf/two_cube_v3_robot.urdf`](../urdf/two_cube_v3_robot.urdf) —
+  **v3, v2 with two separate arms** and a pincer gripper on each
+  (2026-12-17), a design for after v2, behind the same switch:
+  [below](#v3-two-separate-arms-2026-12-17).
 
 The first two keep the cabin, the head, the motors and the wheels; the two
 cubes drop the cabin. **The two cubes are the direction now** (2026-10-24)
@@ -1129,6 +1133,167 @@ heat, friction in the linkage, steps lost while the shin swings, and the IMU
 being up to 200 mm from the axle. Masses on the legs are estimates. The knees
 in the solver settle ~2 mm low. The roadmap has
 [what to prove first](06-roadmap.md#later-v2-legs-under-the-two-cubes).
+
+## v3: two separate arms (2026-12-17)
+
+v2's arms are one part: a crossbar and a plate join the two hands, and they hook
+things. v3 is v2 with those taken off and an arm on each side wall, with its own
+servos and a pincer on its end. The arms share nothing and nothing joins the
+hands. It is a design for **after v2**: nothing is bought, cut or built. Open it
+with the **Body** switch, or `?body=v3`.
+
+**E** estimate, **C** calculated from the model, **S** measured in the sandbox.
+
+| | v2, on legs | v3, legs and two arms |
+|---|---|---|
+| Mass (E) | 4.79 kg | 5.31 kg |
+| CoM above the axle: crouch, stance, tall (S) | 139, 184, 226 mm | 148, 195, 239 mm |
+| Arms | one pair, joined by a crossbar; 2 joints | two, independent; 4 joints each and a gripper |
+| Servos | 9 | 16: 4 in the legs, 2 in the neck, 10 in the arms |
+| Reach, shoulder to pads (C) | to the hooks, both at once | 348 mm per arm |
+| On the floor (C) | no, ~12 cm short | yes, one hand: 100 to 256 mm ahead of the module's centre at 225 mm of ride height, 100 to 214 at 255, 100 to 120 at the stance |
+| Both hands at one spot | always joined | either one reaches it, 0.29 m ahead on the centre line; not both at the same time |
+| Payload per hand (C) | hooks, not compared | 100 g is the design figure |
+| Gripper opening (C) | none | 89 mm at the pads |
+| Shoves held at the stance, 4 moments × 2 directions (S) | 3 N·s: 8 of 8; 3.5: 0 of 8 | 3 N·s: 8 of 8; 3.5: 8 of 8; 4: 0 of 8 |
+| The same, crouched (S) | 3: 8 of 8; 3.5: 7 of 8; 4: 0 of 8 | 3 and 3.5: 8 of 8; 4: 4 of 8 |
+| Rocking while it stands still (S) | ±0.6 to ±1° | ±0.6° crouched, ±0.7° stance, ±0.9° tall |
+| Speed, turn (S) | limited to 0.45 m/s, 1 rad/s | the same |
+
+v2's shoves here are from the same run as v3's, so the two columns compare; its
+own section above has an earlier run, with 8 of 8 crouched at 3.5 N·s.
+
+### The joints: turn, pitch, elbow, wrist
+
+The first joint turns the arm about the vertical instead of rolling it outward. With
+the arm straight out to the side and 100 g in the hand, a roll servo would hold
+0.68 N·m all the time. A turning one holds nothing while the robot is upright, and
+0.13 N·m when it leans 11° (C). It also keeps the arm in one vertical plane, so the jaws
+always close level, and the IK has a closed form. The price: the hand cannot turn about
+its own axis. It meets an object from the direction its shoulder is in.
+
+### What each servo has to hold
+
+The arm straight out and level, the worst case. N·m at the joint (C), against the
+part's stall torque at 6 V, which is also the effort limit in the URDF.
+
+| Joint | Servo | Stall | Empty | 100 g | 150 g | 200 g |
+|---|---|---|---|---|---|---|
+| Shoulder turn | MG996R | 1.0 | 0 | 0 (0.13 leaning 11°) | | |
+| Shoulder pitch | DS3218MG | 2.0 | 0.34 | 0.68, 34 % | 0.85 | 1.02, 51 % |
+| Elbow | DS3218MG | 2.0 | 0.13 | 0.34, 17 % | 0.45 | 0.55 |
+| Wrist | MG92B | 0.34 | 0.03 | 0.12, 36 % | 0.17 | 0.22, 64 % |
+| Gripper | MG92B | 0.34, 0.17 per jaw | | | | |
+
+- **100 g per hand works**, with the shoulder and the wrist at about a third of stall,
+  which is what a hobby servo holds for long.
+- **More is for a moment only.** At 200 g the wrist is at 64 %. Nothing over 100 g
+  was tried in the sandbox.
+- **Grip.** The jaws push 1.8 N each at 60 % of the servo's torque. With a friction of
+  0.8 that holds 2.9 N, three times the weight of 100 g (C).
+
+The stall torques are the sellers' figures.
+
+### The hand
+
+Two jaws on a pair of gear sectors, one MG92B turning one of them, so they always
+mirror each other. The fingers bend outward and back in: they are parallel at 50 mm
+apart, in the middle of the sizes it picks up. A first version was parallel at 38 mm;
+on a 53 mm can the pads touched at one edge and the can swung. Pads: ribbed silicone.
+
+### The parts and the power
+
+- **PWM:** the ESP32-S3 has 8 LEDC channels and this needs 16. A **PCA9685** on a second
+  I²C bus drives the ten arm servos and the two in the neck. The four leg servos stay on the
+  ESP32.
+- **Supply:** a **third XL4016** (8 A, about 5 A for long) for the arms only. An arm moving
+  a load takes about 2.7 A. One arm stalled takes about 8.5 A and both 17 (E): the
+  firmware must never let them all stall at once.
+- **The bank's 100 W port is still the limit** for legs, wheels and arms together.
+- **Stiffer knee springs**, 0.78 N·m/rad for 0.70, for the extra half kilo.
+- The shoulder sits 121 mm from the centre. At 118 the ear of the pitch servo touched
+  the wall.
+
+### What each knee has to hold now
+
+Upright, weight over the axle (C).
+
+| Ride height | Both legs: knee / spring / servo | All on one leg: knee / servo |
+|---|---|---|
+| 0.225 (crouch) | 2.18 / 2.07 / 0.10 | 4.64 / **2.57** |
+| 0.285 (stance) | 1.86 / 1.63 / 0.23 | 3.97 / 2.34 |
+| 0.340 (tall) | 1.19 / 1.10 / 0.10 | 2.54 / 1.45 |
+
+**On one leg in the crouch the servo gives 2.57 of its 2.9 N·m, 89 %.** That is a
+moment, not a pose. v3 should not cross a sill while crouched.
+
+### Picking things up
+
+Friction between the pads and the object does all the holding. No joint, no magnet, no
+constraint. For v3 only, and in the open: the pads have a friction of 1.0 and the
+objects 0.6, which Rapier averages to 0.8. The two jaws are coupled like their gears. The
+solver runs the same 8 internal iterations as v2.
+
+**Pick up** drives to the nearest object, lowers the body, opens, reaches down, closes and lifts. Each
+try below moved the object by up to 20 mm, turned the blocks by up to 34°, and turned
+the robot first. A try counts when the hand still holds the object after the lift, after
+10 s, after a short drive with turns, and when it is standing where it was put (S).
+
+| Object | Left: pick / hold / drive / put | Right: pick / hold / drive / put |
+|---|---|---|
+| 40 mm block, 45 g, floor | 10 / 10 / 10 / 10 | 10 / 10 / 10 / 10 |
+| 30 mm block, 20 g, floor | 10 / 10 / 10 / 10 | 10 / 10 / 10 / 10 |
+| 50 mm block, 100 g, floor | 10 / 10 / 10 / 10 | 10 / 10 / 10 / 10 |
+| Slim can, 80 g, floor | 10 / 10 / 10 / 10 | 10 / 10 / 10 / 10 |
+| 40 mm block, 180 mm stand | 9 / 9 / 9 / 9 | 10 / 10 / 10 / 10 |
+| Slim can, 100 mm stand | 10 / 10 / 10 / 10 | 10 / 10 / 10 / 10 |
+
+119 of 120. The one failure stopped with the block in the hand, because the arm
+could not rise any further without touching the robot.
+
+What it took to get there:
+
+- **Square to a face.** Gripped on two corners, a 50 mm block stayed for a few
+  seconds and then fell out: 8 of 10. The robot now chooses where to stand so that
+  the jaws meet two faces, going round if it has to. That takes 15 to 60 s.
+- **Round the other things.** It plans its way past the pillars, the stands and the other
+  objects, in straight lines. If everything is blocked it takes the least bad way.
+- **A knock can take the object out.** On an earlier test route a held block hit a pillar
+  in three tries of ten and was dropped in all three. The table's drives were chosen to keep clear of the pillars; the hands can
+  still hit one if you drive them into it.
+- **Stand taken:** with something already on the stand, **Put down** uses the floor
+  beside it (20 of 20).
+
+The program is told where each object is and how it is turned. The robot would have to
+see both.
+
+### Keeping clear
+
+Every step, the controller measures each arm against the head, the module, the legs, the
+wheels, the floor and the other arm, and stops the target 4 mm short. For the head it uses all the space
+it can sweep, so the neck is free in any arm pose. Measured: the least clearance over 24
+pairs of neck and arm extremes was 4 mm, and the neck always got to its target. With
+one arm moving, the other's joints moved 0.01° at most. Sent to the same spot
+together, one hand gets there and the other stops short.
+
+### Limits found in the sandbox
+
+- **The floor needs the crouch.** At the stance there is 20 mm of floor in reach, and
+  when tall none.
+- **No object wider than about 80 mm**, none over 100 g, none lying where the robot cannot
+  stand in front of it.
+- **The hand does not turn about its own axis**, so the robot turns instead.
+- **It creeps** 1 to 2 mm/s standing still, as v2 does: 73 mm in 60 s. While a hand
+  works at a place, the sequence corrects for it.
+
+### What the sandbox does not know
+
+Everything on v2's list, and: play in the arm (1° at the shoulder is 6 mm at the pads
+with the arm out), how much a silicone pad really grips, servos that heat up while they hold, and how
+the robot would see an object or feel one. "Holding" here means the jaws were told to shut and stopped short,
+read from the jaw's angle. These servos do not report it: a real hand needs a
+wire from the servo's potentiometer, or a current sensor. The roadmap has
+[what to prove first](06-roadmap.md#later-v3-two-separate-arms).
 
 ## What it buys
 

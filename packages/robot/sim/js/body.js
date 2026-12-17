@@ -1,20 +1,24 @@
-// Which body the sandbox shows: the robot being built, on two wheels, or the
-// same robot on legs, a future upgrade (?body=v2). The choice is in the
+// Which body the sandbox shows: the robot being built, on two wheels; the
+// same robot on legs, a future upgrade (?body=v2); or that one with two separate
+// arms and grippers, a later one (?body=v3). The choice is in the
 // URL and switching reloads the page; anything else in `body` is the default.
 import { ANATOMY } from './anatomy.js';
 import { V2_ANATOMY } from './anatomy-v2.js';
+import { V3_ANATOMY } from './anatomy-v3.js';
 
 const BODIES = {
-  // look: the height the orbit camera starts aimed at, m.
-  v1: { urdf: 'two_cube_robot.urdf', legged: false, sub: 'v1: two cubes on two wheels', look: 0.32, anatomy: ANATOMY },
-  v2: { urdf: 'two_cube_v2_robot.urdf', legged: true, sub: 'v2: two cubes on wheeled legs, a future upgrade', look: 0.40, anatomy: V2_ANATOMY },
+  // look: the height the orbit camera starts aimed at, m. arms: joined by the crossbar, or two.
+  v1: { urdf: 'two_cube_robot.urdf', legged: false, sub: 'v1: two cubes on two wheels', look: 0.32, arms: 'joined', anatomy: ANATOMY },
+  v2: { urdf: 'two_cube_v2_robot.urdf', legged: true, sub: 'v2: two cubes on wheeled legs, a future upgrade', look: 0.40, arms: 'joined', anatomy: V2_ANATOMY },
+  v3: { urdf: 'two_cube_v3_robot.urdf', legged: true, sub: 'v3: v2 with two separate arms and grippers, after v2', look: 0.40, arms: 'two', anatomy: V3_ANATOMY },
 };
 const asked = new URLSearchParams(location.search).get('body');
 const id = Object.hasOwn(BODIES, asked ?? '') ? asked : 'v1';
 export const BODY = { id, ...BODIES[id] };
+document.body.dataset.arms = BODY.arms;
 document.body.dataset.legs = BODY.legged ? 'yes' : 'no';  // style.css hides what the other body has
 
-// Two links: the page's address with the body swapped and the open tab kept.
+// Three links: the page's address with the body swapped and the open tab kept.
 export function mountBodySwitch(root, tabs) {
   for (const a of root.querySelectorAll('a[data-body]')) {
     if (a.dataset.body === id) a.setAttribute('aria-current', 'true');
@@ -27,7 +31,7 @@ export function mountBodySwitch(root, tabs) {
   }
 }
 
-// v2's Build tab. Not a tutorial: nobody has built it. data-item
+// The Build tab of v2 and v3. Not a tutorial: nobody has built either. data-item
 // is what the scene lights when the line is pointed at.
 const CHANGES = [
   ['Comes off', [
@@ -55,9 +59,36 @@ const CHANGES = [
     ['Every mass on the legs: estimates until the parts are on a scale'],
   ]],
 ];
+// v3's, against v2.
+const CHANGES_V3 = [
+  ['Comes off', [
+    ['The joined arms: their tube across the module, the belts, the pulleys, the crossbar with its hooks and the plate'],
+    ['The tube\'s slot and sleeves in the side walls'],
+  ]],
+  ['Goes on', [
+    ['Per side, a shoulder turntable outside the wall: an MG996R standing up, and a bearing block with two 6803-2RS over it', 'shoulder-blocks'],
+    ['Per arm, two 20 kg·cm servos (DS3218MG) for shoulder pitch and elbow: two of the four are v2\'s', 'arm-ds3218'],
+    ['Per arm, an upper arm of 130 mm and a forearm of 120, aluminium beams with U brackets', 'arm-links'],
+    ['Per hand, two MG92B: one for the wrist, one for both jaws', 'arm-mg92b'],
+    ['Per hand, two jaws on a pair of 24 mm gear sectors, with silicone pads. They open 89 mm', 'grippers'],
+    ['A PCA9685 board (16 servo channels) on its own I²C bus, for the arms and the neck', 'pca9685'],
+    ['A third XL4016, for the arm servos alone', 'xl4016-arms'],
+    ['Stiffer knee springs, 0.78 N·m/rad at the knee for 0.70: it weighs about a tenth more'],
+    ['New side walls: holes for the shoulders and their leads'],
+  ]],
+  ['Stays as it is', [['Head, neck, legs, wheels, power bank, controller board and IMU']]],
+  ['Not known yet', [
+    ['Whether 20 kg·cm servos hold the arm as their label says. Bench-test one at 0.7 N·m, hot'],
+    ['Play: 1° at the shoulder is 6 mm at the pads with the arm out. The model has none'],
+    ['How it would find an object. The sandbox tells it; a camera and a program are a project of their own'],
+    ['How it would feel one: these servos report nothing. It needs a wire from the jaw servo\'s pot, or a current sensor'],
+    ['Whether the bank\'s 100 W carries two arms, four leg servos and the wheels at a bad moment'],
+    ['Every mass on the arms: estimates until the parts are on a scale'],
+  ]],
+];
 const esc = (t) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 export const changesHTML = () => `
-  <h2>What changes from the current robot</h2>
-  <p>A design to look at and drive, not a build guide: nobody has built it. Point at a part to light it.</p>
-  ${CHANGES.map(([title, items]) => `<h3>${title}</h3><ul>${items.map(([t, item]) => `<li${item ? ` data-item="${item}"` : ''}>${esc(t)}.</li>`).join('')}</ul>`).join('')}
+  <h2>What changes from ${id === 'v3' ? 'v2' : 'the current robot'}</h2>
+  <p>A design to look at and drive, not a build guide: nobody has built it.${id === 'v3' ? ' It comes after v2, and needs v2 first.' : ''} Point at a part to light it.</p>
+  ${(id === 'v3' ? CHANGES_V3 : CHANGES).map(([title, items]) => `<h3>${title}</h3><ul>${items.map(([t, item]) => `<li${item ? ` data-item="${item}"` : ''}>${esc(t)}.</li>`).join('')}</ul>`).join('')}
   <p style="margin-top:12px"><a href="../docs/07-no-legs.md" target="_blank" rel="noopener">The numbers, and what to prove first &rarr;</a></p>`;

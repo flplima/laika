@@ -14,6 +14,7 @@ export class TestWorld {
     this.RAPIER = RAPIER; this.world = world; this.scene = scene;
     this.props = [];     // { mesh, body } for dynamic props that need syncing
     this.spawned = [];
+    this.pillars = [];   // where they stand: v3's pick-up drives round them
     this.#build();
   }
 
@@ -82,6 +83,7 @@ export class TestWorld {
     // slalom pillars
     for (let i = 0; i < 5; i++) {
       this.#prop({ shape: 'cylinder', radius: 0.05, height: 0.7, pos: V(0.9, -3.0 + i * 0.75, 0.35), color: PALETTE.pillar });
+      this.pillars.push({ x: 0.9, y: -3.0 + i * 0.75, r: 0.05 });
     }
 
     // crates to shove around, plus one deliberately heavy block
@@ -96,6 +98,35 @@ export class TestWorld {
     // limbo bar — clears a crouched robot but not a standing one
     for (const y of [-0.45, 0.45]) this.#prop({ shape: 'box', size: [0.06, 0.06, 0.40], pos: V(-3.2, y, 0.20), color: PALETTE.pillar });
     this.#prop({ shape: 'box', size: [0.06, 1.0, 0.05], pos: V(-3.2, 0, 0.395), color: PALETTE.bar });
+  }
+
+  // Things for v3's hands, and two low round stands to take them from: called
+  // for that body only. Sizes in metres, masses in kg; a can stands on its end.
+  // Friction 0.6 (painted wood, card) against the pads' 1.0: Rapier averages, 0.8.
+  addGraspables() {
+    const at = (x, y, z) => new THREE.Vector3(x, y, z);
+    this.stands = [{ x: 0.35, y: 0.78, h: 0.18, r: 0.07 }, { x: 0.35, y: -0.78, h: 0.10, r: 0.07 }];
+    for (const s of this.stands) this.#prop({ shape: 'cylinder', radius: s.r, height: s.h, pos: at(s.x, s.y, s.h / 2), color: PALETTE.step });
+    this.graspables = [
+      ['40 mm block', [0.040, 0.040, 0.040], 0.045, [0.42, 0.27], 0xd2603a],
+      ['30 mm block', [0.030, 0.030, 0.030], 0.020, [0.42, -0.27], 0x3ec9a0],
+      ['slim can', [0.053, 0.053, 0.115], 0.080, [0.66, 0.42], 0x4fa3d8],
+      ['50 mm block', [0.050, 0.050, 0.050], 0.100, [0.66, -0.42], 0xe0b341],
+      ['40 mm block on the stand', [0.040, 0.040, 0.040], 0.045, [0.35, 0.78, 0.18], 0xd2603a],
+      ['slim can on the stand', [0.053, 0.053, 0.115], 0.080, [0.35, -0.78, 0.10], 0x4fa3d8],
+    ].map(([name, size, mass, [x, y, z = 0], color]) => {
+      const can = size[2] > size[0] * 1.5;
+      const p = this.#prop({ ...(can ? { shape: 'cylinder', radius: size[0] / 2, height: size[2] } : { size }), pos: at(x, y, z + size[2] / 2 + 0.0005), color, mass, friction: 0.6 });
+      p.body.setCcdEnabled?.(false);
+      return Object.assign(p, { name, size, mass, home: { p: { ...p.body.translation() }, q: { ...p.body.rotation() } } });
+    });
+  }
+  // Put one of them back, or all of them.
+  resetGraspables(only = null) {
+    for (const p of this.graspables ?? []) if (!only || only === p) {
+      p.body.setTranslation(p.home.p, true); p.body.setRotation(p.home.q, true);
+      p.body.setLinvel({ x: 0, y: 0, z: 0 }, true); p.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    }
   }
 
   // Drop a crate just in front of the robot — a quick, repeatable perturbation.
