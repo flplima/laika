@@ -62,7 +62,7 @@ const CARRY_HOOKS = ARM.base + armFK(POSES.carry.s, POSES.carry.e).pin[1] - ARM.
 // that the trim would pass the module's front edge: balancing stops there on
 // the way to parking, and starts there on the way back.
 const PARK_RELEASE = -0.33;      // hip L, hip R, knee L, knee R, wheel L, wheel R, neck
-// The two cubes on legs (two_cube_legged_robot.urdf): the ride heights the
+// The two cubes on legs (two_cube_v2_robot.urdf): the ride heights the
 // sandbox offers, metres from the floor to the module's centre. The knee could
 // fold and stretch a little further either way; docs/07 says what each end is
 // limited by.

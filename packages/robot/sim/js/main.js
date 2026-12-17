@@ -22,8 +22,8 @@ import { BODY, mountBodySwitch, changesHTML } from './body.js';
 
 // The two cubes: the wheel module with the bank, the head with the mini PC,
 // the eyes and the camera, the neck between them; on its two wheels, or
-// (?body=legged) on two wheel-legs, a future upgrade. See docs/07-no-legs.md.
-const LEGGED = BODY.id === 'legged';
+// (?body=v2) on two wheel-legs, a future upgrade. See docs/07-no-legs.md.
+const LEGGED = BODY.legged;
 const URDF_URL = `../urdf/${BODY.urdf}`;
 // A policy trained on this body would be exported here (ml/README.md).
 const POLICY_DIR = './policy-cubes';

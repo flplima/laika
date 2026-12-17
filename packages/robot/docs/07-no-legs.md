@@ -12,10 +12,10 @@ as URDFs, and measured in the sandbox while it could load each of them; since
   no body at all: the bank goes down into the wheel module, the mini PC up
   into the head, and the neck is the only joint between them. The sandbox's
   body.
-- [`urdf/two_cube_legged_robot.urdf`](../urdf/two_cube_legged_robot.urdf) —
-  **the two cubes on legs** (2026-12-17), a future upgrade of the robot being
+- [`urdf/two_cube_v2_robot.urdf`](../urdf/two_cube_v2_robot.urdf) —
+  **v2, the two cubes on legs** (2026-12-17), a future upgrade of the robot being
   built, behind a switch in the sandbox:
-  [below](#legs-under-the-two-cubes-2026-12-17).
+  [below](#v2-legs-under-the-two-cubes-2026-12-17).
 
 The first two keep the cabin, the head, the motors and the wheels; the two
 cubes drop the cabin. **The two cubes are the direction now** (2026-10-24)
@@ -1016,18 +1016,18 @@ shoves not re-run for either):
   (~0.19 with the sunglasses), a fifth of the MG996R's ~1 N·m.
 - **20 mm of clearance**: a 15 mm door sill, not a thick rug; 236 mm of track.
 
-## Legs under the two cubes (2026-12-17)
+## v2: legs under the two cubes (2026-12-17)
 
 The two cubes cannot change height. This is the same robot standing on two
 wheel-legs, a hip and a knee each side, so that it can. It is a **later
 upgrade**: the wheeled robot comes first, and nothing here is bought, cut or
 built. Open it with the **Body** switch over the sandbox's tabs, or
-`?body=legged`.
+`?body=v2`.
 
 Where a number comes from: **E** estimate, **C** calculated from the model,
 **S** measured in the sandbox.
 
-| | Two cubes, now | On legs |
+| | v1, now | v2, on legs |
 |---|---|---|
 | Mass (E) | 4.19 kg | 4.79 kg |
 | `base_link` off the floor (S) | 0.105 m, fixed | 0.225 to 0.340 m; stance 0.285 |

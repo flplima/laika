@@ -15,7 +15,7 @@ const para = (s) => s.trim().split(/\n\s*\n/).map((p) => `<p>${esc(p.replace(/\s
 
 export class Inspector {
   // onFocus(box) hands the framing job back to whoever owns the camera.
-  // anatomy: the body's elements and relations (anatomy.js, anatomy-legged.js).
+  // anatomy: the body's elements and relations (anatomy.js, anatomy-v2.js).
   constructor({ model, view, scene, dom, onFocus, anatomy = ANATOMY }) {
     this.anatomy = anatomy; this.byId = anatomy.byId; this.relationsOf = anatomy.relationsOf;
     this.model = model; this.view = view; this.scene = scene; this.dom = dom;
