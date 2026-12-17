@@ -274,6 +274,26 @@ plane. The IK is closed form: the turn is the direction to the target, and what 
 left is a two-link arm and a wrist. The hand has no roll and no turn of its own: it
 meets an object from the direction its shoulder is in.
 
+### v3's legs
+
+The hips, knees, plates and leg IK are v2's. What differs, so that it can stand on
+[one leg](07-no-legs.md#standing-on-one-leg):
+
+| | v2 | v3 |
+|---|---|---|
+| `wheel_*_link`, y of the disc's middle | ±147 mm, 67 mm wide | **±52 mm**, 24 mm wide |
+| Track | 294 mm | **104 mm** |
+| `outrigger_*_link` | none | r 42 mm, y ±125 mm, fixed to the wheel: one axle |
+| `hip_*`, `knee_*` effort | 2.9 N·m | 4.0 N·m |
+| Knee spring | 0.70 N·m/rad | 0.85 N·m/rad |
+
+Both discs of one leg touch a flat floor when the robot leans **16.1°**:
+its tangent is (62.5 − 42) / (129 − 58), taken at the outer edges of the two contact
+patches. They are then 73 mm apart. Two sizes on one axle roll as a cone: it
+goes round a point 225 mm away (calculated).
+
+### v3's reach
+
 From the shoulder to the pads it is 348 mm. With the hand pointing nearly straight
 down, it reaches the floor 100 to 256 mm ahead of the module's centre at a ride
 height of 225 mm, 100 to 214 at 255, and only 100 to 120 at the stance (calculated).

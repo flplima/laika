@@ -222,7 +222,7 @@ export class RobotPhysics {
   // angular velocities pick up a steady bias from a user torque held against
   // a motor — 0.15 rad/s of pitch rate on a body that was not moving, which
   // the balance loop then chased across the floor at 4 cm/s.
-  setPosition(name, target, stiffness, damping, spring = null, scale = 1) {
+  setPosition(name, target, stiffness, damping, spring = null, scale = 1, servo = null) {
     const e = this.joints.get(name); if (!e) return;
     const l = e.def.limit;
     let t = l ? Math.min(l.upper, Math.max(l.lower, target)) : target;
@@ -233,9 +233,18 @@ export class RobotPhysics {
     // motor. Cap it at the URDF's effort the way the stepper's ceiling is
     // capped: the target may sit no further than effort / K from where the
     // joint is.
-    const tau = l?.effort;
+    let tau = l?.effort;
     if (tau > 0) {
-      const a = this.jointAngle(name), reach = tau / K;
+      const a = this.jointAngle(name);
+      // `servo`: what a bought one adds to that. Its torque falls with speed, from
+      // `stall` at rest to nothing at `free` rad/s, in the direction it is pushing; and
+      // `play` rad of lash: that close to the target it pushes neither way.
+      if (servo) {
+        const e = t - a, w = this.jointRate(name) * Math.sign(e);
+        tau = Math.max(0, Math.min(tau, servo.stall * (1 - Math.max(0, w) / servo.free)));
+        t = a + Math.sign(e) * Math.max(0, Math.abs(e) - servo.play / 2);
+      }
+      const reach = tau / K;
       t = Math.min(a + reach, Math.max(a - reach, t));
       e.torque = K * (t - a);                        // the servo's own share, for the readouts
     }
@@ -260,7 +269,10 @@ export class RobotPhysics {
     A.joint.configureMotorPosition(qa + (tau + mesh * (qb - qa) / 2) / K, K, damping);
     B.joint.configureMotorPosition(qb + (tau + mesh * (qa - qb) / 2) / K, K, damping);
   }
-  // The torque a position servo was last asked for, N·m, without its spring's.
+  // The torque a position servo was last asked for, N·m, without its spring's. Under a
+  // heavy load it reads high, because 32 solver iterations leave a joint a little short
+  // of its target: the knee v3 stands on reads 1.65 where the load is 1.12. At 256
+  // iterations it reads 1.12 (docs/07-no-legs.md, "The knee: 1.65 or 1.12").
   servoTorque(name) { return this.joints.get(name)?.torque ?? 0; }
   setVelocity(name, target, factor) {
     const e = this.joints.get(name); if (!e) return;

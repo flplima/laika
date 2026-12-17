@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { makeBoxHead } from './box-head.js';
 import { TwoArms } from './arms-control.js';
+import { OneLeg, ONE_LEG } from './one-leg.js';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
@@ -311,6 +312,10 @@ export class RobotController {
       + physics.totalMass() / 2 * this.wheelRadius ** 2;
     this.telemetry = {};
     this.arms = twoArms ? new TwoArms(model, physics, this) : null;
+    this.oneLeg = model.links.outrigger_left_link ? new OneLeg(model, this) : null;      // stands on one leg too
+    // Its leg servos: 12 V bus servos (STS3250 class), 4.9 N·m at stall, 7.9 rad/s free,
+    // and half a degree of lash in gears, horn and linkage together.
+    if (this.oneLeg) this.gains.legServo = { stall: 4.9, free: 7.9, play: 0.0087 };
     this.auto = null;              // v3: a sequence (pick.js) that writes the commands while it runs
     this.basePos = new THREE.Vector3();
     this.baseQuat = new THREE.Quaternion();
@@ -384,11 +389,11 @@ export class RobotController {
   // weight over the axle, upright, standing still): N·m at the knee, the part
   // of it its spring carries, what is left for the servo, and the hip's.
   // `share` of the robot's weight on this leg: 0.5 standing, 1 on one leg.
-  legLoad(share = 0.5) {
-    const { model: m, thigh, shin } = this, g = 9.81, leg = this.solveLeg(this.drop);
+  legLoad(share = 0.5, leg = this.solveLeg(this.drop)) {
+    const { model: m, thigh, shin } = this, g = 9.81;
     const t = thigh.at + leg.hip, s = shin.at + leg.hip + leg.knee;
     const mass = (n) => m.links[n].inertial.mass, com = (n) => Math.hypot(m.links[n].inertial.origin.xyz[0], m.links[n].inertial.origin.xyz[2]);
-    const mo = m.joints.motor_left_mount.origin.xyz, up = share * this.physics.totalMass() * g - mass('wheel_left_link') * g;   // what the axle pushes up with
+    const mo = m.joints.motor_left_mount.origin.xyz, up = share * this.physics.totalMass() * g - (mass('wheel_left_link') + (m.links.outrigger_left_link?.inertial.mass ?? 0)) * g;   // what the axle pushes up with
     const xk = -thigh.L * Math.sin(t), sin = Math.sin(s);               // the knee behind the hip; everything on the shin, from the knee
     const below = [[up, -shin.L * sin], [-mass('shin_left') * g, -com('shin_left') * sin], [-mass('motor_left_link') * g, -Math.hypot(mo[0], mo[2]) * sin]];
     const knee = below.reduce((a, [f, x]) => a + f * x, 0), sp = this.springOf.knee_left;
@@ -412,7 +417,10 @@ export class RobotController {
     return {
       pitch: Math.asin(clamp(-fwd.z, -1, 1)),
       roll: Math.asin(clamp(up.y, -1, 1)),
-      pitchRate: w.dot(left),
+      side: Math.asin(clamp(-left.z, -1, 1)),             // lean to the left, whichever way it faces
+      // The rate of `pitch`. Leaning on one leg the gyro's y axis also picks up the turning
+      // that comes with rolling, so y and z are combined; level, it is the y gyro.
+      pitchRate: this.oneLeg ? w.x * -flat.y + w.y * flat.x : w.dot(left),
       yaw: Math.atan2(flat.y, flat.x),
       yawRate: w.z,
       // The BODY's forward velocity. Do not close the outer loop on this: the
@@ -431,7 +439,7 @@ export class RobotController {
   trimNow() {
     const { physics } = this, axle = this.tmpAxle ??= new THREE.Vector3(), q = this.tmpQ ??= new THREE.Quaternion();
     const base = this.tmpBase ??= new THREE.Vector3(), bq = this.tmpBQ ??= new THREE.Quaternion();
-    physics.linkTransform('wheel_left_link', axle, q);
+    physics.linkTransform(`wheel_${this.oneLeg?.only ?? 'left'}_link`, axle, q);
     physics.linkTransform('base_link', base, bq);
     const d = physics.centerOfMass().clone().sub(axle).applyQuaternion(bq.clone().invert());   // axle -> CoM, body frame
     this.comOffset = d;
@@ -481,7 +489,8 @@ export class RobotController {
   }
 
   step(dt) {
-    const { physics, gains, cmd } = this;
+    const { physics, cmd } = this;
+    const gains = this.oneLeg?.only ? { ...this.gains, ...ONE_LEG.gains } : this.gains;      // one motor, all the weight
     this.dt = dt;
     this.auto?.step(dt);
     const att = this.attitude();
@@ -505,7 +514,7 @@ export class RobotController {
     }
     this.commandLift(dt);
     if (this.arms) {
-      this.arms.setLegs(this.prevLeg ?? this.solveLeg(this.drop));
+      this.arms.setLegs(this.prevLeg ?? this.legsAt(this.drop));
       this.arms.step(dt, { moving: Math.abs(cmd.drive) > 0.03 || Math.abs(this.applied.drive) > 0.03 });
     }
     this.commandPan(dt);
@@ -523,6 +532,11 @@ export class RobotController {
     const driveCap = this.speedLimit * this.govern;
     const turnCap = this.turnLimit * this.govern;
     const want = { drive: clamp(cmd.drive, -driveCap, driveCap), turn: clamp(cmd.turn, -turnCap, turnCap) };
+    // On one leg, or on the way: its own ride height, and only its own wheel to drive with.
+    const ride = this.oneLeg?.step(dt, att.side, this.rideFor(this.drop)) ?? null;
+    if (ride !== null) cmd.drop = this.dropForRide(ride);
+    const only = this.oneLeg?.only ?? null;
+    if (this.oneLeg?.active) { want.drive = this.oneLeg.drive(cmd); want.turn = 0; }
     if (this.arms?.holdDrive) want.drive = 0;               // a hand is still near the floor
     for (const k of ['drive', 'turn']) {
       const d = want[k] - this.applied[k], m = this.slew[k] * dt;
@@ -534,20 +548,20 @@ export class RobotController {
     // the centre of mass rather than under the hip.
     (this.shaped ??= {}).drop ??= { x: this.drop, v: 0 };       // from where the legs are
     const dropWas = this.drop;
-    if (this.cubeLegs) this.drop = this.shape('drop', cmd.drop, gains.dropSlew, gains.dropAccel, dt);
+    if (this.cubeLegs) this.drop = this.shape('drop', cmd.drop, only ? Math.min(gains.dropSlew, 0.025) : gains.dropSlew, only ? 0.04 : gains.dropAccel, dt);
     else this.drop += clamp(cmd.drop - this.drop, -gains.dropSlew * dt, gains.dropSlew * dt);
     if (this.arms && this.drop !== dropWas && !this.#armsAllow(this.drop, dropWas)) {
       this.drop = dropWas; this.shaped.drop = { x: dropWas, v: 0 };      // an arm is in the way: wait for it
     }
-    const leg = this.solveLeg(this.drop);
+    const legs = this.legsAt(this.drop), leg = legs.left;
     if (this.legged && !this.cubeLegs) leg.hip = clamp(leg.hip + this.hipTrim, this.hipLimit.lower, this.hipLimit.upper);
     // The leg servos have no feedback wire in v1, so the firmware knows the
     // hip and knee only by what it commanded. Use the commanded rates here,
     // not the simulated joints', so the odometry below is no better informed
     // than the robot's.
-    const prev = this.prevLeg ?? leg;
-    const legRate = { hip: (leg.hip - prev.hip) / dt, knee: (leg.knee - prev.knee) / dt };
-    this.prevLeg = leg;
+    const prev = this.prevLeg ?? legs;
+    const legRate = (s) => (legs[s].hip - prev[s].hip) / dt + (legs[s].knee - prev[s].knee) / dt;
+    this.prevLeg = legs;
     // The neck: level while the arms are over the head (its corners must stay
     // under the plate); otherwise the command, or minus the body's pitch when
     // asked to keep the face level.
@@ -558,7 +572,7 @@ export class RobotController {
     // move costs a fraction of the pitch (see stabilityLimits).
     if (cmd.balance && !this.gettingUp && !this.waking && this.physics.joints.has('neck_tilt')) neck = this.neckWithinMargin(neck);
     neck = this.shape('neck', neck, gains.neckRate, gains.neckAccel, dt);
-    this.commandLegs(leg, neck);
+    this.commandLegs(legs, neck);
 
     // Ground speed the way the robot would have to work it out. A step counter
     // reads its wheel against its own mount, and that mount is swinging: every
@@ -568,8 +582,8 @@ export class RobotController {
     // wheel term alone accounted for 3 cm of a 58 cm walk. The hip and knee
     // terms are the commanded rates (no servo feedback); the wheel term is the
     // simulated joint, i.e. the step count on a motor that lost none.
-    const chain = (side) => legRate.hip + legRate.knee + physics.jointRate(`wheel_${side}`);
-    const ground = ((chain('left') + chain('right')) / 2 + att.pitchRate) * this.wheelRadius;
+    const chain = (side) => legRate(side) + physics.jointRate(`wheel_${side}`);
+    const ground = ((only ? chain(only) : (chain('left') + chain('right')) / 2) + att.pitchRate) * this.wheelRadius;
     this.odom += ground * dt;
 
     // What the BODY travels at, which is not what the wheels travel at: the mass
@@ -687,8 +701,9 @@ export class RobotController {
 
       const err = att.pitch - this.lean;
       const u = gains.kp * err + gains.kd * att.pitchRate;
-      const diff = this.yawToWheel(att);
-      wheelL = u - diff; wheelR = u + diff;
+      if (only) {                                          // one wheel: it balances, and the heading follows from where it rolls
+        const o = u * this.oneLeg.idle; this.yawRef = att.yaw; wheelL = only === 'left' ? u : o; wheelR = only === 'right' ? u : o;
+      } else { const diff = this.yawToWheel(att); wheelL = u - diff; wheelR = u + diff; }
 
       // Posture. The lean the balance loop holds at rest is the angle the body
       // needs to put the CoM over the axle; move the axle instead, slowly
@@ -739,24 +754,46 @@ export class RobotController {
   // May the legs go to `drop`, as far as the arms are concerned? Not when that brings
   // the body down onto a hand, or a leg into an arm, closer than they are.
   #armsAllow(drop, was) {
-    const { arms } = this, at = (d) => { arms.setLegs(this.solveLeg(d)); return Math.min(...['left', 'right'].map((s) => arms.clearance(s, arms.arms[s].q))); };
+    const { arms } = this, at = (d) => { arms.setLegs(this.legsAt(d)); return Math.min(...['left', 'right'].map((s) => arms.clearance(s, arms.arms[s].q))); };
     const now = at(was), then = at(drop);
     return then >= 0.004 || then >= now;
+  }
+
+  // Stopped: this place is the station now. Stopped short of the old one it stands there on a lean the
+  // integrator has wrong, up to 12 cm off (measured), and the next move was added to that and overshot.
+  // The lean itself does not change: the integrator takes over what the station was asking for.
+  settle() {
+    const { gains } = this, e = clamp(this.station - this.odom, -gains.station, gains.station);
+    this.integ = clamp(this.integ + gains.kx * e, -gains.maxLean, gains.maxLean);
+    this.station = this.odom;
+  }
+
+  // Both legs at ride height `drop`: the same, but for levelling and while one of them is lifted.
+  legsAt(drop) {
+    const { oneLeg } = this;
+    if (!oneLeg) { const l = this.solveLeg(drop); return { left: l, right: l }; }
+    const leg = (s) => this.solveCubeLeg(oneLeg.drop(s, drop), this.axleX - (s === oneLeg.S ? 0 : oneLeg.back));
+    return { left: leg('left'), right: leg('right') };
   }
 
   // One leg servo, with whatever spring the URDF hangs across that joint.
   servo(joint, target) {
     const { gains } = this;
-    this.physics.setPosition(joint, target, gains.servo.stiffness, gains.servo.damping, this.springOf[joint], gains.springScale);
+    this.physics.setPosition(joint, target, gains.servo.stiffness, gains.servo.damping, this.springOf[joint], gains.springScale, gains.legServo);
   }
 
   // The leg servos, through the delay line. Position-controlled, no feedback.
-  commandLegs(leg, neck) {
+  commandLegs({ left, right }, neck) {
     const { physics, gains } = this;
-    this.delayed('legs', { hip: leg.hip, knee: leg.knee, neck }, (c) => {
-      if (this.legged) for (const j of this.hipJoints) this.servo(j, c.hip);
-      if (this.legType === 'knee') for (const side of ['left', 'right']) {
-        this.servo(`knee_${side}`, c.knee);
+    if (this.oneLeg) {
+      // The load each leg is holding is known: the command leads by what the servo gives under it.
+      const lead = (side, l) => { const f = this.legLoad(this.oneLeg.share(side), l), K = gains.servo.stiffness; return { hip: l.hip + f.hip / K, knee: l.knee + f.servo / K }; };
+      left = lead('left', left); right = lead('right', right);
+    }
+    this.delayed('legs', { left, right, neck }, (c) => {
+      for (const side of ['left', 'right']) {
+        if (this.legged) this.servo(`hip_${side}`, c[side].hip);
+        if (this.legType === 'knee') this.servo(`knee_${side}`, c[side].knee);
       }
       physics.setPosition('neck_tilt', c.neck, 12, 1.2);
     });
@@ -988,12 +1025,14 @@ export class RobotController {
   // The wheels, through the delay line and the stepper's torque ceiling.
   // Returns whether either wheel was asked for more than the motor has.
   driveWheels(wheelL, wheelR, dt) {
-    const { physics, gains } = this;
+    const { physics, gains } = this, only = this.oneLeg?.only;
+    // On one leg that wheel pushes all of the robot: twice the load. The ceiling is the motor's own.
+    const load = (s) => (only === s ? 2 : 1) * this.driveInertia, gain = (s) => (only === s ? ONE_LEG.gains.wheel : 1) * gains.wheelTorque;
     const effort = this.wheelLimit?.effort ?? Infinity;
     let sat = false;
     this.delayed('wheels', { wheelL, wheelR }, (c) => {
-      sat = physics.driveWheel('wheel_left', c.wheelL, gains.wheelTorque, effort, gains.motorCorner, dt, this.driveInertia)
-        | physics.driveWheel('wheel_right', c.wheelR, gains.wheelTorque, effort, gains.motorCorner, dt, this.driveInertia);
+      sat = physics.driveWheel('wheel_left', c.wheelL, gain('left'), effort, gains.motorCorner, dt, load('left'))
+        | physics.driveWheel('wheel_right', c.wheelR, gain('right'), effort, gains.motorCorner, dt, load('right'));
     });
     this.stall += ((sat ? 1 : 0) - this.stall) * Math.min(1, dt / 0.5);
     return sat;
@@ -1139,7 +1178,7 @@ export class RobotController {
     this.hipTrim = 0; this.queue = []; this.policyLeg = null; this.policyPrev = null; this.lastAction.fill(0);
     this.drop = this.cmd.drop = this.stanceDrop;
     if (this.cubeLegs) this.axleX = this.stanceAxleX;
-    this.arms?.reset(); this.auto?.stop();
+    this.arms?.reset(); this.auto?.stop(); this.oneLeg?.reset();
     this.cmd.drive = 0; this.cmd.turn = 0;
     this.applied.drive = 0; this.applied.turn = 0;
   }

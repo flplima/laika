@@ -148,7 +148,10 @@ export class TwoArms {
     this.head = { x: pan[0], y: pan[1], R, z0: pan[2] + tz + z0, z1: pan[2] + tz + z1 };
     this.levelHead = { ...this.head, R: Math.hypot(h.geometry.size[0] / 2 + Math.abs(h.origin.xyz[0]), h.geometry.size[1] / 2) };
     this.neck = { x: pan[0], y: pan[1], R: 0.056, z0: this.module.h[2], z1: this.head.z0 };
-    this.wheel = m.links.wheel_left_link.collisions[0].geometry;
+    // the wheels, and the discs outside the shins where a body has them
+    const disc = (l) => m.links[l]?.visuals[0].geometry;
+    this.discs = SIDES.flatMap((side, i) => [[`wheel_${side}_link`, 0], [`outrigger_${side}_link`, m.joints[`outrigger_${side}_mount`]?.origin.xyz[1]]]
+      .filter(([l]) => disc(l)).map(([l, dy]) => ({ i, dy, radius: disc(l).radius, half: disc(l).length / 2 })));
     // the legs' boxes, each turning with its limb about y
     this.legBoxes = [];
     for (const side of SIDES) for (const [link, limb, off, turn] of [['thigh', 'hip', [0, 0, 0], 0], ['shin', 'knee', [0, 0, 0], 0], ['motor', 'knee', m.joints[`motor_${side}_mount`].origin.xyz, m.joints[`motor_${side}_mount`].origin.rpy[1]]]) {
@@ -156,12 +159,13 @@ export class TwoArms {
       for (const c of l.collisions) this.legBoxes.push({ side, limb, at: c.origin.xyz.map((v, i) => v + off[i]), turn: c.origin.rpy[1] + turn, h: half(c), c: [0, 0, 0], cos: 1, sin: 0 });
     }
     this.wheels = SIDES.map(() => [0, 0, 0]);
-    this.setLegs({ hip: 0, knee: 0 });
+    this.setLegs({ left: { hip: 0, knee: 0 }, right: { hip: 0, knee: 0 } });
   }
   // Put the legs' shapes where the hip and knee angles have them.
-  setLegs({ hip, knee }) {
+  setLegs(legs) {
     const m = this.model;
     for (const [i, side] of SIDES.entries()) {
+      const { hip, knee } = legs[side];
       const H = m.joints[`hip_${side}`].origin.xyz, K = m.joints[`knee_${side}`].origin.xyz, W = m.joints[`wheel_${side}`].origin.xyz;
       const rot = (a, [x, y, z]) => [x * Math.cos(a) + z * Math.sin(a), y, -x * Math.sin(a) + z * Math.cos(a)];
       const plus = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -176,16 +180,19 @@ export class TwoArms {
   }
 
   // The floor under a point of the module's frame, m, at body pitch `pitch`.
-  #height(x, z, pitch) {
-    const [ax, , az] = this.wheels[0];
-    return this.ctl.wheelRadius + (z - az) * Math.cos(pitch) - (x - ax) * Math.sin(pitch);
+  #height(x, z, pitch, y = 0) {
+    const one = this.ctl.oneLeg, S = one?.only, side = S ? this.ctl.telemetry.side ?? 0 : 0;
+    const [ax, , az] = this.wheels[S === 'right' ? 1 : 0];
+    const h = this.ctl.wheelRadius + (z - az) * Math.cos(pitch) - (x - ax) * Math.sin(pitch);
+    // leaning on one leg the floor comes up on that side, from where its wheel stands
+    return S ? h * Math.cos(side) - (y - one.sy * one.pivot) * Math.sin(side) : h;
   }
   // The pads' middle above the floor, as it stands.
-  height(side) { const { p } = this.fk(side); return this.#height(p[0], p[2], this.ctl.telemetry.pitch ?? 0); }
+  height(side) { const { p } = this.fk(side); return this.#height(p[0], p[2], this.ctl.telemetry.pitch ?? 0, p[1]); }
   // The lowest point of an arm above the floor, body at `pitch`, `lower` metres lower than it stands.
   lowest(side, q = this.arms[side].q, pitch = this.ctl.telemetry.pitch ?? 0) {
     let low = Infinity;
-    for (const [x, , z, R] of this.#spheres(this.arms[side], q)) low = Math.min(low, this.#height(x, z, pitch) - R);
+    for (const [x, y, z, R] of this.#spheres(this.arms[side], q)) low = Math.min(low, this.#height(x, z, pitch, y) - R);
     return low;
   }
 
@@ -196,7 +203,7 @@ export class TwoArms {
   // level head sweeps, and the head is level then: a reset centres it.
   clearance(side, q, jaw, full = this.arms[side].out) {
     const arm = this.arms[side], S = this.#spheres(arm, q, jaw), other = this.arms[side === 'left' ? 'right' : 'left'];
-    const O = this.#spheres(other, other.q), pitch = this.ctl.telemetry.pitch ?? 0, M = this.module, H = full ? this.head : this.levelHead, N = this.neck, W = this.wheel;
+    const O = this.#spheres(other, other.q), pitch = this.ctl.telemetry.pitch ?? 0, M = this.module, H = full ? this.head : this.levelHead, N = this.neck;
     const box = (x, y, z, h) => {
       const dx = Math.abs(x) - h[0], dy = Math.abs(y) - h[1], dz = Math.abs(z) - h[2];
       return Math.hypot(Math.max(dx, 0), Math.max(dy, 0), Math.max(dz, 0)) + Math.min(Math.max(dx, dy, dz), 0);
@@ -208,13 +215,13 @@ export class TwoArms {
       see(Math.min(drum(x, y, z, H), drum(x, y, z, N)), 'the head');
       if (part) see(box(x - M.c[0], y - M.c[1], z - M.c[2], M.h), 'the module');
       for (const s of SIDES) if (part || s !== side) for (const b of this.blocks[s]) see(box(x - b.c[0], y - b.c[1], z - b.c[2], b.h), 'a shoulder');
-      for (const w of this.wheels) {
-        const r = Math.hypot(x - w[0], z - w[2]) - W.radius, v = Math.abs(y - w[1]) - W.length / 2;
+      for (const W of this.discs) {
+        const w = this.wheels[W.i], r = Math.hypot(x - w[0], z - w[2]) - W.radius, v = Math.abs(y - w[1] - W.dy) - W.half;
         see(Math.hypot(Math.max(r, 0), Math.max(v, 0)) + Math.min(Math.max(r, v), 0), 'a wheel');
       }
       for (const b of this.legBoxes) { const dx = x - b.c[0], dz = z - b.c[2]; see(box(dx * b.cos - dz * b.sin, y - b.c[1], dx * b.sin + dz * b.cos, b.h), 'a leg'); }
       for (const o of O) see(Math.hypot(x - o[0], y - o[1], z - o[2]) - o[3], 'the other arm');
-      see(this.#height(x, z, pitch) - FLOOR + GAP, 'the floor');
+      see(this.#height(x, z, pitch, y) - FLOOR + GAP, 'the floor');
     }
     arm.near = near;                                    // what it was nearest to, as last asked
     return best;
