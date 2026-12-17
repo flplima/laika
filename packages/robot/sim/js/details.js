@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { quatFromRPY } from './urdf.js';
 import * as legs from './legs.js';
+import * as armsV3 from './arms-v3.js';
 import { moduleLayout, WALL, FLOOR_TOP, PILLOW_LAYERS, PLACES, ANGLE, BEARING, NEMA_L, NECK } from './acrylic.js';
 import { LED_SPOT } from './eyes.js';
 import { BOX, makeBoxHead } from './box-head.js';
@@ -349,12 +350,13 @@ function xl4016(f) {
 }
 
 // What the legs' drawing (legs.js) needs of this file.
-const kit = () => ({ add, box, rbox, cyl, ring, frame, servoUp, SERVO_DIMS, stepper, belt, pulley, pcb, header, terminal, finnedHeatsink, xl4016, WHEEL_HUB, MATS, part, item });
+const kit = () => ({ add, chip, box, rbox, cyl, ring, frame, servoUp, SERVO_DIMS, stepper, belt, pulley, pcb, header, terminal, finnedHeatsink, xl4016, WHEEL_HUB, MATS, part, item });
 
 // ------------------------------------------------------------ the parts
 // Each builder fills a group expressed in that link's frame
 // (urdf/two_cube_robot.urdf, and its legged variant).
 const onLegs = (m) => !!m.joints.hip_left;
+const twoArms = (m) => !!m.joints.shoulder_yaw_left;         // v3 (arms-v3.js)
 const PARTS = {
   base_link: cubeModule,
   powerbank_link(g, link) {
@@ -539,6 +541,10 @@ const PARTS = {
   thigh_right(g, link, m) { legs.thigh(kit(), g, link, m); },
   shin_left(g, link) { legs.shin(kit(), g, link); },
   shin_right(g, link) { legs.shin(kit(), g, link); },
+  ...Object.fromEntries(['left', 'right'].flatMap((s) => [
+    [`shoulder_${s}`, armsV3.shoulder], [`upper_arm_${s}`, armsV3.upperArm], [`forearm_${s}`, armsV3.forearm],
+    [`hand_${s}`, armsV3.hand], [`jaw_a_link_${s}`, armsV3.jaw], [`jaw_b_link_${s}`, armsV3.jaw],
+  ]).map(([name, draw]) => [name, (g, link, m) => draw(kit(), g, link, m)])),
   wheel_left_link(g, link) { wheel(g, link, 1); },
   wheel_right_link(g, link) { wheel(g, link, -1); },
 };
@@ -668,6 +674,7 @@ function cubeModule(g, link, m) {
     motor: m.joints.motor_left_mount.origin.xyz, imu: m.joints.imu_mount.origin.xyz,
     ballast: legged ? [] : ['ballast_left_mount', 'ballast_right_mount'].map((j) => m.joints[j].origin.xyz.slice(0, 2)),
     rocker: MOD.rocker, buck, shelfZ: MOD.shelfZ, hip: m.joints.hip_left?.origin.xyz,
+    armExit: twoArms(m) ? armsV3.ARM_EXIT : null,
   });
   part('module-box'); item('acrylic-panels');
   const panel = (size, pos) => {
@@ -906,6 +913,7 @@ function cubeModule(g, link, m) {
     }
     part('arm-drive');
   }
+  if (twoArms(m)) armsV3.shoulderMounts(kit(), g, m);
   // Through the side walls: each axle's outer F625ZZ, its flange outside
   // under a ring of the same acrylic on three screws; and the arms' tube in
   // a printed bushing, flanged both sides.
@@ -1466,9 +1474,9 @@ if (CABLE_PARTS.length !== CABLES.length) throw new Error(`details.js: ${CABLES.
 if (CABLE_ITEMS.length !== CABLES.length) throw new Error(`details.js: ${CABLES.length} cables, ${CABLE_ITEMS.length} items`);
 CABLES.forEach((c, i) => { c.part = CABLE_PARTS[i]; c.item = CABLE_ITEMS[i]; });
 
-// The cables of a body: the current one's, or v2's.
-export const cablesFor = (model) => (onLegs(model)
-  ? legs.legCables({ CABLES, ON_PINS, PLUG_TOP, DRIVERS, buck: LEG_FRONT_BUCK, J, PIN_TOP: 0.0008 + 0.0025 + 0.014, model }) : CABLES);
+// The cables of a body: the current one's, v2's or v3's.
+const legWiring = (model) => legs.legCables({ CABLES, ON_PINS, PLUG_TOP, DRIVERS, buck: LEG_FRONT_BUCK, J, PIN_TOP: 0.0008 + 0.0025 + 0.014, model });
+export const cablesFor = (model) => (twoArms(model) ? armsV3.armCables({ base: legWiring(model), J }) : onLegs(model) ? legWiring(model) : CABLES);
 
 // Plug bodies, length along the cable.
 const PLUGS = {

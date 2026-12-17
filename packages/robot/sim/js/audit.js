@@ -5,6 +5,7 @@
 //   await __sim.audit.cables({ poses })  // the same with the arms and neck posed
 //   await __sim.audit.parts({ poses: __sim.audit.NECK_POSES })   // arm poses × pan × tilt extremes
 //   await __sim.audit.parts({ poses: __sim.audit.LEG_POSES })    // on legs: ride heights × arms × neck
+// On v3 both take ARM2_POSES by default: its two arms apart and together.
 //
 // Exact triangle intersection (three-mesh-bvh, loaded on first use). A pose is
 // { s, e, neck, pan } — shoulder, elbow, tilt, pan — or a POSES name; the default set
@@ -19,6 +20,7 @@
 // THROUGH, by build-part pair.
 import * as THREE from 'three';
 import { POSES } from './control.js';
+import { ARM_POSES } from './arms-control.js';
 
 const BVH_URL = 'https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.8.3/+esm';
 let bvh = null;
@@ -36,6 +38,9 @@ export const THROUGH = new Set([
   'module-box × shelf', 'imu_link × module-box',
   'leg-servos × legs-thigh', 'leg-linkage × leg-pins', 'axles × leg-drive', 'leg-drive × motor_left_link', 'leg-drive × motor_right_link',
   'legs-shin × motor_left_link', 'legs-shin × motor_right_link',
+  // v3: the hub in its bearings, the splines and idler stubs in the next limb's cheeks, the pivots, the gears' mesh
+  ...['left', 'right'].flatMap((s) => [`shoulder-mounts × shoulder_${s}`, `shoulder_${s} × upper_arm_${s}`, `forearm_${s} × upper_arm_${s}`, `forearm_${s} × hand_${s}`,
+    `hand_${s} × jaw_a_link_${s}`, `hand_${s} × jaw_b_link_${s}`, `jaw_a_link_${s} × jaw_b_link_${s}`]),
 ]);
 
 export const DEFAULT_POSES = [null, 'fold', 'carry', 'pick', 'reach', 'up', 'back',
@@ -52,13 +57,33 @@ export const NECK_POSES = ['fold', 'carry', 'pick', 'reach', 'up', 'back', { s: 
 export const LEG_POSES = [0.225, 0.285, 0.340].flatMap((ride) => ['fold', 'carry', 'pick', 'up', { s: 1.69, e: 1.0 }]
   .flatMap((a) => [[0, 0], [-1.57, 0.52], [1.57, -0.44]].map(([pan, neck]) => ({ ...(typeof a === 'string' ? { ...POSES[a], name: a } : a), pan, neck, ride }))));
 
+// v3: each arm where it comes nearest the robot, the two of them apart and together, the jaws
+// at both ends, at three ride heights, the head at its corners. `left` and `right` are a pose
+// (joint angles), a place for the hand [x, outward, z, phi], and `open` the jaw's command.
+const V3_ARMS = [
+  { name: 'rest' }, { name: 'out and up', left: { yaw: 1.5, pitch: 0.3, elbow: 0 }, right: { yaw: 1.5, pitch: 1.57, elbow: 0 } },
+  { name: 'ahead and folded', left: { pitch: 1.57, elbow: 0 }, right: { pitch: -0.3, elbow: 2.45, wrist: 1.5 } },
+  { name: 'low', left: [0.20, 0.118, -0.16, 2.85], right: [0.20, 0.118, -0.16, 2.85], open: true },
+  { name: 'middle, left', left: [0.29, 0, -0.06, 2.2], right: { yaw: 0.8, pitch: 1.0, elbow: 1.0, wrist: -1.5 }, open: false },
+  { name: 'inward', left: { yaw: -0.8, pitch: 1.2, elbow: 0.8 }, right: { yaw: 0, pitch: 0.5, elbow: 2.45, wrist: -1.5 } },
+];
+export const ARM2_POSES = [0.225, 0.285, 0.340].flatMap((ride) => V3_ARMS.map((a, i) => ({ ...a, ride, pan: [0, -1.57, 1.57][i % 3], neck: [0, 0.52, -0.44][i % 3] })));
+
 export function makeAudit(sim) {
   const { physics, controller: c, view } = sim;
 
   function pose(p) {
     sim.setPaused(true);
     physics.reset(); c.reset(); c.cmd.balance = true; c.cmd.pan = 0; sim.settle(2);
-    if (p) {
+    if (c.arms && p) {
+      c.cmd.drop = c.dropForRide(p.ride ?? 0.285); c.cmd.neck = p.neck ?? 0; c.cmd.pan = p.pan ?? 0;
+      for (const s of ['left', 'right']) {
+        const q = p[s] ?? ARM_POSES.rest;
+        if (Array.isArray(q)) c.arms.reach(s, [q[0], (s === 'left' ? 1 : -1) * q[1], q[2]], q[3]); else c.arms.set(s, { yaw: 0, wrist: 0, ...q });
+        if (p.open !== undefined) c.arms.grip(s, p.open);
+      }
+      sim.settle(7);
+    } else if (p) {
       const q = typeof p === 'string' ? { ...POSES[p] } : p;
       c.cmd.shoulder = q.s; c.cmd.elbow = q.e; c.cmd.neck = q.neck ?? 0; c.cmd.pan = q.pan ?? 0; if (q.ride) c.cmd.drop = c.dropForRide(q.ride); c.liftFree = true; sim.settle(4);
     }
@@ -78,7 +103,7 @@ export function makeAudit(sim) {
 
   const label = (p) => (p == null ? 'rest' : typeof p === 'string' ? p : `${p.name ?? `s ${p.s} e ${p.e}`}${p.neck ? ` neck ${p.neck}` : ''}${p.pan ? ` pan ${p.pan}` : ''}${p.ride ? ` ride ${p.ride}` : ''}`);
 
-  async function parts({ poses = [null, 'pick', 'back'] } = {}) {
+  async function parts({ poses = c.arms ? ARM2_POSES : [null, 'pick', 'back'] } = {}) {
     await lib();
     const found = new Map();
     for (const p of poses) {
@@ -101,7 +126,7 @@ export function makeAudit(sim) {
     return [...found].map(([k, p]) => `${k} (${p})`);
   }
 
-  async function cables({ poses = DEFAULT_POSES } = {}) {
+  async function cables({ poses = c.arms ? ARM2_POSES : DEFAULT_POSES } = {}) {
     await lib();
     const found = new Set();
     for (const p of poses) {
@@ -143,5 +168,5 @@ export function makeAudit(sim) {
     return [...found];
   }
 
-  return { parts, cables, NECK_POSES, LEG_POSES };
+  return { parts, cables, NECK_POSES, LEG_POSES, ARM2_POSES };
 }

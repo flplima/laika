@@ -37,6 +37,7 @@
     <tr><th>wheel L</th><td id="t-wl">—</td><th>wheel R</th><td id="t-wr">—</td></tr>
     <tr><th>mass</th><td id="t-mass">—</td><th>fps</th><td id="t-fps">—</td></tr>
     <tr><th>stepper stall</th><td id="t-stall">—</td><th>balance trim</th><td id="t-posture">—</td></tr>
+    <tr data-only="two-arms"><th>left hand</th><td id="t-hand-left">—</td><th>right hand</th><td id="t-hand-right">—</td></tr>
   </table>
   <div id="t-state" class="state ok">upright</div>
 </div>
@@ -58,6 +59,7 @@
     <span>Body</span>
     <a href="?" data-body="v1">v1</a>
     <a href="?body=v2" data-body="v2">v2 (legs)</a>
+    <a href="?body=v3" data-body="v3">v3 (legs + arms)</a>
   </nav>
   <div class="tabs" role="tablist" aria-label="Sidebar sections">
     <button type="button" role="tab" id="tab-btn-build" data-tab="build" aria-controls="tab-build">Build</button>
@@ -250,7 +252,64 @@
   </div>
 
   <div class="tabpanel needs-robot" role="tabpanel" id="tab-arms" aria-labelledby="tab-btn-arms" tabindex="0" hidden>
-  <section class="ctl">
+  <section class="ctl" id="two-arms" data-only="two-arms">
+    <h2>Two arms</h2>
+    <div class="btns thirds" role="group" aria-label="Which hand">
+      <button type="button" data-hand="left" aria-pressed="false">Left</button>
+      <button type="button" data-hand="right" aria-pressed="true">Right</button>
+      <button type="button" data-hand="both" aria-pressed="false" title="Both hands, mirrored">Both</button>
+    </div>
+    <dl class="hands">
+      <dt>Left hand</dt><dd id="hand-left">—</dd>
+      <dt>Right hand</dt><dd id="hand-right">—</dd>
+    </dl>
+
+    <h3>Objects</h3>
+    <div class="btns thirds">
+      <button type="button" data-act="pick">Pick up <kbd>V</kbd></button>
+      <button type="button" data-act="put">Put down <kbd>B</kbd></button>
+      <button type="button" data-act="stop">Stop</button>
+    </div>
+    <p class="hint say" id="seq-state" aria-live="polite">Nothing running.</p>
+    <div class="btns"><button type="button" data-act="grip">Open / close <kbd>O</kbd></button>
+      <button type="button" data-act="props">Objects back</button></div>
+
+    <h3>Poses</h3>
+    <div class="btns thirds">
+      <button type="button" data-act="rest">Rest <kbd>1</kbd></button>
+      <button type="button" data-act="ready">Ready <kbd>2</kbd></button>
+      <button type="button" data-act="wave">Wave <kbd>3</kbd></button>
+    </div>
+
+    <h3>Move the hand</h3>
+    <div class="btns moves" role="group" aria-label="Move the hand: hold">
+      <button type="button" data-move="i">Forward <kbd>I</kbd></button>
+      <button type="button" data-move="u">Up <kbd>U</kbd></button>
+      <button type="button" data-move="n">In <kbd>N</kbd></button>
+      <button type="button" data-move="t">Tip up <kbd>T</kbd></button>
+      <button type="button" data-move="k">Back <kbd>K</kbd></button>
+      <button type="button" data-move="j">Down <kbd>J</kbd></button>
+      <button type="button" data-move="m">Out <kbd>M</kbd></button>
+      <button type="button" data-move="y">Tip down <kbd>Y</kbd></button>
+    </div>
+    <p class="hint" id="hand-at">—</p>
+    <p class="hint warn" id="arm-note" aria-live="polite"></p>
+
+    <h3>Joints</h3>
+    <div class="row"><label>Shoulder turn, outward<span id="v-yaw">—</span></label><input data-joint="yaw" type="range" aria-label="Shoulder turn, outward"></div>
+    <div class="row"><label>Shoulder pitch<span id="v-pitch">—</span></label><input data-joint="pitch" type="range" aria-label="Shoulder pitch"></div>
+    <div class="row"><label>Elbow<span id="v-elbow2">—</span></label><input data-joint="elbow" type="range" aria-label="Elbow"></div>
+    <div class="row"><label>Wrist<span id="v-wrist">—</span></label><input data-joint="wrist" type="range" aria-label="Wrist"></div>
+    <div class="row"><label>Gripper<span id="v-jaw">—</span></label><input id="c-jaw" type="range" aria-label="Gripper"></div>
+
+    <p class="hint">Hold <kbd>I</kbd><kbd>K</kbd> forward/back, <kbd>U</kbd><kbd>J</kbd> up/down, <kbd>N</kbd><kbd>M</kbd> in/out,
+    <kbd>T</kbd><kbd>Y</kbd> tip the hand. <kbd>H</kbd> next hand, <kbd>O</kbd> open/close, <kbd>V</kbd> pick up, <kbd>B</kbd> put down,
+    <kbd>1</kbd>–<kbd>3</kbd> poses. <b>Both</b> moves the two hands as mirror images; picking up, they take turns.
+    Nothing joins the hands. An arm stops short of the head, the module, the legs, the floor and the other arm.</p>
+    <p class="hint"><b>Pick up</b> goes for the nearest free object within a metre, and drives and crouches if it has to.
+    The sandbox tells it where the objects are; a real robot would have to see them. Only friction holds what it picks up.</p>
+  </section>
+  <section class="ctl" data-only="joined-arms">
     <h2>Arms</h2>
     <div class="row"><label>Shoulder<span id="v-shoulder">—</span></label>
       <input id="c-shoulder" type="range" min="-2.30" max="2.30" step="0.01" value="0"></div>

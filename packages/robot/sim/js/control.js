@@ -4,6 +4,7 @@
 // of truth.
 import * as THREE from 'three';
 import { makeBoxHead } from './box-head.js';
+import { TwoArms } from './arms-control.js';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
@@ -93,7 +94,8 @@ export class RobotController {
     // The two cubes on legs: the wheel module and its arms, on hips and knees.
     // Its IK puts the axle anywhere under the module, not only straight below
     // the hip, and keeps it under the centre of mass as that moves.
-    this.cubeLegs = this.legType === 'knee' && !!model.joints.lift;
+    const twoArms = !!model.joints.shoulder_yaw_left;        // v3: two separate arms instead of the joined pair
+    this.cubeLegs = this.legType === 'knee' && (!!model.joints.lift || twoArms);
     if (this.legType === 'knee') {
       const knee = model.joints.knee_left.origin.xyz;      // in thigh frame
       const axle = model.joints.wheel_left.origin.xyz;     // in shin frame
@@ -308,6 +310,8 @@ export class RobotController {
     this.driveInertia = (model.links.wheel_left_link.inertial?.iyy ?? 0)
       + physics.totalMass() / 2 * this.wheelRadius ** 2;
     this.telemetry = {};
+    this.arms = twoArms ? new TwoArms(model, physics, this) : null;
+    this.auto = null;              // v3: a sequence (pick.js) that writes the commands while it runs
     this.basePos = new THREE.Vector3();
     this.baseQuat = new THREE.Quaternion();
   }
@@ -479,6 +483,7 @@ export class RobotController {
   step(dt) {
     const { physics, gains, cmd } = this;
     this.dt = dt;
+    this.auto?.step(dt);
     const att = this.attitude();
     if (!this.legged || this.cubeLegs) this.trim = this.trimNow();
     if (this.cubeLegs) {
@@ -486,12 +491,23 @@ export class RobotController {
       // axle to where the centre of mass is, so the module stands level
       // whatever the arms, the head and the height do to it.
       this.comHeight = Math.max(0.05, this.comOffset.z);
+      let ahead = this.comOffset.x;
+      if (this.arms) {
+        // A load in the hands is in no model: it shows as a lean the model cannot explain.
+        const settled = cmd.balance && Math.abs(this.applied.drive) < 0.02 && Math.abs(this.groundAvg ?? 0) < 0.06 && att.upright > 0.9;
+        ahead += this.arms.senseLoad(dt, att, this.comOffset, settled);
+        this.trim = Math.atan2(-ahead, this.comOffset.z);
+      }
       if (cmd.balance) {
-        const v = clamp(this.comOffset.x / gains.axleTau, -gains.axleRate, gains.axleRate);
+        const v = clamp(ahead / gains.axleTau, -gains.axleRate, gains.axleRate);
         this.axleX = clamp(this.axleX + v * dt, this.stanceAxleX - gains.axleReach, this.stanceAxleX + gains.axleReach);
       }
     }
     this.commandLift(dt);
+    if (this.arms) {
+      this.arms.setLegs(this.prevLeg ?? this.solveLeg(this.drop));
+      this.arms.step(dt, { moving: Math.abs(cmd.drive) > 0.03 || Math.abs(this.applied.drive) > 0.03 });
+    }
     this.commandPan(dt);
 
     // The delay line carries each controller's own command shape; switching
@@ -507,6 +523,7 @@ export class RobotController {
     const driveCap = this.speedLimit * this.govern;
     const turnCap = this.turnLimit * this.govern;
     const want = { drive: clamp(cmd.drive, -driveCap, driveCap), turn: clamp(cmd.turn, -turnCap, turnCap) };
+    if (this.arms?.holdDrive) want.drive = 0;               // a hand is still near the floor
     for (const k of ['drive', 'turn']) {
       const d = want[k] - this.applied[k], m = this.slew[k] * dt;
       this.applied[k] += clamp(d, -m, m);
@@ -516,8 +533,12 @@ export class RobotController {
     // hip gets the posture trim on top of the IK, so the axle can sit under
     // the centre of mass rather than under the hip.
     (this.shaped ??= {}).drop ??= { x: this.drop, v: 0 };       // from where the legs are
+    const dropWas = this.drop;
     if (this.cubeLegs) this.drop = this.shape('drop', cmd.drop, gains.dropSlew, gains.dropAccel, dt);
     else this.drop += clamp(cmd.drop - this.drop, -gains.dropSlew * dt, gains.dropSlew * dt);
+    if (this.arms && this.drop !== dropWas && !this.#armsAllow(this.drop, dropWas)) {
+      this.drop = dropWas; this.shaped.drop = { x: dropWas, v: 0 };      // an arm is in the way: wait for it
+    }
     const leg = this.solveLeg(this.drop);
     if (this.legged && !this.cubeLegs) leg.hip = clamp(leg.hip + this.hipTrim, this.hipLimit.lower, this.hipLimit.upper);
     // The leg servos have no feedback wire in v1, so the firmware knows the
@@ -713,6 +734,14 @@ export class RobotController {
       rideHeight: this.rideFor(this.drop),
     };
     return this.telemetry;
+  }
+
+  // May the legs go to `drop`, as far as the arms are concerned? Not when that brings
+  // the body down onto a hand, or a leg into an arm, closer than they are.
+  #armsAllow(drop, was) {
+    const { arms } = this, at = (d) => { arms.setLegs(this.solveLeg(d)); return Math.min(...['left', 'right'].map((s) => arms.clearance(s, arms.arms[s].q))); };
+    const now = at(was), then = at(drop);
+    return then >= 0.004 || then >= now;
   }
 
   // One leg servo, with whatever spring the URDF hangs across that joint.
@@ -1110,6 +1139,7 @@ export class RobotController {
     this.hipTrim = 0; this.queue = []; this.policyLeg = null; this.policyPrev = null; this.lastAction.fill(0);
     this.drop = this.cmd.drop = this.stanceDrop;
     if (this.cubeLegs) this.axleX = this.stanceAxleX;
+    this.arms?.reset(); this.auto?.stop();
     this.cmd.drive = 0; this.cmd.turn = 0;
     this.applied.drive = 0; this.applied.turn = 0;
   }

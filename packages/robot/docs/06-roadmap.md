@@ -106,6 +106,38 @@ Then, in order:
 5. First balance at the lowest crouch, held by a strap from above; then the
    stance; the tall end last.
 
+## Later: v3, two separate arms
+
+A design for after v2, drawn and simulated on 2026-12-17
+([the design](07-no-legs.md#v3-two-separate-arms-2026-12-17), the sandbox's
+`?body=v3`). Nothing of it is bought or cut. It needs **v2 standing and driving
+first**: half a kilo more goes on the same legs, and without the crouch the hands
+do not reach the floor.
+
+To prove first, cheapest first. All of it on a bench, with no robot:
+
+1. **One DS3218MG.** At 6 V, hold 0.7 N·m (700 g at 100 mm) for ten minutes. Note its
+   temperature, its current and how far it sags. The design assumes 2.0 N·m at stall.
+2. **One hand.** Cut or print the two jaws, the gears and the pads, with one MG92B. Pick up a
+   30 mm and a 50 mm block and a slim can by hand. Then hang weight on the can until it
+   slips: the design says about 290 g.
+3. **Feeling the grip.** Open that MG92B and bring out a wire from its potentiometer,
+   or put an INA219 on its supply. Without one of the two the robot cannot know that it
+   holds something.
+4. **One whole arm clamped to the bench**, 100 g in the hand: the play at the pads,
+   the sag when it is straight out, the cables over the full range.
+5. **The supply.** Both arms lifting 100 g on the third XL4016, watching its voltage, then
+   with the leg servos on as well, watching the bank's 100 W.
+
+Then, in order:
+
+1. Weigh every arm part, correct the URDF, rerun the sandbox.
+2. New side walls, the two shoulder turntables, the PCA9685 on its own I²C bus.
+3. One arm on the robot, with the other side carrying the same weight. Balance, then drive.
+4. The second arm, and the keep-out between the two in the firmware.
+5. Finding an object with the camera, and how it is turned. This is a project of its own: the sandbox
+   just tells the program.
+
 ## The one gap left open: the DXF
 
 The plate dimensions are in [`03-hardware.md`](03-hardware.md) and the pivot

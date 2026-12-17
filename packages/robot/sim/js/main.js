@@ -18,12 +18,15 @@ import { loadPolicy } from './policy.js';
 import { BUILD_STEPS, partItems, PART_ITEMS, ITEM_NAMES, ITEM_PURPOSE } from './build.js';
 import { makeAudit } from './audit.js';
 import { ItemPreview } from './preview.js';
+import { Sequencer } from './pick.js';
+import { mountArmsPanel, MOVE_KEYS } from './arms-panel.js';
 import { BODY, mountBodySwitch, changesHTML } from './body.js';
 
 // The two cubes: the wheel module with the bank, the head with the mini PC,
 // the eyes and the camera, the neck between them; on its two wheels, or
-// (?body=v2) on two wheel-legs, a future upgrade. See docs/07-no-legs.md.
-const LEGGED = BODY.legged;
+// (?body=v2) on two wheel-legs, a future upgrade, or (?body=v3) on those legs with
+// two separate arms, a later one. See docs/07-no-legs.md.
+const LEGGED = BODY.legged, TWO_ARMS = BODY.arms === 'two';
 const URDF_URL = `../urdf/${BODY.urdf}`;
 // A policy trained on this body would be exported here (ml/README.md).
 const POLICY_DIR = './policy-cubes';
@@ -111,6 +114,8 @@ const testWorld = new TestWorld(RAPIER, world, scene);
 const physics = new RobotPhysics(RAPIER, world, model, spawn);
 const view = new RobotView(model, scene);
 const controller = new RobotController(model, physics);
+if (TWO_ARMS) { testWorld.addGraspables(); controller.auto = new Sequencer(controller, testWorld); }
+const auto = controller.auto;                  // v3's pick up, put down and wave (pick.js)
 
 // The anatomy inspector owns the element list, the highlight and the wiring
 // overlay; the camera framing stays here, because this file owns the camera.
@@ -161,7 +166,7 @@ for (const [el, j] of [[ui.shoulder, 'lift'], [ui.elbow, 'lift_elbow']]) {
   const lim = model.joints[j]?.limit;
   if (lim) { el.min = String(lim.lower); el.max = String(lim.upper); }
 }
-ui.shoulder.value = String(controller.cmd.shoulder); ui.elbow.value = String(controller.cmd.elbow);
+ui.shoulder.value = String(controller.cmd.shoulder ?? 0); ui.elbow.value = String(controller.cmd.elbow ?? 0);
 
 let paused = false, timeScale = 1;
 
@@ -179,7 +184,7 @@ function readUI() {
   g.latency = +ui.latency.value;
   timeScale = +ui.slow.value;
   if (LEGGED) {
-    c.drop = controller.dropForRide(+ui.ride.value);
+    if (!auto?.running) c.drop = controller.dropForRide(+ui.ride.value);   // a sequence sets its own
     g.springScale = +ui.spring.value;
     $('v-ride').textContent = `${(+ui.ride.value * 1000).toFixed(0)} mm`;
     $('v-spring').textContent = `${(g.springScale * 100).toFixed(0)} %`;
@@ -207,6 +212,9 @@ function readUI() {
   $('v-latency').textContent = (g.latency * 1000).toFixed(0) + ' ms';
   $('v-slow').textContent = timeScale.toFixed(2) + '×';
 }
+// Driving or the ride height by hand takes over from a sequence.
+const takeOver = () => { if (auto?.running) auto.stop('Stopped: you took over.'); };
+for (const el of [ui.drive, ui.turn, ui.ride]) el.addEventListener('input', takeOver);
 for (const el of Object.values(ui)) el.addEventListener('input', readUI);
 
 ui.collision.addEventListener('input', () => view.showCollision(ui.collision.checked));
@@ -280,7 +288,7 @@ const setBalance = (on) => { ui.balance.checked = on; readUI(); };
 $('b-stand').onclick = () => setBalance(true);
 $('b-park').onclick = () => setBalance(false);
 $('b-getup').onclick = () => { controller.cmd.getUp = true; };
-for (const b of document.querySelectorAll('[data-ride]')) b.onclick = () => { ui.ride.value = String({ ...LEG_RIDE, stance: stanceRide }[b.dataset.ride]); readUI(); };
+for (const b of document.querySelectorAll('[data-ride]')) b.onclick = () => { takeOver(); ui.ride.value = String({ ...LEG_RIDE, stance: stanceRide }[b.dataset.ride]); readUI(); };
 const setPose = (name) => { waveT = 0; ui.shoulder.value = String(POSES[name].s); ui.elbow.value = String(POSES[name].e); readUI(); };
 for (const b of document.querySelectorAll('[data-pose]')) b.onclick = () => setPose(b.dataset.pose);
 // Wave: the upper arm forward and up, the forearm swinging, for three seconds.
@@ -294,6 +302,7 @@ function stepWave(dt) {
   if (waveT <= 0) ui.shoulder.value = String(POSES.carry.s);
   readUI();
 }
+const armsPanel = TWO_ARMS ? mountArmsPanel($('two-arms'), { controller, seq: auto }) : null;
 $('b-knock').onclick = () => knock();
 function knock() {
   // Enough forward to put it on its face: the test for Get up.
@@ -333,6 +342,7 @@ $('b-nudge').onclick = () => {
 function resetRobot() {
   physics.reset(spawn);
   controller.reset();
+  if (TWO_ARMS) testWorld.resetGraspables();
   ui.drive.value = '0'; ui.turn.value = '0'; waveT = 0;
   ui.pan.value = '0';
   ui.shoulder.value = String(controller.cmd.shoulder); ui.elbow.value = String(controller.cmd.elbow);
@@ -350,6 +360,11 @@ addEventListener('keydown', (e) => {
   if (k === 'escape') { inspector.clear(); return; }
   if (k === ' ') { e.preventDefault(); $('b-pause').click(); return; }
   if (k === 'r') { resetRobot(); return; }
+  if (armsPanel && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    if (k in MOVE_KEYS) { keys.add(k); return; }
+    if (e.repeat ? 'ohvb123'.includes(k) : armsPanel.key(k)) return;
+  }
+  if (TWO_ARMS && 'qezx456'.includes(k)) return;       // the joined arms' keys
   if (k === 'q' || k === 'e') { waveT = 0; ui.shoulder.value = String(+ui.shoulder.value + (k === 'q' ? -0.15 : 0.15)); readUI(); return; }
   if (k === 'z' || k === 'x') { waveT = 0; ui.elbow.value = String(+ui.elbow.value + (k === 'z' ? -0.15 : 0.15)); readUI(); return; }
   if (k === 'p') { setBalance(!ui.balance.checked); return; }
@@ -370,6 +385,10 @@ addEventListener('blur', () => keys.clear());
 function applyKeys(dt) {
   const kd = (keys.has('w') ? 1 : 0) - (keys.has('s') ? 1 : 0);
   const kt = (keys.has('a') ? 1 : 0) - (keys.has('d') ? 1 : 0);
+  if (auto?.running) {
+    if (!kd && !kt) { ui.drive.value = String(controller.cmd.drive); ui.turn.value = String(controller.cmd.turn); return; }
+    takeOver();
+  }
   // Live caps, not the slider's own bounds: when the governor sheds authority
   // the held key has to come back with it.
   const dCap = controller.telemetry.driveCap ?? controller.speedLimit;
@@ -466,6 +485,10 @@ function stepFocus(dt) {
       `ride height  <b>${LEG_RIDE.min * 1000}–${LEG_RIDE.max * 1000} mm</b> · stance <b>${(stanceRide * 1000).toFixed(0)} mm</b>`,
       'trim  <b>0°</b> — the hips and knees keep the axle under the CoM',
       'no edge to sit on: switched off, it falls',
+      ...(TWO_ARMS ? [
+        'two arms, 5 servos each, nothing joining them · <b>100 g</b> a hand',
+        `shoulder to pads  <b>${((controller.arms.geo.L1 + controller.arms.geo.L2 + controller.arms.geo.L3) * 1000).toFixed(0)} mm</b> · jaws open to <b>89 mm</b>`,
+      ] : []),
       'a design, not a built robot: masses are estimates',
     ] : [`trim  <b>${(controller.trim * 57.3).toFixed(1)}°</b> nose-down — the CoM sits behind the axle so it sits down backward`]),
     controller.edges ? `edge stops  <b>${(controller.edges.front * 57.3).toFixed(1)}°</b> forward · <b>${(controller.edges.back * 57.3).toFixed(1)}°</b> back` : '',
@@ -596,7 +619,7 @@ if (LEGGED) {
 }
 
 // Exposed for automated checks and console poking.
-globalThis.__sim = { model, head, tabs, world, physics, controller, view, testWorld, inspector, ui, THREE, camera, controls, eyes,
+globalThis.__sim = { model, head, tabs, world, physics, controller, view, testWorld, inspector, auto, armsPanel, ui, THREE, camera, controls, eyes,
   masses: () => Object.fromEntries([...physics.bodies].map(([k, b]) => [k, +b.mass().toFixed(4)])),
   settle: (seconds) => { for (let i = 0; i < seconds / FIXED_DT; i++) { controller.step(FIXED_DT); world.step(); } return controller.telemetry; },
   setPaused: (v) => { paused = v; },
@@ -608,7 +631,7 @@ globalThis.__sim.audit = makeAudit(globalThis.__sim);   // await __sim.audit.par
 
 // ---------------------------------------------------------------- loop
 const camPos = new THREE.Vector3(), camQuat = new THREE.Quaternion();
-let acc = 0, last = performance.now(), fps = 60, hudAt = 0;
+let rideBusy = false, acc = 0, last = performance.now(), fps = 60, hudAt = 0;
 
 function tick(now) {
   requestAnimationFrame(tick);
@@ -619,6 +642,10 @@ function tick(now) {
   if (!paused && !building) head.update(real * timeScale);
   applyKeys(real);
   stepWave(real);
+  armsPanel?.step(real, keys);
+  if (auto?.running || rideBusy) {                     // the ride slider follows a sequence
+    rideBusy = !!auto.running; ui.ride.value = String(controller.rideFor(controller.cmd.drop)); $('v-ride').textContent = `${(+ui.ride.value * 1000).toFixed(0)} mm`;
+  }
   controlState();
 
   if (!paused && !building) {
@@ -679,6 +706,7 @@ function tick(now) {
     $('t-wl').textContent = (t.wheelL ?? 0).toFixed(1);
     $('t-wr').textContent = (t.wheelR ?? 0).toFixed(1);
     $('t-fps').textContent = fps.toFixed(0);
+    if (TWO_ARMS) for (const s of ['left', 'right']) $(`t-hand-${s}`).textContent = controller.arms.state(s);
     if (LEGGED) {
       const two = controller.legLoad(0.5), one = controller.legLoad(1), f = (v) => Math.abs(v).toFixed(2);
       const line = `Holding still, by statics: each knee needs ${f(two.knee)} N·m, the spring gives ${f(two.spring)}, the servo ${f(two.servo)}; all the weight on one leg, its servo ${f(one.servo)} of ${model.joints.knee_left.limit.effort}. Hip ${f(two.hip)}.`;

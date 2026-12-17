@@ -82,7 +82,8 @@ export const PLACES = {
 // `hip` (the hip axis, for the module on legs) the walls carry hips instead of
 // axles: no axle sleeves, pillow blocks or motor feet, a hole for each hip's
 // bearing and its block's screws and one for the leg's leads, and what stood
-// in the hip servos' or the XL4016's new place moved aside.
+// in the hip servos' or the XL4016's new place moved aside. With `armExit` (x, z:
+// two separate arms, outside the walls) there is no tube across and no slot.
 export function moduleLayout(d) {
   const { X, Y, Z } = d, w = WALL;
   const xi = X / 2 - w, yi = Y / 2 - w, zf = -Z / 2 + FLOOR_TOP;   // inner faces, the floor's top
@@ -102,7 +103,7 @@ export function moduleLayout(d) {
     if (!d.hip) sleeves.push({ what: 'axle', sy, at: [d.axle[0], sy * Y / 2, d.axle[2]], flange: 0.0165, screws: [90, 210, 330] });
     // The tube's axis is only 9.5 mm under the top edge, so its hole is an
     // open slot from the top (the tube drops in), its sleeve's screws below.
-    sleeves.push({ what: 'tube', sy, at: [d.lift[0], sy * Y / 2, d.lift[2]], flange: 0.017, screws: [225, 270, 315], slot: true });
+    if (!d.armExit) sleeves.push({ what: 'tube', sy, at: [d.lift[0], sy * Y / 2, d.lift[2]], flange: 0.017, screws: [225, 270, 315], slot: true });
   }
   // The pillow blocks: 24 mm wide (4 mm of acrylic either side of the
   // bearing), 12 mm thick (four layers), 16 mm over the axle.
@@ -146,6 +147,7 @@ export function moduleLayout(d) {
     holes[side(sy)].push({ p: [LEG_EXIT[0], sy * Y / 2, LEG_EXIT[1]], d: 0.012, kind: 'opening' });
     for (const dx of [-0.0145, 0.0145]) for (const dz of [-0.0145, 0.0145]) holes[side(sy)].push({ p: [d.hip[0] + dx, sy * Y / 2, d.hip[2] + dz], d: M3 });
   }
+  if (d.armExit) for (const sy of [1, -1]) holes[side(sy)].push({ p: [d.armExit[0], sy * Y / 2, d.armExit[1]], d: 0.014, kind: 'opening' });   // two separate arms: their leads
   for (const dx of [-0.008, 0.008]) for (const dy of [-0.006, 0.006]) holes.floor.push({ p: [d.imu[0] + dx, dy, -Z / 2], d: M3 });
   holes.floor.push({ p: [b1 + 0.008, 0, -Z / 2], d: M3 });                                      // the bank's foot bracket
   const rail = d.hip ? [0.036, 0.066] : [0.008, 0.068];              // the shelf's front rail, along y

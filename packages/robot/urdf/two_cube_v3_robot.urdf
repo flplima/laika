@@ -1,0 +1,860 @@
+<?xml version="1.0"?>
+<!-- v3, TWO CUBES ON LEGS WITH TWO ARMS: a FUTURE design after
+     two_cube_v2_robot.urdf, not its replacement. v2's module, bank, neck, head and
+     legs; instead of the two arms joined by a crossbar, two arms that share
+     nothing, each with four joints and a pincer gripper. Load it in the
+     sandbox with ?body=v3. See ../docs/07-no-legs.md, "v3: two free arms".
+
+     What is v2's is v2's number for number (tools/check-urdf.mjs compares
+     them), except base_link's mass and the knee springs, 11 % stiffer for the
+     11 % more robot they carry.
+
+     ROS convention: x forward, y left, z up; metres, radians. Joint zero is
+     v2's stance with both arms straight up. Nothing here has been built.
+     Every mass that is not a bought part's is an ESTIMATE. -->
+<robot name="two_cube_v3_robot">
+
+  <material name="aluminium"><color rgba="0.72 0.74 0.76 1"/></material>
+  <material name="dark"><color rgba="0.15 0.16 0.18 1"/></material>
+  <material name="shell"><color rgba="0.29 0.31 0.34 1"/></material>
+  <material name="accent"><color rgba="0.82 0.38 0.23 1"/></material>
+  <material name="rubber"><color rgba="0.10 0.10 0.11 1"/></material>
+  <material name="diffuser"><color rgba="0.93 0.95 0.96 0.9"/></material>
+
+  <link name="base_footprint"/>
+  <joint name="base_to_footprint" type="fixed">
+    <parent link="base_footprint"/>
+    <child link="base_link"/>
+    <origin xyz="0 0 0.285" rpy="0 0 0"/>
+  </joint>
+
+  <!-- ================= THE MODULE ================= -->
+  <!-- v2's module (1.25 kg) with other shoulders:
+       - OUT, ~0.17 kg: the two DS3218MG (they move out to the shoulders), the
+         tube, the shaft, the yoke, their pulleys, belts and sleeves.
+       - IN, ~0.31 kg: per side, on the outside of the wall, an aluminium bracket
+         with a block of two 6803-2RS (the hips' bearing) that carries the arm,
+         and under it the MG996R that only turns it, 0.102 kg a side; a third
+         XL4016 for the arms' servos alone, 0.070; a PCA9685 board, 0.010;
+         wiring.
+       1.25 - 0.17 + 0.31 = 1.39 kg, centre of mass 14 mm ahead of the box's
+       centre and 14 mm under it. Inertia as the uniform box. -->
+  <link name="base_link">
+    <visual>
+      <geometry><box size="0.160 0.160 0.175"/></geometry>
+      <material name="aluminium"/>
+    </visual>
+    <collision>
+      <geometry><box size="0.160 0.160 0.175"/></geometry>
+    </collision>
+    <!-- per shoulder: the yaw servo and its bracket, the bearing block over it -->
+    <collision>
+      <origin xyz="0.050 0.117 0.0065"/>
+      <geometry><box size="0.054 0.044 0.037"/></geometry>
+    </collision>
+    <collision>
+      <origin xyz="0.060 0.117 0.037"/>
+      <geometry><box size="0.032 0.044 0.024"/></geometry>
+    </collision>
+    <collision>
+      <origin xyz="0.050 -0.117 0.0065"/>
+      <geometry><box size="0.054 0.044 0.037"/></geometry>
+    </collision>
+    <collision>
+      <origin xyz="0.060 -0.117 0.037"/>
+      <geometry><box size="0.032 0.044 0.024"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="0.014 0 -0.014"/>
+      <mass value="1.39"/>
+      <inertia ixx="6.513e-3" iyy="6.513e-3" izz="5.931e-3" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+  </link>
+
+  <link name="powerbank_link">
+    <visual><geometry><box size="0.087 0.080 0.155"/></geometry><material name="shell"/></visual>
+    <inertial><mass value="1.345"/>
+      <inertia ixx="3.410e-3" iyy="3.541e-3" izz="1.566e-3" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <joint name="powerbank_mount" type="fixed">
+    <parent link="base_link"/><child link="powerbank_link"/>
+    <origin xyz="-0.0325 0 -0.006" rpy="0 0 0"/>
+  </joint>
+  <link name="mcu_link">
+    <visual><geometry><box size="0.080 0.060 0.020"/></geometry><material name="dark"/></visual>
+    <inertial><mass value="0.045"/>
+      <inertia ixx="1.500e-5" iyy="2.550e-5" izz="3.750e-5" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <joint name="mcu_mount" type="fixed">
+    <parent link="base_link"/><child link="mcu_link"/>
+    <origin xyz="0.046 0 -0.0235" rpy="0 0 1.5708"/>
+  </joint>
+  <link name="imu_link">
+    <visual><geometry><box size="0.021 0.016 0.003"/></geometry><material name="accent"/></visual>
+    <inertial><mass value="0.003"/>
+      <inertia ixx="6.625e-8" iyy="1.125e-7" izz="1.7425e-7" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <joint name="imu_mount" type="fixed">
+    <parent link="base_link"/><child link="imu_link"/>
+    <origin xyz="0.035 0 -0.0775" rpy="0 0 0"/>
+  </joint>
+
+  <!-- ================= NECK AND HEAD (the current body's) ================= -->
+  <joint name="neck_pan" type="revolute">
+    <parent link="base_link"/><child link="neck_link"/>
+    <origin xyz="0.042 0 0.0895" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-1.57" upper="1.57" effort="0.21" velocity="10.0"/>
+    <dynamics damping="0.02" friction="0.01"/>
+  </joint>
+  <link name="neck_link">
+    <visual>
+      <origin xyz="-0.01035 -0.011 0.015"/>
+      <geometry><box size="0.0407 0.037 0.0197"/></geometry>
+      <material name="dark"/>
+    </visual>
+    <collision>
+      <origin xyz="-0.01035 -0.011 0.015"/>
+      <geometry><box size="0.0407 0.037 0.0197"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="-0.01035 -0.011 0.015"/>
+      <mass value="0.070"/>
+      <inertia ixx="1.025e-5" iyy="1.193e-5" izz="1.765e-5" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+  </link>
+  <joint name="neck_tilt" type="revolute">
+    <parent link="neck_link"/><child link="head_link"/>
+    <origin xyz="0 0 0.015" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-0.44" upper="0.52" effort="1.0" velocity="6.0"/>
+    <dynamics damping="0.05" friction="0.02"/>
+  </joint>
+  <link name="head_link">
+    <visual>
+      <origin xyz="-0.00225 0 0.056"/>
+      <geometry><box size="0.0845 0.124 0.056"/></geometry>
+      <material name="dark"/>
+    </visual>
+    <collision>
+      <origin xyz="-0.00225 0 0.056"/>
+      <geometry><box size="0.0845 0.124 0.056"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="0 -0.001 0.051"/>
+      <mass value="0.133"/>
+      <inertia ixx="2.052e-4" iyy="1.139e-4" izz="2.496e-4" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+  </link>
+  <link name="mini_pc_link">
+    <visual><geometry><box size="0.050 0.100 0.020"/></geometry><material name="shell"/></visual>
+    <inertial><mass value="0.200"/>
+      <inertia ixx="1.733e-4" iyy="4.833e-5" izz="2.083e-4" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <joint name="mini_pc_mount" type="fixed">
+    <parent link="head_link"/><child link="mini_pc_link"/>
+    <origin xyz="-0.00775 0 0.044" rpy="0 0 0"/>
+  </joint>
+  <link name="eye_left_link">
+    <visual>
+      <origin xyz="-0.0095 0 0" rpy="0 1.5708 0"/>
+      <geometry><cylinder radius="0.015" length="0.013"/></geometry>
+      <material name="dark"/>
+    </visual>
+    <inertial><origin xyz="-0.0095 0 0"/><mass value="0.0045"/>
+      <inertia ixx="5.06e-7" iyy="3.17e-7" izz="3.17e-7" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <joint name="eye_left_mount" type="fixed">
+    <parent link="head_link"/><child link="eye_left_link"/>
+    <origin xyz="0.03765 0.036 0.057" rpy="0 0 0"/>
+  </joint>
+  <link name="eye_right_link">
+    <visual>
+      <origin xyz="-0.0095 0 0" rpy="0 1.5708 0"/>
+      <geometry><cylinder radius="0.015" length="0.013"/></geometry>
+      <material name="dark"/>
+    </visual>
+    <inertial><origin xyz="-0.0095 0 0"/><mass value="0.0045"/>
+      <inertia ixx="5.06e-7" iyy="3.17e-7" izz="3.17e-7" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <joint name="eye_right_mount" type="fixed">
+    <parent link="head_link"/><child link="eye_right_link"/>
+    <origin xyz="0.03765 -0.036 0.057" rpy="0 0 0"/>
+  </joint>
+  <link name="esp32cam_link">
+    <visual><geometry><box size="0.0045 0.027 0.0405"/></geometry><material name="dark"/></visual>
+    <inertial><mass value="0.010"/>
+      <inertia ixx="1.974e-6" iyy="1.384e-6" izz="6.24e-7" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <joint name="esp32cam_mount" type="fixed">
+    <parent link="head_link"/><child link="esp32cam_link"/>
+    <origin xyz="0.0295 0 0.057" rpy="-1.5708 0 0"/>
+  </joint>
+  <link name="ov5640_link">
+    <visual><geometry><box size="0.006 0.0085 0.0085"/></geometry><material name="dark"/></visual>
+    <inertial><mass value="0.003"/>
+      <inertia ixx="3.61e-8" iyy="2.71e-8" izz="2.71e-8" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <joint name="ov5640_mount" type="fixed">
+    <parent link="esp32cam_link"/><child link="ov5640_link"/>
+    <origin xyz="0.00675 0 0" rpy="1.5708 0 0"/>
+  </joint>
+  <link name="head_board_link">
+    <visual><geometry><box size="0.030 0.024 0.012"/></geometry><material name="dark"/></visual>
+    <inertial><mass value="0.007"/>
+      <inertia ixx="4.20e-7" iyy="6.09e-7" izz="8.61e-7" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <joint name="head_board_mount" type="fixed">
+    <parent link="head_link"/><child link="head_board_link"/>
+    <origin xyz="-0.00175 -0.040 0.0615" rpy="0 0 0"/>
+  </joint>
+  <link name="camera_link"/>
+  <joint name="camera_mount" type="fixed">
+    <parent link="ov5640_link"/><child link="camera_link"/>
+    <origin xyz="0.003 0 0" rpy="0 0 0"/>
+  </joint>
+  <link name="camera_optical_frame"/>
+  <joint name="camera_optical_mount" type="fixed">
+    <parent link="camera_link"/><child link="camera_optical_frame"/>
+    <origin xyz="0 0 0" rpy="-1.5708 0 -1.5708"/>
+  </joint>
+
+  <!-- ================= ARMS ================= -->
+  <!-- Two separate chains, mirrored. Per arm: shoulder yaw, shoulder pitch,
+       elbow, wrist pitch, and one servo for both jaws. Every limb runs along
+       its link's z; angles are zero straight up, positive forward and down.
+       - YAW, NOT ROLL, for the second shoulder joint. A roll servo would hold
+         the whole arm, 0.68 N.m, whenever the arm is out to the side; the yaw
+         stands upright and holds nothing until the body leans (0.13 N.m at
+         11 degrees). The arm then always moves in one vertical plane, so
+         the jaws always close level, and the inverse kinematics is closed form:
+         turn to the target, then a two-link arm and the wrist.
+         Positive yaw is outward on both sides.
+       - Shoulder at (60, 121, 75) mm. 121 is as close as the pitch servo's
+         rear ear (39 mm from the axis) turns clear of the wall; 60 lets an
+         arm turned 45 degrees inward pass the module's front corner.
+       - Upper arm 130 mm, forearm 120, wrist to the pads' centre 98: an object
+         on the floor 100 to 250 mm ahead of the module's centre is in reach at
+         a ride height of 225 mm, to 190 mm at 255.
+       - Servos, stall torque at 6 V by catalogue: yaw MG996R 1.0 N.m; pitch and
+         elbow DS3218MG 2.0 (two of the four are v2's arm servos); wrist and
+         jaws MG92B 3.5 kg.cm, 0.34. Arm straight out, from the masses here:
+         shoulder 0.34 N.m empty and 0.68 with 100 g in the hand, elbow 0.13 and
+         0.34, wrist 0.03 and 0.12. (Calculated; docs/07 has the table.)
+       - Jaws: the servo turns jaw a, a pair of 24 mm gear sectors turns jaw b
+         the other way, so each joint gets half of 0.34 N.m, 3 N at the pad. The
+         controller asks for 60 % of that. Zero has the pads parallel, 50 mm
+         apart, for a can's sake (off parallel it hangs from one edge of a
+         pad and swings); -0.36 rad is shut at the tips, 0.38 is 89 mm.
+       - Masses: shoulder 0.090 (servo 60 g, turntable and hub 30), upper arm
+         0.098 (elbow servo 60, cheeks and beam 28, horn and idler 10), forearm
+         0.046 (wrist servo 14, beam and cheeks 24, horn and idler 8), hand
+         0.036 (servo 14, palm 14, pivots and wires 8), jaws 0.010 each. 0.290
+         kg an arm. -->
+  <joint name="shoulder_yaw_left" type="revolute">
+    <parent link="base_link"/><child link="shoulder_left"/>
+    <origin xyz="0.060 0.121 0.075" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.8" upper="1.57" effort="1" velocity="2"/>
+    <dynamics damping="0.04" friction="0.02"/>
+  </joint>
+  <link name="shoulder_left">
+    <visual>
+      <origin xyz="-0.01035 0 0"/>
+      <geometry><box size="0.0407 0.037 0.020"/></geometry>
+      <material name="dark"/>
+    </visual>
+    <collision>
+      <origin xyz="-0.01035 0 0"/>
+      <geometry><box size="0.0407 0.037 0.020"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="-0.006 0 -0.002"/>
+      <mass value="0.09"/>
+      <inertia ixx="1.327e-5" iyy="1.542e-5" izz="2.269e-5" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+  </link>
+  <joint name="shoulder_pitch_left" type="revolute">
+    <parent link="shoulder_left"/><child link="upper_arm_left"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-0.4" upper="2.6" effort="2" velocity="1.5"/>
+    <dynamics damping="0.05" friction="0.02"/>
+  </joint>
+  <link name="upper_arm_left">
+    <visual>
+      <origin xyz="0 0 0.065"/>
+      <geometry><box size="0.020 0.045 0.130"/></geometry>
+      <material name="aluminium"/>
+    </visual>
+    <!-- the two cheeks round the shoulder servo -->
+    <collision>
+      <origin xyz="0 0.0265 0.006"/>
+      <geometry><box size="0.018 0.003 0.030"/></geometry>
+    </collision>
+    <collision>
+      <origin xyz="0 -0.0265 0.006"/>
+      <geometry><box size="0.018 0.003 0.030"/></geometry>
+    </collision>
+    <!-- the beam -->
+    <collision>
+      <origin xyz="0 0 0.067"/>
+      <geometry><box size="0.014 0.026 0.092"/></geometry>
+    </collision>
+    <!-- the elbow servo -->
+    <collision>
+      <origin xyz="-0.01035 0 0.130"/>
+      <geometry><box size="0.0407 0.037 0.020"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="-0.004 0 0.085"/>
+      <mass value="0.098"/>
+      <inertia ixx="1.546e-4" iyy="1.413e-4" izz="1.980e-5" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+  </link>
+  <joint name="elbow_left" type="revolute">
+    <parent link="upper_arm_left"/><child link="forearm_left"/>
+    <origin xyz="0 0 0.130" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-0.35" upper="2.5" effort="2" velocity="2"/>
+    <dynamics damping="0.04" friction="0.02"/>
+  </joint>
+  <link name="forearm_left">
+    <visual>
+      <origin xyz="0 0 0.060"/>
+      <geometry><box size="0.018 0.030 0.120"/></geometry>
+      <material name="aluminium"/>
+    </visual>
+    <!-- the two cheeks round the elbow servo -->
+    <collision>
+      <origin xyz="0 0.0265 0.006"/>
+      <geometry><box size="0.018 0.003 0.030"/></geometry>
+    </collision>
+    <collision>
+      <origin xyz="0 -0.0265 0.006"/>
+      <geometry><box size="0.018 0.003 0.030"/></geometry>
+    </collision>
+    <!-- the beam -->
+    <collision>
+      <origin xyz="0 0 0.059"/>
+      <geometry><box size="0.016 0.022 0.076"/></geometry>
+    </collision>
+    <!-- the wrist servo -->
+    <collision>
+      <origin xyz="0 0 0.1145"/>
+      <geometry><box size="0.0122 0.028 0.0228"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="0 0 0.070"/>
+      <mass value="0.046"/>
+      <inertia ixx="5.865e-5" iyy="5.644e-5" izz="4.692e-6" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+  </link>
+  <joint name="wrist_left" type="revolute">
+    <parent link="forearm_left"/><child link="hand_left"/>
+    <origin xyz="0 0 0.120" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-1.55" upper="1.55" effort="0.34" velocity="3"/>
+    <dynamics damping="0.01" friction="0.01"/>
+  </joint>
+  <link name="hand_left">
+    <visual>
+      <origin xyz="-0.004 0 0.026"/>
+      <geometry><box size="0.030 0.040 0.034"/></geometry>
+      <material name="dark"/>
+    </visual>
+    <!-- the palm -->
+    <collision>
+      <origin xyz="0 0 0.025"/>
+      <geometry><box size="0.024 0.044 0.022"/></geometry>
+    </collision>
+    <!-- the gripper servo -->
+    <collision>
+      <origin xyz="-0.022 0.012 0.0332"/>
+      <geometry><box size="0.024 0.0122 0.0228"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="-0.006 0 0.026"/>
+      <mass value="0.036"/>
+      <inertia ixx="8.268e-6" iyy="6.168e-6" izz="7.500e-6" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+  </link>
+  <joint name="jaw_a_left" type="revolute">
+    <parent link="hand_left"/><child link="jaw_a_link_left"/>
+    <origin xyz="0 0.012 0.042" rpy="0 0 0"/>
+    <axis xyz="-1 0 0"/>
+    <limit lower="-0.42" upper="0.4" effort="0.17" velocity="4"/>
+    <dynamics damping="0.004" friction="0.002"/>
+  </joint>
+  <link name="jaw_a_link_left">
+    <visual>
+      <origin xyz="0 0.0185 0.041"/>
+      <geometry><box size="0.012 0.008 0.062"/></geometry>
+      <material name="aluminium"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0.0195 0.042"/>
+      <geometry><box size="0.012 0.005 0.060"/></geometry>
+    </collision>
+    <!-- the rubber pad -->
+    <collision>
+      <origin xyz="0 0.015 0.056"/>
+      <geometry><box size="0.016 0.004 0.032"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="0 0.016 0.040"/>
+      <mass value="0.01"/>
+      <inertia ixx="3.257e-6" iyy="3.323e-6" izz="1.733e-7" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+  </link>
+  <joint name="jaw_b_left" type="revolute">
+    <parent link="hand_left"/><child link="jaw_b_link_left"/>
+    <origin xyz="0 -0.012 0.042" rpy="0 0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="-0.42" upper="0.4" effort="0.17" velocity="4"/>
+    <dynamics damping="0.004" friction="0.002"/>
+  </joint>
+  <link name="jaw_b_link_left">
+    <visual>
+      <origin xyz="0 -0.0185 0.041"/>
+      <geometry><box size="0.012 0.008 0.062"/></geometry>
+      <material name="aluminium"/>
+    </visual>
+    <collision>
+      <origin xyz="0 -0.0195 0.042"/>
+      <geometry><box size="0.012 0.005 0.060"/></geometry>
+    </collision>
+    <!-- the rubber pad -->
+    <collision>
+      <origin xyz="0 -0.015 0.056"/>
+      <geometry><box size="0.016 0.004 0.032"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="0 -0.016 0.040"/>
+      <mass value="0.01"/>
+      <inertia ixx="3.257e-6" iyy="3.323e-6" izz="1.733e-7" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+  </link>
+
+  <!-- right arm: the left one's mirror -->
+  <joint name="shoulder_yaw_right" type="revolute">
+    <parent link="base_link"/><child link="shoulder_right"/>
+    <origin xyz="0.060 -0.121 0.075" rpy="0 0 0"/>
+    <axis xyz="0 0 -1"/>
+    <limit lower="-0.8" upper="1.57" effort="1" velocity="2"/>
+    <dynamics damping="0.04" friction="0.02"/>
+  </joint>
+  <link name="shoulder_right">
+    <visual>
+      <origin xyz="-0.01035 0 0"/>
+      <geometry><box size="0.0407 0.037 0.020"/></geometry>
+      <material name="dark"/>
+    </visual>
+    <collision>
+      <origin xyz="-0.01035 0 0"/>
+      <geometry><box size="0.0407 0.037 0.020"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="-0.006 0 -0.002"/>
+      <mass value="0.09"/>
+      <inertia ixx="1.327e-5" iyy="1.542e-5" izz="2.269e-5" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+  </link>
+  <joint name="shoulder_pitch_right" type="revolute">
+    <parent link="shoulder_right"/><child link="upper_arm_right"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-0.4" upper="2.6" effort="2" velocity="1.5"/>
+    <dynamics damping="0.05" friction="0.02"/>
+  </joint>
+  <link name="upper_arm_right">
+    <visual>
+      <origin xyz="0 0 0.065"/>
+      <geometry><box size="0.020 0.045 0.130"/></geometry>
+      <material name="aluminium"/>
+    </visual>
+    <!-- the two cheeks round the shoulder servo -->
+    <collision>
+      <origin xyz="0 0.0265 0.006"/>
+      <geometry><box size="0.018 0.003 0.030"/></geometry>
+    </collision>
+    <collision>
+      <origin xyz="0 -0.0265 0.006"/>
+      <geometry><box size="0.018 0.003 0.030"/></geometry>
+    </collision>
+    <!-- the beam -->
+    <collision>
+      <origin xyz="0 0 0.067"/>
+      <geometry><box size="0.014 0.026 0.092"/></geometry>
+    </collision>
+    <!-- the elbow servo -->
+    <collision>
+      <origin xyz="-0.01035 0 0.130"/>
+      <geometry><box size="0.0407 0.037 0.020"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="-0.004 0 0.085"/>
+      <mass value="0.098"/>
+      <inertia ixx="1.546e-4" iyy="1.413e-4" izz="1.980e-5" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+  </link>
+  <joint name="elbow_right" type="revolute">
+    <parent link="upper_arm_right"/><child link="forearm_right"/>
+    <origin xyz="0 0 0.130" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-0.35" upper="2.5" effort="2" velocity="2"/>
+    <dynamics damping="0.04" friction="0.02"/>
+  </joint>
+  <link name="forearm_right">
+    <visual>
+      <origin xyz="0 0 0.060"/>
+      <geometry><box size="0.018 0.030 0.120"/></geometry>
+      <material name="aluminium"/>
+    </visual>
+    <!-- the two cheeks round the elbow servo -->
+    <collision>
+      <origin xyz="0 0.0265 0.006"/>
+      <geometry><box size="0.018 0.003 0.030"/></geometry>
+    </collision>
+    <collision>
+      <origin xyz="0 -0.0265 0.006"/>
+      <geometry><box size="0.018 0.003 0.030"/></geometry>
+    </collision>
+    <!-- the beam -->
+    <collision>
+      <origin xyz="0 0 0.059"/>
+      <geometry><box size="0.016 0.022 0.076"/></geometry>
+    </collision>
+    <!-- the wrist servo -->
+    <collision>
+      <origin xyz="0 0 0.1145"/>
+      <geometry><box size="0.0122 0.028 0.0228"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="0 0 0.070"/>
+      <mass value="0.046"/>
+      <inertia ixx="5.865e-5" iyy="5.644e-5" izz="4.692e-6" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+  </link>
+  <joint name="wrist_right" type="revolute">
+    <parent link="forearm_right"/><child link="hand_right"/>
+    <origin xyz="0 0 0.120" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-1.55" upper="1.55" effort="0.34" velocity="3"/>
+    <dynamics damping="0.01" friction="0.01"/>
+  </joint>
+  <link name="hand_right">
+    <visual>
+      <origin xyz="-0.004 0 0.026"/>
+      <geometry><box size="0.030 0.040 0.034"/></geometry>
+      <material name="dark"/>
+    </visual>
+    <!-- the palm -->
+    <collision>
+      <origin xyz="0 0 0.025"/>
+      <geometry><box size="0.024 0.044 0.022"/></geometry>
+    </collision>
+    <!-- the gripper servo -->
+    <collision>
+      <origin xyz="-0.022 0.012 0.0332"/>
+      <geometry><box size="0.024 0.0122 0.0228"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="-0.006 0 0.026"/>
+      <mass value="0.036"/>
+      <inertia ixx="8.268e-6" iyy="6.168e-6" izz="7.500e-6" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+  </link>
+  <joint name="jaw_a_right" type="revolute">
+    <parent link="hand_right"/><child link="jaw_a_link_right"/>
+    <origin xyz="0 0.012 0.042" rpy="0 0 0"/>
+    <axis xyz="-1 0 0"/>
+    <limit lower="-0.42" upper="0.4" effort="0.17" velocity="4"/>
+    <dynamics damping="0.004" friction="0.002"/>
+  </joint>
+  <link name="jaw_a_link_right">
+    <visual>
+      <origin xyz="0 0.0185 0.041"/>
+      <geometry><box size="0.012 0.008 0.062"/></geometry>
+      <material name="aluminium"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0.0195 0.042"/>
+      <geometry><box size="0.012 0.005 0.060"/></geometry>
+    </collision>
+    <!-- the rubber pad -->
+    <collision>
+      <origin xyz="0 0.015 0.056"/>
+      <geometry><box size="0.016 0.004 0.032"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="0 0.016 0.040"/>
+      <mass value="0.01"/>
+      <inertia ixx="3.257e-6" iyy="3.323e-6" izz="1.733e-7" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+  </link>
+  <joint name="jaw_b_right" type="revolute">
+    <parent link="hand_right"/><child link="jaw_b_link_right"/>
+    <origin xyz="0 -0.012 0.042" rpy="0 0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="-0.42" upper="0.4" effort="0.17" velocity="4"/>
+    <dynamics damping="0.004" friction="0.002"/>
+  </joint>
+  <link name="jaw_b_link_right">
+    <visual>
+      <origin xyz="0 -0.0185 0.041"/>
+      <geometry><box size="0.012 0.008 0.062"/></geometry>
+      <material name="aluminium"/>
+    </visual>
+    <collision>
+      <origin xyz="0 -0.0195 0.042"/>
+      <geometry><box size="0.012 0.005 0.060"/></geometry>
+    </collision>
+    <!-- the rubber pad -->
+    <collision>
+      <origin xyz="0 -0.015 0.056"/>
+      <geometry><box size="0.016 0.004 0.032"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="0 -0.016 0.040"/>
+      <mass value="0.01"/>
+      <inertia ixx="3.257e-6" iyy="3.323e-6" izz="1.733e-7" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+  </link>
+
+  <!-- ================= LEGS ================= -->
+  <!-- Per side, from the wall out (y from the centre, mm): the shin's inner
+       plate 83.5 to 86.5, the thigh's two plates 88 to 91 and 103 to 106, the
+       shin's outer plate 107.5 to 110.5, the wheel 113.5 to 180.5. All plates
+       are 3 mm aluminium. The thigh folds between the shin's plates; each
+       plate pair's middle is the leg's plane, y = 97, where these links are.
+       - Hip: in the steppers' old place, (23.400000000000002, -60) mm from the module's
+         centre. The wheel rolls ~36 mm behind it, under the centre of mass,
+         and that shares the load: the hip takes a little of what the knee
+         would hold alone.
+       - Thigh 120 mm, shin 130 mm: the first legged model's 120.8 and 130.1,
+         rounded. The shin cannot be shorter: its motor sits 98 mm up from the
+         axle on a 280 mm belt (98 mm of centres, 20T to 60T), outside the
+         tyre. That model hung the motor on the inside of the leg, under a
+         96 mm wide cabin; this module is 160 wide, so the motor moved to the
+         outside, in the wheel's own lane, 13 mm behind its tread.
+       - Knee servo: at the HIP end of the thigh, outboard, so the leg folds
+         without it meeting the wheel (28 mm left in the lowest crouch) or the
+         motor. It turns the knee 1:1 through a crank and a push rod beside
+         the thigh, a parallelogram with 24 mm arms: the rod carries 121 N
+         at the servo's full 2.9 N.m square on, 170 N at the ends of the range.
+       - Servos: the knee holds 1.7 N.m per leg in the crouch, two legs
+         sharing, 3.7 on one leg: past a 35 kg.cm servo's 2.9 at 6 V. The
+         springs below carry 1.8, and 1.9 is left for the servo on one leg.
+         (Calculated; docs/07 has the table.)
+       - The knee's range keeps the fold where the plates, the belt and the
+         motor clear each other. The sandbox's ride height stays inside it.
+       - Thigh 0.175 kg: two plates 60 g, the DS3235 65, hub 20, crank and
+         rod 12, spacers and bolts 18. Shin 0.165 kg: two plates 64 g, axle
+         16, 60T 35, 20T and belt 11, two F625ZZ 8, knee pin and its bearings
+         16, spacers and spring 15. All ESTIMATES. -->
+  <joint name="hip_left" type="revolute">
+    <parent link="base_link"/><child link="thigh_left"/>
+    <origin xyz="0.0234 0.097 -0.06" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-0.70" upper="0.70" effort="2.9" velocity="4.0"/>
+    <dynamics damping="0.08" friction="0.03"/>
+  </joint>
+  <link name="thigh_left">
+    <visual>
+      <origin xyz="-0.05365 0 -0.0269" rpy="0 1.106 0"/>
+      <geometry><box size="0.026 0.018 0.12"/></geometry>
+      <material name="aluminium"/>
+    </visual>
+    <collision>
+      <origin xyz="-0.05365 0 -0.0269" rpy="0 1.106 0"/>
+      <geometry><box size="0.026 0.018 0.12"/></geometry>
+    </collision>
+    <!-- the knee servo, outboard of the outer plate -->
+    <collision>
+      <origin xyz="-0.01788 0.0285 -0.00896" rpy="0 1.106 0"/>
+      <geometry><box size="0.020 0.037 0.040"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="-0.03397 0.008 -0.01703"/>
+      <mass value="0.175"/>
+      <inertia ixx="5.4813e-5" iyy="2.1997e-4" izz="1.7461e-4" ixy="0" ixz="-8.0236e-5" iyz="0"/>
+    </inertial>
+  </link>
+
+  <joint name="knee_left" type="revolute">
+    <parent link="thigh_left"/><child link="shin_left"/>
+    <origin xyz="-0.1073 0 -0.0538" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-0.66" upper="0.90" effort="2.9" velocity="4.0"/>
+    <dynamics damping="0.08" friction="0.03"/>
+  </joint>
+  <link name="shin_left">
+    <visual>
+      <origin xyz="0.03565 0 -0.05435" rpy="0 -0.5805 0"/>
+      <geometry><box size="0.026 0.027 0.13"/></geometry>
+      <material name="aluminium"/>
+    </visual>
+    <!-- the two plates, so that the thigh can pass between them -->
+    <collision>
+      <origin xyz="0.03565 0.012 -0.05435" rpy="0 -0.5805 0"/>
+      <geometry><box size="0.026 0.003 0.13"/></geometry>
+    </collision>
+    <collision>
+      <origin xyz="0.03565 -0.012 -0.05435" rpy="0 -0.5805 0"/>
+      <geometry><box size="0.026 0.003 0.13"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="0.04662 0 -0.07107"/>
+      <mass value="0.165"/>
+      <inertia ixx="1.7529e-4" iyy="2.4166e-4" izz="8.6423e-5" ixy="0" ixz="1.0230e-4" iyz="0"/>
+    </inertial>
+  </link>
+
+  <link name="motor_left_link">
+    <visual><geometry><box size="0.042 0.040 0.042"/></geometry><material name="dark"/></visual>
+    <collision><geometry><box size="0.042 0.040 0.042"/></geometry></collision>
+    <inertial><mass value="0.290"/>
+      <inertia ixx="8.1297e-5" iyy="8.5260e-5" izz="8.1297e-5" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <joint name="motor_left_mount" type="fixed">
+    <parent link="shin_left"/><child link="motor_left_link"/>
+    <origin xyz="0.01755 0.034 -0.02676" rpy="0 -0.5805 0"/>
+  </joint>
+
+  <link name="wheel_left_link">
+    <visual>
+      <origin rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.0625" length="0.067"/></geometry>
+      <material name="dark"/>
+    </visual>
+    <collision>
+      <origin rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.0625" length="0.067"/></geometry>
+    </collision>
+    <inertial><mass value="0.130"/>
+      <inertia ixx="1.7560e-4" iyy="2.5391e-4" izz="1.7560e-4" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <joint name="wheel_left" type="continuous">
+    <parent link="shin_left"/><child link="wheel_left_link"/>
+    <origin xyz="0.0713 0.05 -0.1087" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit effort="0.77" velocity="20"/>
+    <dynamics damping="0.02" friction="0.01"/>
+  </joint>
+
+  <joint name="hip_right" type="revolute">
+    <parent link="base_link"/><child link="thigh_right"/>
+    <origin xyz="0.0234 -0.097 -0.06" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-0.70" upper="0.70" effort="2.9" velocity="4.0"/>
+    <dynamics damping="0.08" friction="0.03"/>
+  </joint>
+  <link name="thigh_right">
+    <visual>
+      <origin xyz="-0.05365 0 -0.0269" rpy="0 1.106 0"/>
+      <geometry><box size="0.026 0.018 0.12"/></geometry>
+      <material name="aluminium"/>
+    </visual>
+    <collision>
+      <origin xyz="-0.05365 0 -0.0269" rpy="0 1.106 0"/>
+      <geometry><box size="0.026 0.018 0.12"/></geometry>
+    </collision>
+    <!-- the knee servo, outboard of the outer plate -->
+    <collision>
+      <origin xyz="-0.01788 -0.0285 -0.00896" rpy="0 1.106 0"/>
+      <geometry><box size="0.020 0.037 0.040"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="-0.03397 -0.008 -0.01703"/>
+      <mass value="0.175"/>
+      <inertia ixx="5.4813e-5" iyy="2.1997e-4" izz="1.7461e-4" ixy="0" ixz="-8.0236e-5" iyz="0"/>
+    </inertial>
+  </link>
+
+  <joint name="knee_right" type="revolute">
+    <parent link="thigh_right"/><child link="shin_right"/>
+    <origin xyz="-0.1073 0 -0.0538" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-0.66" upper="0.90" effort="2.9" velocity="4.0"/>
+    <dynamics damping="0.08" friction="0.03"/>
+  </joint>
+  <link name="shin_right">
+    <visual>
+      <origin xyz="0.03565 0 -0.05435" rpy="0 -0.5805 0"/>
+      <geometry><box size="0.026 0.027 0.13"/></geometry>
+      <material name="aluminium"/>
+    </visual>
+    <!-- the two plates, so that the thigh can pass between them -->
+    <collision>
+      <origin xyz="0.03565 0.012 -0.05435" rpy="0 -0.5805 0"/>
+      <geometry><box size="0.026 0.003 0.13"/></geometry>
+    </collision>
+    <collision>
+      <origin xyz="0.03565 -0.012 -0.05435" rpy="0 -0.5805 0"/>
+      <geometry><box size="0.026 0.003 0.13"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="0.04662 0 -0.07107"/>
+      <mass value="0.165"/>
+      <inertia ixx="1.7529e-4" iyy="2.4166e-4" izz="8.6423e-5" ixy="0" ixz="1.0230e-4" iyz="0"/>
+    </inertial>
+  </link>
+
+  <link name="motor_right_link">
+    <visual><geometry><box size="0.042 0.040 0.042"/></geometry><material name="dark"/></visual>
+    <collision><geometry><box size="0.042 0.040 0.042"/></geometry></collision>
+    <inertial><mass value="0.290"/>
+      <inertia ixx="8.1297e-5" iyy="8.5260e-5" izz="8.1297e-5" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <joint name="motor_right_mount" type="fixed">
+    <parent link="shin_right"/><child link="motor_right_link"/>
+    <origin xyz="0.01755 -0.034 -0.02676" rpy="0 -0.5805 0"/>
+  </joint>
+
+  <link name="wheel_right_link">
+    <visual>
+      <origin rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.0625" length="0.067"/></geometry>
+      <material name="dark"/>
+    </visual>
+    <collision>
+      <origin rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.0625" length="0.067"/></geometry>
+    </collision>
+    <inertial><mass value="0.130"/>
+      <inertia ixx="1.7560e-4" iyy="2.5391e-4" izz="1.7560e-4" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <joint name="wheel_right" type="continuous">
+    <parent link="shin_right"/><child link="wheel_right_link"/>
+    <origin xyz="0.0713 -0.05 -0.1087" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit effort="0.77" velocity="20"/>
+    <dynamics damping="0.02" friction="0.01"/>
+  </joint>
+
+  <!-- silicone pads -->
+  <gazebo reference="jaw_a_link_left"><mu1>1.0</mu1><mu2>1.0</mu2></gazebo>
+  <gazebo reference="jaw_b_link_left"><mu1>1.0</mu1><mu2>1.0</mu2></gazebo>
+  <gazebo reference="jaw_a_link_right"><mu1>1.0</mu1><mu2>1.0</mu2></gazebo>
+  <gazebo reference="jaw_b_link_right"><mu1>1.0</mu1><mu2>1.0</mu2></gazebo>
+  <gazebo reference="wheel_left_link">
+    <mu1>1.2</mu1><mu2>1.0</mu2>
+  </gazebo>
+  <gazebo reference="wheel_right_link">
+    <mu1>1.2</mu1><mu2>1.0</mu2>
+  </gazebo>
+
+  <!-- One extension spring per knee, from the crank pin's end of the shin to
+       a post near the hip: tau = k (ref - angle), straightening the leg. It
+       carries the static load of two-legged standing over the whole range, to
+       within 0.15 N.m, so the servo pays for motion and for one leg taking
+       more than its half. -->
+  <gazebo reference="knee_left">
+    <springStiffness>0.78</springStiffness><springReference>2.07</springReference>
+  </gazebo>
+  <gazebo reference="knee_right">
+    <springStiffness>0.78</springStiffness><springReference>2.07</springReference>
+  </gazebo>
+
+</robot>

@@ -239,3 +239,41 @@ crouched, 11 mm at the stance and 4 mm when tall.
 The sandbox's range is 0.225 to 0.340 m. Below it the motor nears the thigh;
 above it the robot still stands, but the pendulum gets longer and it rocks
 more.
+
+## v3: two separate arms (future)
+
+`two_cube_v3_robot.urdf` is v2 with the joined arms taken off and an arm on each
+side wall. Each is a chain of its own; nothing is shared and nothing joins the
+hands. Per side:
+
+```
+base_link
+└── shoulder_<side>             (0.060, ±0.121, 0.075)   shoulder_yaw_<side>    (revolute, z)
+    └── upper_arm_<side>        (0, 0, 0)                shoulder_pitch_<side>  (revolute, y)
+        └── forearm_<side>      (0, 0, 0.130)            elbow_<side>           (revolute, y)
+            └── hand_<side>     (0, 0, 0.120)            wrist_<side>           (revolute, y)
+                ├── jaw_a_link_<side>  (0, +0.012, 0.042)  jaw_a_<side>         (revolute, x)
+                └── jaw_b_link_<side>  (0, −0.012, 0.042)  jaw_b_<side>         (revolute, x)
+```
+
+| Joint | Limits (rad) | Effort | Velocity |
+|---|---|---|---|
+| `shoulder_yaw_*` | −0.80 … 1.57, positive outward on both sides | 1.0 N·m | 2 rad/s |
+| `shoulder_pitch_*` | −0.40 … 2.60 | 2.0 N·m | 1.5 rad/s |
+| `elbow_*` | −0.35 … 2.50 | 2.0 N·m | 2 rad/s |
+| `wrist_*` | −1.55 … 1.55 | 0.34 N·m | 3 rad/s |
+| `jaw_a_*`, `jaw_b_*` | −0.42 … 0.40 | 0.17 N·m each | 4 rad/s |
+
+Zero is the arm straight up. Pitch, elbow and wrist are positive forward and down,
+each from the limb before it. Jaws at zero: pads parallel, 50 mm apart; −0.36 the tips
+meet; 0.38 is 89 mm. One servo drives both jaws through a pair of gears, so the
+controller always gives them the same angle.
+
+Because the first joint turns about the vertical, an arm always moves in one vertical
+plane. The IK is closed form: the turn is the direction to the target, and what is
+left is a two-link arm and a wrist. The hand has no roll and no turn of its own: it
+meets an object from the direction its shoulder is in.
+
+From the shoulder to the pads it is 348 mm. With the hand pointing nearly straight
+down, it reaches the floor 100 to 256 mm ahead of the module's centre at a ride
+height of 225 mm, 100 to 214 at 255, and only 100 to 120 at the stance (calculated).

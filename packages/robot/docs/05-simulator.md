@@ -172,10 +172,11 @@ hip-only and no-legs URDFs in `urdf/` would still balance if pointed at, but
 nothing in the page does; the sections below that measure crouches, knee
 springs and hip trims are about the wheel-legged body and stay as its record.
 
-**Body: v1 | v2 (legs)**, over the tabs, swaps it for
-`urdf/two_cube_v2_robot.urdf`, the same robot on wheeled legs (2026-12-17).
-The choice is in the URL: `?body=v2`; with no parameter, or any other
-value, the page shows the robot being built. The two are links, so switching
+**Body: v1 | v2 (legs) | v3 (legs + arms)**, over the tabs, swaps it for
+`urdf/two_cube_v2_robot.urdf`, the same robot on wheeled legs (2026-12-17), or
+`urdf/two_cube_v3_robot.urdf`, that one with two separate arms (below).
+The choice is in the URL: `?body=v2` or `?body=v3`; with no parameter, or any other
+value, the page shows the robot being built. They are links, so switching
 reloads the page and keeps the open tab (`sim/js/body.js`). On legs:
 
 - The Drive tab gains the **ride height** (225 to 340 mm, with Crouch, Stance
@@ -191,6 +192,25 @@ reloads the page and keeps the open tab (`sim/js/body.js`). On legs:
   by `sim/js/legs.js`, and the solver runs 8 internal iterations instead of 2:
   at 2, a knee under half the robot sagged 2° against a spring that should have
   held it. The wheeled body's steps are unchanged, bit for bit.
+
+**v3** has everything the legs bring, and these:
+
+- **The Arms tab is another one.** Choose the hand: Left, Right, or Both, mirrored. Then
+  **Pick up**, **Put down**, open and close, three poses, and buttons that move the
+  hand itself: forward, up, in, and the tip. The joint sliders are under them. The state
+  of each hand (open, closed, holding and how wide) is there and in the HUD.
+- **Pick up** takes the nearest object within 1 m: it drives to it, lowers the body,
+  reaches, closes and lifts. If it cannot, it says why. **Stop**, or any drive key,
+  takes over.
+- **Things to pick up**: three sizes of block and a slim can on the floor, and a block and a can
+  on two low stands. **Objects back**, or Reset, returns them.
+- **Nothing holds an object but friction.** The numbers are in
+  [07](07-no-legs.md#picking-things-up).
+- `sim/js/arms-control.js` has the IK, the keep-out and the gripper, `pick.js` the
+  sequences, `arms-panel.js` the tab, `arms-v3.js` the drawn parts and
+  `anatomy-v3.js` the Inspect texts. `world.js` adds the objects for this body only.
+- `await __sim.audit.parts()` and `.cables()` go through 18 poses of the legs and arms and list
+  any part that touches another. Both come back empty.
 
 For the wheeled body the balance loop leans around the **trim** the centre of mass
 needs (5° nose-down: the CoM is 5 mm behind the axle so it sits down
@@ -214,7 +234,7 @@ grouped:
 | **Build** | the build tutorial and its parts lists |
 | **Drive** | Stand / Park / Get up / Reset, on legs the ride height and the knee springs, speed and turn, shove and knock-over, the balance loop's gains, the controller (cascade or policy) |
 | **Head** | the neck (tilt and pan sliders), *keep the face level*, the lamp, the sunglasses, the head's moves (below), the Eyes |
-| **Arms** | shoulder and elbow with the hooks' position read out, the named poses (fold, carry, pick up, reach, over the head, wave) |
+| **Arms** | shoulder and elbow with the hooks' position read out, the named poses (fold, carry, pick up, reach, over the head, wave); on v3, the two hands (above) |
 | **Inspect** | Anatomy and the Model panel (its warnings too) |
 | **Scene** | Case opacity, World (crates, pause, time scale), View (camera, cables, collision shapes, frames, centre of mass) |
 
@@ -229,6 +249,10 @@ below work in every tab. On a narrow screen the tab bar scrolls sideways.
 
 The Drive tab starts with Stand / Park / Get up / Reset. Keys: WASD drive, Q/E shoulder, Z/X elbow, 1–6 poses, P stand/park,
 G get up, F face level, R reset, Space pause.
+
+On v3 the arm keys are: I/K the hand forward and back, U/J up and down, N/M in and out,
+T/Y its tip up and down, O open or close, H the next hand, V pick up, B put down, 1 rest, 2 ready,
+3 wave. Q, E, Z, X and 4 to 6 do nothing there.
 
 The parts render draws every board, plug and wire of the two cubes' wiring
 (docs/03-hardware.md, adapted): the bank's USB-C into the PD trigger, the 5 A
