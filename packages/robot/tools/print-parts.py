@@ -2,7 +2,7 @@
 # requires-python = ">=3.10"
 # dependencies = ["manifold3d==3.2.1", "numpy"]
 # ///
-"""The arm drive's printed parts, as STL files for a print service.
+"""The printed parts, the arm drive's and the eyes', as STL files for a print service.
 
     uv run tools/print-parts.py           # rewrite print/*.stl
     uv run tools/print-parts.py --check   # fail if the files are out of date
@@ -188,6 +188,31 @@ def shoulder_pulley():
     return part, {"od": od, "z_top": z_top}
 
 
+# ------------------------------------------------------------------ 7. eyes
+# Plan B for the eyes: instead of a taped bottle cap and baking paper, a black
+# cup and a white diffuser per eye. The cup's rim is glued flat to the back of
+# the eye's acrylic. The LED board lies on the ledge round the cup's open back,
+# its wires out through the opening. The diffuser is a disc with a short skirt:
+# the skirt stands on a step inside the mouth and the acrylic holds it there.
+# Every thickness has the same overall height, so they swap. The sandbox draws
+# it from the same numbers (EYE_CUP in sim/js/details.js).
+EYE_CUP = {"outer": 28.8, "bore": 24.4, "mouth": 26.4, "length": 14.0, "back": 1.2, "opening": 20.0, "step": 1.6}
+EYE_DIFFUSER = {"disc": 26.0, "height": 1.55, "thickness": (0.6, 0.8, 1.2)}
+
+
+def eye_cup():
+    c = EYE_CUP
+    part = cyl(c["outer"], c["length"])                              # stands on its back, mouth up
+    part -= cyl(c["opening"], c["length"] + 2, -1)
+    part -= cyl(c["bore"], c["length"], c["back"])
+    return part - cyl(c["mouth"], c["length"], c["length"] - c["step"])
+
+
+def eye_diffuser(t):
+    d = EYE_DIFFUSER
+    return cyl(d["disc"], d["height"]) - cyl(EYE_CUP["bore"], d["height"], t)   # its face on the bed
+
+
 # ------------------------------------------------------------------ out
 def stl(m: Manifold) -> bytes:
     mesh = m.to_mesh()
@@ -213,7 +238,10 @@ def parts():
         "arm-hub.stl": hub,
         "yoke.stl": yk,
         "shoulder-pulley-30t.stl": pul,
+        "eye-cup.stl": eye_cup(),
     }
+    for t in EYE_DIFFUSER["thickness"]:
+        files[f"eye-diffuser-{t:.1f}mm.stl"] = eye_diffuser(t)
     return files, {"arm-hub": hub_dims, "yoke": yoke_dims, "pulley": pul_dims}
 
 

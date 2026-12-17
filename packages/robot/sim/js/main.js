@@ -4,7 +4,7 @@ import RAPIER from 'rapier';
 import { parseURDF } from './urdf.js';
 import { RobotPhysics } from './physics.js';
 import { RobotView } from './viz.js';
-import { setLamp } from './details.js';
+import { setLamp, EYES } from './details.js';
 import { createEyes } from './eyes.js';
 import { mountEyePanel } from './eyes-panel.js';
 import { createHead } from './head.js';
@@ -222,6 +222,22 @@ ui.collision.addEventListener('input', () => view.showCollision(ui.collision.che
 ui.lamp.addEventListener('input', () => setLamp(ui.lamp.checked));
 ui.sunglasses.addEventListener('input', () => view.setSunglasses(ui.sunglasses.checked));
 const eyes = createEyes();
+// What holds the eyes' light: bottle caps, or the printed cup and diffuser (?eyes=printed).
+const EYE_NOTE = {
+  cap: 'A taped bottle cap with a disc of baking paper: what the Build tab makes.',
+  printed: 'Plan B: a black printed cup and a 0.8 mm white diffuser, about 9 mm in front of the LEDs. Files in print/. How even the light is here is a drawing, not a measurement.',
+};
+function setEyes(v = {}) {
+  view.setEyes(v);
+  for (const b of document.querySelectorAll('[data-eyes]')) b.setAttribute('aria-pressed', String(b.dataset.eyes === EYES.kind));
+  $('eye-apart-row').hidden = EYES.kind !== 'printed';
+  $('eye-apart').value = String(Math.round(EYES.apart * 100)); $('eye-apart-v').textContent = `${Math.round(EYES.apart * 100)} %`;
+  $('eye-light-note').textContent = EYE_NOTE[EYES.kind];
+  return { ...EYES };
+}
+for (const b of document.querySelectorAll('[data-eyes]')) b.addEventListener('click', () => setEyes({ kind: b.dataset.eyes }));
+$('eye-apart').addEventListener('input', () => setEyes({ apart: +$('eye-apart').value / 100 }));
+setEyes({ kind: new URLSearchParams(location.search).get('eyes') === 'printed' ? 'printed' : 'cap' });
 eyes.paint = (i, r, g, b) => view.paintEyeLed(i, r, g, b);
 view.onEyeGlow = () => eyes.repaint();
 mountEyePanel($('eyes-panel'), eyes);
@@ -613,8 +629,8 @@ $('panel').addEventListener('scroll', () => { if (previewed) { previewed = null;
 // Every item the scene draws needs a name in the lists, and every listed item
 // something to light: say so in the Model panel if one does not.
 if (!LEGGED) {
-  // (the sunglasses are an accessory, never built)
-  const drawn = new Set([...view.linkMeshes.values()].flat().filter((m) => !m.userData.standIn && m.userData.part !== 'sunglasses').map((m) => m.userData.item));
+  // (the sunglasses are an accessory, never built; the printed eyes an option beside the caps)
+  const drawn = new Set([...view.linkMeshes.values()].flat().filter((m) => !m.userData.standIn && m.userData.part !== 'sunglasses' && m.userData.eye !== 'printed').map((m) => m.userData.item));
   for (const it of view.cables.items) drawn.add(it.def.item);
   const listed = new Set(Object.values(PART_ITEMS).flat());
   const issues = [
@@ -651,6 +667,8 @@ globalThis.__sim = { model, head, tabs, world, physics, controller, view, testWo
   setStep, get step() { return step; }, BUILD_STEPS,
   // The adult sunglasses on (true) or off (false), as the sidebar's toggle; no argument reads it.
   sunglasses: (on) => { if (on !== undefined) { ui.sunglasses.checked = !!on; view.setSunglasses(!!on); } return ui.sunglasses.checked; },
+  // { kind: 'cap' | 'printed', apart: 0-1 }: the eyes' holders, as the sidebar's switch; no argument reads it.
+  eyeHolders: setEyes,
 };
 globalThis.__sim.audit = makeAudit(globalThis.__sim);   // await __sim.audit.parts() / .cables() — see audit.js
 

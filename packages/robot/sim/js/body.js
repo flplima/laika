@@ -22,7 +22,11 @@ document.body.dataset.legs = BODY.legged ? 'yes' : 'no';  // style.css hides wha
 export function mountBodySwitch(root, tabs) {
   for (const a of root.querySelectorAll('a[data-body]')) {
     if (a.dataset.body === id) a.setAttribute('aria-current', 'true');
-    const aim = () => { a.href = `${location.pathname}${a.dataset.body === 'v1' ? '' : `?body=${a.dataset.body}`}#tab=${tabs.current}`; };
+    const aim = () => {
+      const q = new URLSearchParams(location.search.includes('eyes=printed') ? { eyes: 'printed' } : {});   // the printed eyes stay on
+      if (a.dataset.body !== 'v1') q.set('body', a.dataset.body);
+      a.href = `${location.pathname}${q.size ? `?${q}` : ''}#tab=${tabs.current}`;
+    };
     aim();
     for (const ev of ['pointerenter', 'pointerdown', 'focus']) a.addEventListener(ev, aim);
     a.addEventListener('click', (e) => { aim(); if (a.dataset.body === id) e.preventDefault(); });

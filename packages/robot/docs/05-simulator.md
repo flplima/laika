@@ -275,7 +275,8 @@ second jewel chains off the first. The head is the ABS project box
 (`sim/js/box-head.js`), lid down: its walls with the windows, the camera's
 hole, the rear opening and the vents cut in them, its posts and bosses, the
 dark acrylic behind each window, the bolt plate inside the lid. The eyes are
-drawn behind it, each jewel glued inside a taped PET bottle cap, and glow
+drawn behind it, each jewel glued inside a taped PET bottle cap (or, with **Eye
+holders** set to **Printed**, in the printed cup of plan B), and glow
 through the windows as soft 26 mm discs (the caps, the mini PC and the boards
 show with **Case opacity** down). Its collision shape is the box.
 **Eyes**, in the Head tab, sets every LED (below). **Sunglasses**, also in the
