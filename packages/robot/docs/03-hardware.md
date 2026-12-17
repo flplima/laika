@@ -14,56 +14,53 @@ as the head.
 That brief is the wheel-legged model's, and so is most of this page. The two
 cubes, the direction now, carry no phone: their face is below.
 
-## The two cubes' head: a printed pebble
+## The two cubes' head: an ABS project box
 
-The head is a 3D-printed PETG shell (2026-12-06; before, a box of 3 mm smoked
-acrylic): one smooth river-stone shape, 110 × 168 × 82 mm outside, printed in
-two halves. Why, and what it moved, in
-[`07-no-legs.md`](07-no-legs.md#the-pebble-a-printed-head-2026-12-06).
+The head is a bought black ABS project box, the **Patola PB-112TE**
+(2026-12-17; before, a printed PETG shell, the "Pebble"). It lies flat, lid
+down, its long side across: one 124 × 53 mm side wall is the face, and the lid
+is the floor and stays on the neck, so the box lifts off upward. Why, what it
+moved and what is tight, in
+[`07-no-legs.md`](07-no-legs.md#the-project-box-head-2026-12-17).
 
 | Part | Qty | Mass | Role |
 |---|---|---|---|
-| **Head shell, front half**, PETG, printed | 1 | ~55 g (est.) | the face: the flat with the two eye windows and the camera's 9 mm hole, the eyes' acrylic seats, four tabs with heat inserts for the halves' screws |
-| **Head shell, back half**, PETG, printed | 1 | ~90 g (est.) | the top and back: the phone slot, six vent slots over the mini PC, two cable exits, the temples' ledges, the 2 mm floor with four heat inserts for the U-bracket |
-| 2 mm smoked acrylic, 38 × 32 mm, 13 mm corners | 2 | ~3 g each | the eyes' glass: dark from outside, the eyes glow through it; each in a 1 mm printed seat behind its window |
-| M3 heat-set inserts, 4 mm long | 8 | ~0.5 g each | four in the front half's tabs, four in the floor |
-| M3 × 8 countersunk screws | 4 | — | through the back half's sides into the tabs: they hold the halves together |
-| M3 × 6 button-head screws | 4 | — | up through the U-bracket's plate into the floor's inserts |
-| Rubber grommets, 11 mm hole | 2 | ~1 g each | the two cable exits in the back |
-| TPU pads, 13 × 14 × 3 mm, printed (or a strip of rubber) | 2 | ~1 g each | the phone slot's floor, at its ends: the phone stands on them, so no button on its lower edge is pressed |
-| Foam pad, ~3 mm | 1 | — | under the mini PC on the floor |
+| **Patola PB-112TE**, black ABS, with its lid and four self-tapping screws | 1 | ~105 g cut (est., ~90 if every wall is 2 mm: **weigh it**) | the head |
+| 2 mm smoked acrylic, 37.5 × 32 mm, 11 mm corners | 2 | ~3 g each (est.) | the eyes' glass, glued behind each window |
+| Aluminium plate, 40 × 56 × 2 mm | 1 | ~12 g (est.) | inside the lid: spreads the U-bracket's bolts over the thin ABS |
+| M3 × 12 countersunk screws, M3 nuts | 4 | ~4 g (est.) | plate, lid and U-bracket together, heads flush in the plate, nuts under the bracket |
+| Foam, 1 mm and 3 mm | — | ~1 g | under the mini PC: 1 mm on the plate, 3 mm at its ends |
+| Kapton tape | — | — | on the mini PC's front edge, 1.5 mm behind the ESP32-CAM's bare pins |
 
-- **Print.** PETG, 0.4 mm nozzle, 0.2 mm layers, 4 perimeters (the 1.6 mm
-  wall), 5 top and bottom layers, 15 % gyroid, 240 °C / 80 °C bed, brim on
-  for the back half. The halves split at the widest line, 6 mm ahead of the
-  pivot, so neither has an overhang past ~50°: the **front half prints
-  standing on its rim, face up** (~55 g, ~4 h on a bed-slinger), the **back
-  half on its rim, dome up** (~90 g, ~6 h); about half that on a fast CoreXY.
-  No supports: the windows, the camera's hole and the slot have their long
-  edges across the layers, and the floor is bridged inside the rim. The
-  phone slot's three flex tongues a side are cut free on three sides in the
-  print, 0.8 mm thick. Not drawn as STL yet: the numbers are in
-  `sim/js/pebble.js` and the URDF's head comment.
-- **Fitting the windows.** Peel the acrylic's film, press each piece into
-  its seat from inside (a 1 mm rim holds it all round; a dot of clear glue
-  in two corners if it rattles), then the baking-paper disc and the taped
-  bottle cap with its jewel, foam tape to the acrylic's back. The windows
-  are 34 × 26 mm with 11 mm corners, in a flat pressed 5 mm into the front,
-  so the acrylic behind them is flat and nothing stands proud of the shell.
-- **Phone slot (optional).** A channel across the top, 36 mm behind the
-  pivot (over the axle, so a phone moves the balance least), open at both
-  ends: 13 mm between its inner faces, its floor 25 mm under the top. It
-  takes a phone standing on its long edge, landscape, rear camera forward,
-  the camera's end up; the tongues grip 8–12 mm (a phone in a thin case
-  presses them flat). It takes 14 mm of the head's depth over the mini PC's
-  back half, high under the top (its floor ~27 mm over the PC). The
-  phone's lowest lens sees the shell's top 21–25° below its axis: the 1×
-  video (±~21° vertical) just clears it, the 0.5× ultra-wide shows the top of
-  the head. To record a drive, start a video in the phone's own camera app and
-  drop it in, screen to the back.
-- **Mass.** The shell, inserts, screws, acrylic and nose rest are ~0.165 kg
-  (an estimate, from the shell's area at 1.6 mm), 65 g more than the acrylic
-  box; with what is inside the head is 0.394 kg. Weigh the printed halves.
+The box's numbers, and where each comes from:
+
+| | | from |
+|---|---|---|
+| Outside | 124 × 84.5–85 × 56 mm with the lid, 53 without | the manufacturer's drawing |
+| Inside | 119–120 × 80 mm, 49–51 deep | the drawing |
+| Lid-screw posts | 4, centres 111 × 71.5 mm, 6–7 mm across, full depth | the drawing |
+| Bosses on the closed face | 4, 6 × 4 mm, 55 × 44.5 mm apart | the drawing; that the 55 runs along the long side is an **estimate** |
+| Wall | ~2 mm nominal; 2.25 in the model (the outside less the inside) | **estimate, measure it** |
+| Corner radius | 3 mm | **estimate** |
+| Lid's tabs | one on each short end, a hole each, ~18 mm out | **estimate**, scaled from a photo |
+| Mass | 105 g in the model | **estimate**, from its area at 1.05 g/cm³ |
+
+- **Cuts.** In the face, two windows, 34 × 26 mm with 11 mm corners, 72 mm
+  apart, 26 mm up from the wall's free edge, and a 9 mm hole between them. In the
+  rear wall, one notch up from the free edge, 68 × 24 mm, for the mini PC's
+  plugs and the two leads: open at the bottom, so the box lifts off without
+  unplugging the neck's cables. In the top, 25 vent holes of 6 mm on a 10 mm
+  grid over the mini PC, 2.3 mm or more clear of the bosses. The lid's two tabs
+  come off flush (they could stay, as ears). ABS melts under a fast
+  blade: low speed, then a file.
+- **The front posts need a nick.** Each eye's acrylic passes a front lid-screw
+  post and would overlap it by up to 1.8 mm. File 1.7 × 2.8 mm off the post's
+  front inner side, 33 mm long. It stays clear of the screw's hole.
+- **No cyanoacrylate, solvent or threadlocker on the ABS**: under a screw's
+  load they crack it.
+- **Mass.** The box, plate, bolts, screws, acrylic, nose rest and foam are
+  ~0.133 kg (an estimate), 32 g less than the Pebble; with what is inside the
+  head is 0.362 kg.
 
 ## The two cubes' face: two LED eyes and an ESP32-CAM
 
@@ -82,12 +79,12 @@ two halves. Why, and what it moved, in
 | 1000 µF (≥ 6.3 V) capacitor | 1 | — | across 5 V at the first jewel |
 | Head 5 V lead: a USB-A plug on 2 × 22 AWG, ~45 cm | 1 | — | from a USB-A port on the bank, up through the neck, to the head board |
 | 3-core leads, ~6 cm head board → ESP32-CAM (a 4-pin Dupont housing at the camera board), ~6 cm head board → right jewel, ~12 cm between jewels | 3 | — | 5 V, GND and IO13; 5 V, GND and data |
-| Hemispherical rubber bumper, 10 mm, self-adhesive | 1 | ~1 g | the nose rest: stuck to the shell between the eyes, above the camera's hole, it carries the sunglasses' bridge |
-| **Optional:** a pair of adult sunglasses, a typical frame (front ~140 mm, lenses ~55 × 45 mm, bridge ~18 mm so the lens centres are ~73 mm apart, temples ~140 mm, hinge span ~135–140 mm; **an estimate: measure the pair you buy**) | 1 | ~25 g | a face accessory: the head is shaped to wear them |
+| Hemispherical rubber bumper, 10 mm, self-adhesive | 1 | ~1 g | the nose rest: stuck to the face between the eyes, above the camera's hole, it carries the sunglasses' bridge |
+| **Optional:** a pair of adult sunglasses, a typical frame (front ~140 mm, lenses ~55 × 45 mm, bridge ~18 mm so the lens centres are ~73 mm apart, temples ~140 mm, hinge span ~135–140 mm; **an estimate: measure the pair you buy**) | 1 | ~25 g | a face accessory: the head can wear them, loosely |
 
 - **Two windows and one hole.** The eyes sit behind the 2 mm smoked acrylic in
-  the shell's two windows, ~12 mm back, each glued inside the top of its
-  bottle cap; between them the shell has one 9 mm hole, for the camera's lens. The smoked acrylic (~20 % transmission) eats about
+  the face's two windows, ~12 mm back, each glued inside the top of its
+  bottle cap; between them the face has one 9 mm hole, for the camera's lens. The smoked acrylic (~20 % transmission) eats about
   half of the eye's light, hence the 50 % cap below.
 - **The ESP32-CAM** (2026-12-06; before, a bare UVC webcam board) does two
   jobs. It is the **camera**: the OV5640 streams MJPEG over Wi-Fi to the mini
@@ -97,18 +94,18 @@ two halves. Why, and what it moved, in
   is the **eyes' driver**: the data line that came up the neck from the
   ESP32-S3 is gone.
 - **Placement.** The board lies on its side between the two eye caps, at
-  their height (40.5 mm across in their 43 mm gap), its camera side to the
+  their height (40.5 mm across in their 41.6 mm gap), its camera side to the
   face, its PCB antenna to the left beside the left eye's cap, and the row
   with 5V, GND, IO12 and IO13 on top, so the Dupont housing on those pins
   passes over the mini PC's front edge. The OV5640 is stuck to the
-  inside of the shell with a square of foam tape right in front of the board's
+  inside of the face with a square of foam tape right in front of the board's
   centre, its lens barrel in the 9 mm hole, between the eyes and at their
   height, and its flex runs ~6 mm sideways to the
-  board's connector. From the shell's 1.6 mm wall back: 1 mm of tape, the camera's
-  3.5 mm housing, 1.5 of air, the board's 4.5, its pins' 8.5, then ~8 mm of
-  air to the mini PC. **Without the MB**: on it the stack is ~19 mm
+  board's connector. From the face's 2.25 mm wall back: 1 mm of tape, the camera's
+  3.5 mm housing, 1.5 of air, the board's 4.5, its pins' 8.5, then 1.5 mm
+  to the mini PC, its front edge taped (Kapton). **Without the MB**: on it the stack is ~19 mm
   thick (~14 more: its 8.5 mm female headers, the CAM's 2.5 mm spacer, its
-  1.6 mm PCB), there is no room for that between the shell and the PC, and the
+  1.6 mm PCB), there is no room for that between the face and the PC, and the
   short flex cannot reach a board anywhere else. The MB flashes the board on
   the bench; updates go over Wi-Fi (OTA).
 - **Eyes' pin: GPIO13.** The ESP32-CAM breaks out GPIO 0, 1, 2, 3, 4, 12, 13,
@@ -119,12 +116,12 @@ two halves. Why, and what it moved, in
   card's D3, free with the card unused, no strap and quiet at boot: the RMT
   drives the WS2812B on it. The 10 kΩ on the 74AHCT125's input holds the line
   low until the firmware takes it.
-- **The flash LED (GPIO4)** faces the shell, beside the camera. The firmware
+- **The flash LED (GPIO4)** faces the box's wall, beside the camera. The firmware
   drives GPIO4 low first thing and never mounts the SD card (whose D1 it is);
   while the board boots, before that, the LED can glow faintly, so a square
-  of black tape covers it, and the shell is solid there anyway.
-- **Wiring.** Bank USB-A → the head 5 V lead, in through the head's second
-  back grommet → the head board's terminal and 470 µF → (5 V, GND, IO13) to
+  of black tape covers it, and the wall is solid there anyway.
+- **Wiring.** Bank USB-A → the head 5 V lead, in through the head's
+  rear opening → the head board's terminal and 470 µF → (5 V, GND, IO13) to
   the ESP32-CAM's 5V, GND and IO13 pins (a 4-pin housing, IO12 left empty);
   IO13 → 10 kΩ to GND → 74AHCT125 (on 5 V, OE low) → 330 Ω → (5 V, GND, data)
   to the right jewel's DIN; its DOUT → the left jewel.
@@ -175,19 +172,21 @@ two halves. Why, and what it moved, in
   firmware's 50 % cap), and an effect, which the firmware runs itself.
 - **Level.** A WS2812B on 5 V wants a data high of ~3.5 V and the ESP32 gives
   3.3 V, hence the 74AHCT125.
-- **Antenna.** The head is PETG and acrylic all round; the board's PCB
+- **Antenna.** The head is ABS and acrylic all round; the board's PCB
   antenna is at its left end, behind the face beside the left eye, ~10 mm
-  ahead of the mini PC's front edge and level with its top. That is closer
-  than in the 76 mm head (24 mm above the PC), the price of the lower head.
+  ahead of the mini PC's front edge and level with its top (17 mm in the
+  Pebble: closing the gap behind the pins cost 7).
   If the stream drops frames, the board's IPEX connector takes an external
   antenna (move its 0 Ω link), stuck flat under the top.
-- **Sunglasses (optional).** The head is shaped to wear a pair of real adult
+- **Sunglasses (optional).** The head can wear a pair of real adult
   sunglasses, assumed (an ESTIMATE, check a real pair) with a ~140 mm front,
   ~55 × 45 mm lenses, an ~18 mm bridge (lens centres ~73 mm apart), ~140 mm
-  temples and a ~135–140 mm hinge span: the eyes are at the lenses' centres,
-  the bridge sits on the nose rest so the frame stands ~4 mm off the face's
-  flat, and the temples, spread ~13 mm a side by the 168 mm head, lie on its
-  curved sides between two printed ledges 7 mm apart, 14 mm above the eyes, then flex in round the side.
+  temples and a ~135–140 mm hinge span: the eyes are 0.5 mm inside the lenses'
+  centres, and the bridge sits on the nose rest so the frame stands ~4 mm off
+  the face. **They are loose.** The box is 124 mm wide, so at a 138 mm hinge
+  span each temple runs past its side with ~7 mm of air and nothing grips
+  the pair: only the nose rest carries it, and a nod can shake it off. A foam
+  pad ~7 mm thick on each side, or a cord behind, holds them.
   The camera's lens is between the eyes, at their height, under the bridge:
   the bridge's bottom is ~13 mm above it, the nose rest 5 mm above it
   (outside a ~±21° vertical view), and the rims' inner edges, 6.5 mm to each
@@ -195,12 +194,12 @@ two halves. Why, and what it moved, in
   horizontal view (checked with 2.5 mm rims; the OV5640's stock lens is
   similar, check yours: a pair with thicker rims or a narrower bridge will
   show at the image's sides). Check your pair: if its lens centres are not
-  ~73 mm apart, move the eyes (two numbers in the URDF).
+  ~73 mm apart, the eyes stay: they have ~0.5 mm to move between the
+  front posts and the ESP32-CAM.
 - **Lost with the webcam: the microphone.** The webcam's mic was the robot's
   only one (the phone's left with the phone). The two cubes now have **no
   microphone and no speaker**. Follow-up, not designed: a USB mini mic on the
-  mini PC's free USB-A port (13 mm of room behind it: a short right-angle
-  extension), or an I²S MEMS mic.
+  mini PC's free USB-A port (through the rear opening), or an I²S MEMS mic.
 
 ## The two cubes' neck: pan and tilt
 
@@ -221,9 +220,9 @@ on the front wall). Why and how in
 | M3 screws and nuts, M2 for the MG90S's ears | — | — | |
 
 - **Mass.** 0.053 kg goes into the module (MG90S, pulley, belt, bearing,
-  plates), 0.070 kg turns with the pan (the MG996R and the hub). The robot
-  is 4.125 kg; each ballast stack grew 15 g (0.165 → 0.180 kg) to keep the
-  centre of mass where it was (see 07).
+  plates), 0.070 kg turns with the pan (the MG996R and the hub). Each
+  ballast stack grew 15 g for it (0.165 → 0.180 kg; 0.195 now, with the
+  project-box head) to keep the centre of mass where it was (see 07).
 - **Wiring.** The pan servo's lead plugs into the controller's fifth servo
   header (LEDC PWM on the ESP32-S3), beside the tilt's; both take the 6 V
   rail. The tilt servo's lead, the mini PC's USB-C and the head's 5 V lead
