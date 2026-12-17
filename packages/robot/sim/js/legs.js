@@ -151,19 +151,9 @@ export function thigh(d, g, link, m) {
   };
 }
 
-// A polyurethane wheel (scooter, inline skate): a crowned tyre on a spoked core.
-export function disc(d, g, link) {
-  const { radius: R, length: W } = link.visuals[0].geometry, { MATS } = d, h = W / 2, pts = [[R * 0.62, -h * 0.8]];
-  for (let i = 0; i <= 12; i++) { const a = (i / 12 - 0.5) * Math.PI; pts.push([R - h + h * Math.cos(a), h * Math.sin(a)]); }
-  pts.push([R * 0.62, h * 0.8], [R * 0.62, -h * 0.8]);
-  d.add(g, new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), 48), MATS.tyre);
-  d.cyl(g, R * 0.63, W * 0.35, 'y', MATS.rim, V(0, 0, 0), 40);
-  d.cyl(g, 0.013, W * 0.95, 'y', MATS.hub, V(0, 0, 0), 24);
-}
-
 // The shin: two plates with the thigh between them, the lever past the knee,
 // the axle in two F625ZZ, the 60T, and the belt up to the motor's 20T.
-export function shin(d, g, link, m) {
+export function shin(d, g, link) {
   const sy = sideOf(link), { MATS } = d, L = link.visuals[0].geometry.size[2], C = LEG.crank;
   const f = d.frame(g, V(0, 0, 0), link.visuals[0].origin.rpy);
   d.part('legs-shin'); d.item('shin-plates');
@@ -190,10 +180,8 @@ export function shin(d, g, link, m) {
   rod(d, f, 0.0025, sy, LEG.shinIn, LEG.shinOut + LEG.t, MATS.steel, 0, C.r, 14);
   // the axle, its two bearings (flanges outside the plates), the pulleys, the belt
   d.part('axles'); d.item('stub-axles');
-  // with an outrigger the axle goes through both ways, the wheel inside, the outrigger outside, 8 mm thick
-  const out = m?.links.outrigger_left_link, wi = Math.abs(m?.joints.wheel_left.origin.xyz[1] + LEG.y) - 0.016;
-  if (out) rod(d, f, 0.004, sy, wi, 0.141, MATS.steel, 0, -L, 16);
-  else rod(d, f, 0.0025, sy, LEG.shinIn - 0.0025, 0.147 + d.WHEEL_HUB.nut + 0.004, MATS.steel, 0, -L, 16);
+  const wy = 0.147 + d.WHEEL_HUB.nut + 0.004;
+  rod(d, f, 0.0025, sy, LEG.shinIn - 0.0025, wy, MATS.steel, 0, -L, 16);
   d.item('f625zz');
   bearing(d, f, 0.016, 0.005, 0.005, sy, LEG.shinIn, 0, -L); bearing(d, f, 0.018, 0.005, 0.001, sy, LEG.shinIn - 0.001, 0, -L);
   bearing(d, f, 0.016, 0.005, 0.005, sy, LEG.shinOut - 0.002, 0, -L); bearing(d, f, 0.018, 0.005, 0.001, sy, LEG.shinOut + LEG.t, 0, -L);

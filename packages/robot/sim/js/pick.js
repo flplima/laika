@@ -30,7 +30,7 @@ export class Sequencer {
     this.held = { left: null, right: null };      // { prop, above }: what it picked up, and the pads' height over its underside
   }
   get running() { return this.name; }
-  start(name, gen) { this.stop(); this.fresh = true; this.name = name; this.run = gen; this.last = null; }
+  start(name, gen) { this.stop(); this.name = name; this.run = gen; this.last = null; }
   stop(why = 'Stopped.') {
     if (!this.run) return;
     this.run = null; this.name = null; this.anchor = null; this.text = why; this.last = { ok: false, why };
@@ -40,8 +40,6 @@ export class Sequencer {
     if (!this.run) return;
     if (!this.c.cmd.balance) { this.stop('Stopped: the motors are off.'); return; }
     if (this.c.attitude().upright < 0.5) { this.stop('Stopped: it has fallen over.'); return; }
-    if (this.name !== 'wave' && this.c.oneLeg?.active) { this.stop(`${this.fresh ? 'It' : 'Stopped: it'} is standing on one leg. Press On both in the Drive tab first.`); return; }
-    this.fresh = false;
     this.dt = dt;
     this.#stay();
     try {
@@ -190,12 +188,9 @@ export class Sequencer {
       const [wx, wy] = at(), b = this.#pose(), dx = wx - b.p.x, dy = wy - b.p.y, D = Math.hypot(dx, dy), [lx, ly] = this.#toLevel([wx, wy, 0], 0);
       return { turn: wrap(Math.atan2(dy, dx) - Math.asin(clamp(gy / Math.max(D, 0.05), -1, 1)) - b.yaw), ahead: lx - gx, aside: ly - gy };
     };
-    // Stopped means under 15 mm/s over a second. At 40 it passed while still creeping up on a
-    // station 10 cm ahead, and the hand went out from a place the robot then rolled away from (measured).
     function* still(self) {
       c.cmd.drive = 0; c.cmd.turn = 0;
-      for (let t = 0, ok = 0; t < 8 && ok < 0.4; t += self.dt) { ok = Math.abs(c.telemetry.speed ?? 0) < 0.05 && Math.abs(c.groundAvg ?? 0) < 0.015 ? ok + self.dt : 0; yield; }
-      c.settle();
+      for (let t = 0, ok = 0; t < 8 && ok < 0.4; t += self.dt) { ok = Math.abs(c.telemetry.speed ?? 0) < 0.05 && Math.abs(c.groundAvg ?? 0) < 0.04 ? ok + self.dt : 0; yield; }
     }
     for (let round = 0; round < 5; round++) {
       let e = see();

@@ -12,7 +12,6 @@ import { mountHeadPanel } from './head-panel.js';
 import { mountTabs } from './tabs.js';
 import { TestWorld } from './world.js';
 import { RobotController, POSES, armFK, ARM, LEG_RIDE } from './control.js';
-import { ONE_LEG } from './one-leg.js';
 import { Inspector } from './inspector.js';
 import { KINDS } from './anatomy.js';
 import { loadPolicy } from './policy.js';
@@ -185,7 +184,7 @@ function readUI() {
   g.latency = +ui.latency.value;
   timeScale = +ui.slow.value;
   if (LEGGED) {
-    if (!auto?.running && !controller.oneLeg?.active) c.drop = controller.dropForRide(+ui.ride.value);   // a sequence, or one leg, sets its own
+    if (!auto?.running) c.drop = controller.dropForRide(+ui.ride.value);   // a sequence sets its own
     g.springScale = +ui.spring.value;
     $('v-ride').textContent = `${(+ui.ride.value * 1000).toFixed(0)} mm`;
     $('v-spring').textContent = `${(g.springScale * 100).toFixed(0)} %`;
@@ -306,18 +305,6 @@ $('b-stand').onclick = () => setBalance(true);
 $('b-park').onclick = () => setBalance(false);
 $('b-getup').onclick = () => { controller.cmd.getUp = true; };
 for (const b of document.querySelectorAll('[data-ride]')) b.onclick = () => { takeOver(); ui.ride.value = String({ ...LEG_RIDE, stance: stanceRide }[b.dataset.ride]); readUI(); };
-// v3: stand on one wheel-leg, or back on both (one-leg.js).
-const standButtons = controller.oneLeg ? [...document.querySelectorAll('[data-stand]')] : [];
-const legNote = (t) => { if ($('leg-note').textContent !== t) $('leg-note').textContent = t; };
-for (const b of standButtons) {
-  b.onclick = () => {
-    const leg = b.dataset.stand || null, no = leg ? controller.oneLeg.refusal() : '';
-    legNote(no);
-    if (!no) controller.oneLeg.stand(leg);
-  };
-  b.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') e.stopPropagation(); });      // Space presses it, and does not pause
-}
-const ON_ONE = { low: 'Crouching, to stand on one leg.', tip: 'Leaning over onto one leg.', settle: 'Leaning over onto one leg.', lift: 'Rising, then lifting the other wheel.', hold: 'Standing on one leg.', crouch: 'Crouching, to come back to both wheels.', ready: 'Crouching, to come back to both wheels.', back: 'Coming back to both wheels.', catch: 'Putting the foot down.', end: 'On both wheels.' };
 const setPose = (name) => { waveT = 0; ui.shoulder.value = String(POSES[name].s); ui.elbow.value = String(POSES[name].e); readUI(); };
 for (const b of document.querySelectorAll('[data-pose]')) b.onclick = () => setPose(b.dataset.pose);
 // Wave: the upper arm forward and up, the forearm swinging, for three seconds.
@@ -342,7 +329,7 @@ function knock() {
 // What the robot is doing, in a line.
 function controlState() {
   const c = controller, t = c.telemetry;
-  const text = LEGGED ? (!c.cmd.balance ? 'Motors off — nothing holds it up: a real one goes on its stand first.' : Math.abs(t.pitch ?? 0) > 0.8 || (t.upright ?? 1) < 0.6 ? 'Fallen — press Reset.' : c.oneLeg?.active ? ON_ONE[c.oneLeg.state] : 'Balancing.')
+  const text = LEGGED ? (!c.cmd.balance ? 'Motors off — nothing holds it up: a real one goes on its stand first.' : Math.abs(t.pitch ?? 0) > 0.8 ? 'Fallen — press Reset.' : 'Balancing.')
     : c.gettingUp ? 'Getting up — the arms are levering it off the floor.'
     : !c.cmd.balance ? (c.parking ? 'Parking — balancing while the arms come over the head.' : 'Parked — on its wheels and the plate, unpowered.')
     : c.waking ? 'Waking — the arms swing up off the floor first.'
@@ -351,17 +338,6 @@ function controlState() {
   if ($('ctl-state').textContent !== text) $('ctl-state').textContent = text;
   $('b-stand').classList.toggle('active', c.cmd.balance);
   $('b-park').classList.toggle('active', !c.cmd.balance);
-  if (c.oneLeg) {
-    const no = c.oneLeg.refusal(), want = c.oneLeg.want ?? '';
-    for (const b of standButtons) {
-      const on = want === b.dataset.stand;
-      b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on));
-      b.setAttribute('aria-disabled', String(!!no && b.dataset.stand !== ''));      // still pressable: it says why not
-    }
-    if (!no) legNote('');
-    // Standing on one leg sets its own ride height.
-    for (const e of [ui.ride, ...document.querySelectorAll('[data-ride]')]) e.disabled = c.oneLeg.active;
-  }
   $('b-getup').classList.toggle('active', !!c.gettingUp || !!c.cmd.getUp);
 }
 $('b-pause').onclick = (e) => { paused = !paused; e.currentTarget.classList.toggle('active', paused); };
@@ -387,7 +363,7 @@ function resetRobot() {
   ui.pan.value = '0';
   ui.shoulder.value = String(controller.cmd.shoulder); ui.elbow.value = String(controller.cmd.elbow);
   if (LEGGED) ui.ride.value = String(stanceRide);
-  ui.balance.checked = true; if (controller.oneLeg) legNote('');
+  ui.balance.checked = true;
   head.stop();
   readUI();
 }
@@ -529,7 +505,6 @@ function stepFocus(dt) {
         'two arms, 5 servos each, nothing joining them · <b>100 g</b> a hand',
         `shoulder to pads  <b>${((controller.arms.geo.L1 + controller.arms.geo.L2 + controller.arms.geo.L3) * 1000).toFixed(0)} mm</b> · jaws open to <b>89 mm</b>`,
       ] : []),
-      ...(controller.oneLeg ? [`stands on one leg leaning <b>${(controller.oneLeg.lean * 57.3).toFixed(0)}°</b>, on its wheel and the outrigger beside it`] : []),
       'a design, not a built robot: masses are estimates',
     ] : [`trim  <b>${(controller.trim * 57.3).toFixed(1)}°</b> nose-down — the CoM sits behind the axle so it sits down backward`]),
     controller.edges ? `edge stops  <b>${(controller.edges.front * 57.3).toFixed(1)}°</b> forward · <b>${(controller.edges.back * 57.3).toFixed(1)}°</b> back` : '',
@@ -751,10 +726,8 @@ function tick(now) {
     $('t-fps').textContent = fps.toFixed(0);
     if (TWO_ARMS) for (const s of ['left', 'right']) $(`t-hand-${s}`).textContent = controller.arms.state(s);
     if (LEGGED) {
-      const L = controller.oneLeg, stood = L?.only && controller.prevLeg?.[L.only];
-      const two = controller.legLoad(0.5), one = stood ? controller.legLoad(1, stood) : controller.legLoad(1), f = (v) => Math.abs(v).toFixed(2);
-      const line = stood ? `On one leg, by statics: its knee needs ${f(one.knee)} N·m, the spring gives ${f(one.spring)}, the servo ${f(one.servo)}. A servo like this is rated for ${ONE_LEG.rated} for long. Hip ${f(one.hip)}.`
-        : `Holding still, by statics: each knee needs ${f(two.knee)} N·m, the spring gives ${f(two.spring)}, the servo ${f(two.servo)}; all the weight on one leg, its servo ${f(one.servo)} of ${model.joints.knee_left.limit.effort}${L ? ` (${ONE_LEG.rated} for long)` : ''}. Hip ${f(two.hip)}.`;
+      const two = controller.legLoad(0.5), one = controller.legLoad(1), f = (v) => Math.abs(v).toFixed(2);
+      const line = `Holding still, by statics: each knee needs ${f(two.knee)} N·m, the spring gives ${f(two.spring)}, the servo ${f(two.servo)}; all the weight on one leg, its servo ${f(one.servo)} of ${model.joints.knee_left.limit.effort}. Hip ${f(two.hip)}.`;
       if ($('v-legload').textContent !== line) $('v-legload').textContent = line;
     }
     const st = $('t-state');

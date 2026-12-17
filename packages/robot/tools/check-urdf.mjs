@@ -313,27 +313,10 @@ if (J.shoulder_yaw_left) {
   if (problems.length === before) pass(`two separate arms: mirrored, ${CHAIN.length} joints and two jaws each, nothing shared`);
 }
 
-// ---------------------------------------------------------------- one leg
-// A body that stands on one leg leans onto two discs on one axle: the driven wheel
-// and a smaller outrigger outside it. On two wheels the outriggers must clear the
-// floor, and leaning, the centre of mass has to come between a leg's two discs.
-const OWN_LEGS = [];
-if (links.outrigger_left_link) {
-  for (const s of ['left', 'right']) OWN_LEGS.push(`thigh_${s}`, `shin_${s}`, `wheel_${s}_link`, `hip_${s}`, `knee_${s}`);      // other servos, axle and tyres
-  const before = problems.length, xyz = (n) => originOf(jointByName[n]).xyz, col = (n) => { const c = kid(kid(kids(links[n], 'collision')[0], 'geometry'), 'cylinder').attrs; return { r: +c.radius, l: +c.length }; };
-  for (const n of ['hip', 'wheel']) if (Math.abs(xyz(`${n}_left`)[1] + xyz(`${n}_right`)[1]) > 1e-9) bad(`${n}_right is not the mirror of ${n}_left`);
-  const W = col('wheel_left_link'), O = col('outrigger_left_link'), y = xyz('hip_left')[1] + xyz('wheel_left')[1], yo = y + xyz('outrigger_left_mount')[1];
-  if (Math.abs(yo - y + xyz('outrigger_right_mount')[1]) > 1e-9) bad('outrigger_right is not the mirror of outrigger_left');
-  if (W.r - O.r < 0.010) bad(`the outriggers clear the floor by only ${((W.r - O.r) * 1000).toFixed(1)} mm`);
-  const lean = Math.atan2(W.r - O.r, yo + O.l / 2 - y - W.l / 2);
-  if (!(lean > 0.1 && lean < 0.4)) bad(`leaning onto an outrigger takes ${(lean * 57.3).toFixed(1)} degrees`);
-  if (problems.length === before) pass(`stands on one leg at ${(lean * 57.3).toFixed(1)} degrees of lean, on two discs ${((yo - y) * 1000).toFixed(0)} mm apart`);
-}
-
 // ---------------------------------------------------------------- shared parts
 // What a body on legs has of its own: the module's mass and height, and where
 // the motors and the wheels hang.
-const BODY_OWN = new Set(['base_link', 'base_to_footprint', 'motor_left_mount', 'motor_right_mount', 'wheel_left', 'wheel_right', ...OWN_LEGS]);
+const BODY_OWN = new Set(['base_link', 'base_to_footprint', 'motor_left_mount', 'motor_right_mount', 'wheel_left', 'wheel_right']);
 if (SAME_AS) {
   const flat = (n) => `${n.tag}(${Object.entries(n.attrs).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => `${k}=${v.trim().split(/\s+/).map((t) => (t !== '' && !Number.isNaN(+t) ? +t : t)).join(' ')}`)})[${n.kids.map(flat).join('')}]`;
   const other = parseXML(readFileSync(SAME_AS, 'utf8'));

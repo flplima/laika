@@ -5,7 +5,7 @@
 //   await __sim.audit.cables({ poses })  // the same with the arms and neck posed
 //   await __sim.audit.parts({ poses: __sim.audit.NECK_POSES })   // arm poses × pan × tilt extremes
 //   await __sim.audit.parts({ poses: __sim.audit.LEG_POSES })    // on legs: ride heights × arms × neck
-// On v3 both take V3_POSES by default: its two arms apart and together, and one leg.
+// On v3 both take ARM2_POSES by default: its two arms apart and together.
 //
 // Exact triangle intersection (three-mesh-bvh, loaded on first use). A pose is
 // { s, e, neck, pan } — shoulder, elbow, tilt, pan — or a POSES name; the default set
@@ -33,7 +33,6 @@ const lib = async () => (bvh ??= await import(BVH_URL));
 // their plates, the servos' splines, the rod ends and spring hooks on their pins.
 export const THROUGH = new Set([
   'arm-drive × module-box', 'axles × module-box', 'module-box × power-switch', 'axles × wheel_left_link', 'axles × wheel_right_link',
-  'axles × outrigger_left_link', 'axles × outrigger_right_link',
   'lift_forearm_link × lift_plate_link', 'lift_arm_link × lift_forearm_link', 'arm-drive × lift_arm_link',
   'motor-mounts × motor_left_link', 'motor-mounts × motor_right_link', 'ballast_left_link × module-box', 'ballast_right_link × module-box',
   'module-box × shelf', 'imu_link × module-box',
@@ -70,12 +69,6 @@ const V3_ARMS = [
 ];
 export const ARM2_POSES = [0.225, 0.285, 0.340].flatMap((ride) => V3_ARMS.map((a, i) => ({ ...a, ride, pan: [0, -1.57, 1.57][i % 3], neck: [0, 0.52, -0.44][i % 3] })));
 
-// Standing on one leg, with the arms where they come nearest the legs and the floor, and
-// crouched on it on the way back (`until`: the state of one-leg.js to stop in).
-export const ONE_LEG_POSES = ['left', 'right'].flatMap((leg) => [
-  { name: `on the ${leg} leg`, leg }, { ...V3_ARMS[1], name: `on the ${leg} leg, arms out`, leg }, { name: `back from the ${leg} leg`, leg, until: 'ready' }]);
-export const V3_POSES = [...ARM2_POSES, ...ONE_LEG_POSES];
-
 export function makeAudit(sim) {
   const { physics, controller: c, view } = sim;
 
@@ -90,12 +83,6 @@ export function makeAudit(sim) {
         if (p.open !== undefined) c.arms.grip(s, p.open);
       }
       sim.settle(7);
-      if (p.leg) {
-        c.oneLeg.stand(p.leg);
-        for (let i = 0; i < 30 && c.oneLeg.state !== 'hold'; i++) sim.settle(1);
-        if (p.until) { c.oneLeg.stand(null); for (let i = 0; i < 300 && c.oneLeg.state !== p.until; i++) sim.settle(0.1); }
-        if (c.oneLeg.state !== (p.until ?? 'hold')) throw new Error(`${p.name}: it did not get there`);
-      }
     } else if (p) {
       const q = typeof p === 'string' ? { ...POSES[p] } : p;
       c.cmd.shoulder = q.s; c.cmd.elbow = q.e; c.cmd.neck = q.neck ?? 0; c.cmd.pan = q.pan ?? 0; if (q.ride) c.cmd.drop = c.dropForRide(q.ride); c.liftFree = true; sim.settle(4);
@@ -116,7 +103,7 @@ export function makeAudit(sim) {
 
   const label = (p) => (p == null ? 'rest' : typeof p === 'string' ? p : `${p.name ?? `s ${p.s} e ${p.e}`}${p.neck ? ` neck ${p.neck}` : ''}${p.pan ? ` pan ${p.pan}` : ''}${p.ride ? ` ride ${p.ride}` : ''}`);
 
-  async function parts({ poses = c.arms ? V3_POSES : [null, 'pick', 'back'] } = {}) {
+  async function parts({ poses = c.arms ? ARM2_POSES : [null, 'pick', 'back'] } = {}) {
     await lib();
     const found = new Map();
     for (const p of poses) {
@@ -139,7 +126,7 @@ export function makeAudit(sim) {
     return [...found].map(([k, p]) => `${k} (${p})`);
   }
 
-  async function cables({ poses = c.arms ? V3_POSES : DEFAULT_POSES } = {}) {
+  async function cables({ poses = c.arms ? ARM2_POSES : DEFAULT_POSES } = {}) {
     await lib();
     const found = new Set();
     for (const p of poses) {
@@ -181,5 +168,5 @@ export function makeAudit(sim) {
     return [...found];
   }
 
-  return { parts, cables, NECK_POSES, LEG_POSES, ARM2_POSES, ONE_LEG_POSES, V3_POSES };
+  return { parts, cables, NECK_POSES, LEG_POSES, ARM2_POSES };
 }

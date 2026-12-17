@@ -177,7 +177,7 @@ const part = (id) => { PART = id; ITEM = null; };
 const item = (id) => { ITEM = id; };
 // Links that are one item in two places.
 const LINK_ITEMS = {
-  motor_left_link: 'steppers', motor_right_link: 'steppers', wheel_left_link: 'wheels', wheel_right_link: 'wheels', outrigger_left_link: 'wheels', outrigger_right_link: 'wheels',
+  motor_left_link: 'steppers', motor_right_link: 'steppers', wheel_left_link: 'wheels', wheel_right_link: 'wheels',
   ballast_left_link: 'ballast', ballast_right_link: 'ballast', lift_arm_link: 'upper-arms', lift_forearm_link: 'forearms',
   lift_plate_link: 'crossbar', imu_link: 'mpu6050', mcu_link: 'perfboard',
 };
@@ -550,17 +550,14 @@ const PARTS = {
   motor_right_link(g, link, m) { stepper(g, onLegs(m) ? 1 : -1); },
   thigh_left(g, link, m) { legs.thigh(kit(), g, link, m); },
   thigh_right(g, link, m) { legs.thigh(kit(), g, link, m); },
-  shin_left(g, link, m) { legs.shin(kit(), g, link, m); },
-  shin_right(g, link, m) { legs.shin(kit(), g, link, m); },
+  shin_left(g, link) { legs.shin(kit(), g, link); },
+  shin_right(g, link) { legs.shin(kit(), g, link); },
   ...Object.fromEntries(['left', 'right'].flatMap((s) => [
     [`shoulder_${s}`, armsV3.shoulder], [`upper_arm_${s}`, armsV3.upperArm], [`forearm_${s}`, armsV3.forearm],
     [`hand_${s}`, armsV3.hand], [`jaw_a_link_${s}`, armsV3.jaw], [`jaw_b_link_${s}`, armsV3.jaw],
   ]).map(([name, draw]) => [name, (g, link, m) => draw(kit(), g, link, m)])),
-  // A firm narrow tyre on the body that stands on one leg, the RC wheel on the others.
-  wheel_left_link(g, link, m) { if (m.links.outrigger_left_link) legs.disc(kit(), g, link); else wheel(g, link, 1); },
-  wheel_right_link(g, link, m) { if (m.links.outrigger_left_link) legs.disc(kit(), g, link); else wheel(g, link, -1); },
-  outrigger_left_link(g, link) { legs.disc(kit(), g, link); },
-  outrigger_right_link(g, link) { legs.disc(kit(), g, link); },
+  wheel_left_link(g, link) { wheel(g, link, 1); },
+  wheel_right_link(g, link) { wheel(g, link, -1); },
 };
 
 // Where the connectors are, shared by the parts that draw them and the

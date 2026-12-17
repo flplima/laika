@@ -6,9 +6,8 @@
      sandbox with ?body=v3. See ../docs/07-no-legs.md, "v3: two free arms".
 
      What is v2's is v2's number for number (tools/check-urdf.mjs compares
-     them), except base_link's mass, the legs' servos and springs, and the
-     wheels: inboard of the shins now, each with a smaller disc, the outrigger,
-     outside on the same axle, so that it can stand on one leg.
+     them), except base_link's mass and the knee springs, 11 % stiffer for the
+     11 % more robot they carry.
 
      ROS convention: x forward, y left, z up; metres, radians. Joint zero is
      v2's stance with both arms straight up. Nothing here has been built.
@@ -67,8 +66,8 @@
     </collision>
     <inertial>
       <origin xyz="0.014 0 -0.014"/>
-      <mass value="1.41"/>
-      <inertia ixx="6.607e-3" iyy="6.607e-3" izz="6.016e-3" ixy="0" ixz="0" iyz="0"/>
+      <mass value="1.39"/>
+      <inertia ixx="6.513e-3" iyy="6.513e-3" izz="5.931e-3" ixy="0" ixz="0" iyz="0"/>
     </inertial>
   </link>
 
@@ -626,8 +625,8 @@
   <!-- ================= LEGS ================= -->
   <!-- Per side, from the wall out (y from the centre, mm): the shin's inner
        plate 83.5 to 86.5, the thigh's two plates 88 to 91 and 103 to 106, the
-       shin's outer plate 107.5 to 110.5, the outrigger disc 113 to 137. The driven
-       wheel is inboard of it all, 40 to 64, under the module. All plates are 3 mm aluminium. The thigh folds between the shin's plates; each
+       shin's outer plate 107.5 to 110.5, the wheel 113.5 to 180.5. All plates
+       are 3 mm aluminium. The thigh folds between the shin's plates; each
        plate pair's middle is the leg's plane, y = 97, where these links are.
        - Hip: in the steppers' old place, (23.400000000000002, -60) mm from the module's
          centre. The wheel rolls ~36 mm behind it, under the centre of mass,
@@ -642,27 +641,23 @@
        - Knee servo: at the HIP end of the thigh, outboard, so the leg folds
          without it meeting the wheel (28 mm left in the lowest crouch) or the
          motor. It turns the knee 1:1 through a crank and a push rod beside
-         the thigh, a parallelogram with 24 mm arms: the rod carries 167 N
-         at the servo's 4.0 N.m square on, 234 N at the ends of the range.
-       - One leg: lean 16.1 degrees and both discs of a leg touch, on two lines
-         73 mm apart with the centre of mass between them. No joint turns about
-         x: the other leg, made 30 mm longer, pushes it over, and a crouch
-         brings it back (sim/js/one-leg.js).
-       - Servos: Feetech STS3250 class, 12 V: 4.9 N.m at stall, 1.57 rated,
-         limited to 4.0 here. On one leg and tall the stance knee's servo holds
-         1.2 by statics; the sandbox reads about 1.7, and docs/07 says why that
-         is its solver. Coming back, 2.5 to 3.3 for a few seconds.
+         the thigh, a parallelogram with 24 mm arms: the rod carries 121 N
+         at the servo's full 2.9 N.m square on, 170 N at the ends of the range.
+       - Servos: the knee holds 1.7 N.m per leg in the crouch, two legs
+         sharing, 3.7 on one leg: past a 35 kg.cm servo's 2.9 at 6 V. The
+         springs below carry 1.8, and 1.9 is left for the servo on one leg.
+         (Calculated; docs/07 has the table.)
        - The knee's range keeps the fold where the plates, the belt and the
          motor clear each other. The sandbox's ride height stays inside it.
-       - Thigh 0.185 kg: two plates 60 g, the STS3250 75, hub 20, crank and
-         rod 12, spacers and bolts 18. Shin 0.192 kg: two plates 64 g, 8 mm
-         axle 43, 60T 35, 20T and belt 11, two F688ZZ 8, knee pin and its bearings
+       - Thigh 0.175 kg: two plates 60 g, the DS3235 65, hub 20, crank and
+         rod 12, spacers and bolts 18. Shin 0.165 kg: two plates 64 g, axle
+         16, 60T 35, 20T and belt 11, two F625ZZ 8, knee pin and its bearings
          16, spacers and spring 15. All ESTIMATES. -->
   <joint name="hip_left" type="revolute">
     <parent link="base_link"/><child link="thigh_left"/>
     <origin xyz="0.0234 0.097 -0.06" rpy="0 0 0"/>
     <axis xyz="0 1 0"/>
-    <limit lower="-0.70" upper="0.70" effort="4.0" velocity="4.0"/>
+    <limit lower="-0.70" upper="0.70" effort="2.9" velocity="4.0"/>
     <dynamics damping="0.08" friction="0.03"/>
   </joint>
   <link name="thigh_left">
@@ -682,8 +677,8 @@
     </collision>
     <inertial>
       <origin xyz="-0.03397 0.008 -0.01703"/>
-      <mass value="0.185"/>
-      <inertia ixx="5.7945e-05" iyy="2.3254e-04" izz="1.8459e-04" ixy="0" ixz="-8.4821e-05" iyz="0"/>
+      <mass value="0.175"/>
+      <inertia ixx="5.4813e-5" iyy="2.1997e-4" izz="1.7461e-4" ixy="0" ixz="-8.0236e-5" iyz="0"/>
     </inertial>
   </link>
 
@@ -691,7 +686,7 @@
     <parent link="thigh_left"/><child link="shin_left"/>
     <origin xyz="-0.1073 0 -0.0538" rpy="0 0 0"/>
     <axis xyz="0 1 0"/>
-    <limit lower="-0.66" upper="0.90" effort="4.0" velocity="4.0"/>
+    <limit lower="-0.66" upper="0.90" effort="2.9" velocity="4.0"/>
     <dynamics damping="0.08" friction="0.03"/>
   </joint>
   <link name="shin_left">
@@ -711,8 +706,8 @@
     </collision>
     <inertial>
       <origin xyz="0.04662 0 -0.07107"/>
-      <mass value="0.192"/>
-      <inertia ixx="2.0397e-04" iyy="2.8120e-04" izz="1.0056e-04" ixy="0" ixz="1.1904e-04" iyz="0"/>
+      <mass value="0.165"/>
+      <inertia ixx="1.7529e-4" iyy="2.4166e-4" izz="8.6423e-5" ixy="0" ixz="1.0230e-4" iyz="0"/>
     </inertial>
   </link>
 
@@ -730,37 +725,19 @@
   <link name="wheel_left_link">
     <visual>
       <origin rpy="1.5708 0 0"/>
-      <geometry><cylinder radius="0.0625" length="0.024"/></geometry>
+      <geometry><cylinder radius="0.0625" length="0.067"/></geometry>
       <material name="dark"/>
     </visual>
-    <!-- 12 of the 24 mm: the tyre is crowned -->
     <collision>
       <origin rpy="1.5708 0 0"/>
-      <geometry><cylinder radius="0.0625" length="0.012"/></geometry>
+      <geometry><cylinder radius="0.0625" length="0.067"/></geometry>
     </collision>
-    <inertial><mass value="0.200"/>
-      <inertia ixx="2.0491e-04" iyy="3.9063e-04" izz="2.0491e-04" ixy="0" ixz="0" iyz="0"/></inertial>
+    <inertial><mass value="0.130"/>
+      <inertia ixx="1.7560e-4" iyy="2.5391e-4" izz="1.7560e-4" ixy="0" ixz="0" iyz="0"/></inertial>
   </link>
-  <link name="outrigger_left_link">
-    <visual>
-      <origin rpy="1.5708 0 0"/>
-      <geometry><cylinder radius="0.042" length="0.024"/></geometry>
-      <material name="rubber"/>
-    </visual>
-    <collision>
-      <origin rpy="1.5708 0 0"/>
-      <geometry><cylinder radius="0.042" length="0.008"/></geometry>
-    </collision>
-    <inertial><mass value="0.110"/>
-      <inertia ixx="5.3790e-05" iyy="9.7020e-05" izz="5.3790e-05" ixy="0" ixz="0" iyz="0"/></inertial>
-  </link>
-  <joint name="outrigger_left_mount" type="fixed">
-    <parent link="wheel_left_link"/><child link="outrigger_left_link"/>
-    <origin xyz="0 0.073 0" rpy="0 0 0"/>
-  </joint>
   <joint name="wheel_left" type="continuous">
     <parent link="shin_left"/><child link="wheel_left_link"/>
-    <origin xyz="0.0713 -0.045 -0.1087" rpy="0 0 0"/>
+    <origin xyz="0.0713 0.05 -0.1087" rpy="0 0 0"/>
     <axis xyz="0 1 0"/>
     <limit effort="0.77" velocity="20"/>
     <dynamics damping="0.02" friction="0.01"/>
@@ -770,7 +747,7 @@
     <parent link="base_link"/><child link="thigh_right"/>
     <origin xyz="0.0234 -0.097 -0.06" rpy="0 0 0"/>
     <axis xyz="0 1 0"/>
-    <limit lower="-0.70" upper="0.70" effort="4.0" velocity="4.0"/>
+    <limit lower="-0.70" upper="0.70" effort="2.9" velocity="4.0"/>
     <dynamics damping="0.08" friction="0.03"/>
   </joint>
   <link name="thigh_right">
@@ -790,8 +767,8 @@
     </collision>
     <inertial>
       <origin xyz="-0.03397 -0.008 -0.01703"/>
-      <mass value="0.185"/>
-      <inertia ixx="5.7945e-05" iyy="2.3254e-04" izz="1.8459e-04" ixy="0" ixz="-8.4821e-05" iyz="0"/>
+      <mass value="0.175"/>
+      <inertia ixx="5.4813e-5" iyy="2.1997e-4" izz="1.7461e-4" ixy="0" ixz="-8.0236e-5" iyz="0"/>
     </inertial>
   </link>
 
@@ -799,7 +776,7 @@
     <parent link="thigh_right"/><child link="shin_right"/>
     <origin xyz="-0.1073 0 -0.0538" rpy="0 0 0"/>
     <axis xyz="0 1 0"/>
-    <limit lower="-0.66" upper="0.90" effort="4.0" velocity="4.0"/>
+    <limit lower="-0.66" upper="0.90" effort="2.9" velocity="4.0"/>
     <dynamics damping="0.08" friction="0.03"/>
   </joint>
   <link name="shin_right">
@@ -819,8 +796,8 @@
     </collision>
     <inertial>
       <origin xyz="0.04662 0 -0.07107"/>
-      <mass value="0.192"/>
-      <inertia ixx="2.0397e-04" iyy="2.8120e-04" izz="1.0056e-04" ixy="0" ixz="1.1904e-04" iyz="0"/>
+      <mass value="0.165"/>
+      <inertia ixx="1.7529e-4" iyy="2.4166e-4" izz="8.6423e-5" ixy="0" ixz="1.0230e-4" iyz="0"/>
     </inertial>
   </link>
 
@@ -838,37 +815,19 @@
   <link name="wheel_right_link">
     <visual>
       <origin rpy="1.5708 0 0"/>
-      <geometry><cylinder radius="0.0625" length="0.024"/></geometry>
+      <geometry><cylinder radius="0.0625" length="0.067"/></geometry>
       <material name="dark"/>
     </visual>
-    <!-- 12 of the 24 mm: the tyre is crowned -->
     <collision>
       <origin rpy="1.5708 0 0"/>
-      <geometry><cylinder radius="0.0625" length="0.012"/></geometry>
+      <geometry><cylinder radius="0.0625" length="0.067"/></geometry>
     </collision>
-    <inertial><mass value="0.200"/>
-      <inertia ixx="2.0491e-04" iyy="3.9063e-04" izz="2.0491e-04" ixy="0" ixz="0" iyz="0"/></inertial>
+    <inertial><mass value="0.130"/>
+      <inertia ixx="1.7560e-4" iyy="2.5391e-4" izz="1.7560e-4" ixy="0" ixz="0" iyz="0"/></inertial>
   </link>
-  <link name="outrigger_right_link">
-    <visual>
-      <origin rpy="1.5708 0 0"/>
-      <geometry><cylinder radius="0.042" length="0.024"/></geometry>
-      <material name="rubber"/>
-    </visual>
-    <collision>
-      <origin rpy="1.5708 0 0"/>
-      <geometry><cylinder radius="0.042" length="0.008"/></geometry>
-    </collision>
-    <inertial><mass value="0.110"/>
-      <inertia ixx="5.3790e-05" iyy="9.7020e-05" izz="5.3790e-05" ixy="0" ixz="0" iyz="0"/></inertial>
-  </link>
-  <joint name="outrigger_right_mount" type="fixed">
-    <parent link="wheel_right_link"/><child link="outrigger_right_link"/>
-    <origin xyz="0 -0.073 0" rpy="0 0 0"/>
-  </joint>
   <joint name="wheel_right" type="continuous">
     <parent link="shin_right"/><child link="wheel_right_link"/>
-    <origin xyz="0.0713 0.045 -0.1087" rpy="0 0 0"/>
+    <origin xyz="0.0713 -0.05 -0.1087" rpy="0 0 0"/>
     <axis xyz="0 1 0"/>
     <limit effort="0.77" velocity="20"/>
     <dynamics damping="0.02" friction="0.01"/>
@@ -880,16 +839,10 @@
   <gazebo reference="jaw_a_link_right"><mu1>1.0</mu1><mu2>1.0</mu2></gazebo>
   <gazebo reference="jaw_b_link_right"><mu1>1.0</mu1><mu2>1.0</mu2></gazebo>
   <gazebo reference="wheel_left_link">
-    <mu1>0.9</mu1><mu2>0.9</mu2>
-  </gazebo>
-  <gazebo reference="outrigger_left_link">
-    <mu1>0.9</mu1><mu2>0.9</mu2>
+    <mu1>1.2</mu1><mu2>1.0</mu2>
   </gazebo>
   <gazebo reference="wheel_right_link">
-    <mu1>0.9</mu1><mu2>0.9</mu2>
-  </gazebo>
-  <gazebo reference="outrigger_right_link">
-    <mu1>0.9</mu1><mu2>0.9</mu2>
+    <mu1>1.2</mu1><mu2>1.0</mu2>
   </gazebo>
 
   <!-- One extension spring per knee, from the crank pin's end of the shin to
@@ -898,10 +851,10 @@
        within 0.15 N.m, so the servo pays for motion and for one leg taking
        more than its half. -->
   <gazebo reference="knee_left">
-    <springStiffness>0.85</springStiffness><springReference>2.07</springReference>
+    <springStiffness>0.78</springStiffness><springReference>2.07</springReference>
   </gazebo>
   <gazebo reference="knee_right">
-    <springStiffness>0.85</springStiffness><springReference>2.07</springReference>
+    <springStiffness>0.78</springStiffness><springReference>2.07</springReference>
   </gazebo>
 
 </robot>

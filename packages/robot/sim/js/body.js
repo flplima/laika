@@ -66,8 +66,6 @@ const CHANGES = [
 // v3's, against v2.
 const CHANGES_V3 = [
   ['Comes off', [
-    ['The two 125 × 67 mm wheels and their 5 mm stub axles'],
-    ['The four 35 kg·cm leg servos: they cannot hold it on one leg'],
     ['The joined arms: their tube across the module, the belts, the pulleys, the crossbar with its hooks and the plate'],
     ['The tube\'s slot and sleeves in the side walls'],
   ]],
@@ -79,17 +77,11 @@ const CHANGES_V3 = [
     ['Per hand, two jaws on a pair of 24 mm gear sectors, with silicone pads. They open 89 mm', 'grippers'],
     ['A PCA9685 board (16 servo channels) on its own I²C bus, for the arms and the neck', 'pca9685'],
     ['A third XL4016, for the arm servos alone', 'xl4016-arms'],
-    ['Per leg, two firm discs on one 8 mm axle through the shin: a 125 × 24 mm wheel inside, under the module, and an 84 × 24 mm outrigger outside. It can stand on one leg on the two', 'wheels'],
-    ['Per disc, a hub that fixes it to the axle. The axles turn in F688ZZ, which fit the F625ZZ\'s holes', 'wheels'],
-    ['Four 12 V serial servos for hips and knees (STS3250 class): 4.9 N·m at stall, 1.57 for long', 'ds3235'],
-    ['The legs\' XL4016 set to 12 V, and a driver for the servos\' serial bus', 'xl4016-legs'],
-    ['Stiffer knee springs, 0.85 N·m/rad at the knee for 0.70: it weighs a fifth more'],
+    ['Stiffer knee springs, 0.78 N·m/rad at the knee for 0.70: it weighs about a tenth more'],
     ['New side walls: holes for the shoulders and their leads'],
   ]],
-  ['Stays as it is', [['Head, neck, the legs\' plates, belts and motors, power bank, controller board and IMU']]],
+  ['Stays as it is', [['Head, neck, legs, wheels, power bank, controller board and IMU']]],
   ['Not known yet', [
-    ['Whether a leg servo holds 1.2 N·m for minutes without cooking. On one leg it has to. Bench-test one first'],
-    ['Whether the tyres are stiff enough: on one leg each has to give less than 1 mm under 6 N. Foam will not do'],
     ['Whether 20 kg·cm servos hold the arm as their label says. Bench-test one at 0.7 N·m, hot'],
     ['Play: 1° at the shoulder is 6 mm at the pads with the arm out. The model has none'],
     ['How it would find an object. The sandbox tells it; a camera and a program are a project of their own'],
