@@ -6,7 +6,10 @@ articulated legs — and the direction now (2026-10-24) is the **two cubes**: a
 wheel module with the bank, the motors and the electronics, and a head with two
 LED-jewel eyes behind dark glass windows, an ESP32-CAM that sees (an OV5640 camera) and drives the eyes, and the mini PC as its brain, on a two-servo neck that turns it left and right and tilts it up and down.
 The head is an off-the-shelf ABS project box (a Patola PB-112TE, 124 × 85 × 56 mm, lid down), and it can wear a pair of real adult sunglasses, loosely. The sandbox
-loads only the two cubes; see [`docs/07-no-legs.md`](docs/07-no-legs.md).
+loads the two cubes; see [`docs/07-no-legs.md`](docs/07-no-legs.md). A switch
+at the top of its sidebar shows the same robot **on wheeled legs**, a design for
+a later upgrade: 225 to 340 mm of ride height, calculated and simulated, not
+built ([the numbers](docs/07-no-legs.md#legs-under-the-two-cubes-2026-12-17)).
 
 Laika (the software in `packages/`) is the mind. This is the chassis it runs on.
 
@@ -14,6 +17,7 @@ Laika (the software in `packages/`) is the mind. This is the chassis it runs on.
 packages/robot/
 ├── urdf/
 │   ├── two_cube_robot.urdf                 the two cubes — the direction, and the sandbox's body
+│   ├── two_cube_legged_robot.urdf          the same robot on wheeled legs: a future upgrade (?body=legged)
 │   ├── two_wheel_leg_robot.urdf            the wheel-legged model (ML's default)
 │   ├── two_wheel_hip_robot.urdf            variant: hip only
 │   ├── two_wheel_robot.urdf                variant: no legs
@@ -54,7 +58,8 @@ Or through the unified origin, which is where it is deployed:
 | dev | `https://laika.dev.local/robot/` (`npm start`) |
 | prod | `<PUBLIC_URL>/robot/` (`npm run build`, then `bash dist/start.sh`) |
 
-The sandbox loads `urdf/two_cube_robot.urdf` at runtime. Edit the URDF,
+The sandbox loads `urdf/two_cube_robot.urdf` at runtime, or
+`urdf/two_cube_legged_robot.urdf` with `?body=legged`. Edit the URDF,
 reload the page, and you are driving the change — there is no build step and no
 copy of the geometry anywhere else.
 

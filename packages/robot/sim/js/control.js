@@ -29,6 +29,11 @@ export function armFK(s, e) {
   const ex = ARM.shoulder[0] + ARM.L1 * Math.sin(s), ez = ARM.shoulder[1] + ARM.L1 * Math.cos(s);
   return { elbow: [ex, ez], pin: [ex + ARM.L2 * Math.sin(s + e), ez + ARM.L2 * Math.cos(s + e)] };
 }
+// Gains of the two cubes on legs, where they differ from the cascade's own
+// (docs/07 has the numbers): gentle accelerations and slow, shaped height
+// moves (dropSlew m/s, dropAccel m/s²). axleTau, axleRate, axleReach: how fast and how far
+// the axle follows the centre of mass, seconds, m/s, m.
+const CUBE_LEG_GAINS = { kp: 60, kd: 2, kv: 0.8, ki: 0.4, maxLean: 0.40, accelShare: 0.15, dropSlew: 0.06, dropAccel: 0.10, axleTau: 0.8, axleRate: 0.05, axleReach: 0.035 };
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 // The pose that puts the plate pin at (x, z), elbow up (the other solution
 // puts the elbow through the floor or the module for every target in front).
@@ -57,6 +62,11 @@ const CARRY_HOOKS = ARM.base + armFK(POSES.carry.s, POSES.carry.e).pin[1] - ARM.
 // that the trim would pass the module's front edge: balancing stops there on
 // the way to parking, and starts there on the way back.
 const PARK_RELEASE = -0.33;      // hip L, hip R, knee L, knee R, wheel L, wheel R, neck
+// The two cubes on legs (two_cube_legged_robot.urdf): the ride heights the
+// sandbox offers, metres from the floor to the module's centre. The knee could
+// fold and stretch a little further either way; docs/07 says what each end is
+// limited by.
+export const LEG_RIDE = { min: 0.225, max: 0.340 };
 export const ACTION_SCALE = { leg: 0.25, wheel: 20.0, neck: 0.5 };
 
 export class RobotController {
@@ -80,6 +90,10 @@ export class RobotController {
     this.legType = model.joints.knee_left ? 'knee' : model.joints.hip_left ? 'hip' : 'none';
     this.legged = this.legType !== 'none';
     this.hipJoints = ['hip_left', 'hip_right'];
+    // The two cubes on legs: the wheel module and its arms, on hips and knees.
+    // Its IK puts the axle anywhere under the module, not only straight below
+    // the hip, and keeps it under the centre of mass as that moves.
+    this.cubeLegs = this.legType === 'knee' && !!model.joints.lift;
     if (this.legType === 'knee') {
       const knee = model.joints.knee_left.origin.xyz;      // in thigh frame
       const axle = model.joints.wheel_left.origin.xyz;     // in shin frame
@@ -99,6 +113,7 @@ export class RobotController {
       // CoM, and leaves room to stand UP as well as crouch. 0.30 m is the middle
       // of the workspace: knee -57°, hip +30°.
       this.stanceDrop = this.dropForRide(0.30);
+      if (this.cubeLegs) this.#initCubeLegs(model);
     } else if (this.legType === 'hip') {
       const axle = model.joints.wheel_left.origin.xyz;     // in the leg frame
       this.legLength = Math.hypot(axle[0], axle[2]);
@@ -212,6 +227,7 @@ export class RobotController {
       governUp: 0.4,    // and how slowly it is handed back
       governTau: 0.10,  // s, smoothing on the demand so transients do not flap it
     };
+    if (this.cubeLegs) Object.assign(this.gains, CUBE_LEG_GAINS);
     this.cmd = { drive: 0, turn: 0, drop: this.stanceDrop, neck: 0, pan: 0, levelFace: false, getUp: false,
       shoulder: POSES.carry.s, elbow: POSES.carry.e, balance: true, mode: 'pid' };
     this.armCmd = { ...POSES.carry };                  // the slewed arm targets
@@ -245,6 +261,9 @@ export class RobotController {
     // wheel speed. Half of what travelling may spend keeps a full-lock turn from
     // eating the reserve on its own.
     this.turnLimit = (budget * 0.5) / (this.track / 2 / this.wheelRadius);
+    // On legs the pendulum is three to five times longer: at 0.55 m/s it fell in
+    // the crouch, and turning faster than this while tall it crept off its spot.
+    if (this.cubeLegs) { this.speedLimit = Math.min(this.speedLimit, 0.45); this.turnLimit = Math.min(this.turnLimit, 1.0); }
 
     this.integ = 0;
     this.lean = 0;
@@ -269,7 +288,7 @@ export class RobotController {
     // at the back, the CoM 5 mm behind the axle) has to stand leaning a few
     // degrees forward, and the lean limits below are measured from there,
     // not from upright. Legged bodies trim with their hips instead.
-    this.trim = this.legged ? 0 : this.trimNow();
+    this.trim = this.legged && !this.cubeLegs ? 0 : this.trimNow();
     // A wheel module whose own bottom edges are the stops (the cube) must not
     // be asked to lean past them. On the edge the lean the speed loop asks
     // for never arrives, the wheels keep pushing, and the robot skids along
@@ -282,7 +301,7 @@ export class RobotController {
     // edge while accelerating or stops it braking out of a backward roll;
     // the bounds are applied to the predicted pitch instead (see step()), at
     // `edgeShare` of the room between the trim and each edge.
-    this.edges = edgeAngles(model, this.wheelRadius);
+    this.edges = this.cubeLegs ? null : edgeAngles(model, this.wheelRadius);   // on legs the module never reaches the floor
     // The load a wheel motor pushes against: its own spin inertia plus half
     // the robot at the rolling radius. Used to make the sandbox's implicit motor
     // honour the stepper's torque ceiling — see RobotPhysics.driveWheel.
@@ -291,6 +310,18 @@ export class RobotController {
     this.telemetry = {};
     this.basePos = new THREE.Vector3();
     this.baseQuat = new THREE.Quaternion();
+  }
+
+  // The two cubes on legs: segment lengths and their directions at joint zero
+  // (angles from straight down, positive rearward), the ride-height range, and
+  // where the axle goes, fore and aft of the module's centre.
+  #initCubeLegs(model) {
+    this.hipX = model.joints.hip_left.origin.xyz[0];
+    this.thigh = { L: this.k.length(), at: Math.atan2(-this.k.x, -this.k.y) };
+    this.shin = { L: this.a.length(), at: Math.atan2(-this.a.x, -this.a.y) };
+    this.dropRange = [LEG_RIDE.min, LEG_RIDE.max].map((h) => h - this.wheelRadius + this.hipZ);
+    this.stanceDrop = this.restDrop = -(this.k.y + this.a.y);          // joint zero is the stance
+    this.axleX = this.stanceAxleX = this.hipX + this.k.x + this.a.x;
   }
 
   // Axle position in the hip frame with knee angle q2 (hip at zero).
@@ -311,6 +342,7 @@ export class RobotController {
   // across the knee's legal range.
   solveLeg(drop) {
     if (this.legType === 'none') return { hip: 0, knee: 0 };
+    if (this.cubeLegs) return this.solveCubeLeg(drop, this.axleX);
     if (this.legType === 'hip') return { hip: Math.acos(clamp(drop / this.legLength, 0, 1)), knee: 0 };
     let lo = this.kneeLimit.lower, hi = this.kneeLimit.upper;
     const target = clamp(drop, this.dropRange[0], this.dropRange[1]);
@@ -322,6 +354,43 @@ export class RobotController {
     const v = this.legVector(q2);
     const q1 = clamp(Math.atan2(v.x, -v.y), this.hipLimit.lower, this.hipLimit.upper);
     return { hip: q1, knee: q2 };
+  }
+
+  // Two-link IK: hip and knee that put the axle `drop` under the hip and
+  // `axleX` ahead of the module's centre, knee behind. Closed form.
+  solveCubeLeg(drop, axleX) {
+    const { thigh, shin, hipX, hipLimit: lh, kneeLimit: lk } = this;
+    const x = axleX - hipX, D = clamp(Math.hypot(x, drop), Math.abs(thigh.L - shin.L) + 1e-3, thigh.L + shin.L - 1e-4);
+    const acos = (v) => Math.acos(clamp(v, -1, 1));
+    const t = Math.atan2(-x, drop) + acos((thigh.L ** 2 + D * D - shin.L ** 2) / (2 * thigh.L * D));   // thigh, from straight down, rearward
+    const s = t - Math.PI + acos((thigh.L ** 2 + shin.L ** 2 - D * D) / (2 * thigh.L * shin.L));      // shin, the same way
+    const hip = clamp(t - thigh.at, lh.lower, lh.upper);
+    return { hip, knee: clamp(s - shin.at - hip, lk.lower, lk.upper) };
+  }
+
+  // Where the axle is in the module's frame, from the joints as they are.
+  axleInModule() {
+    const w = this.model.joints.wheel_left.origin.xyz;
+    if (!this.cubeLegs) return [w[0], w[2]];
+    const h = this.physics.jointAngle('hip_left'), t = this.thigh.at + h, s = this.shin.at + h + this.physics.jointAngle('knee_left');
+    return [this.hipX - this.thigh.L * Math.sin(t) - this.shin.L * Math.sin(s), this.hipZ - this.thigh.L * Math.cos(t) - this.shin.L * Math.cos(s)];
+  }
+
+  // What holds one leg up where the legs are commanded now, by statics (the
+  // weight over the axle, upright, standing still): N·m at the knee, the part
+  // of it its spring carries, what is left for the servo, and the hip's.
+  // `share` of the robot's weight on this leg: 0.5 standing, 1 on one leg.
+  legLoad(share = 0.5) {
+    const { model: m, thigh, shin } = this, g = 9.81, leg = this.solveLeg(this.drop);
+    const t = thigh.at + leg.hip, s = shin.at + leg.hip + leg.knee;
+    const mass = (n) => m.links[n].inertial.mass, com = (n) => Math.hypot(m.links[n].inertial.origin.xyz[0], m.links[n].inertial.origin.xyz[2]);
+    const mo = m.joints.motor_left_mount.origin.xyz, up = share * this.physics.totalMass() * g - mass('wheel_left_link') * g;   // what the axle pushes up with
+    const xk = -thigh.L * Math.sin(t), sin = Math.sin(s);               // the knee behind the hip; everything on the shin, from the knee
+    const below = [[up, -shin.L * sin], [-mass('shin_left') * g, -com('shin_left') * sin], [-mass('motor_left_link') * g, -Math.hypot(mo[0], mo[2]) * sin]];
+    const knee = below.reduce((a, [f, x]) => a + f * x, 0), sp = this.springOf.knee_left;
+    const hip = below.reduce((a, [f, x]) => a + f * (x + xk), 0) + mass('thigh_left') * g * com('thigh_left') * Math.sin(t);
+    const spring = sp ? this.gains.springScale * sp.k * (sp.ref - leg.knee) : 0;
+    return { knee, spring, servo: knee - spring, hip };
   }
 
   // Body attitude, yaw-invariant.
@@ -361,6 +430,7 @@ export class RobotController {
     physics.linkTransform('wheel_left_link', axle, q);
     physics.linkTransform('base_link', base, bq);
     const d = physics.centerOfMass().clone().sub(axle).applyQuaternion(bq.clone().invert());   // axle -> CoM, body frame
+    this.comOffset = d;
     return Math.atan2(-d.x, d.z);
   }
 
@@ -410,7 +480,17 @@ export class RobotController {
     const { physics, gains, cmd } = this;
     this.dt = dt;
     const att = this.attitude();
-    if (!this.legged) this.trim = this.trimNow();
+    if (!this.legged || this.cubeLegs) this.trim = this.trimNow();
+    if (this.cubeLegs) {
+      // The lever changes by half with the ride height: follow it. And walk the
+      // axle to where the centre of mass is, so the module stands level
+      // whatever the arms, the head and the height do to it.
+      this.comHeight = Math.max(0.05, this.comOffset.z);
+      if (cmd.balance) {
+        const v = clamp(this.comOffset.x / gains.axleTau, -gains.axleRate, gains.axleRate);
+        this.axleX = clamp(this.axleX + v * dt, this.stanceAxleX - gains.axleReach, this.stanceAxleX + gains.axleReach);
+      }
+    }
     this.commandLift(dt);
     this.commandPan(dt);
 
@@ -435,9 +515,11 @@ export class RobotController {
     // Legs: same command both sides, held by position-controlled servos. The
     // hip gets the posture trim on top of the IK, so the axle can sit under
     // the centre of mass rather than under the hip.
-    this.drop += clamp(cmd.drop - this.drop, -gains.dropSlew * dt, gains.dropSlew * dt);
+    (this.shaped ??= {}).drop ??= { x: this.drop, v: 0 };       // from where the legs are
+    if (this.cubeLegs) this.drop = this.shape('drop', cmd.drop, gains.dropSlew, gains.dropAccel, dt);
+    else this.drop += clamp(cmd.drop - this.drop, -gains.dropSlew * dt, gains.dropSlew * dt);
     const leg = this.solveLeg(this.drop);
-    if (this.legged) leg.hip = clamp(leg.hip + this.hipTrim, this.hipLimit.lower, this.hipLimit.upper);
+    if (this.legged && !this.cubeLegs) leg.hip = clamp(leg.hip + this.hipTrim, this.hipLimit.lower, this.hipLimit.upper);
     // The leg servos have no feedback wire in v1, so the firmware knows the
     // hip and knee only by what it commanded. Use the commanded rates here,
     // not the simulated joints', so the odometry below is no better informed
@@ -505,7 +587,8 @@ export class RobotController {
     // floor behind — it stands on its wheels and the plate. Waking reverses
     // it: the arms swing up off the floor first, and balancing starts once
     // they are back over the head (from the rear edge, if it got there).
-    const parkable = this.physics.joints.has('lift') && this.model.joints.lift.limit.lower < POSES.back.s;
+    // On legs there is nothing to sit on: switched off, it falls.
+    const parkable = !this.cubeLegs && this.physics.joints.has('lift') && this.model.joints.lift.limit.lower < POSES.back.s;
     const q = parkable ? this.physics.jointAngle('lift') : 0;
     if (cmd.balance) {
       this.sitting = 0; this.parking = 0;
@@ -591,7 +674,7 @@ export class RobotController {
       // enough that the balance loop never sees it as a disturbance. Only at
       // rest: while accelerating the lean is doing its real job.
       if (Math.abs(this.applied.drive) < 0.02 && Math.abs(ground) < 0.15) {
-        if (this.legged) this.hipTrim = clamp(this.hipTrim + gains.kPosture * this.lean * dt, -gains.postureMax, gains.postureMax);
+        if (this.legged && !this.cubeLegs) this.hipTrim = clamp(this.hipTrim + gains.kPosture * this.lean * dt, -gains.postureMax, gains.postureMax);
       }
     } else {
       this.integ = 0;
@@ -697,7 +780,7 @@ export class RobotController {
     let target = { s: cmd.shoulder, e: cmd.elbow };
     // Switching off parks — or, with a shoulder that cannot reach behind,
     // folds the arms in front while the robot sits back onto its rear edge.
-    if (!cmd.balance) target = this.model.joints.lift.limit.lower < POSES.back.s ? POSES.park : POSES.fold;
+    if (!cmd.balance) target = this.cubeLegs ? this.armCmd : this.model.joints.lift.limit.lower < POSES.back.s ? POSES.park : POSES.fold;
     else if (this.waking) target = POSES.up;               // waking swings up first
     else if (this.gettingUp) target = this.getUpTarget();
     else {
@@ -765,7 +848,7 @@ export class RobotController {
       headPts: makeBoxHead(hs, hc).corners,
       tilt: m.joints.neck_tilt.origin.xyz, pan: m.joints.neck_pan?.origin.xyz ?? [0, 0, 0],
       module: [-bs[0] / 2, bs[0] / 2, -bs[2] / 2, bs[2] / 2 + 0.012],     // + the servos above the top edge
-      wheel: [w[0], w[2], this.wheelRadius],
+      wheel: [w[0], w[2], this.wheelRadius],     // on legs it moves: armDepth reads it live
     };
     // The pan stage, swept: the turntable and the lying tilt servo turn
     // inside a 52 mm radius round the pan axis, up to the servo's top.
@@ -783,6 +866,7 @@ export class RobotController {
     const M = 0.006;
     this.initKeepOut();
     const K = this.keepOut;
+    if (this.cubeLegs) [K.wheel[0], K.wheel[1]] = this.axleInModule();
     const inBox = (x, z, [x0, x1, z0, z1]) => Math.max(0, Math.min(x - (x0 - M), (x1 + M) - x, z - (z0 - M), (z1 + M) - z));
     const inHead = this.headSilhouette();
     const inWheel = (x, z) => Math.max(0, K.wheel[2] + M - Math.hypot(x - K.wheel[0], z - K.wheel[1]));
@@ -1025,6 +1109,7 @@ export class RobotController {
     this.govern = 1; this.stall = 0; this.prevLeg = null;
     this.hipTrim = 0; this.queue = []; this.policyLeg = null; this.policyPrev = null; this.lastAction.fill(0);
     this.drop = this.cmd.drop = this.stanceDrop;
+    if (this.cubeLegs) this.axleX = this.stanceAxleX;
     this.cmd.drive = 0; this.cmd.turn = 0;
     this.applied.drive = 0; this.applied.turn = 0;
   }

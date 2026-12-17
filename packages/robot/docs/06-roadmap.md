@@ -70,6 +70,42 @@ checked before the next cut:
    check the look up and down and the pan with the leads' loop.
    Then the sunglasses, with pads or a cord.
 
+## Later: legs under the two cubes
+
+A future upgrade, drawn and simulated on 2026-12-17
+([the design](07-no-legs.md#legs-under-the-two-cubes-2026-12-17), the sandbox's
+`?body=legged`). Nothing of it is bought or cut. It starts **after the wheeled
+robot balances on a real floor**, because it reuses its motors, wheels,
+controller and loop, and a fall from twice the height costs more.
+
+To prove first, cheapest first. Any one of these can stop the project:
+
+1. **One servo.** Buy one 35 kg·cm servo, clamp a 100 mm arm on it, run it at
+   6 V and hang 1.9 kg (1.9 N·m, one leg's worth) for ten seconds, then 2.9 kg.
+   Note its current, its temperature and its play. The design assumes 2.9 N·m
+   at stall, which is a datasheet's word.
+2. **The spring.** Pull the bought one with a luggage scale from 97 to 128 mm:
+   about 37 to 88 N. If it is off, change the post's place, not the plates.
+3. **One whole leg on the bench**, with the motor, belt and cables: fold it
+   over its whole range by hand, then 200 times by servo with 2.4 kg on it. Look
+   for play, rubbing cables and the push rod's ball ends.
+4. **Play at the axle.** Hold the hip, push the wheel fore and aft, measure.
+   The model has none, so any number here is news. Past ~2 mm, simulate it
+   before building the second leg.
+5. **The stepper's odometry on a moving shin**, on the wheeled robot's firmware,
+   with the leg's commanded rates subtracted.
+
+Then, in order:
+
+1. Weigh every leg part, correct the URDF, rerun the sandbox.
+2. Draw and cut the eight leg plates, the hip plates and the new side walls and
+   floor. (The cut files in `cut/` are the wheeled robot's.)
+3. Build a stand that holds the module with the wheels off the floor. It needs
+   one every time it is switched off.
+4. Second leg, second XL4016, the ninth servo's MCPWM channel.
+5. First balance at the lowest crouch, held by a strap from above; then the
+   stance; the tall end last.
+
 ## The one gap left open: the DXF
 
 The plate dimensions are in [`03-hardware.md`](03-hardware.md) and the pivot

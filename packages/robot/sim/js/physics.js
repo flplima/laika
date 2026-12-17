@@ -122,6 +122,10 @@ export class RobotPhysics {
     world.integrationParameters.numInternalPgsIterations = Math.max(
       world.integrationParameters.numInternalPgsIterations, 2,
     );
+    // Knees under load need more of them: at 2 a knee carrying half of the two
+    // cubes on legs sags 2 degrees under a servo that its spring has all but
+    // unloaded, at 8 it is 0.4 (measured), for ~0.8 ms more a step.
+    if (model.joints.knee_left && model.joints.lift) world.integrationParameters.numInternalPgsIterations = 8;
 
     // Rest pose from forward kinematics, then offset to the spawn transform.
     const pose = new Map();
@@ -223,11 +227,6 @@ export class RobotPhysics {
     const l = e.def.limit;
     let t = l ? Math.min(l.upper, Math.max(l.lower, target)) : target;
     let K = stiffness;
-    if (spring && scale > 0) {
-      const k = spring.k * scale;
-      t = (K * t + k * spring.ref) / (K + k);
-      K += k;
-    }
     // A servo has a stall torque, and Rapier's motor has none: K × error,
     // unbounded. Pressed against the head, the arm servo's 25 N·m/rad pushed
     // the crossbar 15 mm into it — no contact holds against an infinite
@@ -235,12 +234,21 @@ export class RobotPhysics {
     // capped: the target may sit no further than effort / K from where the
     // joint is.
     const tau = l?.effort;
-    if (tau > 0 && !spring) {
+    if (tau > 0) {
       const a = this.jointAngle(name), reach = tau / K;
       t = Math.min(a + reach, Math.max(a - reach, t));
+      e.torque = K * (t - a);                        // the servo's own share, for the readouts
+    }
+    // The spring is added after the cap: it is not the servo's torque.
+    if (spring && scale > 0) {
+      const k = spring.k * scale;
+      t = (K * t + k * spring.ref) / (K + k);
+      K += k;
     }
     e.joint.configureMotorPosition(t, K, damping);
   }
+  // The torque a position servo was last asked for, N·m, without its spring's.
+  servoTorque(name) { return this.joints.get(name)?.torque ?? 0; }
   setVelocity(name, target, factor) {
     const e = this.joints.get(name); if (!e) return;
     e.joint.configureMotorVelocity(target, factor);

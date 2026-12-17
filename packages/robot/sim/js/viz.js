@@ -2,7 +2,7 @@
 // straight from the physics read-back each frame.
 import * as THREE from 'three';
 import { quatFromRPY } from './urdf.js';
-import { buildDetails, Cables, CASE_MATS, EYE_LEDS, EYE_GLOW, SUNGLASSES, paintEyeLed } from './details.js';
+import { buildDetails, Cables, cablesFor, CASE_MATS, EYE_LEDS, EYE_GLOW, SUNGLASSES, paintEyeLed } from './details.js';
 
 const CYL_FIX = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
 
@@ -30,9 +30,10 @@ export class RobotView {
     this.root.name = 'robot';
     this.collisionMeshes = [];
     this.frameHelpers = [];
+    this.linkages = [];            // parts posed by two links at once: called every frame
     this.primitives = [];          // the URDF's own visual boxes, kept for the "primitives" view
     scene.add(this.root);
-    this.cables = new Cables(scene);
+    this.cables = new Cables(scene, cablesFor(model));
     this.caseOpacity = 1;
 
     const mats = {};
@@ -60,7 +61,7 @@ export class RobotView {
       // The detailed parts stand in for the URDF primitives where a builder
       // exists; the primitives stay in the scene, hidden, for the plain view.
       const detail = buildDetails(link, model);
-      if (detail) { g.add(detail.group); meshes.push(...detail.meshes); }
+      if (detail) { g.add(detail.group); meshes.push(...detail.meshes); if (detail.group.userData.linkage) this.linkages.push(detail.group.userData.linkage); }
       for (const v of link.visuals) {
         const geo = geoFor(v.geometry); if (!geo) continue;
         const mesh = new THREE.Mesh(geo, mats[v.material] ?? fallback);
@@ -276,6 +277,7 @@ export class RobotView {
       g.position.copy(p); g.quaternion.copy(q);
     }
     this.root.updateMatrixWorld(true);
+    for (const pose of this.linkages) pose(this.linkGroups);       // the legs' push rods and springs
     this.cables.update(this.linkGroups);
   }
 }

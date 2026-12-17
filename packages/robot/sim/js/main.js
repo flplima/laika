@@ -11,17 +11,20 @@ import { createHead } from './head.js';
 import { mountHeadPanel } from './head-panel.js';
 import { mountTabs } from './tabs.js';
 import { TestWorld } from './world.js';
-import { RobotController, POSES, armFK, ARM } from './control.js';
+import { RobotController, POSES, armFK, ARM, LEG_RIDE } from './control.js';
 import { Inspector } from './inspector.js';
 import { KINDS } from './anatomy.js';
 import { loadPolicy } from './policy.js';
 import { BUILD_STEPS, partItems, PART_ITEMS, ITEM_NAMES, ITEM_PURPOSE } from './build.js';
 import { makeAudit } from './audit.js';
 import { ItemPreview } from './preview.js';
+import { BODY, mountBodySwitch, changesHTML } from './body.js';
 
-// One body: the two cubes — the wheel module with the bank, the head with the
-// mini PC, the eyes and the camera, the neck between them. See docs/07-no-legs.md.
-const URDF_URL = '../urdf/two_cube_robot.urdf';
+// The two cubes: the wheel module with the bank, the head with the mini PC,
+// the eyes and the camera, the neck between them; on its two wheels, or
+// (?body=legged) on two wheel-legs, a future upgrade. See docs/07-no-legs.md.
+const LEGGED = BODY.id === 'legged';
+const URDF_URL = `../urdf/${BODY.urdf}`;
 // A policy trained on this body would be exported here (ml/README.md).
 const POLICY_DIR = './policy-cubes';
 const FIXED_DT = 1 / 120;
@@ -53,6 +56,7 @@ try {
 }
 
 $('hud-title').textContent = model.name;
+$('body-sub').textContent = BODY.sub;
 $('urdf-name').textContent = URDF_URL.split('/').pop();
 
 // ---------------------------------------------------------------- rendering
@@ -73,7 +77,7 @@ camera.position.set(1.9, -2.1, 1.25);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true; controls.dampingFactor = 0.08;
-controls.target.set(0, 0, 0.32);
+controls.target.set(0, 0, BODY.look);
 controls.maxPolarAngle = Math.PI * 0.495;
 
 scene.add(new THREE.HemisphereLight(0x8fa6c4, 0x1a1d23, 1.1));
@@ -114,6 +118,7 @@ const inspector = new Inspector({
   model, view, scene,
   dom: { list: $('element-list'), card: $('element-card'), tags: $('tags') },
   onFocus: (box) => frameBox(box),
+  anatomy: BODY.anatomy,
 });
 $('legend').innerHTML = Object.values(KINDS)
   .map((k) => `<span><i style="background:${k.css}"></i>${k.label}</span>`).join('');
@@ -121,6 +126,7 @@ $('legend').innerHTML = Object.values(KINDS)
 // ---------------------------------------------------------------- UI
 // The sidebar's tabs. A hash (#tab=head) or the last one used opens it.
 const tabs = mountTabs(document.querySelector('.tabs'));
+mountBodySwitch($('body-switch'), tabs);
 
 const ui = {
   drive: $('c-drive'), turn: $('c-turn'), neck: $('c-neck'), pan: $('c-pan'), level: $('c-level'), lamp: $('c-lamp'), sunglasses: $('c-sunglasses'),
@@ -130,6 +136,7 @@ const ui = {
   cam: $('c-cam'), collision: $('c-collision'), frames: $('c-frames'), com: $('c-com'),
   wiring: $('c-wiring'), latency: $('c-latency'), mode: $('c-mode'),
   caseOpacity: $('c-case'), cables: $('c-cables'), primitives: $('c-primitives'),
+  ride: $('c-ride'), spring: $('c-spring'),
 };
 // The panel must not offer a speed the robot refuses to hold: the sliders and
 // the keyboard are bounded by the controller's own envelope, so a held key ramps
@@ -143,6 +150,11 @@ ui.turn.max = String(Math.min(2.5, controller.turnLimit));
 const deg = (r) => (r * 180 / Math.PI).toFixed(1) + '°';
 const panText = (r) => (Math.abs(r) < 0.005 ? '0°' : `${Math.abs(r * 180 / Math.PI).toFixed(0)}° ${r > 0 ? 'left' : 'right'}`);
 ui.kp.value = String(controller.gains.kp); ui.kd.value = String(controller.gains.kd); ui.lean.value = String(controller.gains.maxLean);   // the body picks its defaults
+const stanceRide = controller.legged ? controller.rideFor(controller.stanceDrop) : 0;
+if (LEGGED) {
+  ui.kv.value = String(controller.gains.kv); ui.ki.value = String(controller.gains.ki);
+  ui.ride.min = String(LEG_RIDE.min); ui.ride.max = String(LEG_RIDE.max); ui.ride.value = String(stanceRide);
+}
 
 // The arm sliders span the servos' own range, from the URDF.
 for (const [el, j] of [[ui.shoulder, 'lift'], [ui.elbow, 'lift_elbow']]) {
@@ -166,6 +178,12 @@ function readUI() {
   g.servo.stiffness = +ui.servo.value; g.servo.damping = Math.max(1, +ui.servo.value / 14);
   g.latency = +ui.latency.value;
   timeScale = +ui.slow.value;
+  if (LEGGED) {
+    c.drop = controller.dropForRide(+ui.ride.value);
+    g.springScale = +ui.spring.value;
+    $('v-ride').textContent = `${(+ui.ride.value * 1000).toFixed(0)} mm`;
+    $('v-spring').textContent = `${(g.springScale * 100).toFixed(0)} %`;
+  }
 
   $('v-drive').textContent = (+ui.drive.value).toFixed(2) + ' m/s';
   $('v-turn').textContent = (+ui.turn.value).toFixed(1) + ' rad/s';
@@ -175,8 +193,9 @@ function readUI() {
   $('v-elbow').textContent = deg(c.elbow);
   {
     // Where that pose puts the hooks, robot upright: ahead of the axle, and up.
-    const { pin } = armFK(c.shoulder, c.elbow), axle = model.joints.wheel_left.origin.xyz[0];
-    $('v-hooks').textContent = `Hooks ${((pin[0] - axle) * 1000).toFixed(0)} mm ahead of the axle, ${((ARM.base + pin[1] - ARM.hang) * 1000).toFixed(0)} mm off the floor.`;
+    const { pin } = armFK(c.shoulder, c.elbow), axle = LEGGED ? controller.axleX : model.joints.wheel_left.origin.xyz[0];
+    const base = LEGGED ? +ui.ride.value : ARM.base;
+    $('v-hooks').textContent = `Hooks ${((pin[0] - axle) * 1000).toFixed(0)} mm ahead of the axle, ${((base + pin[1] - ARM.hang) * 1000).toFixed(0)} mm off the floor.`;
   }
   $('v-kp').textContent = g.kp.toFixed(0);
   $('v-kv').textContent = g.kv.toFixed(2);
@@ -261,6 +280,7 @@ const setBalance = (on) => { ui.balance.checked = on; readUI(); };
 $('b-stand').onclick = () => setBalance(true);
 $('b-park').onclick = () => setBalance(false);
 $('b-getup').onclick = () => { controller.cmd.getUp = true; };
+for (const b of document.querySelectorAll('[data-ride]')) b.onclick = () => { ui.ride.value = String({ ...LEG_RIDE, stance: stanceRide }[b.dataset.ride]); readUI(); };
 const setPose = (name) => { waveT = 0; ui.shoulder.value = String(POSES[name].s); ui.elbow.value = String(POSES[name].e); readUI(); };
 for (const b of document.querySelectorAll('[data-pose]')) b.onclick = () => setPose(b.dataset.pose);
 // Wave: the upper arm forward and up, the forearm swinging, for three seconds.
@@ -284,7 +304,8 @@ function knock() {
 // What the robot is doing, in a line.
 function controlState() {
   const c = controller, t = c.telemetry;
-  const text = c.gettingUp ? 'Getting up — the arms are levering it off the floor.'
+  const text = LEGGED ? (!c.cmd.balance ? 'Motors off — nothing holds it up: a real one goes on its stand first.' : Math.abs(t.pitch ?? 0) > 0.8 ? 'Fallen — press Reset.' : 'Balancing.')
+    : c.gettingUp ? 'Getting up — the arms are levering it off the floor.'
     : !c.cmd.balance ? (c.parking ? 'Parking — balancing while the arms come over the head.' : 'Parked — on its wheels and the plate, unpowered.')
     : c.waking ? 'Waking — the arms swing up off the floor first.'
     : Math.abs(t.pitch ?? 0) > 0.6 ? 'Fallen — press Get up.'
@@ -305,7 +326,8 @@ $('b-crate').onclick = () => {
 $('b-nudge').onclick = () => {
   const b = controller.baseLink;
   const a = Math.random() * Math.PI * 2;
-  b.applyImpulse({ x: Math.cos(a) * 3.5, y: Math.sin(a) * 3.5, z: 0 }, true);
+  const J = LEGGED ? 2.5 : 3.5;                    // N·s: on legs 3 is the most it takes at every height
+  b.applyImpulse({ x: Math.cos(a) * J, y: Math.sin(a) * J, z: 0 }, true);
 };
 
 function resetRobot() {
@@ -314,6 +336,7 @@ function resetRobot() {
   ui.drive.value = '0'; ui.turn.value = '0'; waveT = 0;
   ui.pan.value = '0';
   ui.shoulder.value = String(controller.cmd.shoulder); ui.elbow.value = String(controller.cmd.elbow);
+  if (LEGGED) ui.ride.value = String(stanceRide);
   ui.balance.checked = true;
   head.stop();
   readUI();
@@ -330,10 +353,12 @@ addEventListener('keydown', (e) => {
   if (k === 'q' || k === 'e') { waveT = 0; ui.shoulder.value = String(+ui.shoulder.value + (k === 'q' ? -0.15 : 0.15)); readUI(); return; }
   if (k === 'z' || k === 'x') { waveT = 0; ui.elbow.value = String(+ui.elbow.value + (k === 'z' ? -0.15 : 0.15)); readUI(); return; }
   if (k === 'p') { setBalance(!ui.balance.checked); return; }
-  if (k === 'g') { controller.cmd.getUp = true; return; }
+  if (k === 'g' && !LEGGED) { controller.cmd.getUp = true; return; }
   if (k === 'f') { ui.level.checked = !ui.level.checked; readUI(); return; }
   if (k === 'l') { ui.lamp.checked = !ui.lamp.checked; setLamp(ui.lamp.checked); return; }
-  if (k >= '1' && k <= '6') { k === '6' ? $('b-wave').click() : setPose(['fold', 'carry', 'pick', 'reach', 'up'][+k - 1]); return; }
+  if (k >= '1' && k <= '6') {
+    if (LEGGED && k === '3') return;                  // no pose reaches the floor on legs
+    k === '6' ? $('b-wave').click() : setPose(['fold', 'carry', 'pick', 'reach', 'up'][+k - 1]); return; }
   keys.add(k === 'arrowup' ? 'w' : k === 'arrowdown' ? 's' : k === 'arrowleft' ? 'a' : k === 'arrowright' ? 'd' : k);
 });
 addEventListener('keyup', (e) => {
@@ -437,7 +462,12 @@ function stepFocus(dt) {
     `total mass  <b>${mass.toFixed(3)} kg</b>`,
     `wheel radius  <b>${controller.wheelRadius} m</b>`,
     `track  <b>${(controller.track * 1000).toFixed(0)} mm</b> · CoM <b>${(controller.comHeight * 1000).toFixed(0)} mm</b> above the axle`,
-    `trim  <b>${(controller.trim * 57.3).toFixed(1)}°</b> nose-down — the CoM sits behind the axle so it sits down backward`,
+    ...(LEGGED ? [
+      `ride height  <b>${LEG_RIDE.min * 1000}–${LEG_RIDE.max * 1000} mm</b> · stance <b>${(stanceRide * 1000).toFixed(0)} mm</b>`,
+      'trim  <b>0°</b> — the hips and knees keep the axle under the CoM',
+      'no edge to sit on: switched off, it falls',
+      'a design, not a built robot: masses are estimates',
+    ] : [`trim  <b>${(controller.trim * 57.3).toFixed(1)}°</b> nose-down — the CoM sits behind the axle so it sits down backward`]),
     controller.edges ? `edge stops  <b>${(controller.edges.front * 57.3).toFixed(1)}°</b> forward · <b>${(controller.edges.back * 57.3).toFixed(1)}°</b> back` : '',
   ];
   const warnings = [...physics.warnings, ...inspector.warnings];
@@ -462,6 +492,7 @@ function setOpacity(v) {
 }
 
 function setStep(i, { fly = true } = {}) {
+  if (LEGGED) return;                    // no tutorial: the Build tab lists what changes
   i = THREE.MathUtils.clamp(Math.round(i), 0, LAST_STEP);
   const was = building, st = BUILD_STEPS[i];
   step = i; building = i < LAST_STEP;
@@ -533,7 +564,7 @@ $('build-step').addEventListener('pointerleave', () => { view.hoverItem(null); p
 $('panel').addEventListener('scroll', () => { if (previewed) { previewed = null; preview.hide(); } });
 // Every item the scene draws needs a name in the lists, and every listed item
 // something to light: say so in the Model panel if one does not.
-{
+if (!LEGGED) {
   // (the sunglasses are an accessory, never built)
   const drawn = new Set([...view.linkMeshes.values()].flat().filter((m) => !m.userData.standIn && m.userData.part !== 'sunglasses').map((m) => m.userData.item));
   for (const it of view.cables.items) drawn.add(it.def.item);
@@ -554,7 +585,12 @@ addEventListener('keydown', (e) => {
   if (e.key === '[') setStep(step - 1);
   if (e.key === ']') setStep(step + 1);
 });
-{
+if (LEGGED) {
+  $('changes').innerHTML = changesHTML();
+  // Pointing at a part that is in the model lights it.
+  $('changes').addEventListener('pointerover', (e) => view.hoverItem(e.target.closest('li[data-item]')?.dataset.item ?? null));
+  $('changes').addEventListener('pointerleave', () => view.hoverItem(null));
+} else {
   const asked = +new URLSearchParams(location.search).get('step');
   setStep(asked >= 1 ? asked - 1 : LAST_STEP, { fly: asked >= 1 && asked - 1 < LAST_STEP });
 }
@@ -643,6 +679,11 @@ function tick(now) {
     $('t-wl').textContent = (t.wheelL ?? 0).toFixed(1);
     $('t-wr').textContent = (t.wheelR ?? 0).toFixed(1);
     $('t-fps').textContent = fps.toFixed(0);
+    if (LEGGED) {
+      const two = controller.legLoad(0.5), one = controller.legLoad(1), f = (v) => Math.abs(v).toFixed(2);
+      const line = `Holding still, by statics: each knee needs ${f(two.knee)} N·m, the spring gives ${f(two.spring)}, the servo ${f(two.servo)}; all the weight on one leg, its servo ${f(one.servo)} of ${model.joints.knee_left.limit.effort}. Hip ${f(two.hip)}.`;
+      if ($('v-legload').textContent !== line) $('v-legload').textContent = line;
+    }
     const st = $('t-state');
     const up = t.upright ?? 1;
     st.className = 'state ' + (up > 0.8 ? 'ok' : up > 0.35 ? 'warn' : 'bad');

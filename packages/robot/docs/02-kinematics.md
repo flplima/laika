@@ -205,3 +205,37 @@ level; the optional sunglasses' tips 8 mm, at their closest). The pan needs
 inertia, not gravity: ~5.5e-4 kg·m² about the axis, ~6.6e-4 with the
 sunglasses on, 0.02 N·m at the controller's 30 rad/s². The MG90S gives about
 ten times that. See [`07-no-legs.md`](07-no-legs.md#the-neck-pan-and-tilt).
+
+## The two cubes on legs (future)
+
+`two_cube_legged_robot.urdf` is the two cubes standing on two wheel-legs. Above
+the hips nothing moves differently; below them, per side:
+
+```
+base_link
+└── thigh_<side>              (0.0234, ±0.097, −0.060)    hip_<side>    (revolute, y)
+    └── shin_<side>           (−0.1073, 0, −0.0538)       knee_<side>   (revolute, y)
+        ├── motor_<side>_link (on the shin, 32 mm from the knee, outboard)
+        └── wheel_<side>_link (0.0713, ±0.050, −0.1087)   wheel_<side>  (continuous, y)
+```
+
+| Joint | Limits (rad) | Effort | Velocity |
+|---|---|---|---|
+| `hip_*` | −0.70 … 0.70 | 2.9 N·m | 4 rad/s |
+| `knee_*` | −0.66 … 0.90 | 2.9 N·m, plus the spring 0.70 N·m/rad × (2.07 − angle) | 4 rad/s |
+| `wheel_*` | continuous | 0.77 N·m | 20 rad/s |
+
+Thigh 120 mm, shin 130 mm. Joint zero is the stance, `base_link` 0.285 m up,
+the knees behind the hips. Track 294 mm.
+
+The IK is closed form and has **two inputs**, not one: how far the axle is below
+the hip, and how far fore or aft. The legged model above only ever puts the
+axle straight under the hip and trims the rest with a slow hip angle; here the
+second input is the trim. The controller moves the axle under the centre of mass
+(at most 50 mm/s, ±35 mm), so the module stands level in every arm pose
+and at every height. It settles 13 mm behind the module's centre when
+crouched, 11 mm at the stance and 4 mm when tall.
+
+The sandbox's range is 0.225 to 0.340 m. Below it the motor nears the thigh;
+above it the robot still stands, but the pendulum gets longer and it rocks
+more.
