@@ -4,14 +4,20 @@
 // that disagree with the geometry, and a wheel radius that disagrees with the
 // ground plane. Runs anywhere Node does; no dependencies, no ROS.
 //
-//   node tools/check-urdf.mjs [path]
+//   node tools/check-urdf.mjs [path] [--same-as other.urdf]
+//
+// --same-as: every link and joint the two files share must be identical, save
+// the ones BODY_OWN names. It keeps the legged two cubes' head, arms and bank
+// from drifting away from the robot being built.
 
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const FILE = process.argv[2] ?? resolve(HERE, '../urdf/two_wheel_leg_robot.urdf');
+const args = process.argv.slice(2), sameAt = args.indexOf('--same-as');
+const SAME_AS = sameAt >= 0 ? args.splice(sameAt, 2)[1] : null;
+const FILE = args[0] ?? resolve(HERE, '../urdf/two_wheel_leg_robot.urdf');
 const TOL = 0.02;          // 2 % on lengths
 const INERTIA_TOL = 0.12;  // vs the uniform-solid equivalent, as a fraction of the largest term
 
@@ -272,6 +278,26 @@ for (const j of joints) {
   if (!(num(l.attrs.velocity) > 0)) bad(`joint ${j.attrs.name}: velocity must be > 0`);
 }
 if (!problems.some((p) => p.includes('<limit>'))) pass('every revolute joint has a usable limit');
+
+// ---------------------------------------------------------------- shared parts
+// What a body on legs has of its own: the module's mass and height, and where
+// the motors and the wheels hang.
+const BODY_OWN = new Set(['base_link', 'base_to_footprint', 'motor_left_mount', 'motor_right_mount', 'wheel_left', 'wheel_right']);
+if (SAME_AS) {
+  const flat = (n) => `${n.tag}(${Object.entries(n.attrs).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => `${k}=${v.trim().split(/\s+/).map((t) => (t !== '' && !Number.isNaN(+t) ? +t : t)).join(' ')}`)})[${n.kids.map(flat).join('')}]`;
+  const other = parseXML(readFileSync(SAME_AS, 'utf8'));
+  let same = 0;
+  for (const tag of ['link', 'joint', 'material']) {
+    const theirs = Object.fromEntries(kids(other, tag).map((n) => [n.attrs.name, n]));
+    for (const n of kids(robot, tag)) {
+      const o = theirs[n.attrs.name];
+      if (!o || BODY_OWN.has(n.attrs.name)) continue;
+      if (flat(n) === flat(o)) same++; else bad(`${tag} ${n.attrs.name} differs from ${SAME_AS}`);
+    }
+  }
+  if (!same) bad(`nothing in common with ${SAME_AS}`);
+  else pass(`${same} links, joints and materials identical to ${SAME_AS.split('/').pop()}'s`);
+}
 
 // ---------------------------------------------------------------- output
 const g = (s) => `\x1b[32m${s}\x1b[0m`, r = (s) => `\x1b[31m${s}\x1b[0m`, d = (s) => `\x1b[90m${s}\x1b[0m`;

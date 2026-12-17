@@ -161,18 +161,38 @@ the step rate rather than jumping it. Both live in the sandbox:
   harsher — a real stepper loses sync and the step count, which is the only
   odometry, is then wrong.
 
-## One body
+## One body, and its future one
 
-Since 2026-10-24 the sandbox loads one body, the two cubes
+Since 2026-10-24 the sandbox loads the two cubes
 (`urdf/two_cube_robot.urdf`): the wheel module with the bank, the steppers and
 the electronics, the head with the eyes, the ESP32-CAM and the mini PC, the neck between
-them. There is no body selector, no ride-height or knee-spring control. The
-controller still reads its leg type from the URDF, so the wheel-legged,
+them. The
+controller reads its leg type from the URDF, so the wheel-legged,
 hip-only and no-legs URDFs in `urdf/` would still balance if pointed at, but
 nothing in the page does; the sections below that measure crouches, knee
 springs and hip trims are about the wheel-legged body and stay as its record.
 
-For this body the balance loop leans around the **trim** the centre of mass
+**Body: Wheels | Legged (future)**, over the tabs, swaps it for
+`urdf/two_cube_legged_robot.urdf`, the same robot on wheeled legs (2026-12-17).
+The choice is in the URL: `?body=legged`; with no parameter, or any other
+value, the page shows the robot being built. The two are links, so switching
+reloads the page and keeps the open tab (`sim/js/body.js`). On legs:
+
+- The Drive tab gains the **ride height** (225 to 340 mm, with Crouch, Stance
+  and Tall), the **knee springs** (turn them down to see what they carry), and
+  one line of statics: what each knee needs, what its spring gives, and what is
+  left for the servo, on two legs and on one.
+- **Park** becomes **Motors off**: there is no edge to sit on, so it falls.
+- Get up, the Pick up pose (the hooks do not reach the floor) and the trained
+  policy are not offered.
+- The Build tab is a list of what changes from the current robot, not a
+  tutorial. Pointing at a part lights it.
+- Inspect has its own texts (`sim/js/anatomy-legged.js`), the parts are drawn
+  by `sim/js/legs.js`, and the solver runs 8 internal iterations instead of 2:
+  at 2, a knee under half the robot sagged 2° against a spring that should have
+  held it. The wheeled body's steps are unchanged, bit for bit.
+
+For the wheeled body the balance loop leans around the **trim** the centre of mass
 needs (5° nose-down: the CoM is 5 mm behind the axle so it sits down
 backward), keeps the **predicted pitch** — setpoint plus the speed lag
 v/(R·kp) — inside half the room to each of the module's bottom edges, and
@@ -192,7 +212,7 @@ grouped:
 | Tab | What is in it |
 |---|---|
 | **Build** | the build tutorial and its parts lists |
-| **Drive** | Stand / Park / Get up / Reset, speed and turn, shove and knock-over, the balance loop's gains, the controller (cascade or policy) |
+| **Drive** | Stand / Park / Get up / Reset, on legs the ride height and the knee springs, speed and turn, shove and knock-over, the balance loop's gains, the controller (cascade or policy) |
 | **Head** | the neck (tilt and pan sliders), *keep the face level*, the lamp, the sunglasses, the head's moves (below), the Eyes |
 | **Arms** | shoulder and elbow with the hooks' position read out, the named poses (fold, carry, pick up, reach, over the head, wave) |
 | **Inspect** | Anatomy and the Model panel (its warnings too) |
@@ -372,6 +392,8 @@ __sim.head.state()  // { tilt, pan, limits, panLimits, speed, running, progress,
 ```
 
 ## The build tutorial
+
+(The wheeled body's. On legs the tab lists what changes instead.)
 
 The Build tab walks through building the robot, in 17 steps from
 printing the wheel module to the first power-up (`sim/js/build.js`). Each

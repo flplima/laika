@@ -12,10 +12,14 @@ as URDFs, and measured in the sandbox while it could load each of them; since
   no body at all: the bank goes down into the wheel module, the mini PC up
   into the head, and the neck is the only joint between them. The sandbox's
   body.
+- [`urdf/two_cube_legged_robot.urdf`](../urdf/two_cube_legged_robot.urdf) —
+  **the two cubes on legs** (2026-12-17), a future upgrade of the robot being
+  built, behind a switch in the sandbox:
+  [below](#legs-under-the-two-cubes-2026-12-17).
 
 The first two keep the cabin, the head, the motors and the wheels; the two
 cubes drop the cabin. **The two cubes are the direction now** (2026-10-24)
-and the only body the sandbox loads; the wheel-legged model stays as ML's
+and the body the sandbox opens on; the wheel-legged model stays as ML's
 default and the others as the comparison. A fourth variant — a wheel module under the cabin, the body on a
 waist servo — was drawn, trained on Modal and dropped for the two cubes; it is
 in the git history (`urdf/two_wheel_base_robot.urdf` before 2026-10-24).
@@ -1011,6 +1015,120 @@ shoves not re-run for either):
   in the neck's hub and every tilt flexes them, and the head is 0.36 kg on the servo — ~0.17 N·m at worst
   (~0.19 with the sunglasses), a fifth of the MG996R's ~1 N·m.
 - **20 mm of clearance**: a 15 mm door sill, not a thick rug; 236 mm of track.
+
+## Legs under the two cubes (2026-12-17)
+
+The two cubes cannot change height. This is the same robot standing on two
+wheel-legs, a hip and a knee each side, so that it can. It is a **later
+upgrade**: the wheeled robot comes first, and nothing here is bought, cut or
+built. Open it with the **Body** switch over the sandbox's tabs, or
+`?body=legged`.
+
+Where a number comes from: **E** estimate, **C** calculated from the model,
+**S** measured in the sandbox.
+
+| | Two cubes, now | On legs |
+|---|---|---|
+| Mass (E) | 4.19 kg | 4.79 kg |
+| `base_link` off the floor (S) | 0.105 m, fixed | 0.225 to 0.340 m; stance 0.285 |
+| Top of the head (C) | 0.294 m | 0.414 to 0.529 m; stance 0.474 |
+| Camera (C) | 0.26 m | 0.38 to 0.50 m; stance 0.44 |
+| Under the module (C) | 17.5 mm | 137 to 252 mm |
+| CoM above the axle (S) | 41 mm | 139 crouched, 184 stance, 226 tall |
+| Trim (S) | 4.6° nose-down | 0°: the legs move the axle instead |
+| Ballast | 0.39 kg of washers | none |
+| Track | 236 mm | 294 mm |
+| Shoves held, 4 moments × 2 directions (S) | 4.5 N·s: 8 of 8 | 3 N·s: 8 of 8 at all three heights. 3.5: 8 of 8 crouched, 0 at the stance and tall |
+| Rocking while it stands still (S) | 2 to 4° | ±0.6° crouched, ±0.7° stance, ±1° tall |
+| Speed, turn (S) | 0.55 m/s, 2.5 rad/s | limited to 0.45 m/s, 1 rad/s |
+| Sill rolled over at 0.4 m/s (S) | 10 mm; 15 stops it, upright | 20 mm; 30 fells it |
+| Hooks on the floor | yes | no: ~12 cm short, crouched |
+| Switched off | sits back on its edge | falls; needs a stand |
+| Servos | 5 | 9 |
+
+### What each knee has to hold
+
+Statics, upright, weight over the axle (C). N·m at each knee; "servo" is what
+is left after the spring.
+
+| Ride height | Both legs: knee / spring / servo | 1.5 × the load: servo | All on one leg: knee / servo | Hip, both / one |
+|---|---|---|---|---|
+| 0.225 (crouch) | 1.72 / 1.84 / −0.12 | 0.86 | 3.69 / 1.85 | 0.35 / 1.20 |
+| 0.255 | 1.65 / 1.66 / −0.01 | 0.94 | 3.54 / 1.88 | 0.35 / 1.19 |
+| 0.285 (stance) | 1.49 / 1.45 / 0.04 | 0.89 | 3.20 / 1.75 | 0.35 / 1.14 |
+| 0.315 | 1.24 / 1.22 / 0.02 | 0.73 | 2.66 / 1.44 | 0.34 / 1.07 |
+| 0.340 (tall) | 0.92 / 0.97 / −0.05 | 0.48 | 1.98 / 1.01 | 0.33 / 0.98 |
+
+The servo is the 35 kg·cm class the first legged model already used (DS3235):
+**2.9 N·m of stall torque at 6 V, by its datasheet**, and the model gives it no
+more than that.
+
+- **Without springs it is too weak.** One leg crouched needs 3.69 N·m, and both
+  legs would hold 1.72 each, 60 % of stall, for as long as it stands.
+- **With them it is enough, with a condition.** Standing costs the servos
+  almost nothing. One leg asks for 1.9 N·m, 65 % of stall: a second or two, not
+  a pose to hold. Holding it continuously, at the usual third of stall, would take
+  a ~5.6 N·m (57 kg·cm) servo.
+- So the 35 kg·cm servos stay, and the first thing to prove is that a bought
+  one really gives 1.9 N·m ([roadmap](06-roadmap.md#later-legs-under-the-two-cubes)).
+
+The spring: one extension spring per knee, ~1.65 N/mm, 75 mm free, worked
+between 97 and 128 mm (37 to 88 N), 10 mm outside, 1.4 mm wire, ~36 coils (C).
+It follows the load to within 0.15 N·m over the whole range.
+
+### The design
+
+- **Segments: thigh 120 mm, shin 130 mm**, the first legged model's, rounded.
+  The shin cannot get much shorter: the motor has to clear the tyre and still
+  reach the 60T with a belt that is sold (280 mm, 98 mm of centres).
+- **The motor moved outside the leg.** On the first legged model it hung inside,
+  under a 96 mm cabin. This module is 160 mm wide, so it sits over the wheel,
+  in the wheel's own lane.
+- **The knee servo is at the hip end of the thigh.** At the knee it met the
+  wheel or the motor when the leg folded. It turns the knee 1:1 with a 24 mm crank
+  and a push rod parallel to the thigh: 121 N in the rod at full torque, 170 N at
+  the ends of the range (C).
+- **The hips are aluminium.** 3 mm acrylic cannot carry a leg: a plate inside each
+  side wall, a 12 mm bearing block and two 6803-2RS (the pan hub's bearing) take
+  the weight. The hip servos lie where the steppers were.
+- **No ballast.** The washers were there to put the centre of mass behind a fixed
+  axle. The legs put the axle under the centre of mass, whatever the arms do.
+- **A second XL4016.** Four of these servos stalled would take the first one
+  far past its 8 A. The two converters together can still ask for more than the
+  bank's 100 W: the firmware has to keep the legs from stalling all at once.
+
+### What it added
+
+Four 35 kg·cm servos, two knee springs, eight leg plates and two hip plates,
+two hubs and bearing blocks with four 6803-2RS, two cranks and push rods with
+ball ends, two 280 mm belts, a second XL4016, a small board for the leads, new
+side walls and floor. The steppers, pulleys, F625ZZ, wheels, controller, head,
+neck, arms and bank are the same ones.
+
+### Limits found in the sandbox
+
+- **It takes weaker shoves than the wheeled robot**: 3 N·s against 4.5. The
+  mass sits three to five times higher over the same wheels and motors.
+- **0.55 m/s fells it** in the crouch, so it is held to 0.45 m/s, and to a third
+  of the acceleration its lean would allow. Accelerating and braking it leans
+  ~11°.
+- **Turning while tall it creeps**, ~0.1 m/s at 1 rad/s and 0.3 at 1.5. Hence
+  the 1 rad/s.
+- **Height changes are slow on purpose**: 60 mm/s with soft ends, about 2.5 s
+  from crouch to tall, rocking 2°. At 120 mm/s with hard ends it rocked 19°.
+- **Arms and neck are free at every height**: fold, reach, over the head, the
+  pick-up pose and the straight arm, each with the neck at both of its corners,
+  rock it less than 6°.
+- **Nothing holds it sideways.** Every leg axis is `y`, as on the wheeled robot,
+  and the mass is now 2.3 times higher over 1.25 times the track.
+
+### What the sandbox does not know
+
+Play in the joints and rods, flex in the plates, servo speed under load, servo
+heat, friction in the linkage, steps lost while the shin swings, and the IMU
+being up to 200 mm from the axle. Masses on the legs are estimates. The knees
+in the solver settle ~2 mm low. The roadmap has
+[what to prove first](06-roadmap.md#later-legs-under-the-two-cubes).
 
 ## What it buys
 

@@ -4,10 +4,12 @@
 //   await __sim.audit.cables()           // cables and plugs passing through parts
 //   await __sim.audit.cables({ poses })  // the same with the arms and neck posed
 //   await __sim.audit.parts({ poses: __sim.audit.NECK_POSES })   // arm poses × pan × tilt extremes
+//   await __sim.audit.parts({ poses: __sim.audit.LEG_POSES })    // on legs: ride heights × arms × neck
 //
 // Exact triangle intersection (three-mesh-bvh, loaded on first use). A pose is
 // { s, e, neck, pan } — shoulder, elbow, tilt, pan — or a POSES name; the default set
-// covers the arms' range. Both return a list of findings; empty is clean.
+// covers the arms' range. On legs a pose may add `ride`, the height in metres.
+// Both return a list of findings; empty is clean.
 //
 // What does not count: parts that only touch (each tested part is shrunk 1%
 // about its own centre), a cable's last 8 mm at either end (where it plugs
@@ -25,12 +27,15 @@ const lib = async () => (bvh ??= await import(BVH_URL));
 // Parts that pass through holes in other parts: the axle through its sleeve
 // and wheel, the tube through the walls and the hubs, pins through the arm
 // bars, bolts and standoffs into the floor, the rocker through its wall, a
-// pulley on its motor's shaft.
+// pulley on its motor's shaft; on legs the hubs, knee pins and axles through
+// their plates, the servos' splines, the rod ends and spring hooks on their pins.
 export const THROUGH = new Set([
   'arm-drive × module-box', 'axles × module-box', 'module-box × power-switch', 'axles × wheel_left_link', 'axles × wheel_right_link',
   'lift_forearm_link × lift_plate_link', 'lift_arm_link × lift_forearm_link', 'arm-drive × lift_arm_link',
   'motor-mounts × motor_left_link', 'motor-mounts × motor_right_link', 'ballast_left_link × module-box', 'ballast_right_link × module-box',
   'module-box × shelf', 'imu_link × module-box',
+  'leg-servos × legs-thigh', 'leg-linkage × leg-pins', 'axles × leg-drive', 'leg-drive × motor_left_link', 'leg-drive × motor_right_link',
+  'legs-shin × motor_left_link', 'legs-shin × motor_right_link',
 ]);
 
 export const DEFAULT_POSES = [null, 'fold', 'carry', 'pick', 'reach', 'up', 'back',
@@ -42,6 +47,11 @@ export const NECK_POSES = ['fold', 'carry', 'pick', 'reach', 'up', 'back', { s: 
   .flatMap((a) => [-1.57, 0, 1.57].flatMap((pan) => [-0.44, 0.52].map((neck) => ({
     ...(typeof a === 'string' ? { ...POSES[a], name: a } : a), pan, neck }))));
 
+// On legs: the ride height at both ends and the stance × the arms where they come
+// nearest the legs, the module and the head × the neck's corners.
+export const LEG_POSES = [0.225, 0.285, 0.340].flatMap((ride) => ['fold', 'carry', 'pick', 'up', { s: 1.69, e: 1.0 }]
+  .flatMap((a) => [[0, 0], [-1.57, 0.52], [1.57, -0.44]].map(([pan, neck]) => ({ ...(typeof a === 'string' ? { ...POSES[a], name: a } : a), pan, neck, ride }))));
+
 export function makeAudit(sim) {
   const { physics, controller: c, view } = sim;
 
@@ -50,7 +60,7 @@ export function makeAudit(sim) {
     physics.reset(); c.reset(); c.cmd.balance = true; c.cmd.pan = 0; sim.settle(2);
     if (p) {
       const q = typeof p === 'string' ? { ...POSES[p] } : p;
-      c.cmd.shoulder = q.s; c.cmd.elbow = q.e; c.cmd.neck = q.neck ?? 0; c.cmd.pan = q.pan ?? 0; c.liftFree = true; sim.settle(4);
+      c.cmd.shoulder = q.s; c.cmd.elbow = q.e; c.cmd.neck = q.neck ?? 0; c.cmd.pan = q.pan ?? 0; if (q.ride) c.cmd.drop = c.dropForRide(q.ride); c.liftFree = true; sim.settle(4);
     }
     view.sync(physics);
   }
@@ -66,7 +76,7 @@ export function makeAudit(sim) {
     return list;
   }
 
-  const label = (p) => (p == null ? 'rest' : typeof p === 'string' ? p : `${p.name ?? `s ${p.s} e ${p.e}`}${p.neck ? ` neck ${p.neck}` : ''}${p.pan ? ` pan ${p.pan}` : ''}`);
+  const label = (p) => (p == null ? 'rest' : typeof p === 'string' ? p : `${p.name ?? `s ${p.s} e ${p.e}`}${p.neck ? ` neck ${p.neck}` : ''}${p.pan ? ` pan ${p.pan}` : ''}${p.ride ? ` ride ${p.ride}` : ''}`);
 
   async function parts({ poses = [null, 'pick', 'back'] } = {}) {
     await lib();
@@ -133,5 +143,5 @@ export function makeAudit(sim) {
     return [...found];
   }
 
-  return { parts, cables, NECK_POSES };
+  return { parts, cables, NECK_POSES, LEG_POSES };
 }

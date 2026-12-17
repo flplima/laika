@@ -12,6 +12,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { quatFromRPY } from './urdf.js';
+import * as legs from './legs.js';
 import { moduleLayout, WALL, FLOOR_TOP, PILLOW_LAYERS, PLACES, ANGLE, BEARING, NEMA_L, NECK } from './acrylic.js';
 import { LED_SPOT } from './eyes.js';
 import { BOX, makeBoxHead } from './box-head.js';
@@ -63,6 +64,7 @@ export const MATS = {
   nylon: std({ color: 0xece5d2, roughness: 0.65 }),
   pinHole: std({ color: 0x050505, roughness: 0.9 }),
   aluminium: std({ color: 0xb7bcc2, roughness: 0.35, metalness: 0.85 }),
+  plateAlu: std({ color: 0x9ba1a8, roughness: 0.5, metalness: 0.7 }),           // the legs' plates and the hips': brushed
   bank: std({ color: 0x33363c, roughness: 0.6, metalness: 0.2 }),
   pc: std({ color: 0x2a2c30, roughness: 0.55, metalness: 0.3 }),
   // The eyes: the PET bottle cap wrapped in black electrical tape, the foam
@@ -335,9 +337,24 @@ function finnedHeatsink(g, size, pos, mat = MATS.heatsink, fins = 5) {
   for (let i = 0; i < fins; i++) box(g, [ft, d, h - base], mat, V(pos.x - w / 2 + ft / 2 + i * (w - ft) / (fins - 1), pos.y, pos.z + base / 2));
 }
 
+// The XL4016 converter (66 x 47 x 25 mm), its board in the frame's x-y plane.
+function xl4016(f) {
+  pcb(f, [0.047, 0.066], MATS.pcbBlue, V(0, 0, 0), { label: 'XL4016 DC-DC 8A' });
+  finnedHeatsink(f, [0.022, 0.022, 0.018], V(0.004, -0.014, 0.010), MATS.aluminium, 7);   // heatsink over the XL4016
+  ring(f, 0.0075, 0.0035, 'z', MATS.copper ??= std({ color: 0xb0662e, roughness: 0.35, metalness: 0.8 }), V(-0.008, 0.014, 0.0045));   // the toroid inductor, wound
+  cyl(f, 0.0045, 0.006, 'z', MATS.nylon, V(-0.008, 0.014, 0.004), 16);
+  for (const y of [0.004, 0.026]) cyl(f, 0.005, 0.016, 'z', MATS.cap, V(-0.012, y, 0.009), 16);
+  for (const y of [-0.026, 0.026]) box(f, [0.008, 0.010, 0.010], MATS.cableBlue, V(0.018, y, 0.006));   // terminals
+  for (const y of [-0.002, 0.008]) box(f, [0.004, 0.010, 0.010], MATS.cableBlue, V(0.012, y, 0.005));  // trimpots
+}
+
+// What the legs' drawing (legs.js) needs of this file.
+const kit = () => ({ add, box, rbox, cyl, ring, frame, servoUp, SERVO_DIMS, stepper, belt, pulley, pcb, header, terminal, finnedHeatsink, xl4016, WHEEL_HUB, MATS, part, item });
+
 // ------------------------------------------------------------ the parts
 // Each builder fills a group expressed in that link's frame
-// (urdf/two_cube_robot.urdf).
+// (urdf/two_cube_robot.urdf, and its legged variant).
+const onLegs = (m) => !!m.joints.hip_left;
 const PARTS = {
   base_link: cubeModule,
   powerbank_link(g, link) {
@@ -515,8 +532,13 @@ const PARTS = {
   },
   ballast_left_link: ballast,
   ballast_right_link: ballast,
-  motor_left_link(g) { stepper(g, 1); },
-  motor_right_link(g) { stepper(g, -1); },
+  // On legs the motors hang outside the shin, shafts inward.
+  motor_left_link(g, link, m) { stepper(g, onLegs(m) ? -1 : 1); },
+  motor_right_link(g, link, m) { stepper(g, onLegs(m) ? 1 : -1); },
+  thigh_left(g, link, m) { legs.thigh(kit(), g, link, m); },
+  thigh_right(g, link, m) { legs.thigh(kit(), g, link, m); },
+  shin_left(g, link) { legs.shin(kit(), g, link); },
+  shin_right(g, link) { legs.shin(kit(), g, link); },
   wheel_left_link(g, link) { wheel(g, link, 1); },
   wheel_right_link(g, link) { wheel(g, link, -1); },
 };
@@ -545,6 +567,9 @@ const MOD = {
   capsS: [[0.026, 0.053], [0.042, 0.053]],     // 2 x 2200 uF on the servo rail, by its 6 V terminal
   shelfZ: PLACES.shelfZ,
 };
+
+// On legs the XL4016 moves to the middle of the front wall, between the hip servos.
+const LEG_FRONT_BUCK = [MOD.buck[0], 0, MOD.buck[2]];
 
 // The lift: arm length between pivots, the arms' lateral offset (outside the
 // head, on the printed hubs off the side walls), the walls' outer face, the hooks' spacing.
@@ -629,6 +654,7 @@ const FACING_X = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4(
 // arm servos under the arms' axis, each on a short belt.
 function cubeModule(g, link, m) {
   const [X, Y, Z] = link.visuals[0].geometry.size, t = 0.003;
+  const legged = onLegs(m), buck = legged ? LEG_FRONT_BUCK : MOD.buck;
   const bank = m.joints.powerbank_mount.origin.xyz, B = m.links.powerbank_link.visuals[0].geometry.size;
   const b0 = bank[0] - B[0] / 2, b1 = bank[0] + B[0] / 2;        // the bank's back and face
   // The shell: laser-cut panels of 3 mm smoked grey acrylic (acrylic.js has the
@@ -640,8 +666,8 @@ function cubeModule(g, link, m) {
   const L = moduleLayout({
     X, Y, Z, bank, B, axle: m.joints.wheel_left.origin.xyz, lift: m.joints.lift?.origin.xyz ?? [0.022, 0, 0.078],
     motor: m.joints.motor_left_mount.origin.xyz, imu: m.joints.imu_mount.origin.xyz,
-    ballast: ['ballast_left_mount', 'ballast_right_mount'].map((j) => m.joints[j].origin.xyz.slice(0, 2)),
-    rocker: MOD.rocker, buck: MOD.buck, shelfZ: MOD.shelfZ,
+    ballast: legged ? [] : ['ballast_left_mount', 'ballast_right_mount'].map((j) => m.joints[j].origin.xyz.slice(0, 2)),
+    rocker: MOD.rocker, buck, shelfZ: MOD.shelfZ, hip: m.joints.hip_left?.origin.xyz,
   });
   part('module-box'); item('acrylic-panels');
   const panel = (size, pos) => {
@@ -650,7 +676,13 @@ function cubeModule(g, link, m) {
     mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), MATS.clearEdge));
     return mesh;
   };
-  for (const sy of [1, -1]) panel([X, w, Z], V(0, sy * (Y / 2 - w / 2), 0));
+  if (legged) for (const sy of [1, -1]) {                         // drawn with the openings the hips and the leads pass through
+    const sh = new THREE.Shape([[-X / 2, -Z / 2], [X / 2, -Z / 2], [X / 2, Z / 2], [-X / 2, Z / 2]].map(([x, z]) => new THREE.Vector2(x, z)));
+    for (const h of L.holes[sy > 0 ? 'left' : 'right']) if (h.kind === 'opening') sh.holes.push(new THREE.Path().absarc(h.p[0], h.p[2], h.d / 2, 0, Math.PI * 2, true));
+    const mesh = add(g, new THREE.ExtrudeGeometry(sh, { depth: w, bevelEnabled: false, curveSegments: 24 }), MATS.clear, V(0, sy > 0 ? Y / 2 : -yi, 0), AX.z);
+    mesh.castShadow = false;
+    mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), MATS.clearEdge));
+  } else for (const sy of [1, -1]) panel([X, w, Z], V(0, sy * (Y / 2 - w / 2), 0));
   for (const sx of [1, -1]) panel([w, Y - 2 * w, Z], V(sx * (X / 2 - w / 2), 0, 0));
   panel([X - 2 * w, Y - 2 * w, w], V(0, 0, zf - w / 2));          // 1 mm up between the walls
   // Screw heads (and the ballast's bolt heads) outside each panel.
@@ -659,7 +691,7 @@ function cubeModule(g, link, m) {
   for (const [name, list] of Object.entries(L.holes)) {
     const [nx, ny, nz] = faceOut[name], axis = nx ? 'x' : ny ? 'y' : 'z';
     for (const h of list) {
-      if (h.kind === 'sleeve' || h.kind === 'flange') continue;     // under the sleeves' flanges
+      if (h.kind === 'sleeve' || h.kind === 'flange' || h.kind === 'opening') continue;     // under the sleeves' flanges, or an open hole
       const r = h.kind === 'bolt' ? 0.005 : 0.0028, d = 0.0008;
       cyl(g, r, 0.0016, axis, MATS.steel, V(h.p[0] + nx * d, h.p[1] + ny * d, h.p[2] + nz * d), h.kind === 'bolt' ? 6 : 12);
     }
@@ -699,8 +731,9 @@ function cubeModule(g, link, m) {
     box(g, [0.012, 0.004, 0.012], MATS.lid, V(bank[0], sy * (B[1] / 2 + 0.008), bankTop - 0.036 + 0.004));
   }
   item('bank-foot');
-  box(g, [0.004, 0.030, 0.020], MATS.lid, V(b1 + 0.002, 0, zf + 0.010));          // its upright, against the bank's face
-  box(g, [0.012, 0.030, 0.003], MATS.lid, V(b1 + 0.008, 0, zf + 0.0015));         // and its foot, screwed to the floor
+  const footW = legged ? 0.024 : 0.030;                                            // the hip servos stand closer than the steppers
+  box(g, [0.004, footW, 0.020], MATS.lid, V(b1 + 0.002, 0, zf + 0.010));          // its upright, against the bank's face
+  box(g, [0.012, footW, 0.003], MATS.lid, V(b1 + 0.008, 0, zf + 0.0015));         // and its foot, screwed to the floor
   // The shelf over the motors, with standoffs.
   part('shelf');
   // It stops short of the belt planes (the 60T pulleys reach up past it),
@@ -714,16 +747,18 @@ function cubeModule(g, link, m) {
   panel([shelfX1 - shelfX0, 0.128, t], V((shelfX0 + shelfX1) / 2, 0, MOD.shelfZ));
   const sTop = MOD.shelfZ - t / 2, sBot = zf;                         // the shelf's underside, the floor's top
   item('shelf-standoffs');
-  for (const [x, y] of [[0.054, 0.010], [0.054, -0.010], [0.062, 0.035]]) cyl(g, 0.0025, sTop - sBot, 'z', MATS.steel, V(x, y, (sTop + sBot) / 2), 8);
+  for (const [x, y] of L.standoffs) cyl(g, 0.0025, sTop - sBot, 'z', MATS.steel, V(x, y, (sTop + sBot) / 2), 8);
   item('shelf-rail');
-  panel([0.004, 0.060, 0.004], V(xi - 0.002, 0.038, MOD.shelfZ - t / 2 - 0.002));
+  panel([0.004, L.rail[1] - L.rail[0], 0.004], V(xi - 0.002, (L.rail[0] + L.rail[1]) / 2, MOD.shelfZ - t / 2 - 0.002));
+  // On legs the drive is down the shins; here are the hips instead.
+  if (legged) legs.hips(kit(), g, m, yi);
   // Drive: stub axles, bearings, pulleys, belts, motor brackets. Each axle
   // runs in two flanged F625ZZ — one through the wall under an acrylic ring,
   // one in an acrylic pillow block on the floor beside the bank — with the
   // 60T between them, against the wall. The axle runs on through the wall
   // and the wheel to an M5 nylock on its threaded end.
   const axle = m.joints.wheel_left.origin.xyz, motor = m.joints.motor_left_mount.origin.xyz;
-  for (const sy of [1, -1]) {
+  if (!legged) for (const sy of [1, -1]) {
     const yb = sy * (Y / 2 - (BEARING.w - BEARING.ft) - 0.001 - 0.0045);   // the belt plane: the 60T 1 mm off the wall bearing's inner end
     part('axles');
     const pb = L.pillows.find((q) => q.sy === sy), y0 = pb.at[1] - sy * 0.006, y1 = sy * (axle[1] + WHEEL_HUB.nut + 0.004);
@@ -794,14 +829,8 @@ function cubeModule(g, link, m) {
   // facing in; its terminals at the top edge, 20 V in and 6 V out.
   part('buck');
   {
-    const f = frame(g, V(...MOD.buck), [0, -Math.PI / 2, 0]);
-    pcb(f, [0.047, 0.066], MATS.pcbBlue, V(0, 0, 0), { label: 'XL4016 DC-DC 8A' });
-    finnedHeatsink(f, [0.022, 0.022, 0.018], V(0.004, -0.014, 0.010), MATS.aluminium, 7);   // heatsink over the XL4016
-    ring(f, 0.0075, 0.0035, 'z', MATS.copper ??= std({ color: 0xb0662e, roughness: 0.35, metalness: 0.8 }), V(-0.008, 0.014, 0.0045));   // the toroid inductor, wound
-    cyl(f, 0.0045, 0.006, 'z', MATS.nylon, V(-0.008, 0.014, 0.004), 16);
-    for (const y of [0.004, 0.026]) cyl(f, 0.005, 0.016, 'z', MATS.cap, V(-0.012, y, 0.009), 16);
-    for (const y of [-0.026, 0.026]) box(f, [0.008, 0.010, 0.010], MATS.cableBlue, V(0.018, y, 0.006));   // terminals
-    for (const y of [-0.002, 0.008]) box(f, [0.004, 0.010, 0.010], MATS.cableBlue, V(0.012, y, 0.005));  // trimpots
+    const f = frame(g, V(...buck), [0, -Math.PI / 2, 0]);
+    xl4016(f);
   }
   // The neck's pan stage (acrylic.js NECK; the URDF's neck_pan): an acrylic
   // plate flush with the top edge over the front right of the open top, on
@@ -1437,6 +1466,10 @@ if (CABLE_PARTS.length !== CABLES.length) throw new Error(`details.js: ${CABLES.
 if (CABLE_ITEMS.length !== CABLES.length) throw new Error(`details.js: ${CABLES.length} cables, ${CABLE_ITEMS.length} items`);
 CABLES.forEach((c, i) => { c.part = CABLE_PARTS[i]; c.item = CABLE_ITEMS[i]; });
 
+// The cables of a body: the current one's, or the legged one's.
+export const cablesFor = (model) => (onLegs(model)
+  ? legs.legCables({ CABLES, ON_PINS, PLUG_TOP, DRIVERS, buck: LEG_FRONT_BUCK, J, PIN_TOP: 0.0008 + 0.0025 + 0.014, model }) : CABLES);
+
 // Plug bodies, length along the cable.
 const PLUGS = {
   usbc: [0.0085, 0.0035, 0.020], usba: [0.016, 0.0075, 0.030], usbb: [0.016, 0.014, 0.030],
@@ -1514,8 +1547,8 @@ function plugMesh(kind) {
 }
 
 export class Cables {
-  constructor(scene) {
-    this.items = CABLES.map((c) => {
+  constructor(scene, defs = CABLES) {
+    this.items = defs.map((c) => {
       if (c.rod) {
         const mesh = new THREE.Mesh(new THREE.BoxGeometry(c.rod[0], 1, c.rod[1]), MATS[c.mat]);
         mesh.castShadow = true; scene.add(mesh);

@@ -446,13 +446,16 @@ export const RELATIONS = [
   { from: 'wheels',  to: 'footprint', kind: 'mechanical', label: 'the two contact patches — the whole support polygon' },
 ];
 
-export const byId = Object.fromEntries(ELEMENTS.map((e) => [e.id, e]));
-
-// Every edge touching an element, from either end, with the other end resolved.
-export function relationsOf(id) {
-  return RELATIONS.flatMap((r) => {
+// A body's anatomy, as the inspector takes it: the elements, the edges, and
+// their lookups (relationsOf: every edge touching an element, from either end,
+// with the other end resolved).
+export const anatomyOf = (elements, relations) => ({
+  elements, relations,
+  byId: Object.fromEntries(elements.map((e) => [e.id, e])),
+  relationsOf: (id) => relations.flatMap((r) => {
     if (r.from === id) return [{ ...r, other: r.to, out: true }];
     if (r.to === id) return [{ ...r, other: r.from, out: false }];
     return [];
-  });
-}
+  }),
+});
+export const ANATOMY = anatomyOf(ELEMENTS, RELATIONS);

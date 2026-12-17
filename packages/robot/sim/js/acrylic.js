@@ -68,6 +68,9 @@ export const ROCKER = [0.019, 0.0135];                    // rocker switch cut-o
 export const NECK = { x0: 0.026, y1: 0.016, top: 0.0875, t: 0.003, bearing: { od: 0.026, id: 0.017, w: 0.005 },
   servo: [0.042, -0.030], belt: 0.079, r30: 0.00955, frontHoles: [0.060, 0.080], frontY: -0.031, rightHoles: [0.050, 0.066], rightZ: 0.0785 };
 
+// Where each leg's leads leave the side wall, for the module on legs: x, z.
+export const LEG_EXIT = [0.050, -0.028];
+
 export const PLACES = {
   rocker: [-0.050, -0.0785, 0.055],
   buck: [0.0752, -0.030, -0.060],
@@ -75,7 +78,11 @@ export const PLACES = {
 };
 
 // dims: { X, Y, Z, axle, lift, bank, B, motor, imu, ballast, rocker, buck, shelfZ }
-// (positions in the module frame, as in the URDF; B the bank's size).
+// (positions in the module frame, as in the URDF; B the bank's size). With
+// `hip` (the hip axis, for the module on legs) the walls carry hips instead of
+// axles: no axle sleeves, pillow blocks or motor feet, a hole for each hip's
+// bearing and its block's screws and one for the leg's leads, and what stood
+// in the hip servos' or the XL4016's new place moved aside.
 export function moduleLayout(d) {
   const { X, Y, Z } = d, w = WALL;
   const xi = X / 2 - w, yi = Y / 2 - w, zf = -Z / 2 + FLOOR_TOP;   // inner faces, the floor's top
@@ -85,20 +92,21 @@ export function moduleLayout(d) {
   // Each item: where it is (3D), and the holes it needs in which panel.
   const brackets = [];      // { at: [x,y,z], kind: 'corner' | 'floorSide' | 'floorFront', sx, sy }
   for (const sx of [1, -1]) for (const sy of [1, -1]) brackets.push({ kind: 'corner', sx, sy, at: [sx * xi, sy * yi, 0.060] });
-  brackets.push({ kind: 'corner', sx: 1, sy: 1, at: [xi, yi, -0.060] });
+  brackets.push({ kind: 'corner', sx: 1, sy: 1, at: [xi, yi, d.hip ? -0.049 : -0.060] });
   for (const sy of [1, -1]) brackets.push({ kind: 'floorSide', sx: 0, sy, at: [-0.030, sy * yi, zf] });
-  brackets.push({ kind: 'floorFront', sx: 1, sy: 0, at: [xi, 0.050, zf] });
+  brackets.push({ kind: 'floorFront', sx: 1, sy: 0, at: [xi, d.hip ? 0.066 : 0.050, zf] });
 
+  const standoffs = d.hip ? [[0.049, 0.0105], [0.049, -0.0105], [0.062, 0.035]] : [[0.054, 0.010], [0.054, -0.010], [0.062, 0.035]];   // under the shelf
   const sleeves = [];       // through the side walls: the axle's F625ZZ under its ring, the tube's printed sleeve: { at, flange, screws }
   for (const sy of [1, -1]) {
-    sleeves.push({ what: 'axle', sy, at: [d.axle[0], sy * Y / 2, d.axle[2]], flange: 0.0165, screws: [90, 210, 330] });
+    if (!d.hip) sleeves.push({ what: 'axle', sy, at: [d.axle[0], sy * Y / 2, d.axle[2]], flange: 0.0165, screws: [90, 210, 330] });
     // The tube's axis is only 9.5 mm under the top edge, so its hole is an
     // open slot from the top (the tube drops in), its sleeve's screws below.
     sleeves.push({ what: 'tube', sy, at: [d.lift[0], sy * Y / 2, d.lift[2]], flange: 0.017, screws: [225, 270, 315], slot: true });
   }
   // The pillow blocks: 24 mm wide (4 mm of acrylic either side of the
   // bearing), 12 mm thick (four layers), 16 mm over the axle.
-  const pillows = [-1, 1].map((sy) => ({ sy, at: [-0.002, sy * 0.050, d.axle[2]], size: [0.024, 0.012], top: d.axle[2] + 0.016 }));
+  const pillows = (d.hip ? [] : [-1, 1]).map((sy) => ({ sy, at: [-0.002, sy * 0.050, d.axle[2]], size: [0.024, 0.012], top: d.axle[2] + 0.016 }));
 
   // Holes, as 3D points on a panel; turned into each panel's 2D below.
   const holes = { left: [], right: [], front: [], back: [], floor: [] };
@@ -129,13 +137,19 @@ export function moduleLayout(d) {
   for (const p of pillows) for (const dx of [-0.006, 0.006]) holes.floor.push({ p: [p.at[0] + dx, p.at[1], -Z / 2], d: M3 });
   for (const sy of [1, -1]) holes[side(sy)].push({ p: [d.bank[0], sy * Y / 2, bankTop - 0.024], d: M3 });   // the bank's hooks
   for (const [x, y] of d.ballast) holes.floor.push({ p: [x, y, -Z / 2], d: M6, kind: 'bolt' });
-  for (const sy of [1, -1]) for (const dx of [-NEMA_L.holes, NEMA_L.holes]) {
+  if (!d.hip) for (const sy of [1, -1]) for (const dx of [-NEMA_L.holes, NEMA_L.holes]) {
     holes.floor.push({ p: [d.motor[0] + dx, sy * (d.motor[1] + 0.020 - NEMA_L.foot / 2), -Z / 2], d: M3 });   // the motor brackets' feet
   }
-  for (const [x, y] of [[0.054, 0.010], [0.054, -0.010], [0.062, 0.035]]) holes.floor.push({ p: [x, y, -Z / 2], d: M3 });   // shelf standoffs
+  for (const [x, y] of standoffs) holes.floor.push({ p: [x, y, -Z / 2], d: M3 });   // shelf standoffs
+  if (d.hip) for (const sy of [1, -1]) {                             // the hips: the bearing's hole, the block's four M3
+    holes[side(sy)].push({ p: [d.hip[0], sy * Y / 2, d.hip[2]], d: 0.0262, kind: 'opening' });
+    holes[side(sy)].push({ p: [LEG_EXIT[0], sy * Y / 2, LEG_EXIT[1]], d: 0.012, kind: 'opening' });
+    for (const dx of [-0.0145, 0.0145]) for (const dz of [-0.0145, 0.0145]) holes[side(sy)].push({ p: [d.hip[0] + dx, sy * Y / 2, d.hip[2] + dz], d: M3 });
+  }
   for (const dx of [-0.008, 0.008]) for (const dy of [-0.006, 0.006]) holes.floor.push({ p: [d.imu[0] + dx, dy, -Z / 2], d: M3 });
   holes.floor.push({ p: [b1 + 0.008, 0, -Z / 2], d: M3 });                                      // the bank's foot bracket
-  for (const y of [0.015, 0.060]) holes.front.push({ p: [X / 2, y, d.shelfZ - 0.0035], d: M3 });   // the shelf's front rail
+  const rail = d.hip ? [0.036, 0.066] : [0.008, 0.068];              // the shelf's front rail, along y
+  for (const y of d.hip ? [0.042, 0.060] : [0.015, 0.060]) holes.front.push({ p: [X / 2, y, d.shelfZ - 0.0035], d: M3 });   // the shelf's front rail
   for (const z of NECK.frontHoles) holes.front.push({ p: [X / 2, NECK.frontY, z], d: M3 });           // the neck plate's front flange
   for (const x of NECK.rightHoles) holes.right.push({ p: [x, -Y / 2, NECK.rightZ], d: M3 });          // and its right one
   for (const dy of [-0.0275, 0.0275]) for (const dz of [-0.0185, 0.0185]) holes.front.push({ p: [X / 2, d.buck[1] + dy, d.buck[2] + dz], d: M3 });   // the XL4016
@@ -165,13 +179,16 @@ export function moduleLayout(d) {
   // the bearing in the outer two, its flange against the outer face; two M3
   // from under the floor into the block's bottom edge, drilled and tapped
   // after gluing on the joint between the middle two layers.
-  const ring = sleeves.find((s) => s.what === 'axle'), pb = pillows[0];
-  const ph = pb.top - zf, pz = d.axle[2] - zf - ph / 2;            // the layer's height, its hole above its centre
-  const parts = [
-    { name: 'ring', title: 'Bearing ring', count: 2, circle: true, size: [mm(2 * ring.flange), mm(2 * ring.flange)],
-      holes: [{ u: 0, v: 0, d: 11 }, ...ring.screws.map((a) => { const r = (a * Math.PI) / 180, R = ring.flange - 0.0035; return { u: mm(R * Math.cos(r)), v: mm(R * Math.sin(r)), d: mm(M3) }; })] },
-    { name: 'pillow', title: 'Pillow layer', count: 2 * PILLOW_LAYERS, size: [mm(pb.size[0]), mm(ph)], holes: [{ u: 0, v: mm(pz), d: mm(F625) }] },
-  ];
+  const parts = [];
+  if (!d.hip) {
+    const ring = sleeves.find((s) => s.what === 'axle'), pb = pillows[0];
+    const ph = pb.top - zf, pz = d.axle[2] - zf - ph / 2;            // the layer's height, its hole above its centre
+    parts.push(
+      { name: 'ring', title: 'Bearing ring', count: 2, circle: true, size: [mm(2 * ring.flange), mm(2 * ring.flange)],
+        holes: [{ u: 0, v: 0, d: 11 }, ...ring.screws.map((a) => { const r = (a * Math.PI) / 180, R = ring.flange - 0.0035; return { u: mm(R * Math.cos(r)), v: mm(R * Math.sin(r)), d: mm(M3) }; })] },
+      { name: 'pillow', title: 'Pillow layer', count: 2 * PILLOW_LAYERS, size: [mm(pb.size[0]), mm(ph)], holes: [{ u: 0, v: mm(pz), d: mm(F625) }] },
+    );
+  }
 
-  return { w, xi, yi, zf, brackets, sleeves, pillows, holes, cutouts, panels, parts, bankTop, b1 };
+  return { w, xi, yi, zf, brackets, sleeves, pillows, standoffs, rail, holes, cutouts, panels, parts, bankTop, b1 };
 }

@@ -14,7 +14,7 @@
   "scripts": {
     "check": "node tools/check-urdf.mjs",
     "sim": "bin/sim",
-    "test": "node tools/check-urdf.mjs && node tools/acrylic-panels.mjs --check",
+    "test": "node tools/check-urdf.mjs && node tools/check-urdf.mjs urdf/two_cube_robot.urdf && node tools/check-urdf.mjs urdf/two_cube_legged_robot.urdf --same-as urdf/two_cube_robot.urdf && node tools/acrylic-panels.mjs --check",
     "cut": "node tools/acrylic-panels.mjs"
   }
 }

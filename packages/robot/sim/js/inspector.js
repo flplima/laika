@@ -7,7 +7,7 @@
 // travelling dot showing which way things flow. Everything is anchored to live
 // link transforms, so it all keeps working while the robot is driving around.
 import * as THREE from 'three';
-import { ELEMENTS, GROUPS, RELATIONS, KINDS, byId, relationsOf } from './anatomy.js';
+import { GROUPS, KINDS, ANATOMY } from './anatomy.js';
 
 const ARC_SEGMENTS = 26;
 const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
@@ -15,7 +15,9 @@ const para = (s) => s.trim().split(/\n\s*\n/).map((p) => `<p>${esc(p.replace(/\s
 
 export class Inspector {
   // onFocus(box) hands the framing job back to whoever owns the camera.
-  constructor({ model, view, scene, dom, onFocus }) {
+  // anatomy: the body's elements and relations (anatomy.js, anatomy-legged.js).
+  constructor({ model, view, scene, dom, onFocus, anatomy = ANATOMY }) {
+    this.anatomy = anatomy; this.byId = anatomy.byId; this.relationsOf = anatomy.relationsOf;
     this.model = model; this.view = view; this.scene = scene; this.dom = dom;
     this.onFocus = onFocus;
     this.selected = null;
@@ -23,7 +25,7 @@ export class Inspector {
     this.wiring = true;
     this.clock = 0;
 
-    this.elements = ELEMENTS.filter((e) => e.links.some((l) => model.links[l]));
+    this.elements = this.anatomy.elements.filter((e) => e.links.some((l) => model.links[l]));
     this.has = (id) => this.elements.some((e) => e.id === id);
     this.#checkModel();
 
@@ -52,8 +54,8 @@ export class Inspector {
   #checkModel() {
     const missingLinks = this.elements.flatMap((e) => e.links).filter((l) => !this.model.links[l]);
     const missingJoints = this.elements.flatMap((e) => e.joints ?? []).filter((j) => !this.model.joints[j]);
-    const unknown = RELATIONS.flatMap((r) => [r.from, r.to]).filter((id) => !byId[id]);
-    const covered = new Set(ELEMENTS.flatMap((e) => e.links));
+    const unknown = this.anatomy.relations.flatMap((r) => [r.from, r.to]).filter((id) => !this.byId[id]);
+    const covered = new Set(this.anatomy.elements.flatMap((e) => e.links));
     const uncovered = Object.keys(this.model.links).filter((l) => !covered.has(l));
     this.warnings = [
       ...missingLinks.map((l) => `anatomy: no such link "${l}"`),
@@ -87,13 +89,13 @@ export class Inspector {
     for (const btn of this.dom.list.querySelectorAll('.el')) {
       btn.classList.toggle('on', btn.dataset.el === this.selected);
       btn.classList.toggle('near', !!this.selected && btn.dataset.el !== this.selected
-        && relationsOf(this.selected).some((r) => r.other === btn.dataset.el));
+        && this.relationsOf(this.selected).some((r) => r.other === btn.dataset.el));
     }
   }
 
   // ----------------------------------------------------------------- edges
   #buildEdges() {
-    this.edges = RELATIONS.filter((rel) => this.has(rel.from) && this.has(rel.to)).map((rel) => {
+    this.edges = this.anatomy.relations.filter((rel) => this.has(rel.from) && this.has(rel.to)).map((rel) => {
       const color = new THREE.Color(KINDS[rel.kind].color);
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(ARC_SEGMENTS * 3), 3));
@@ -116,19 +118,19 @@ export class Inspector {
   // Element anchor in world space: the centre of its geometry, or the link
   // origin for the frames that have none.
   anchorOf(id) {
-    const el = byId[id];
+    const el = this.byId[id];
     const box = this.view.boxOf([el.anchor ?? el.links[0]], this.box);
     return box.isEmpty() ? new THREE.Vector3() : box.getCenter(new THREE.Vector3());
   }
 
   // ------------------------------------------------------------ selection
   select(id, { fly = true } = {}) {
-    if (!id || !byId[id]) return this.clear();
+    if (!id || !this.byId[id]) return this.clear();
     if (id === this.selected) { if (fly) this.#fly(id); return; }
     this.selected = id;
-    this.view.setFocus(byId[id].links);
+    this.view.setFocus(this.byId[id].links);
     this.#syncList();
-    this.#renderCard(byId[id]);
+    this.#renderCard(this.byId[id]);
     if (fly) this.#fly(id);
   }
 
@@ -141,10 +143,10 @@ export class Inspector {
     this.#renderCard(null);
   }
 
-  hover(id) { this.hovered = id && byId[id] ? id : null; }
+  hover(id) { this.hovered = id && this.byId[id] ? id : null; }
 
   #fly(id) {
-    const el = byId[id];
+    const el = this.byId[id];
     const box = this.view.boxOf(el.links, new THREE.Box3());
     if (!box.isEmpty()) this.onFocus?.(box, el);
   }
@@ -173,13 +175,13 @@ export class Inspector {
     if (!el) { card.hidden = true; card.innerHTML = ''; return; }
 
     const group = GROUPS.find((g) => g.id === el.group);
-    const rels = relationsOf(el.id).filter((r) => this.has(r.other)).map((r) => {
+    const rels = this.relationsOf(el.id).filter((r) => this.has(r.other)).map((r) => {
       const k = KINDS[r.kind];
       const arrow = r.bidir ? '&harr;' : r.out ? '&rarr;' : '&larr;';
       return `<li>
         <span class="rel-kind" style="--k:${k.css}" title="${esc(k.label)}"></span>
         <span class="rel-arrow">${arrow}</span>
-        <button class="rel-to" data-el="${r.other}">${esc(byId[r.other].name)}</button>
+        <button class="rel-to" data-el="${r.other}">${esc(this.byId[r.other].name)}</button>
         <span class="rel-label">${esc(r.label)}</span>
       </li>`;
     }).join('');
@@ -227,7 +229,7 @@ export class Inspector {
     const sel = this.selected;
 
     if (sel) {
-      const links = byId[sel].links;
+      const links = this.byId[sel].links;
       while (this.outlines.length < links.length) {
         const o = new THREE.Box3Helper(new THREE.Box3(), new THREE.Color(0xd2603a));
         o.material.depthTest = false;
@@ -314,9 +316,9 @@ export class Inspector {
     const host = this.dom.tags;
     const sel = this.selected;
     const build = !sel && this.build;
-    const wanted = sel ? [sel, ...relationsOf(sel).filter((r) => this.has(r.other)).map((r) => r.other)]
+    const wanted = sel ? [sel, ...this.relationsOf(sel).filter((r) => this.has(r.other)).map((r) => r.other)]
       : build ? [...new Set([...build.current].filter((id) => this.has(id)).flatMap((id) => [id,
-        ...relationsOf(id).filter((r) => this.has(r.other) && build.built.has(r.other)).map((r) => r.other)]))]
+        ...this.relationsOf(id).filter((r) => this.has(r.other) && build.built.has(r.other)).map((r) => r.other)]))]
       : [];
     if (!wanted.length) { if (host.childElementCount) host.replaceChildren(); return; }
     const lead = sel ? new Set([sel]) : build.current;
@@ -334,7 +336,7 @@ export class Inspector {
       const p = this.tmp.copy(anchors.get(id) ?? this.anchorOf(id)).project(camera);
       if (p.z > 1 || p.x < -1.2 || p.x > 1.2 || p.y < -1.2 || p.y > 1.2) { node.style.display = 'none'; return; }
       node.style.display = '';
-      node.textContent = byId[id].name;
+      node.textContent = this.byId[id].name;
       node.classList.toggle('on', lead.has(id));
 
       // Parts of one assembly project on top of each other; stack colliding tags
@@ -352,5 +354,3 @@ export class Inspector {
     });
   }
 }
-
-export { KINDS, GROUPS, ELEMENTS };

@@ -28,7 +28,7 @@
 </div>
 
 <div id="hud">
-  <div class="hud-title" id="hud-title">two_cube_robot</div>
+  <div class="hud-title" id="hud-title">—</div>
   <table>
     <tr><th>pitch</th><td id="t-pitch">—</td><th>roll</th><td id="t-roll">—</td></tr>
     <tr><th>speed</th><td id="t-speed">—</td><th>yaw rate</th><td id="t-yaw">—</td></tr>
@@ -50,9 +50,15 @@
 <aside id="panel">
   <header>
     <h1>Robot Body Sandbox</h1>
-    <p class="sub">Two cubes on two wheels · driven straight from <code id="urdf-name">two_cube_robot.urdf</code></p>
+    <p class="sub"><span id="body-sub">—</span> · driven straight from <code id="urdf-name">—</code></p>
   </header>
 
+  <div class="sticky-head">
+  <nav id="body-switch" aria-label="Body">
+    <span>Body</span>
+    <a href="?" data-body="wheels">Wheels</a>
+    <a href="?body=legged" data-body="legged">Legged (future)</a>
+  </nav>
   <div class="tabs" role="tablist" aria-label="Sidebar sections">
     <button type="button" role="tab" id="tab-btn-build" data-tab="build" aria-controls="tab-build">Build</button>
     <button type="button" role="tab" id="tab-btn-drive" data-tab="drive" aria-controls="tab-drive">Drive</button>
@@ -61,9 +67,11 @@
     <button type="button" role="tab" id="tab-btn-inspect" data-tab="inspect" aria-controls="tab-inspect">Inspect</button>
     <button type="button" role="tab" id="tab-btn-scene" data-tab="scene" aria-controls="tab-scene">Scene</button>
   </div>
+  </div>
 
   <div class="tabpanel" role="tabpanel" id="tab-build" aria-labelledby="tab-btn-build" tabindex="0">
-  <section id="build">
+  <section id="changes" data-only="legged"></section>
+  <section id="build" data-only="wheels">
     <h2>Build it</h2>
     <div class="build-nav">
       <button id="b-prev" title="Previous step ([)">&lsaquo; Prev</button>
@@ -80,12 +88,26 @@
     <h2>Drive</h2>
     <div class="btns state-btns">
       <button id="b-stand" class="active">Stand <kbd>P</kbd></button>
-      <button id="b-park">Park <kbd>P</kbd></button>
-      <button id="b-getup">Get up <kbd>G</kbd></button>
+      <button id="b-park"><span data-only="wheels">Park</span><span data-only="legged">Motors off</span> <kbd>P</kbd></button>
+      <button id="b-getup" data-only="wheels">Get up <kbd>G</kbd></button>
       <button id="b-reset">Reset <kbd>R</kbd></button>
     </div>
     <p class="hint" id="ctl-state">Balancing.</p>
     <input id="c-balance" type="checkbox" checked hidden>
+
+    <div data-only="legged">
+    <h3>Legs</h3>
+    <div class="row"><label for="c-ride">Ride height<span id="v-ride">—</span></label>
+      <input id="c-ride" type="range" min="0.225" max="0.340" step="0.005" value="0.285"></div>
+    <div class="btns ride-presets" role="group" aria-label="Ride height presets">
+      <button type="button" data-ride="min">Crouch</button>
+      <button type="button" data-ride="stance">Stance</button>
+      <button type="button" data-ride="max">Tall</button>
+    </div>
+    <div class="row"><label for="c-spring">Knee springs<span id="v-spring">100 %</span></label>
+      <input id="c-spring" type="range" min="0" max="1" step="0.05" value="1"></div>
+    <p class="hint" id="v-legload">—</p>
+    </div>
 
     <h3>Drive</h3>
     <div class="row"><label>Speed<span id="v-drive">0.00 m/s</span></label>
@@ -99,11 +121,14 @@
       <button id="b-knock">Knock it over</button>
     </div>
     <p class="hint"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrows drive (momentary; the sliders hold a
-    setpoint). <b>Park</b> folds the arms and lets the robot
+    setpoint). <span data-only="wheels"><b>Park</b> folds the arms and lets the robot
     sit back on its rear edge, unpowered; <b>Get up</b>, after a fall forward,
     tries to lever it back up with the arms — it needs ~8 N·m at each arm
     joint, and the servos have 2, so it does not make it. <kbd>P</kbd> stand/park,
-    <kbd>G</kbd> get up, <kbd>R</kbd> reset and <kbd>Space</kbd> pause work in every tab.</p>
+    <kbd>G</kbd> get up, <kbd>R</kbd> reset and <kbd>Space</kbd> pause work in every tab.</span><span
+    data-only="legged"><b>Motors off</b> lets the wheels go, and on legs there is no edge
+    to sit back on: it falls. A real one needs a stand. <kbd>P</kbd> stand/motors off,
+    <kbd>R</kbd> reset and <kbd>Space</kbd> pause work in every tab.</span></p>
   </section>
 
   <section class="ctl">
@@ -135,7 +160,7 @@
     on the mini PC over serial.</p>
   </section>
 
-  <section class="ctl">
+  <section class="ctl" data-only="wheels">
     <h2>Controller</h2>
     <div class="row"><label>Mode</label>
       <select id="c-mode">
@@ -235,12 +260,14 @@
     <div class="btns poses">
       <button data-pose="fold">Fold <kbd>1</kbd></button>
       <button data-pose="carry">Carry <kbd>2</kbd></button>
-      <button data-pose="pick">Pick up <kbd>3</kbd></button>
+      <button data-pose="pick" data-only="wheels">Pick up <kbd>3</kbd></button>
       <button data-pose="reach">Reach <kbd>4</kbd></button>
       <button data-pose="up">Over the head <kbd>5</kbd></button>
       <button id="b-wave">Wave <kbd>6</kbd></button>
     </div>
 
+    <p class="hint" data-only="legged">On legs the hooks do not reach the floor: at the lowest crouch they stop about
+    12 cm above it, so there is no Pick up pose.</p>
     <p class="hint"><kbd>Q</kbd>/<kbd>E</kbd> shoulder · <kbd>Z</kbd>/<kbd>X</kbd> elbow ·
     <kbd>1</kbd>–<kbd>6</kbd> poses. Balancing, the arms go no further back than straight up
     and the hooks no lower than carrying height until it has settled, and the head
