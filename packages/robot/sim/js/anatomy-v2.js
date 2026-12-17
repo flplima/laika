@@ -1,4 +1,4 @@
-// The anatomy of the two cubes on legs (two_cube_legged_robot.urdf): the
+// The anatomy of the two cubes on legs (two_cube_v2_robot.urdf): the
 // current body's entries where the parts are the same, its own where the legs
 // change them. Nothing here has been built; docs/07-no-legs.md has the numbers.
 import { ELEMENTS, RELATIONS, anatomyOf } from './anatomy.js';
@@ -185,4 +185,4 @@ const relations = [
   { from: 'shins', to: 'wheels', kind: 'mechanical', label: 'wheel_left / wheel_right · continuous, stub axles in two F625ZZ' },
 ];
 
-export const LEGGED_ANATOMY = anatomyOf(elements, relations);
+export const V2_ANATOMY = anatomyOf(elements, relations);

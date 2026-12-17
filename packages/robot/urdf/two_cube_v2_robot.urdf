@@ -1,9 +1,9 @@
 <?xml version="1.0"?>
-<!-- TWO CUBES ON LEGS: a FUTURE upgrade of two_cube_robot.urdf, not its
+<!-- v2, TWO CUBES ON LEGS: a FUTURE upgrade of two_cube_robot.urdf, not its
      replacement. The same wheel module, bank, controller, arms, neck and head,
      standing on two wheel-legs: a hip and a knee servo per side, the stepper
      on the shin, the wheel at its end. Load it in the sandbox with
-     ?body=legged. See ../docs/07-no-legs.md, "Legs under the two cubes".
+     ?body=v2. See ../docs/07-no-legs.md, "v2: legs under the two cubes".
 
      The head, neck, arms, bank, controller and wheels are the current body's,
      number for number (tools/check-urdf.mjs compares them); the reasons behind
@@ -13,7 +13,7 @@
      the default stance, 285 mm from the floor to the module's centre, the knees
      bent rearward. Nothing here has been built. Every mass that is not a
      bought part's is an ESTIMATE. -->
-<robot name="two_cube_legged_robot">
+<robot name="two_cube_v2_robot">
 
   <material name="aluminium"><color rgba="0.72 0.74 0.76 1"/></material>
   <material name="dark"><color rgba="0.15 0.16 0.18 1"/></material>

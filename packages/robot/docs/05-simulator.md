@@ -172,9 +172,9 @@ hip-only and no-legs URDFs in `urdf/` would still balance if pointed at, but
 nothing in the page does; the sections below that measure crouches, knee
 springs and hip trims are about the wheel-legged body and stay as its record.
 
-**Body: Wheels | Legged (future)**, over the tabs, swaps it for
-`urdf/two_cube_legged_robot.urdf`, the same robot on wheeled legs (2026-12-17).
-The choice is in the URL: `?body=legged`; with no parameter, or any other
+**Body: v1 | v2 (legs)**, over the tabs, swaps it for
+`urdf/two_cube_v2_robot.urdf`, the same robot on wheeled legs (2026-12-17).
+The choice is in the URL: `?body=v2`; with no parameter, or any other
 value, the page shows the robot being built. The two are links, so switching
 reloads the page and keeps the open tab (`sim/js/body.js`). On legs:
 
@@ -187,7 +187,7 @@ reloads the page and keeps the open tab (`sim/js/body.js`). On legs:
   policy are not offered.
 - The Build tab is a list of what changes from the current robot, not a
   tutorial. Pointing at a part lights it.
-- Inspect has its own texts (`sim/js/anatomy-legged.js`), the parts are drawn
+- Inspect has its own texts (`sim/js/anatomy-v2.js`), the parts are drawn
   by `sim/js/legs.js`, and the solver runs 8 internal iterations instead of 2:
   at 2, a knee under half the robot sagged 2° against a spring that should have
   held it. The wheeled body's steps are unchanged, bit for bit.

@@ -1,24 +1,24 @@
 // Which body the sandbox shows: the robot being built, on two wheels, or the
-// same robot on legs, a future upgrade (?body=legged). The choice is in the
+// same robot on legs, a future upgrade (?body=v2). The choice is in the
 // URL and switching reloads the page; anything else in `body` is the default.
 import { ANATOMY } from './anatomy.js';
-import { LEGGED_ANATOMY } from './anatomy-legged.js';
+import { V2_ANATOMY } from './anatomy-v2.js';
 
 const BODIES = {
   // look: the height the orbit camera starts aimed at, m.
-  wheels: { urdf: 'two_cube_robot.urdf', sub: 'Two cubes on two wheels', look: 0.32, anatomy: ANATOMY },
-  legged: { urdf: 'two_cube_legged_robot.urdf', sub: 'Two cubes on wheeled legs, a future upgrade', look: 0.40, anatomy: LEGGED_ANATOMY },
+  v1: { urdf: 'two_cube_robot.urdf', legged: false, sub: 'v1: two cubes on two wheels', look: 0.32, anatomy: ANATOMY },
+  v2: { urdf: 'two_cube_v2_robot.urdf', legged: true, sub: 'v2: two cubes on wheeled legs, a future upgrade', look: 0.40, anatomy: V2_ANATOMY },
 };
 const asked = new URLSearchParams(location.search).get('body');
-const id = Object.hasOwn(BODIES, asked ?? '') ? asked : 'wheels';
+const id = Object.hasOwn(BODIES, asked ?? '') ? asked : 'v1';
 export const BODY = { id, ...BODIES[id] };
-document.body.dataset.robot = id;                  // style.css hides what the other body has
+document.body.dataset.legs = BODY.legged ? 'yes' : 'no';  // style.css hides what the other body has
 
 // Two links: the page's address with the body swapped and the open tab kept.
 export function mountBodySwitch(root, tabs) {
   for (const a of root.querySelectorAll('a[data-body]')) {
     if (a.dataset.body === id) a.setAttribute('aria-current', 'true');
-    const aim = () => { a.href = `${location.pathname}${a.dataset.body === 'wheels' ? '' : `?body=${a.dataset.body}`}#tab=${tabs.current}`; };
+    const aim = () => { a.href = `${location.pathname}${a.dataset.body === 'v1' ? '' : `?body=${a.dataset.body}`}#tab=${tabs.current}`; };
     aim();
     for (const ev of ['pointerenter', 'pointerdown', 'focus']) a.addEventListener(ev, aim);
     a.addEventListener('click', (e) => { aim(); if (a.dataset.body === id) e.preventDefault(); });
@@ -27,7 +27,7 @@ export function mountBodySwitch(root, tabs) {
   }
 }
 
-// The legged body's Build tab. Not a tutorial: nobody has built it. data-item
+// v2's Build tab. Not a tutorial: nobody has built it. data-item
 // is what the scene lights when the line is pointed at.
 const CHANGES = [
   ['Comes off', [

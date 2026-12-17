@@ -1466,7 +1466,7 @@ if (CABLE_PARTS.length !== CABLES.length) throw new Error(`details.js: ${CABLES.
 if (CABLE_ITEMS.length !== CABLES.length) throw new Error(`details.js: ${CABLES.length} cables, ${CABLE_ITEMS.length} items`);
 CABLES.forEach((c, i) => { c.part = CABLE_PARTS[i]; c.item = CABLE_ITEMS[i]; });
 
-// The cables of a body: the current one's, or the legged one's.
+// The cables of a body: the current one's, or v2's.
 export const cablesFor = (model) => (onLegs(model)
   ? legs.legCables({ CABLES, ON_PINS, PLUG_TOP, DRIVERS, buck: LEG_FRONT_BUCK, J, PIN_TOP: 0.0008 + 0.0025 + 0.014, model }) : CABLES);
 

@@ -1,4 +1,4 @@
-// The legs of the two cubes on legs (urdf/two_cube_legged_robot.urdf), as
+// The legs of the two cubes on legs (urdf/two_cube_v2_robot.urdf), as
 // parts: the plates, the servos, the crank and push rod, the springs, the
 // bearings, the belts, what changes inside the wheel module, and the cables.
 // Everything is drawn with details.js's helpers, handed in as `d` so the two

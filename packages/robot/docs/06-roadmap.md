@@ -70,11 +70,11 @@ checked before the next cut:
    check the look up and down and the pan with the leads' loop.
    Then the sunglasses, with pads or a cord.
 
-## Later: legs under the two cubes
+## Later: v2, legs under the two cubes
 
 A future upgrade, drawn and simulated on 2026-12-17
-([the design](07-no-legs.md#legs-under-the-two-cubes-2026-12-17), the sandbox's
-`?body=legged`). Nothing of it is bought or cut. It starts **after the wheeled
+([the design](07-no-legs.md#v2-legs-under-the-two-cubes-2026-12-17), the sandbox's
+`?body=v2`). Nothing of it is bought or cut. It starts **after the wheeled
 robot balances on a real floor**, because it reuses its motors, wheels,
 controller and loop, and a fall from twice the height costs more.
 

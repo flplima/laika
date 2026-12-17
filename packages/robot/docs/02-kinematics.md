@@ -206,9 +206,9 @@ inertia, not gravity: ~5.5e-4 kg·m² about the axis, ~6.6e-4 with the
 sunglasses on, 0.02 N·m at the controller's 30 rad/s². The MG90S gives about
 ten times that. See [`07-no-legs.md`](07-no-legs.md#the-neck-pan-and-tilt).
 
-## The two cubes on legs (future)
+## v2: the two cubes on legs (future)
 
-`two_cube_legged_robot.urdf` is the two cubes standing on two wheel-legs. Above
+`two_cube_v2_robot.urdf` is the two cubes standing on two wheel-legs. Above
 the hips nothing moves differently; below them, per side:
 
 ```
