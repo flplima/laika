@@ -1070,7 +1070,7 @@ more than that.
   a pose to hold. Holding it continuously, at the usual third of stall, would take
   a ~5.6 N·m (57 kg·cm) servo.
 - So the 35 kg·cm servos stay, and the first thing to prove is that a bought
-  one really gives 1.9 N·m ([roadmap](06-roadmap.md#later-legs-under-the-two-cubes)).
+  one really gives 1.9 N·m ([roadmap](06-roadmap.md#later-v2-legs-under-the-two-cubes)).
 
 The spring: one extension spring per knee, ~1.65 N/mm, 75 mm free, worked
 between 97 and 128 mm (37 to 88 N), 10 mm outside, 1.4 mm wire, ~36 coils (C).
@@ -1128,7 +1128,7 @@ Play in the joints and rods, flex in the plates, servo speed under load, servo
 heat, friction in the linkage, steps lost while the shin swings, and the IMU
 being up to 200 mm from the axle. Masses on the legs are estimates. The knees
 in the solver settle ~2 mm low. The roadmap has
-[what to prove first](06-roadmap.md#later-legs-under-the-two-cubes).
+[what to prove first](06-roadmap.md#later-v2-legs-under-the-two-cubes).
 
 ## What it buys
 
