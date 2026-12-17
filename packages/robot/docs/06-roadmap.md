@@ -111,8 +111,8 @@ Then, in order:
 A design for after v2, drawn and simulated on 2026-12-17
 ([the design](07-no-legs.md#v3-two-separate-arms-2026-12-17), the sandbox's
 `?body=v3`). Nothing of it is bought or cut. It needs **v2 standing and driving
-first**: half a kilo more goes on the same legs, and without the crouch the hands
-do not reach the floor.
+first**: a kilo more goes on its legs, with other servos and wheels, and without the
+crouch the hands do not reach the floor.
 
 To prove first, cheapest first. All of it on a bench, with no robot:
 
@@ -129,10 +129,21 @@ To prove first, cheapest first. All of it on a bench, with no robot:
 5. **The supply.** Both arms lifting 100 g on the third XL4016, watching its voltage, then
    with the leg servos on as well, watching the bank's 100 W.
 
+And before [standing on one leg](07-no-legs.md#standing-on-one-leg):
+
+1. **One STS3250 at 12 V.** Hold 1.2 N·m for ten minutes, then 1.6. Note its temperature
+   and current. Its rating is 1.57, and the design holds 1.12 to 1.5. This decides whether the
+   long hold is real.
+2. **The two tyres.** Press each on a scale and measure how far it gives. Each must be
+   stiffer than about 5.9 kN/m (calculated), or the lean grows by itself.
+3. **The axle.** One leg's 8 mm axle with both discs fixed to it, the robot's weight on top,
+   rolled in a circle: does a disc slip on the axle, and how much do the tyres drag?
+
 Then, in order:
 
 1. Weigh every arm part, correct the URDF, rerun the sandbox.
-2. New side walls, the two shoulder turntables, the PCA9685 on its own I²C bus.
+2. The legs' new servos, wheels, outriggers and axles; balance and drive again on two wheels.
+   New side walls, the two shoulder turntables, the PCA9685 on its own I²C bus.
 3. One arm on the robot, with the other side carrying the same weight. Balance, then drive.
 4. The second arm, and the keep-out between the two in the firmware.
 5. Finding an object with the camera, and how it is turned. This is a project of its own: the sandbox

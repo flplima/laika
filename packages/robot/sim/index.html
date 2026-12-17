@@ -106,6 +106,16 @@
       <button type="button" data-ride="stance">Stance</button>
       <button type="button" data-ride="max">Tall</button>
     </div>
+    <div data-only="two-arms">
+    <div class="btns ride-presets" id="one-leg" role="group" aria-label="Stand on" aria-describedby="leg-note">
+      <button type="button" data-stand="left" aria-pressed="false">On left leg</button>
+      <button type="button" data-stand="" aria-pressed="true">On both</button>
+      <button type="button" data-stand="right" aria-pressed="false">On right leg</button>
+    </div>
+    <p class="hint warn" id="leg-note" role="status"></p>
+    <p class="hint">On one leg it leans 16° onto its wheel and the disc beside it. It can only roll round in a
+    circle there, forward and back or turning.</p>
+    </div>
     <div class="row"><label for="c-spring">Knee springs<span id="v-spring">100 %</span></label>
       <input id="c-spring" type="range" min="0" max="1" step="0.05" value="1"></div>
     <p class="hint" id="v-legload">—</p>

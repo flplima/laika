@@ -206,10 +206,16 @@ reloads the page and keeps the open tab (`sim/js/body.js`). On legs:
   on two low stands. **Objects back**, or Reset, returns them.
 - **Nothing holds an object but friction.** The numbers are in
   [07](07-no-legs.md#picking-things-up).
+- **On left leg | On both | On right leg**, in the Drive tab under the ride height. It
+  leans over, lifts the other foot and holds until you press **On both**. It refuses,
+  and says why, when it has fallen, is moving, has its motors off, or an arm sequence is
+  running. On one leg **Pick up** and **Put down** refuse, the ride height is locked,
+  and drive or turn both roll it round a circle. Reset puts it on two legs. The numbers are in
+  [07](07-no-legs.md#standing-on-one-leg); the sequence is `sim/js/one-leg.js`.
 - `sim/js/arms-control.js` has the IK, the keep-out and the gripper, `pick.js` the
   sequences, `arms-panel.js` the tab, `arms-v3.js` the drawn parts and
   `anatomy-v3.js` the Inspect texts. `world.js` adds the objects for this body only.
-- `await __sim.audit.parts()` and `.cables()` go through 18 poses of the legs and arms and list
+- `await __sim.audit.parts()` and `.cables()` go through 24 poses, 18 of the legs and arms and 6 on one leg, and list
   any part that touches another. Both come back empty.
 
 For the wheeled body the balance loop leans around the **trim** the centre of mass
@@ -232,7 +238,7 @@ grouped:
 | Tab | What is in it |
 |---|---|
 | **Build** | the build tutorial and its parts lists |
-| **Drive** | Stand / Park / Get up / Reset, on legs the ride height and the knee springs, speed and turn, shove and knock-over, the balance loop's gains, the controller (cascade or policy) |
+| **Drive** | Stand / Park / Get up / Reset, on legs the ride height and the knee springs, on v3 standing on one leg, speed and turn, shove and knock-over, the balance loop's gains, the controller (cascade or policy) |
 | **Head** | the neck (tilt and pan sliders), *keep the face level*, the lamp, the sunglasses, the head's moves (below), the Eyes |
 | **Arms** | shoulder and elbow with the hooks' position read out, the named poses (fold, carry, pick up, reach, over the head, wave); on v3, the two hands (above) |
 | **Inspect** | Anatomy and the Model panel (its warnings too) |

@@ -11,7 +11,7 @@ at the top of its sidebar shows the same robot **on wheeled legs**, a design for
 a later upgrade: 225 to 340 mm of ride height, calculated and simulated, not
 built ([the numbers](docs/07-no-legs.md#v2-legs-under-the-two-cubes-2026-12-17)).
 A third position adds **two separate arms with pincer grippers** that pick things
-up, a design for after that one
+up, and wheels that let it **stand on one leg**: a design for after that one
 ([the numbers](docs/07-no-legs.md#v3-two-separate-arms-2026-12-17)).
 
 Laika (the software in `packages/`) is the mind. This is the chassis it runs on.
@@ -21,7 +21,7 @@ packages/robot/
 ├── urdf/
 │   ├── two_cube_robot.urdf                 the two cubes — the direction, and the sandbox's body
 │   ├── two_cube_v2_robot.urdf              v2: the same robot on wheeled legs: a future upgrade (?body=v2)
-│   ├── two_cube_v3_robot.urdf              v3: v2 with two separate arms and grippers: after v2 (?body=v3)
+│   ├── two_cube_v3_robot.urdf              v3: v2 with two separate arms and grippers, and it stands on one leg: after v2 (?body=v3)
 │   ├── two_wheel_leg_robot.urdf            the wheel-legged model (ML's default)
 │   ├── two_wheel_hip_robot.urdf            variant: hip only
 │   ├── two_wheel_robot.urdf                variant: no legs

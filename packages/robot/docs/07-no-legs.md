@@ -17,7 +17,8 @@ as URDFs, and measured in the sandbox while it could load each of them; since
   built, behind a switch in the sandbox:
   [below](#v2-legs-under-the-two-cubes-2026-12-17).
 - [`urdf/two_cube_v3_robot.urdf`](../urdf/two_cube_v3_robot.urdf) —
-  **v3, v2 with two separate arms** and a pincer gripper on each
+  **v3, v2 with two separate arms**, a pincer gripper on each, and wheels it can
+  stand on one leg with
   (2026-12-17), a design for after v2, behind the same switch:
   [below](#v3-two-separate-arms-2026-12-17).
 
@@ -1139,15 +1140,19 @@ in the solver settle ~2 mm low. The roadmap has
 v2's arms are one part: a crossbar and a plate join the two hands, and they hook
 things. v3 is v2 with those taken off and an arm on each side wall, with its own
 servos and a pincer on its end. The arms share nothing and nothing joins the
-hands. It is a design for **after v2**: nothing is bought, cut or built. Open it
-with the **Body** switch, or `?body=v3`.
+hands. Its legs are v2's with other servos, stiffer springs and other wheels, so that it can
+[stand on one leg](#standing-on-one-leg). It is a design for **after v2**: nothing is bought, cut
+or built. Open it with the **Body** switch, or `?body=v3`.
 
 **E** estimate, **C** calculated from the model, **S** measured in the sandbox.
 
 | | v2, on legs | v3, legs and two arms |
 |---|---|---|
-| Mass (E) | 4.79 kg | 5.31 kg |
-| CoM above the axle: crouch, stance, tall (S) | 139, 184, 226 mm | 148, 195, 239 mm |
+| Mass (E) | 4.79 kg | 5.77 kg |
+| CoM above the axle: crouch, stance, tall (S) | 139, 184, 226 mm | 136, 180, 221 mm |
+| Track | 294 mm | 104 mm |
+| Wheels, per side | one, 125 × 67 mm | one, 125 × 24 mm under the module, and an 84 × 24 mm disc outside on the same axle |
+| Stands on one leg (S) | no | yes, on either |
 | Arms | one pair, joined by a crossbar; 2 joints | two, independent; 4 joints each and a gripper |
 | Servos | 9 | 16: 4 in the legs, 2 in the neck, 10 in the arms |
 | Reach, shoulder to pads (C) | to the hooks, both at once | 348 mm per arm |
@@ -1155,13 +1160,14 @@ with the **Body** switch, or `?body=v3`.
 | Both hands at one spot | always joined | either one reaches it, 0.29 m ahead on the centre line; not both at the same time |
 | Payload per hand (C) | hooks, not compared | 100 g is the design figure |
 | Gripper opening (C) | none | 89 mm at the pads |
-| Shoves held at the stance, 4 moments × 2 directions (S) | 3 N·s: 8 of 8; 3.5: 0 of 8 | 3 N·s: 8 of 8; 3.5: 8 of 8; 4: 0 of 8 |
-| The same, crouched (S) | 3: 8 of 8; 3.5: 7 of 8; 4: 0 of 8 | 3 and 3.5: 8 of 8; 4: 4 of 8 |
-| Rocking while it stands still (S) | ±0.6 to ±1° | ±0.6° crouched, ±0.7° stance, ±0.9° tall |
+| Shoves forward and back held at the stance, 4 moments × 2 directions (S) | 3 N·s: 8 of 8; 3.5: 0 of 8 | 3 N·s: 8 of 8; 3.5: 8 of 8; 4: 0 of 8 |
+| The same, crouched (S) | 3: 8 of 8; 3.5: 7 of 8; 4: 0 of 8 | 3, 3.5 and 4: 8 of 8 |
+| Rocking while it stands still (S) | ±0.6 to ±1° | ±0.6° crouched and at the stance, ±0.7° tall |
 | Speed, turn (S) | limited to 0.45 m/s, 1 rad/s | the same |
 
-v2's shoves here are from the same run as v3's, so the two columns compare; its
-own section above has an earlier run, with 8 of 8 crouched at 3.5 N·s.
+v2's own section above has an earlier run, with 8 of 8 crouched at 3.5 N·s. Sideways,
+v3 is now **worse** than it was on wide wheels:
+[what the new feet cost](#what-it-costs-on-two-wheels).
 
 ### The joints: turn, pitch, elbow, wrist
 
@@ -1204,13 +1210,14 @@ on a 53 mm can the pads touched at one edge and the can swung. Pads: ribbed sili
 ### The parts and the power
 
 - **PWM:** the ESP32-S3 has 8 LEDC channels and this needs 16. A **PCA9685** on a second
-  I²C bus drives the ten arm servos and the two in the neck. The four leg servos stay on the
-  ESP32.
+  I²C bus drives the ten arm servos and the two in the neck. The four leg servos are on a
+  serial bus, which also reports their position.
 - **Supply:** a **third XL4016** (8 A, about 5 A for long) for the arms only. An arm moving
   a load takes about 2.7 A. One arm stalled takes about 8.5 A and both 17 (E): the
-  firmware must never let them all stall at once.
+  firmware must never let them all stall at once. The leg servos run at 12 V, so their
+  converter is set to 12 V, not 6.
 - **The bank's 100 W port is still the limit** for legs, wheels and arms together.
-- **Stiffer knee springs**, 0.78 N·m/rad for 0.70, for the extra half kilo.
+- **Stiffer knee springs**, 0.85 N·m/rad for 0.70, for the extra kilo.
 - The shoulder sits 121 mm from the centre. At 118 the ear of the pitch servo touched
   the wall.
 
@@ -1220,12 +1227,14 @@ Upright, weight over the axle (C).
 
 | Ride height | Both legs: knee / spring / servo | All on one leg: knee / servo |
 |---|---|---|
-| 0.225 (crouch) | 2.18 / 2.07 / 0.10 | 4.64 / **2.57** |
-| 0.285 (stance) | 1.86 / 1.63 / 0.23 | 3.97 / 2.34 |
-| 0.340 (tall) | 1.19 / 1.10 / 0.10 | 2.54 / 1.45 |
+| 0.225 (crouch) | 2.20 / 2.26 / −0.06 | 4.87 / **2.61** |
+| 0.285 (stance) | 1.89 / 1.78 / 0.11 | 4.18 / 2.39 |
+| 0.340 (tall) | 1.21 / 1.19 / 0.01 | 2.67 / 1.48 |
 
-**On one leg in the crouch the servo gives 2.57 of its 2.9 N·m, 89 %.** That is a
-moment, not a pose. v3 should not cross a sill while crouched.
+The servos are the Feetech STS3250 class at 12 V: 4.9 N·m at stall, limited to 4.0 here, and
+**1.57 rated**, which is what one can hold for long (the sellers' figures). On two legs the springs
+do the holding. **All on one leg in the crouch is 2.61**, past the rating: a moment,
+not a pose. That is why it stands on one leg tall, and with the other foot behind it.
 
 ### Picking things up
 
@@ -1242,17 +1251,23 @@ the robot first. A try counts when the hand still holds the object after the lif
 | Object | Left: pick / hold / drive / put | Right: pick / hold / drive / put |
 |---|---|---|
 | 40 mm block, 45 g, floor | 10 / 10 / 10 / 10 | 10 / 10 / 10 / 10 |
-| 30 mm block, 20 g, floor | 10 / 10 / 10 / 10 | 10 / 10 / 10 / 10 |
-| 50 mm block, 100 g, floor | 10 / 10 / 10 / 10 | 10 / 10 / 10 / 10 |
+| 30 mm block, 20 g, floor | 10 / 10 / 9 / 9 | 10 / 10 / 10 / 10 |
+| 50 mm block, 100 g, floor | 10 / 10 / 10 / 10 | 7 / 7 / 7 / 7 |
 | Slim can, 80 g, floor | 10 / 10 / 10 / 10 | 10 / 10 / 10 / 10 |
-| 40 mm block, 180 mm stand | 9 / 9 / 9 / 9 | 10 / 10 / 10 / 10 |
+| 40 mm block, 180 mm stand | 10 / 10 / 10 / 10 | 10 / 10 / 10 / 10 |
 | Slim can, 100 mm stand | 10 / 10 / 10 / 10 | 10 / 10 / 10 / 10 |
 
-119 of 120. The one failure stopped with the block in the hand, because the arm
-could not rise any further without touching the robot.
+**116 of 120.** v3 on its earlier wide wheels does 118 in the same script. The four failures:
+
+- Three with the 50 mm block and the right hand. The robot squeezes past a pillar or another object
+  and touches it: two falls, and one stop out of reach. The wide wheels touch the same pillar, and fell once.
+- One 30 mm block was lost on the drive.
 
 What it took to get there:
 
+- **Stopping for real.** With the one-leg feet the first count was 105. The robot stopped on a lean that
+  was slightly wrong, up to 12 cm short of its target, and the next move was added to that and overshot. It now
+  waits until it is still, then takes the place where it stands as the start of the next move.
 - **Square to a face.** Gripped on two corners, a 50 mm block stayed for a few
   seconds and then fell out: 8 of 10. The robot now chooses where to stand so that
   the jaws meet two faces, going round if it has to. That takes 15 to 60 s.
@@ -1283,7 +1298,7 @@ together, one hand gets there and the other stops short.
 - **No object wider than about 80 mm**, none over 100 g, none lying where the robot cannot
   stand in front of it.
 - **The hand does not turn about its own axis**, so the robot turns instead.
-- **It creeps** 1 to 2 mm/s standing still, as v2 does: 73 mm in 60 s. While a hand
+- **It creeps** a little standing still, as v2 does: 26 mm in 60 s. While a hand
   works at a place, the sequence corrects for it.
 
 ### What the sandbox does not know
@@ -1294,6 +1309,93 @@ the robot would see an object or feel one. "Holding" here means the jaws were to
 read from the jaw's angle. These servos do not report it: a real hand needs a
 wire from the servo's potentiometer, or a current sensor. The roadmap has
 [what to prove first](06-roadmap.md#later-v3-two-separate-arms).
+
+### Standing on one leg
+
+**On left leg** and **On right leg**, in the Drive tab. It leans over, lifts the other wheel 37 mm and
+holds until told to come back. Only the leg joints and the wheels do it: no new joint, no
+new servo, nothing hidden.
+
+**How.** A leg on one wheel has nothing to hold it sideways: no joint here turns about x. A hip that
+did would hold about 3.2 N·m, twice what the servo can for long. So the foot does it:
+
+- The driven wheel moved **inboard**, under the module. A smaller disc, the **outrigger**,
+  sits outside the shin on the **same axle**, fixed to it.
+- On two wheels the outriggers are 20 mm off the floor. Leaning 16.1° both discs of one leg
+  touch, 73 mm apart, and the centre of mass is between them, with 23 mm to spare inward and 50
+  outward (C).
+- Forward and back, that one wheel motor balances it, with the same torque limit as before.
+
+The sequence: crouch to 0.25 m and make the *other* leg 30 mm longer, which tips it over. Rise to
+0.34 m, lift the other foot and trail it 60 mm behind. To come back: foot down, crouch to 0.225 m, and the
+weight crosses back by itself.
+
+**Parts** (no data sheet found for any of them): a 125 × 24 mm scooter wheel and an 84 × 24 mm
+one, polyurethane; an 8 mm steel axle in F688ZZ bearings, the same size outside as v2's F625ZZ. Both discs
+need a hub that fixes them to the axle.
+
+| On one leg (S) | |
+|---|---|
+| Up, hold 30 s, come back | **left 10 of 10, right 10 of 10** |
+| Time up, time back | 11 s, 11 s |
+| Wander in 30 s | 63 mm and 21° at most |
+| Shove toward the lifted foot | 0.6 N·s: 10 of 10 stay on one leg. 0.8 and 1.0: 4 of 20, the rest put the foot down and stay up |
+| Shove toward the standing leg | 1.0: 10 of 10 stay. 1.2 to 1.6: 2 of 30, the rest put the foot down and stay up. 1.8: falls, 10 of 10 |
+| Shove forward or back | up to 1.25: 16 of 16 stay. 1.5: 6 of 8, two fall. 1.75: 5 of 8, two fall |
+| Drive or turn | it rolls round a point 225 mm away. It cannot go straight |
+
+Each try had its own sensor noise, up to 0.3° of sensor error, 3 mm of centre of mass error, 10 ms of
+delay and half a degree of play in every leg servo. One try per leg with each of these also
+held: 1° of play, 1° of free sideways play in the leg, 30 ms of delay, the centre of mass
+10 mm off in each of four directions, 100 g in either hand.
+
+### The knee: 1.65 or 1.12
+
+The sandbox shows the standing knee's servo holding **1.65 N·m** (1.57 to 1.75 over the 20 tries),
+over its 1.57 rating. Worked out from the weight, the pose and the spring, it needs **1.12**. The gap is real in the reading and not in the load:
+
+| Solver iterations per step | 16 | **32, the page** | 48 | 64 | 128 | 256 |
+|---|---|---|---|---|---|---|
+| The servo's reading, N·m | 2.75 | **1.65** | 1.36 | 1.25 | 1.14 | 1.12 |
+| What the pose needs, N·m | 1.12 | 1.12 | 1.12 | 1.12 | 1.12 | 1.12 |
+
+The physics engine works out the joints and the contacts by rounds of corrections. With all of the
+robot on one long chain, 32 rounds do not finish, and the servo's share of the correction is counted
+as torque. The pose hardly changes. More rounds give the calculated value. The page keeps 32: more costs time, and
+the arms were checked with 32.
+
+So the number to design with is **1.12 to 1.2 N·m, 71 to 76 % of the rating**. With the
+centre of mass 10 mm further forward it is 1.49, **95 %**. It fits, with little to spare, and only a
+bench test settles whether the servo stays cool.
+Coming back asks for 2.5 to 3.3 N·m for a few seconds, as the sandbox reads it.
+
+### What it costs on two wheels
+
+The same script on v3 with v2's wide wheels, and with these feet (S). Shoves are at four moments of the rocking.
+
+| | Wide wheels, 5.31 kg | One-leg feet, 5.77 kg |
+|---|---|---|
+| Stand 60 s | drifts 69 mm | drifts 26 mm |
+| Drive 0.45 m/s, turn 1 rad/s, ride height | ok | the same; turning 6 s moves it 69 mm, was 40 |
+| Forward and back, 3 N·s at 0.225, 0.285, 0.34 m | 24 of 24 | 24 of 24 |
+| **Sideways**, 0.225 m | 4 N·s: 8 of 8 | 4 N·s: 8 of 8 |
+| **Sideways**, 0.285 m | 4 N·s: 8 of 8 | 3: 8 of 8; **3.5: 0 of 8** |
+| **Sideways**, 0.34 m | 2.5: 8 of 8; 3: 3 of 8 | 2.5: 8 of 8; **3: 0 of 8** |
+| Pick, hold, drive, put | 118 of 120 | 116 of 120 |
+
+- **Sideways is the price.** It leans onto an outrigger at 0.24 g and goes over at 0.53; on wide
+  wheels it went over at 0.70 (C). Keep it low near people and pets.
+- Tall, it was weak sideways before, too.
+- After a shove lands it on one leg's two discs, it comes back to two by itself.
+
+### What one leg does not know
+
+- **The servo's heat**, above.
+- **The tyres.** Each must be stiffer than about 5.9 kN/m (C) or the lean grows by itself. Foam will
+  not do. Their real drag and wear, with two sizes on one axle, are unknown.
+- **The floor.** Flat and hard only: no ramp, carpet or sill on one leg.
+- **The masses** are estimates, and the plates do not flex here.
+- With 30 ms of delay the wheel motor is at its limit a third of the time.
 
 ## What it buys
 

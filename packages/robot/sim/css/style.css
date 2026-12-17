@@ -72,6 +72,8 @@ select{width:150px;background:var(--panel2);color:var(--ink);border:1px solid va
   padding:7px 6px;font-size:11.5px;cursor:pointer}
 .btns button:hover{border-color:var(--accent);color:#fff}
 .btns button.active{background:var(--accent);border-color:var(--accent);color:#fff}
+.btns button:disabled,.btns button[aria-disabled=true]{opacity:.45}
+#one-leg button:focus-visible{outline:2px solid #4fd0ff;outline-offset:2px}
 kbd{display:inline-block;padding:0 4px;margin-left:3px;border:1px solid var(--line);border-bottom-width:2px;
   border-radius:4px;background:#0d1014;font:10px/1.5 ui-monospace,monospace;color:var(--dim)}
 .hint{color:var(--dim);font-size:11px;margin:2px 0 0}
