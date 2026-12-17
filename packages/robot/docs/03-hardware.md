@@ -71,6 +71,7 @@ The box's numbers, and where each comes from:
 | Black electrical tape, hot glue | — | — | the tape round each cap so no light leaks through its plastic; the glue holds the jewel in the cap |
 | Double-sided foam tape, a ring on each cap's rim | 2 | — | the gasket: sticks the cap's mouth to the back of the acrylic and seals it |
 | Baking paper, a 26 mm disc in each cap's mouth (or the eye's acrylic sanded on its back) | 2 | — | the diffuser: blends the 7 dots into one soft 26 mm disc |
+| **Plan B for the cap, tape, foam and paper:** a printed black cup and white diffuser ([`print/`](../print/README.md#the-eyes-plan-b)) | 2 of each | ~4 g a pair (solid, calculated) | the same light shroud and diffuser, in two pieces; only if the taped cap does not look even enough ([below](#the-eyes-plan-b-a-printed-cup-and-diffuser)) |
 | **ESP32-CAM kit**, about R$ 115: an AI-Thinker-style ESP32-CAM (ESP32, Wi-Fi + BT, 4 MB PSRAM, PCB antenna, micro-SD slot, white flash LED on GPIO4, 5 V in; ~40.5 × 27 × 4.5 mm, **estimate, measure it**), an OV5640 5 MP camera on a short (~21 mm) flex, and the ESP32-CAM-MB programmer base (micro-USB, USB-serial) | 1 | ~10 g board, ~3 g camera (est.); the MB (~8 g) stays on the bench | vision (the OV5640 looks out between the eyes) and the eyes' driver (GPIO13) |
 | Perfboard, ~30 × 24 mm, on foam tape (the **head board**) | 1 | ~7 g with its parts (est.) | where the head's 5 V comes in and is shared; carries the parts below |
 | 2-way screw terminal | 1 | — | the head's 5 V in |
@@ -86,6 +87,10 @@ The box's numbers, and where each comes from:
   the face's two windows, ~12 mm back, each glued inside the top of its
   bottle cap; between them the face has one 9 mm hole, for the camera's lens. The smoked acrylic (~20 % transmission) eats about
   half of the eye's light, hence the 50 % cap below.
+- **The diffuser is not settled.** Before printing, try a 25 mm disc of 2 mm
+  white acrylic in the cap's mouth instead of the paper: they are sold cut, for
+  board games. Hold a torch behind one first, since some whites let little
+  through.
 - **The ESP32-CAM** (2026-12-06; before, a bare UVC webcam board) does two
   jobs. It is the **camera**: the OV5640 streams MJPEG over Wi-Fi to the mini
   PC 6 cm behind it (VGA–SVGA at ~15–20 fps is the usual for this board). Wi-Fi
@@ -200,6 +205,34 @@ The box's numbers, and where each comes from:
   only one (the phone's left with the phone). The two cubes now have **no
   microphone and no speaker**. Follow-up, not designed: a USB mini mic on the
   mini PC's free USB-A port (through the rear opening), or an I²S MEMS mic.
+
+### The eyes, plan B: a printed cup and diffuser
+
+Designed on 2026-12-17, not printed. It fits all three versions, which share the
+head. In the sandbox: Head tab, **Eye holders**, **Printed**, or `?eyes=printed`;
+**Pull apart** slides the pieces out of the face.
+
+| Piece, one per eye | Material | Size |
+|---|---|---|
+| Cup | black PETG | 28.8 mm outside, 24.4 inside, 14 deep; open back with a ledge for the LED board |
+| Diffuser | translucent white PETG | 26 mm disc, 0.8 mm thick (0.6 and 1.2 to compare), with a short skirt |
+
+- **How it goes together.** The LED board drops onto the ledge, LEDs to the
+  front, wires out of the open back, with a dab of hot glue. The diffuser stands
+  on a step inside the mouth. The cup's rim is glued to the back of the acrylic,
+  which holds the diffuser in.
+- **More air.** The diffuser sits 8.8 mm in front of the LEDs (calculated), more
+  than the 7.5 mm between them. Behind the same 2 mm acrylic, a disc flush in the
+  cap's mouth has about 6. More air blends the dots better.
+- **More room.** It is 28.8 mm across against the taped cap's 30.4, so the gaps
+  beside it grow from 0.55 and 0.8 mm to about 1.35 and 1.6. It is as deep as the
+  cap with its foam.
+- **About 1 g more per eye** than the taped cap. The model keeps the cap's mass.
+- **What is not known.** How even the light really is: the sandbox draws it, it
+  does not compute it. The 23 mm of the LED board is an estimate, and its solder
+  pads must clear the ledge, which covers its outer 1.5 mm. Acrylic that lets
+  20 % through leaves little light after a diffuser: try both together before
+  settling the 50 % cap.
 
 ## The two cubes' neck: pan and tilt
 

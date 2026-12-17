@@ -32,7 +32,7 @@ packages/robot/
 ├── tools/check-urdf.mjs                    static checks; no ROS, no deps
 ├── tools/acrylic-panels.mjs                the wheel module's acrylic cut files, from sim/js/acrylic.js
 ├── cut/                                    those files (DXF + SVG) — see cut/README.md
-├── tools/print-parts.py                    the arm drive's printed parts (uv run)
+├── tools/print-parts.py                    the printed parts: the arm drive's, and plan B for the eyes (uv run)
 ├── print/                                  their STL files — see print/README.md
 ├── bin/sim                                 serve the sandbox standalone
 └── docs/

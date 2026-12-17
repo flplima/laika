@@ -75,6 +75,9 @@ export const MATS = {
   eyeCap: std({ color: 0x0c0d0f, roughness: 0.55, metalness: 0.02, side: THREE.DoubleSide }),   // the taped cap
   foam: std({ color: 0x1b1c1e, roughness: 1 }),
   frost: new THREE.MeshStandardMaterial({ color: 0xdfe4e8, roughness: 0.9, transparent: true, opacity: 0.1, depthWrite: false }),
+  // The printed eyes: black PETG, and a translucent white PETG diffuser.
+  eyeCup: std({ color: 0x141518, roughness: 0.6, metalness: 0, side: THREE.DoubleSide }),
+  eyeDiffuser: new THREE.MeshStandardMaterial({ color: 0xeef1f3, roughness: 0.75, transparent: true, opacity: 0.82, side: THREE.DoubleSide }),
   screen: new THREE.MeshStandardMaterial({ color: 0x0c1a2a, emissive: 0x2f7fd8, emissiveIntensity: 0.55, roughness: 0.2 }),
   lens: std({ color: 0x0a0a0c, roughness: 0.2, metalness: 0.3 }),
   led: new THREE.MeshStandardMaterial({ color: 0xfff4d6, emissive: 0xffe9b0, emissiveIntensity: 0.9, roughness: 0.3 }),
@@ -131,14 +134,22 @@ const GLOW_MAP = (() => {
 export const EYE_LEDS = Array.from({ length: 14 }, () => ({
   lit: new THREE.MeshStandardMaterial({ color: 0x8e8e86, emissive: 0x000000, emissiveIntensity: 2.2, roughness: 0.3 }),
   glow: new THREE.MeshBasicMaterial({ map: GLOW_MAP, color: 0x000000, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }),
+  soft: new THREE.MeshBasicMaterial({ map: GLOW_MAP, color: 0x000000, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }),
 }));
+// What holds and softens the eyes' light: 'cap', the taped bottle cap and its
+// baking paper (what the build guide makes), or 'printed', the cup and diffuser
+// of print/. `apart`, 0 to 1, slides the printed one out of the face to look at.
+// Drawing only: the physics keeps the caps' mass. RobotView.setEyes changes it.
+export const EYES = { kind: 'cap', apart: 0 };
 // How much of the light the face lets out: all of it, until the case goes
 // see-through (then the discs fade, and the LEDs inside show).
 export const EYE_GLOW = { gain: 0.6 };
 export function paintEyeLed(i, r, g, b) {
-  const { lit, glow } = EYE_LEDS[i], m = Math.max(r, g, b);
+  const { lit, glow, soft } = EYE_LEDS[i], m = Math.max(r, g, b);
   lit.emissive.setRGB(0.65 * r + 0.35 * m, 0.65 * g + 0.35 * m, 0.65 * b + 0.35 * m);
   glow.color.setRGB(r * EYE_GLOW.gain, g * EYE_GLOW.gain, b * EYE_GLOW.gain);
+  const s = EYE_GLOW.gain * 0.13;                  // wide discs overlap more: the same light, spread
+  soft.color.setRGB(r * s, g * s, b * s);
 }
 // A rounded rectangle as a THREE.Shape, centred, with per-corner radii
 // [bottom-left, bottom-right, top-right, top-left].
@@ -638,6 +649,13 @@ const SHROUD = { acrylic: 0.002, gasket: 0.001, length: 0.013, outer: 0.015, wal
 // The eyes' WS2812B Jewel: 7 LEDs (one in the centre, six round it), a round
 // black PCB 23 mm across, 1.6 mm thick.
 const JEWEL = { radius: 0.0115, pcb: 0.0016, spacing: 0.0075 };
+// The printed eye, instead of the cap: the numbers of EYE_CUP in
+// tools/print-parts.py, in metres. A black cup, its rim flat on the acrylic's
+// back; the jewel on the ledge round the cup's open back; the diffuser, a disc
+// with a short skirt, on the step inside the mouth, held there by the acrylic.
+const EYE_CUP = { outer: 0.0144, bore: 0.0122, mouth: 0.0132, length: 0.014, back: 0.0012, opening: 0.010, step: 0.0016, disc: 0.013, face: 0.0008, skirt: 0.00155 };
+// How far each piece slides out of the face when pulled fully apart.
+const EYE_APART = { cup: 0.040, jewel: 0.064, diffuser: 0.070 };
 // The adult sunglasses the head can wear: an ESTIMATE of a typical frame, to
 // check against a real pair: lenses 55 x 45 mm, centres 73 mm apart (an 18 mm
 // bridge), a 2.5 mm rim, the front 140 mm wide, 4 mm thick, standing 4 mm off
@@ -952,6 +970,35 @@ function cubeModule(g, link, m) {
   }
 }
 
+// The same eye with the printed cup and diffuser (EYE_CUP), drawn in the same
+// place and shown instead of the cap when EYES.kind says so.
+function printedEye(g, first) {
+  const c = EYE_CUP, front = -SHROUD.acrylic, back = front - c.length, seat = back + c.back;
+  const lathe = (pts) => new THREE.LatheGeometry(pts.map(([r, z]) => new THREE.Vector2(r, z)), 64).rotateX(Math.PI / 2);   // about +z, from the cup's back
+  const put = (m, pull) => { m.userData.eye = 'printed'; m.userData.pull = { from: m.position.x, by: pull }; m.visible = false; return m; };
+  item('eye-cup');
+  put(add(g, lathe([[c.opening, 0], [c.outer, 0], [c.outer, c.length], [c.mouth, c.length], [c.mouth, c.length - c.step],
+    [c.bore, c.length - c.step], [c.bore, c.back], [c.opening, c.back], [c.opening, 0]]), MATS.eyeCup, V(back, 0, 0), FACING_X), EYE_APART.cup);
+  item('eye-diffuser');
+  put(add(g, lathe([[0, c.length], [c.disc, c.length], [c.disc, c.length - c.skirt], [c.bore, c.length - c.skirt],
+    [c.bore, c.length - c.face], [0, c.length - c.face]]), MATS.eyeDiffuser, V(back - 0.00002, 0, 0), FACING_X), EYE_APART.diffuser).castShadow = false;
+  item('led-jewels');
+  put(add(g, new THREE.CylinderGeometry(JEWEL.radius, JEWEL.radius, JEWEL.pcb - 0.00004, 48).rotateZ(Math.PI / 2),
+    MATS.pcbBlack ??= std({ color: 0x1a1c20, roughness: 0.6 }), V(seat + JEWEL.pcb / 2, 0, 0)), EYE_APART.jewel);
+  LED_SPOT.forEach(([y, z], i) => {
+    const led = (m) => { m.userData.led = first + i; return m; };
+    led(put(box(g, [0.0016, 0.005, 0.005], MATS.nylon, V(seat + JEWEL.pcb + 0.0008, y, z)), EYE_APART.jewel));
+    led(put(cyl(g, 0.0019, 0.0004, 'x', EYE_LEDS[first + i].lit, V(seat + JEWEL.pcb + 0.0018, y, z), 12), EYE_APART.jewel));
+    // This LED's light on the diffuser: the whole disc, brightest in front of the
+    // LED. Nearly 9 mm of air spreads it past its neighbours, 7.5 mm away.
+    const disc = new THREE.CircleGeometry(c.disc, 48), p = disc.attributes.position, uv = disc.attributes.uv, spread = 0.0135;
+    for (let k = 0; k < p.count; k++) uv.setXY(k, 0.5 + (p.getX(k) - y) / (2 * spread), 0.5 + (p.getY(k) - z) / (2 * spread));
+    const glow = led(put(add(g, disc, EYE_LEDS[first + i].soft, V(0.0004, 0, 0), FACING_X), EYE_APART.diffuser));
+    glow.castShadow = false; glow.receiveShadow = false; glow.renderOrder = 10;
+    glow.userData.item = 'eye-diffuser';
+  });
+}
+
 // One eye, in its link frame (origin on the face's outer surface, x out of
 // the face): a ring of foam tape on the acrylic's back, the PET bottle cap
 // (wrapped in black electrical tape) on it, mouth forward, a disc of baking
@@ -964,6 +1011,7 @@ function eye(g, link) {
   const ringShape = (ro, ri) => { const sh = new THREE.Shape().absarc(0, 0, ro, 0, Math.PI * 2, false); sh.holes.push(new THREE.Path().absarc(0, 0, ri, 0, Math.PI * 2, true)); return sh; };
   const disc = (r, depth) => new THREE.ExtrudeGeometry(new THREE.Shape().absarc(0, 0, r, 0, Math.PI * 2, false), { depth, bevelEnabled: false, curveSegments: 48 });
   const along = (geo, x0) => add(g, geo, MATS.eyeCap, V(x0, 0, 0), FACING_X);   // extruded +z -> +x from x0
+  const before = new Set(g.children);
   item('diffuser-paper');
   {
     const paper = add(g, new THREE.CircleGeometry(outer - wall, 48), MATS.frost, V(mouth - 0.0003, 0, 0), FACING_X);
@@ -994,6 +1042,8 @@ function eye(g, link) {
       glow.userData.part = PART; glow.userData.item = 'diffuser-paper';
     });
   }
+  for (const m of g.children) if (!before.has(m)) m.userData.eye = 'cap';
+  printedEye(g, first);
   // The 1000 uF across the jewels' 5 V, behind the first jewel's cap.
   if (right) { item('eye-capacitor'); cyl(g, 0.004, 0.010, 'y', MATS.cap, V(back - 0.0045, -0.003, 0.003), 16); }
 }

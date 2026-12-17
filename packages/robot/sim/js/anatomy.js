@@ -246,10 +246,13 @@ The jewels are chained, so one data line drives all 14 LEDs: GPIO13 of the
 ESP32-CAM, between them, lifted to 5 V by a 74AHCT125 on the head board. The
 5 V is the head's own, from a USB-A port on the bank through the head board,
 shared with the ESP32-CAM; the firmware caps brightness at about 50 % (the
-smoked acrylic eats about half the light), ~0.45 A with every LED white, and a
+smoked acrylic eats much of the light), ~0.45 A with every LED white, and a
 1000 µF sits at the first jewel. Colour, blinks and expressions are the
 ESP32-CAM firmware's to draw; the mini PC says which, over Wi-Fi, in the
-shape of the sandbox's Eyes panel (__sim.eyes).`,
+shape of the sandbox's Eyes panel (__sim.eyes).
+Plan B, if baking paper leaves the dots showing: a printed black cup and a
+white diffuser (print/eye-cup.stl, eye-diffuser-*.stl) instead of the cap, its
+tape, the foam and the paper. The Head tab's Eye holders switch shows it.`,
     facts: [
       ['Part', '2 × WS2812B Jewel (7 LEDs) · round PCB 23 mm · 1.6 mm, each in a taped PET bottle cap'],
       ['Mass', '0.0015 kg jewel + 0.003 kg taped cap and glue, each — estimates, weigh them'],

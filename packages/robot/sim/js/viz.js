@@ -2,7 +2,7 @@
 // straight from the physics read-back each frame.
 import * as THREE from 'three';
 import { quatFromRPY } from './urdf.js';
-import { buildDetails, Cables, cablesFor, CASE_MATS, EYE_LEDS, EYE_GLOW, SUNGLASSES, paintEyeLed } from './details.js';
+import { buildDetails, Cables, cablesFor, CASE_MATS, EYE_LEDS, EYE_GLOW, EYES, SUNGLASSES, paintEyeLed } from './details.js';
 
 const CYL_FIX = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
 
@@ -109,11 +109,12 @@ export class RobotView {
   // on the x-rayed or build-step copies of its materials already made.
   paintEyeLed(i, r, g, b) {
     paintEyeLed(i, r, g, b);
-    const { lit, glow } = EYE_LEDS[i];
+    const { lit, glow, soft } = EYE_LEDS[i];
     for (const cache of [this.dimMats, this.hiMats, this.hoverMats]) {
-      const l = cache?.get(lit), w = cache?.get(glow);
+      const l = cache?.get(lit), w = cache?.get(glow), s = cache?.get(soft);
       if (l) l.emissive.copy(lit.emissive);
       if (w) w.color.copy(glow.color);
+      if (s) s.color.copy(soft.color);
     }
   }
 
@@ -123,6 +124,17 @@ export class RobotView {
     SUNGLASSES.on = !!on;
     for (const mesh of this.linkMeshes.get('head_link') ?? []) {
       if (mesh.userData.part === 'sunglasses') mesh.visible = SUNGLASSES.on && !this.build;
+    }
+  }
+
+  // The eyes' holders: the bottle caps or the printed cups, and how far the
+  // printed ones are pulled apart. The build steps always show the caps.
+  setEyes({ kind = EYES.kind, apart = EYES.apart } = {}) {
+    EYES.kind = kind === 'printed' ? 'printed' : 'cap'; EYES.apart = Math.min(1, Math.max(0, apart));
+    for (const link of ['eye_left_link', 'eye_right_link']) for (const mesh of this.linkMeshes.get(link) ?? []) {
+      const { eye, pull } = mesh.userData;
+      if (eye && !this.build) mesh.visible = eye === EYES.kind;
+      if (pull) mesh.position.x = pull.from + pull.by * EYES.apart;
     }
   }
 
@@ -174,8 +186,8 @@ export class RobotView {
     this.build = shown ? { shown, current } : null;
     for (const meshes of this.linkMeshes.values()) {
       for (const mesh of meshes) {
-        const p = mesh.userData.part;
-        if (!mesh.userData.standIn) mesh.visible = p === 'sunglasses' ? !shown && SUNGLASSES.on : !shown || shown.has(p);
+        const p = mesh.userData.part, eye = mesh.userData.eye;
+        if (!mesh.userData.standIn) mesh.visible = (p === 'sunglasses' ? !shown && SUNGLASSES.on : !shown || shown.has(p)) && (!eye || eye === (shown ? 'cap' : EYES.kind));
         if (!this.focused) mesh.material = this.#restingMaterial(mesh);
       }
     }
