@@ -216,20 +216,21 @@ def eye_diffuser(t):
 
 # ------------------------------------------------------------------ 8. the bank's hooks
 # A block from each side wall to the bank's side face, over the round button
-# its carry strap hung from. A groove under its inner end fits over the
-# button, so the bank cannot lift out when the robot falls. Put in after the
-# bank: lay it over the button, then one M3 x 16 through the wall's hole
+# its carry strap hung from. Its inner end is cut away above the button, so
+# the button stops the bank lifting out when the robot falls. Put in after
+# the bank: lay it over the button, then one M3 x 16 through the wall's hole
 # (sim/js/acrylic.js: 24 mm under the bank's top) into its outer end.
-# Prints on its top, the groove facing up.
-BANK = {"gap": 37.0, "button_below": 8.0, "button_head": 11.0, "button_out": 9.0}   # wall to bank; the button: under the hole, head across, how far it stands out (measure)
+# Prints on its top, the cut facing up. The button's numbers are the
+# sandbox's (BANK in sim/js/details.js draws it): measure yours.
+BANK = {"gap": 37.0, "button_below": 12.0, "button_d": 22.0, "button_out": 6.5}   # wall to bank; the button: centre under the hole, across, how far it stands out
 HOOK = {"w": 12.0, "h": 10.0}
 
 
 def bank_hook():
     b, w, h = BANK, HOOK["w"], HOOK["h"]
     part = box(0.5, b["gap"], -w / 2, w / 2, -h / 2, h / 2)          # u from the bank's face to the wall, z up from the hole
-    groove = Manifold.cylinder(b["button_out"] + 1.5, b["button_head"] / 2 + 0.5).rotate((0, 90, 0))
-    part -= groove.translate((-1, 0, -b["button_below"]))
+    over = -b["button_below"] + b["button_d"] / 2 + 0.5              # 0.5 mm over the button's top
+    part -= box(-1, b["button_out"] + 1.0, -w, w, -h, over)
     part -= Manifold.cylinder(14, TAP / 2, circular_segments=24).rotate((0, -90, 0)).translate((b["gap"] + 1, 0, 0))
     return part.rotate((180, 0, 0)).translate((0, 0, h / 2))
 
@@ -256,13 +257,14 @@ def bank_foot():
 # belt's plane, a shoulder on the inner race, the spool through the bearing,
 # and a key above it with two flats. The turntable drops onto the key from
 # above (glue it: the flats only stop it turning) and carries the tilt MG996R
-# lying on its side, its ears screwed to two lugs (M3 x 10 into the plastic).
+# lying on its side, its ears screwed to two lugs (M3 x 10 into the plastic);
+# the key is open on the slot's side, for the leads.
 # A 1 mm spacer ring between the turntable and the inner race keeps the
 # turntable off the outer race. Hollow, 13 mm: the leads come up through it
 # and leave by the turntable's slot. Pan frame as in the URDF: z = 0 on the
 # bearing's top, the belt's middle at -10.5, the tilt axis at +15.
-PAN = {"bearing": (17.0, 26.0, 5.0), "bore": 13.0, "spool": 16.9, "flats": 16.0, "key": 3.8, "belt": 8.0,
-       "flange": 22.0, "flange_t": 1.0, "shoulder": 19.0, "table_t": 4.0, "spacer": 1.0}
+PAN = {"bearing": (17.0, 26.0, 5.0), "bore": 13.0, "spool": 16.9, "flats": 16.0, "key": 2.8, "belt": 8.0,
+       "flange": 22.0, "flange_t": 1.0, "shoulder": 19.0, "table_t": 3.0, "spacer": 1.0, "channel": 16.0}
 TILT = {"z": 15.0, "holes": (14.4, -35.1), "ear_y": -2.0, "lug": (7.0, 5.0), "hole_dz": 5.0, "top": 24.85}
 
 
@@ -277,6 +279,10 @@ def pan_hub():
     part += cyl(p["spool"], p["bearing"][2] + p["spacer"], z); z += p["bearing"][2] + p["spacer"]
     key = cyl(p["spool"], p["key"], z) ^ box(-p["flats"] / 2, p["flats"] / 2, -10, 10, z, z + p["key"])
     part += key; z += p["key"]
+    # the key is open toward the turntable's slot (145 degrees), so the leads
+    # leave the bore over the spacer ring, in the turntable's thickness
+    channel = box(0, 14, -p["channel"] / 2, p["channel"] / 2, z - p["key"] - p["spacer"] + 0.001, z + 1).rotate((0, 0, 145))
+    part -= channel
     return part - cyl(p["bore"], z + 2, -1), {"od": od, "belt_mid": p["flange_t"] + p["belt"] / 2, "height": z}
 
 
@@ -297,49 +303,64 @@ def pan_turntable():
 
 
 def pan_spacer():
+    # open on the slot's side too: glue it under the turntable, the gap under the slot
     p = PAN
-    return cyl(p["shoulder"], p["spacer"]) - cyl(p["spool"] + 0.3, p["spacer"] + 2, -1)
+    ring = cyl(p["shoulder"], p["spacer"]) - cyl(p["spool"] + 0.3, p["spacer"] + 2, -1)
+    return ring - box(0, 14, -p["channel"] / 2, p["channel"] / 2, -1, p["spacer"] + 1).rotate((0, 0, 145))
 
 
 # ------------------------------------------------------------------ 11. the crossbar
-# The slim bar between the forearms' ends, with two small hooks at its centre
-# that turn up at the tips. The right end turns on an M4 x 20 through the
-# right forearm, threaded into the bar (3.4 mm: the screw cuts its thread;
-# a drop of threadlocker, a nylon washer between). The left end is a paddle
-# the MG90S's single-arm horn screws to: the servo lies on the left forearm's
-# outside, its shaft through the bar, and keeps the bar level. y across the
-# robot (+ left), x forward, z up; the pivot at (3, 0, -3). Lies on its back
-# face (x = -3), the hooks up. 254 mm long: diagonal on a 220 mm bed.
-CROSSBAR = {"inner": 130.0, "washer": 0.5, "horn_gap": 6.0, "t": 6.0, "h": 12.0, "hook_y": 12.0, "hook_w": 6.0,
-            "hang": 28.0, "boss": 12.0, "boss_l": 8.0, "horn": (7.5, 4.6, 15.0), "horn_screws": (8.0, 12.5)}
+# The slim bar between the forearms' ends, in the sandbox's frame: the pivot
+# at the origin, on the bar's back top edge, x forward, y across (+ left),
+# z up; the bar 6 x 12 behind and under it (lift_plate_link in the URDF).
+# The right end turns on an M4 x 20 through the right forearm, threaded into
+# a boss round the pivot (3.4 mm: the screw cuts its thread; threadlocker, a
+# nylon washer between). The left end is a paddle, pointing up, that the
+# MG90S's single-arm horn screws to (2 x M2 self-tapping; the horn's own
+# screw sits in the pocket): the servo stands on the left forearm's outside,
+# its shaft through the forearm, and keeps the bar level. Prints standing on
+# its bottom edge, so the bosses round the pivot need no support; 254 mm
+# long, diagonal on a 220 mm bed. The two hooks are separate (below).
+CROSSBAR = {"inner": 130.0, "washer": 0.5, "horn_gap": 6.0, "t": 6.0, "h": 12.0, "hook_y": 12.0, "boss_l": 8.0,
+            "horn": (7.5, 4.6, 15.0), "horn_screws": (8.0, 12.5)}
 
 
 def crossbar():
     c = CROSSBAR
-    px, pz = 3.0, -3.0                                               # the pivot
     y_r, y_l = -(c["inner"] - c["washer"]), c["inner"] - c["horn_gap"]
-    part = box(-3, 3, y_r, y_l, pz - 6, pz + 6)                      # the bar, 6 x 12
-    part += box(-3, px + c["boss"] / 2, y_r, y_r + c["boss_l"], pz - 6, pz + 6)   # the right end's boss
-    part -= Manifold.cylinder(c["boss_l"] + 4, 1.7, circular_segments=24).rotate((-90, 0, 0)).translate((px, y_r - 1, pz))
-    r0, r1, down = c["horn"][0] / 2 + 3, c["horn"][1] / 2 + 3, c["horn"][2]
-    paddle = (CrossSection.circle(r0, 64).translate((px, pz)) + CrossSection.circle(r1, 64).translate((px, pz - down))).hull()
-    paddle = paddle ^ CrossSection.square((40, 60)).translate((-3, -50))
+    part = box(0, c["t"], y_r, y_l, -c["h"], 0)                      # the bar
+    part += box(-5, c["t"], y_r, y_r + c["boss_l"], -c["h"], 5)      # the right end's boss, round the pivot
+    part -= Manifold.cylinder(c["boss_l"] + 4, 1.7, circular_segments=24).rotate((-90, 0, 0)).translate((0, y_r - 1, 0))
+    r0, r1, up = c["horn"][0] / 2 + 3, c["horn"][1] / 2 + 3, c["horn"][2]
+    paddle = (CrossSection.circle(r0, 64) + CrossSection.circle(r1, 64).translate((0, up))).hull()
+    paddle = paddle + CrossSection.square((c["t"], c["h"])).translate((0, -c["h"]))
     pad = paddle.extrude(6).rotate((90, 0, 0)).translate((0, y_l, 0))     # in x-z, 6 thick in y, its face at y_l
-    recess = (CrossSection.circle(c["horn"][0] / 2 + 0.2, 64).translate((px, pz))
-              + CrossSection.circle(c["horn"][1] / 2 + 0.2, 64).translate((px, pz - down))).hull()
+    recess = (CrossSection.circle(c["horn"][0] / 2 + 0.2, 64) + CrossSection.circle(c["horn"][1] / 2 + 0.2, 64).translate((0, up))).hull()
     pad -= recess.extrude(2.0).rotate((90, 0, 0)).translate((0, y_l + 0.01, 0))
-    pad -= Manifold.cylinder(4.5, 2.9, circular_segments=32).rotate((90, 0, 0)).translate((px, y_l + 0.01, pz))   # the horn screw's head
+    pad -= Manifold.cylinder(4.5, 2.9, circular_segments=32).rotate((90, 0, 0)).translate((0, y_l + 0.01, 0))   # the horn screw's head
     for d in c["horn_screws"]:
-        pad -= Manifold.cylinder(6, 0.8, circular_segments=16).rotate((90, 0, 0)).translate((px, y_l + 0.01, pz - d))
+        pad -= Manifold.cylinder(6, 0.8, circular_segments=16).rotate((90, 0, 0)).translate((0, y_l + 0.01, d))
     part += pad
-    for sy in (1, -1):
-        y0, y1 = sy * c["hook_y"] - c["hook_w"] / 2, sy * c["hook_y"] + c["hook_w"] / 2
-        bottom = pz - c["hang"]
-        part += box(-3, 1, y0, y1, bottom, pz - 6)                   # the drop
-        part += box(-3, 17, y0, y1, bottom, bottom + 4)              # the foot, forward
-        part += box(14, 17, y0, y1, bottom, bottom + 8)              # the tip, turned up
-    return part.rotate((0, -90, 0)).translate((0, 0, 3))         # x up: the back face on the bed
+    for sy in (1, -1):                                               # the hooks' screws, into the bar's front face
+        part -= Manifold.cylinder(6, TAP / 2, circular_segments=24).rotate((0, -90, 0)).translate((c["t"] + 0.01, sy * c["hook_y"], -c["h"] / 2))
+    return part.translate((0, 0, c["h"]))                            # its bottom edge on the bed
 
+
+# A small hook for a cube with grooves: a plate screwed to the bar's front
+# face (M3 x 8), a drop, a foot forward and its tip turned up; the foot 28 mm
+# under the pivot. Prints on the plate's back.
+CROSS_HOOK = {"w": 6.0, "plate": 3.0, "drop": 4.0, "hang": 28.0, "reach": 16.0, "tip": (3.0, 8.0)}
+
+
+def crossbar_hook():
+    k, c = CROSS_HOOK, CROSSBAR
+    x0, w = c["t"], k["w"]
+    part = box(x0, x0 + k["plate"], -w / 2, w / 2, -c["h"], 0)
+    part += box(x0, x0 + k["drop"], -w / 2, w / 2, -k["hang"], -c["h"])
+    part += box(x0, k["reach"], -w / 2, w / 2, -k["hang"], -k["hang"] + 4)
+    part += box(k["reach"] - k["tip"][0], k["reach"], -w / 2, w / 2, -k["hang"], -k["hang"] + k["tip"][1])
+    part -= Manifold.cylinder(k["plate"] + 2, M3 / 2, circular_segments=24).rotate((0, 90, 0)).translate((x0 - 1, 0, -c["h"] / 2))
+    return part.rotate((0, -90, 0)).translate((0, 0, -x0))         # x up: the plate's back on the bed
 
 # ------------------------------------------------------------------ out
 def stl(m: Manifold) -> bytes:
@@ -374,6 +395,7 @@ def parts():
         "pan-turntable.stl": pan_turntable(),
         "pan-spacer.stl": pan_spacer(),
         "crossbar.stl": crossbar(),
+        "crossbar-hook.stl": crossbar_hook(),
     }
     for t in EYE_DIFFUSER["thickness"]:
         files[f"eye-diffuser-{t:.1f}mm.stl"] = eye_diffuser(t)

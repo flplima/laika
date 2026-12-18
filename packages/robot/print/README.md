@@ -27,22 +27,23 @@ differently: [below](#the-eyes-plan-b).
 ## The module, the neck and the crossbar
 
 Same as the arm drive: **PETG, 4 perimeters, 40 % infill**, no supports.
-About 58 g for the set, solid.
+About 56 g for the set, solid.
 
 | File | Print | What it is | How it prints |
 |---|---|---|---|
-| `bank-hook.stl` | 2 | A block from each side wall to the bank's side, over the round button its strap hung from: the groove under its end stops the bank lifting out in a fall. Goes in after the bank, with one M3 × 16 through the wall into its end | on its top, the groove up |
+| `bank-hook.stl` | 2 | A block from each side wall to the bank's side, over the round button its strap hung from: its end, cut away over the button, stops the bank lifting out in a fall. Goes in after the bank, with one M3 × 16 through the wall into its end | on its top, the cut-away up |
 | `bank-foot.stl` | 1 | An angle bracket against the bank's face at its foot, between the motors: stops it sliding forward. One M3 through the floor, nut under it | on its side |
 | `pan-hub.stl` | 1 | The pan stage's hub: 30T GT2 teeth for the 6 mm belt, a shoulder on the 6803's inner race, the spool through the bearing, a key with two flats on top. Hollow, 13 mm, for the leads. Goes up through the bearing from below | teeth down |
-| `pan-spacer.stl` | 1 | A 1 mm ring on the spool, between the bearing's inner race and the turntable, so the turntable clears the outer race | flat |
-| `pan-turntable.stl` | 1 | Drops onto the hub's key from above (glue it: the flats only stop it turning). The tilt MG996R lies on it, its ears screwed to the two lugs (M3 × 10); the leads leave the bore by its slot | flat, the lugs up |
-| `crossbar.stl` | 1 | The bar between the forearms' ends, with the two hooks. Right end: an M4 × 20 through the forearm, threaded into the bar (threadlocker, a nylon washer). Left end: a paddle the MG90S's single-arm horn screws to (2 × M2 self-tapping; the horn's own screw sits in the pocket), the servo on the forearm's outside, its shaft through the forearm | on its back face, the hooks up; 254 mm long, so diagonal on a 220 mm bed |
+| `pan-spacer.stl` | 1 | A 1 mm ring between the bearing's inner race and the turntable, so the turntable clears the outer race. Open on one side like the hub's key: glue it under the turntable, its gap under the slot, so the leads pass | flat |
+| `pan-turntable.stl` | 1 | 3 mm thick. Drops onto the hub's key from above (glue it: the flats only stop it turning). The tilt MG996R lies on it, its ears screwed to the two lugs (M3 × 10); the leads leave the bore by its slot | flat, the lugs up |
+| `crossbar.stl` | 1 | The bar between the forearms' ends. Right end: a boss round the pivot, an M4 × 20 through the forearm threaded into it (threadlocker, a nylon washer). Left end: a paddle the MG90S's single-arm horn screws to (2 × M2 self-tapping; the horn's own screw sits in the pocket). The servo stands on the left forearm's outside, its gear tower through a 12 mm hole, its ears on two 6.5 mm M2 standoffs | standing on its bottom edge; 254 mm long, so diagonal on a 220 mm bed |
+| `crossbar-hook.stl` | 2 | The small hooks, screwed to the bar's front face 12 mm either side of the centre (M3 × 8): a drop, a foot forward and its tip turned up, 28 mm under the pivot | on the plate's back |
 
 Before ordering, measure:
 
 1. **The bank's strap buttons** (`BANK`): how far under the wall's screw
-   hole their centre is (8 mm), across the head (11 mm), how far they stand
-   out (9 mm). The groove is cut from these.
+   hole their centre is (12 mm), across (22 mm), how far they stand out
+   (6.5 mm). The hook's cut-away end is shaped from these.
 2. **The 6803** (`PAN`): 17 mm bore, 5 mm wide. The spool is 16.9 mm: sand
    it if it is tight.
 3. **The MG996R's ear holes** (`TILT`): 49.5 mm apart along the body, 10 mm
@@ -52,8 +53,8 @@ Before ordering, measure:
    inner face to the horn's flat face, with the servo mounted (`horn_gap`,
    6 mm).
 
-The sandbox draws the bank's hooks, the pan hub and the crossbar as simpler
-shapes in the same places; these files are the parts to make.
+The sandbox draws these parts from the same numbers (`CROSSBAR_GEO` and
+`cubeNeck` in `sim/js/details.js`); change one, change the other.
 
 ## The eyes, plan B
 

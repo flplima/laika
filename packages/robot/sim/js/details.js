@@ -517,30 +517,46 @@ const PARTS = {
       cyl(g, 0.008, 0.005, 'y', MATS.steel, V(0, sy * (y + 0.003), 0), 16);            // elbow boss
       item('forearm-pulleys');
       pulley(g, V(0, sy * ARM_HUB.belt, 0), 0.0064, 0.005);                             // driven by the belt
-      item('plate-pins');
-      cyl(g, 0.004, 0.012, 'y', MATS.steel, V(0, sy * (y + 0.004), L), 12);           // pin to the bar
       item('forearms');
     }
-    // outboard of the forearm and clear of the bar's end, so it neither meets
-    // the head's side nor the bar
+    // The bar's right end turns on an M4 x 20 through the right forearm,
+    // threaded into the bar; its head outside, on a nylon washer.
+    item('plate-pins');
+    cyl(g, 0.002, 0.018, 'y', MATS.steel, V(0, -(y - 0.0055), L), 12);
+    cyl(g, 0.0035, 0.0028, 'y', MATS.steel, V(0, -(y + 0.0016 + 0.0019), L), 6);
+    // The MG90S on the left forearm's outside, its gear tower through the
+    // forearm and its shaft on the bar's axis: the horn screws to the bar's
+    // paddle (print/crossbar.stl). Its ears stand 6.5 mm off the forearm on
+    // two M2 standoffs.
     item('mg90s');
-    rbox(g, [0.023, 0.0122, 0.029], 0.0015, MATS.servo, V(0, y + 0.0077, L - 0.032));   // MG90S
-    box(g, [0.032, 0.0122, 0.0025], MATS.servo, V(0, y + 0.0077, L - 0.028));           // its ears
+    const D = SERVO_DIMS.mg90s, earZ = -D.H + D.ear + 0.00125, cx = D.L / 2 - D.fromEnd;
+    const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(V(0, 0, -1), V(1, 0, 0), V(0, -1, 0)));
+    servoUp(g, V(0, y + 0.0016, L), q, D);
+    for (const dx of [-0.0138, 0.0138]) cyl(g, 0.0018, -earZ - 0.0012, 'y', MATS.steel, V(0, y + 0.0016 + (-earZ - 0.0012) / 2, L - (cx + dx)), 6);
   },
   lift_plate_link(g, link) {
-    // The crossbar between the forearm ends, and two small hooks at its centre
-    // that drop and turn up at the tips. Drawn level, in a frame turned back by
-    // the geometry's turn (see the URDF).
-    const v = link.visuals[0], s = v.geometry.size;
-    g = frame(g, V(0, 0, 0), v.origin.rpy);
-    rbox(g, s, 0.002, MATS.holder, V(0.003, 0, -0.006));
+    // The crossbar between the forearm ends (print/crossbar.stl), drawn level,
+    // in a frame turned back by the geometry's turn (see the URDF), the pivot
+    // at its origin on the bar's back top edge: the bar 6 x 12 behind and
+    // under it, a boss round the pivot at the right end for the M4, a paddle
+    // up at the left end for the MG90S's horn, and two small hooks screwed
+    // to its front face (print/crossbar-hook.stl).
+    const C = CROSSBAR_GEO, yr = -C.right, yl = C.left;
+    g = frame(g, V(0, 0, 0), link.visuals[0].origin.rpy);
+    item('crossbar');
+    rbox(g, [0.006, yl - yr, 0.012], 0.001, MATS.holder, V(0.003, (yl + yr) / 2, -0.006));
+    box(g, [0.011, 0.008, 0.017], MATS.holder, V(0.0005, yr + 0.004, -0.0035));         // the right end's boss
+    cyl(g, 0.00675, 0.006, 'y', MATS.holder, V(0, yl - 0.003, 0), 24);                   // the paddle
+    cyl(g, 0.0053, 0.006, 'y', MATS.holder, V(0, yl - 0.003, 0.015), 24);
+    box(g, [0.0106, 0.006, 0.015], MATS.holder, V(0, yl - 0.003, 0.0075));
+    box(g, [0.0055, 0.0016, 0.016], MATS.horn, V(0, yl - 0.0012, 0.0075));               // the horn, in the paddle's pocket
+    cyl(g, 0.0035, C.gap - 0.0004, 'y', MATS.horn, V(0, yl + C.gap / 2, 0), 16);        // its hub, on the spline
     for (const sy of [1, -1]) {
-      cyl(g, 0.0045, 0.008, 'y', MATS.steel, V(0, sy * (LIFT_GEO.armY + 0.005), 0), 12);   // pin through the forearm
-      box(g, [0.008, 0.008, 0.012], MATS.holder, V(0, sy * (s[1] / 2 - 0.004), -0.002));    // end boss
-      const hy = sy * LIFT_GEO.hookY;
-      box(g, [0.004, 0.006, 0.018], MATS.holder, V(0.004, hy, -0.019));                    // drop
-      box(g, [0.012, 0.006, 0.004], MATS.holder, V(0.009, hy, -0.026));                    // foot
-      box(g, [0.003, 0.006, 0.006], MATS.holder, V(0.0145, hy, -0.023));                   // tip, turned up
+      const hy = sy * C.hookY;
+      box(g, [0.003, 0.006, 0.012], MATS.holder, V(0.0075, hy, -0.006));                  // plate, on the bar's face
+      box(g, [0.004, 0.006, 0.016], MATS.holder, V(0.008, hy, -0.020));                    // drop
+      box(g, [0.010, 0.006, 0.004], MATS.holder, V(0.011, hy, -0.026));                    // foot
+      box(g, [0.003, 0.006, 0.008], MATS.holder, V(0.0145, hy, -0.024));                   // tip, turned up
     }
   },
   ballast_left_link: ballast,
@@ -591,6 +607,10 @@ const LEG_FRONT_BUCK = [MOD.buck[0], 0, MOD.buck[2]];
 // The lift: arm length between pivots, the arms' lateral offset (outside the
 // head, on the printed hubs off the side walls), the walls' outer face, the hooks' spacing.
 const LIFT_GEO = { length: 0.250, armY: 0.1266, wall: 0.080, hookY: 0.012 };
+// The crossbar as printed (CROSSBAR in tools/print-parts.py): its right end
+// 0.5 mm in from the forearm's inner face (a washer), its left end the
+// horn's gap in from it; the hooks 12 mm either side of the centre.
+const CROSSBAR_GEO = { right: 0.1295, left: 0.124, gap: 0.006, hookY: 0.012 };
 // The printed arm hub (print/README.md), out from the centre: its body (the
 // tube's socket, 10 mm, then the 608) from the wall's sleeve to the 20T
 // pulley, two straps past the pulley, the plate the upper arm bolts to; the
@@ -751,14 +771,16 @@ function cubeModule(g, link, m) {
   // between the motors. Nothing crosses its top, where its ports and display are.
   const bankTop = bank[2] + B[2] / 2;
   item('bank-hooks');
+  // (print/bank-hook.stl: its inner end cut away 0.5 mm over the button)
   for (const sy of [1, -1]) {
-    box(g, [0.012, yi - B[1] / 2 - 0.006, 0.010], MATS.lid, V(bank[0], sy * (yi + B[1] / 2 + 0.006) / 2, bankTop - 0.036 + 0.012));
-    box(g, [0.012, 0.004, 0.012], MATS.lid, V(bank[0], sy * (B[1] / 2 + 0.008), bankTop - 0.036 + 0.004));
+    const hz = bankTop - 0.024, u0 = B[1] / 2 + 0.0005, u1 = B[1] / 2 + 0.0075, over = hz - 0.012 + 0.011 + 0.0005;
+    box(g, [0.012, yi - u1, 0.010], MATS.lid, V(bank[0], sy * (yi + u1) / 2, hz));
+    box(g, [0.012, u1 - u0, hz + 0.005 - over], MATS.lid, V(bank[0], sy * (u0 + u1) / 2, (over + hz + 0.005) / 2));
   }
   item('bank-foot');
   const footW = legged ? 0.024 : 0.030;                                            // the hip servos stand closer than the steppers
   box(g, [0.004, footW, 0.020], MATS.lid, V(b1 + 0.002, 0, zf + 0.010));          // its upright, against the bank's face
-  box(g, [0.012, footW, 0.003], MATS.lid, V(b1 + 0.008, 0, zf + 0.0015));         // and its foot, screwed to the floor
+  box(g, [0.010, footW, 0.003], MATS.lid, V(b1 + 0.009, 0, zf + 0.0015));         // and its foot, screwed to the floor (print/bank-foot.stl)
   // The shelf over the motors, with standoffs.
   part('shelf');
   // It stops short of the belt planes (the 60T pulleys reach up past it),
@@ -1272,7 +1294,7 @@ function cubeHead(g, link, m) {
 function cubeNeck(g, link, m) {
   part('neck-servo'); item('neck-turntable');
   const tilt = m.joints.neck_tilt.origin.xyz, D = SERVO_DIMS.mg996r, N = NECK;
-  const pan = m.joints.neck_pan.origin.xyz, tt = 0.004;              // the turntable's thickness
+  const pan = m.joints.neck_pan.origin.xyz, tt = 0.003, sp = 0.001;  // the turntable's thickness; the spacer ring under it (its top where it was, 4 mm up)
   const bore = 0.0065, ri = N.bearing.id / 2 - 0.0002;              // the hub is hollow (13 mm): the leads come up through it
   const ringZ = (ro, rin, z0, z1, mat = MATS.lid) => {             // turned, not extruded: an extruded ring trips the parts audit's BVH test
     const geo = new THREE.LatheGeometry([[rin, 0], [ro, 0], [ro, z1 - z0], [rin, z1 - z0], [rin, 0]].map(([r, z]) => new THREE.Vector2(r, z)), 32);
@@ -1291,16 +1313,36 @@ function cubeNeck(g, link, m) {
     h.absarc(ex, ey, bore, a - Math.PI / 2, a + Math.PI / 2, false);
     h.closePath();
     sh.holes.push(h);
-    add(g, new THREE.ExtrudeGeometry(sh, { depth: tt, bevelEnabled: false, curveSegments: 16 }), MATS.lid, V(0, 0, 0));
+    add(g, new THREE.ExtrudeGeometry(sh, { depth: tt, bevelEnabled: false, curveSegments: 16 }), MATS.lid, V(0, 0, sp));
   }
   ringZ(N.r30 - 0.0004, bore, N.belt - pan[2] - 0.004, N.belt - pan[2] + 0.004, MATS.pulley);    // its 30T teeth, printed (drawn at the root, under the belt)
   for (const dz of [-0.004, 0.004]) ringZ(N.r30 + 0.0015, bore, N.belt - pan[2] + dz - 0.0004, N.belt - pan[2] + dz + 0.0004, MATS.pulley);
   ringZ(ri, bore, N.belt - pan[2] + 0.0044, 0);                      // the spool, from the teeth up through the bearing
+  {
+    // its key, and round it the spacer ring glued under the turntable,
+    // both open toward the slot (145°): the leads leave over the bearing
+    // (a ring with a straight 16 mm channel cut out of it toward the slot,
+    // as tools/print-parts.py cuts them)
+    const open = (r0, r1, z0, z1) => {
+      const w = 0.008, rot = (145 * Math.PI) / 180, a1 = Math.asin(w / r1), a0 = Math.asin(Math.min(1, w / r0));
+      const P = (r, t) => [r * Math.cos(t + rot), r * Math.sin(t + rot)];
+      const sh = new THREE.Shape();
+      sh.moveTo(...P(r1, a1));
+      sh.absarc(0, 0, r1, a1 + rot, 2 * Math.PI - a1 + rot, false);
+      sh.lineTo(...P(r0, -a0));
+      sh.absarc(0, 0, r0, 2 * Math.PI - a0 + rot, a0 + rot, true);
+      sh.closePath();
+      add(g, new THREE.ExtrudeGeometry(sh, { depth: z1 - z0, bevelEnabled: false, curveSegments: 24 }), MATS.lid, V(0, 0, z0));
+    };
+    open(bore, ri, 0, sp + tt - 0.0002);
+    open(N.bearing.id / 2 + 0.0001, 0.0095, 0.0001, sp);
+  }
+  ringZ(0.0095, ri, N.belt - pan[2] + 0.0044, N.belt - pan[2] + 0.005);   // its shoulder on the inner race
   // the MG996R on its side: shaft along +y (its top face to the left), the body back along -x
   const sy = -0.011 + 0.037 / 2;                                     // its top face
   const q = new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), -Math.PI / 2).multiply(new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), Math.PI));   // local z -> +y, the body back along -x
   const earY = sy - D.H + D.ear + 0.00125;
-  for (const x of [-0.034, 0.0135]) box(g, [0.006, 0.005, tilt[2] + D.W / 2 - tt], MATS.lid, V(x, earY - 0.00375, tt + (tilt[2] + D.W / 2 - tt) / 2));   // the lugs
+  for (const x of [-0.0351, 0.0144]) box(g, [0.007, 0.005, tilt[2] + D.W / 2 - tt - sp], MATS.lid, V(x, earY - 0.00375, tt + sp + (tilt[2] + D.W / 2 - tt - sp) / 2));   // the lugs, at the ears' holes
   item('mg996r');
   servoUp(g, V(0, sy, tilt[2]), q, D, { horn: 0.0095 });
 }
