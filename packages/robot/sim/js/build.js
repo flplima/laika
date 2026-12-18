@@ -158,7 +158,7 @@ export const BUILD_STEPS = [
     todo: [
       'Glue the two acrylic flanges to the inside of the front wall (through the two holes 31 mm right of centre) and of the right wall (the two holes 78.5 mm up), and screw the neck plate onto them, flush with the top edge: it covers the front right of the open top. Press the 6803-2RS into its 26 mm hole, 42 mm ahead of centre on the centre line.',
       'Drop the MG90S through the pan servo plate\'s cut-out and screw its ears to it; hang the plate under the neck plate on three 25 mm standoffs, the servo\'s shaft up, 30 mm right of the bearing. Screw an aluminium GT2 30T pulley (6.35 mm bore) to its horn the way the arm servos\' are.',
-      'Push the printed hub up through the bearing from below, its 30T teeth under the plate, and close the 120 mm GT2 belt round both pulleys. Centre the MG90S (a 1500 µs pulse) first, then the hub with the turntable\'s long side fore and aft.',
+      'Push the printed hub (print/pan-hub.stl) up through the bearing from below, its 30T teeth under the plate, slip the 1 mm spacer ring onto its top and glue the turntable onto its key, then close the 120 mm GT2 belt round both pulleys. Centre the MG90S (a 1500 µs pulse) first, then the hub with the turntable\'s long side fore and aft.',
       'Lay the MG996R on the turntable on its side, shaft to the left, 14 mm above the hub, and screw its ears to the two lugs. Centre it too before anything goes on its horn.',
       'Run the MG90S\'s lead to the fifth servo header on the controller. Thread the MG996R\'s lead down through the turntable\'s slot and the hollow hub, and on to the first header, with ~80 mm of slack under the hub: the pan twists it.',
     ],
