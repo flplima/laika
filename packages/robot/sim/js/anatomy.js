@@ -66,39 +66,33 @@ nose-down.`,
     id: 'head', name: 'Head', group: 'body', links: ['head_link'],
     joints: ['neck_tilt'],
     role: 'The upper cube: the eyes, the camera and the brain, on the neck.',
-    detail: `An off-the-shelf black ABS IP65 junction box, 110 deep × 160 wide × 90 tall,
-lying flat with its flanged lid down: the 20 mm lid skirt sits at the bottom so
-its perimeter seam across the lower face reads as a mouth, while the 70 mm
-upper body lifts off upward for service. One 160 × 90 mm side is the face: two
-windows (34 × 26 mm, 11 mm corners) and the camera's 9 mm hole between them,
-centred 32 mm above the mouth seam (52 mm above the floor). Behind each window
-a 2 mm piece of smoked acrylic is glued, then the baking-paper diffuser and the
-taped bottle cap with its jewel: switched off the windows are two dark glass
-eyes, lit they glow through them as soft discs. The eyes are 73 mm apart
-(matching adult sunglasses), 12.5 mm clear of the corner posts. The lid stays
-on the neck: a U-bracket from the tilt servo's horn bolts through its floor
-into an aluminium plate inside that spreads the load. Four screws out and the
-upper body lifts off upward. The mini PC (128 × 51 × 13 mm) lies flat inside
-the lid tray, under 35 vent holes drilled in the top. Plastic all round, so the
-PC's Wi-Fi is not inside metal. One notch in the upper body's rear wall, open
-at the lid seam so the lid stays uncut and the box lifts over the cables, takes
-the two power leads from the bank through the hollow pan hub: USB-C for the
-mini PC, and a 2-wire 5 V lead from a USB-A port for the head board. No data
-crosses the neck: the mini PC talks to the wheel module and to the ESP32-CAM
-over Wi-Fi. The front is 50 mm ahead of the pivot, the back 60 mm behind it,
-the floor 45 mm above the module's top edge: looking up 25° or down 30° its
-lowest point stays ~16.5 mm above it, at every pan angle. It can wear adult
-sunglasses (the sidebar's Sunglasses switch), their temples flexing slightly to
-hug the 160 mm sides.`,
+    detail: `A single sheet of 2 mm smoked acrylic bent into a U-shell (108 deep × 136 wide ×
+90 tall, R10 bends top and bottom, open back) over a 3 mm base floor, wrapping
+two intact HP DHS-2111 2.0 desktop speakers (78 × 55 × 64 mm lying on their
+side) mounted on the left and right angled 12° outward like ears. The continuous
+smoked acrylic front is dead-front glossy black when off, with only one 9 mm
+hole for the OV5640 lens between the eyes; switched on, the two WS2812B jewels
+(73 mm apart, inside taped bottle caps with baking-paper diffusers) glow right
+through it. The base floor bolts to the neck U-bracket through a 40 × 56 × 2 mm
+aluminium plate; the head board sits on that plate in the 36 mm central channel
+between the angled speakers. The mini PC stick (128 × 51 × 13 mm) rests flat ON
+TOP of both speakers right below the 25 top vent holes, its ports freely
+accessible at the open back. Plastic and acrylic all round, so Wi-Fi is never
+shielded. Only power crosses the neck through the hollow pan hub (USB-C for the
+mini PC, 5 V from a bank USB-A port for the head board); all data goes over
+Wi-Fi. Adult sunglasses (the sidebar's Sunglasses switch) fit naturally: the
+bridge sits on the nose rest, and the temples run straight past the 136 mm visor
+to rest directly on top of both angled HP DHS-2111 ear speakers, curving down
+behind them.`,
     facts: [
-      ['Mass', '0.258 kg — box and lid (~221 g cut), plate, bolts, screws, acrylic, nose rest and C3Tech amp board, an estimate; 0.557 kg with the eyes, the ESP32-CAM, the head board, the ear speakers and the mini PC'],
-      ['Size', '110 × 160 × 90 mm (deep × wide × tall), outside, with the flanged lid down (20 mm skirt)'],
-      ['Box', 'Generic black ABS IP65 junction box, ~3 mm walls (estimate); flanged lid down so its perimeter seam simulates a mouth'],
-      ['Eyes', 'two 34 × 26 mm windows with 11 mm corners, 73 mm apart; 2 mm smoked acrylic, 38 × 32 mm, glued behind each; the camera\'s 9 mm hole between them'],
-      ['Openings', 'one notch in the upper body\'s rear wall, 68 × 24 mm above the lid seam; 35 vent holes of 6 mm in the top; two 19-hole circular ear speaker grilles (4 mm holes) in the side walls'],
-      ['Sunglasses', 'adult, optional: front ~140 mm, lenses ~55 × 45 mm, centres 73 mm apart, temples ~140 mm flexing slightly round the 160 mm box'],
+      ['Mass', '0.130 kg — bent 2 mm smoked acrylic U-shell (~68 g), 3 mm base floor (~38 g), aluminium bolt plate, bolts, backing mask, nose rest and foam pads (estimate); 0.629 kg with the mini PC, two HP DHS-2111 speakers, eyes, ESP32-CAM and head board'],
+      ['Size', '108 × 136 × 90 mm (deep × wide × tall) acrylic U-shell; ~176 mm across the rear outer flare of the angled HP DHS-2111 ears'],
+      ['Shell', 'Bent 2 mm smoked acrylic U-visor (R10 top/chin bends, open rear) on a 3 mm base floor'],
+      ['Eyes', 'continuous dead-front 2 mm smoked acrylic (no eye cutouts), 73 mm apart, matte-black inner mask; one 9 mm camera hole between them'],
+      ['Openings', 'open rear for full port access and passive cooling; 25 vent holes of 6 mm (5 × 5) in the top roof over the mini PC'],
+      ['Sunglasses', 'adult, optional: front ~140 mm, lenses ~55 × 45 mm, centres 73 mm apart, temples run straight past the 136 mm visor and rest directly on top of the angled HP DHS-2111 ear speakers'],
       ['Joints', 'neck_tilt · revolute · 30° down, 25° up, on neck_pan · ±90° — see Neck'],
-      ['Load', '~0.17–0.24 N·m at worst on the tilt (a quarter of the MG996R\'s 1.0 N·m)'],
+      ['Load', '~0.24 N·m at worst on the tilt (a quarter of the MG996R\'s 1.0 N·m)'],
       ['Crossing the neck', 'power only: USB-C for the mini PC, and 5 V from a bank USB-A port for the ESP32-CAM and the eyes; the data goes over Wi-Fi'],
     ],
     mount: 'Pitches on the pan stage 15 mm over the pan joint — at (42, 0, 104.5) mm from base_link centred, 17 mm above the module\'s top edge; its floor 28 mm above the pivot.',
@@ -171,9 +165,9 @@ in the head's top.`,
       ['OS', 'Linux (replaced Windows 11)'],
       ['Size', '128 × 51 × 13 mm (Aitek AMP-8000)'],
       ['Mass', '0.200 kg — estimate, weigh it'],
-      ['Ports used', 'USB-C in (bank) · P2 + 1 × USB-A → C3Tech ear speakers · Wi-Fi → ESP32-S3 and ESP32-CAM · 1 × USB-A free'],
+      ['Ports used', 'USB-C in (bank) · P2 + 1 × USB-A → HP DHS-2111 ear speakers · Wi-Fi → ESP32-S3 and ESP32-CAM · 1 × USB-A free'],
     ],
-    mount: 'Flat on foam on the head\'s floor (the box\'s lid and its plate), its centre 8 mm behind the neck pivot, long side across, under the vents; its ports 9.5 mm from the back wall, at its opening.',
+    mount: 'Flat on 1 mm foam pads ON TOP of both angled HP DHS-2111 ear speakers (z = 99..112 mm), 4 mm under the vented smoked acrylic roof, ports facing the open back.',
     doc: '../docs/03-hardware.md',
   },
   {
@@ -255,7 +249,7 @@ tape, the foam and the paper. The Head tab's Eye holders switch shows it.`,
     facts: [
       ['Part', '2 × WS2812B Jewel (7 LEDs) · round PCB 23 mm · 1.6 mm, each in a taped PET bottle cap'],
       ['Mass', '0.0015 kg jewel + 0.003 kg taped cap and glue, each — estimates, weigh them'],
-      ['Centres', '±36.5 mm either side (73 mm apart, matching adult sunglasses), 52 mm above the head\'s floor (32 mm above the mouth seam)'],
+      ['Centres', '±36.5 mm either side (73 mm apart, matching adult sunglasses), 58.5 mm above the head\'s bottom edge'],
       ['Current', '~0.45 A at 5 V for all 14 white at the 50 % cap (0.84 A uncapped)'],
       ['Data', 'one wire, 800 kHz, through both jewels'],
     ],
@@ -301,25 +295,24 @@ convention (z forward, y down).`,
     doc: '../docs/03-hardware.md',
   },
   {
-    id: 'speakers', name: 'Ear speakers · C3Tech SP-301BK', group: 'brain',
+    id: 'speakers', name: 'Ear speakers · HP DHS-2111', group: 'brain',
     links: ['speaker_left_link', 'speaker_right_link'], anchor: 'speaker_left_link',
-    role: 'The robot\'s voice: two 50 mm drivers mounted inside the head\'s sides like ears.',
-    detail: `Two 50 mm drivers and the tiny 5 V amplifier board stripped out of a C3Tech
-SP-301BK 2.0 USB+P2 desktop cube speaker (plastic cubes discarded). Each driver
-sits sealed against the inside of a side wall behind a 19-hole circular grille
-(4 mm holes, 40 mm rosette, centred at x = −10, z = 84 mm), so the head's sides
-read like ears and the closed ABS box acts as the acoustic enclosure. The
-stripped amp board sits on foam tape on the mini PC's left top, mirroring the
-head board on the right, fed by shortened leads from the mini PC's 3.5 mm P2
-audio jack and one of its free USB-A 5 V ports (or the head board's 5 V if a
-ground loop hums).`,
+    role: 'The robot\'s voice and ears: two intact HP DHS-2111 satellites angled 12° outward.',
+    detail: `Two intact HP DHS-2111 2.0 6 W RMS USB+P2 desktop speakers (78 × 55 × 64 mm
+each, lying on their 64 mm sides on 2.6 mm pads on the base floor) angled 12°
+outward so their perforated front mesh grilles project slightly forward like
+ears. No enclosures are stripped: their intact acoustic chambers keep real
+mid-bass, their flat tops at z = 98 mm carry the mini PC inside the 136 mm
+visor, and their outer top ledges (y = ±68..±88 mm) directly support adult
+sunglasses' temples. Driven straight from the mini PC's 3.5 mm P2 audio jack
+and one free USB-A 5 V port at the open back.`,
     facts: [
-      ['Donor', 'C3Tech SP-301BK 2.0 · 3 W RMS total · USB 5 V + 3.5 mm P2 (plastic shells removed)'],
-      ['Drivers', '2 × 50 mm × 22 mm round full-range, sealed inside both side walls behind 19-hole grilles'],
-      ['Mass', '~0.035 kg per driver + ~0.008 kg amp board — estimate, weigh them'],
-      ['Input', 'mini PC 3.5 mm P2 audio out + 5 V from a free USB-A port (or head board 5 V)'],
+      ['Model', 'HP DHS-2111 2.0 · 6 W RMS (2 × 3 W) · 4 Ω · USB 5 V + 3.5 mm P2 (intact enclosures)'],
+      ['Size', '78 × 55 × 64 mm per satellite (lying on its 64 mm side), angled ±12° outward'],
+      ['Mass', '~0.135 kg per satellite (~270 g pair) — estimate, weigh them'],
+      ['Input', 'mini PC 3.5 mm P2 audio out + 5 V from a free USB-A port at the open rear'],
     ],
-    mount: 'Foam-ring sealed inside the left and right walls at (−10, ±65, 84) mm; amp board on foam tape on the mini PC\'s left top.',
+    mount: 'On 2.6 mm rubber/foam pads on the base floor at (−12, ±53, 66) mm, yawed ∓12° outward; carry the mini PC on top.',
     doc: '../docs/03-hardware.md',
   },
   // ---------------------------------------------------------------- motion
@@ -453,8 +446,8 @@ export const RELATIONS = [
   { from: 'controller', to: 'minipc', kind: 'data', bidir: true, label: 'Wi-Fi (UDP) · setpoints down, telemetry up — nothing through the neck' },
   { from: 'camera',     to: 'minipc', kind: 'data', label: 'Wi-Fi · the OV5640 as an MJPEG stream' },
   { from: 'minipc',     to: 'camera', kind: 'command', label: 'Wi-Fi (UDP) · what the eyes show: LED 0–13, colour, intensity, effect' },
-  { from: 'minipc',     to: 'speakers', kind: 'power', label: 'USB-A 5 V (shortened lead) → stripped C3Tech amp board' },
-  { from: 'minipc',     to: 'speakers', kind: 'data', label: '3.5 mm P2 analog audio → C3Tech amp → left & right ear speakers' },
+  { from: 'minipc',     to: 'speakers', kind: 'power', label: 'USB-A 5 V → right HP DHS-2111 active speaker (6 W RMS)' },
+  { from: 'minipc',     to: 'speakers', kind: 'data', label: '3.5 mm P2 analog audio → HP DHS-2111 left & right ear speakers' },
 
   // command -------------------------------------------------------------
   { from: 'controller', to: 'motors', kind: 'command', label: 'step + dir pulses from RMT hardware · wheel speed from the balance loop; the step count is the only odometry' },

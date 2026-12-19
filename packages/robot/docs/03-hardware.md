@@ -14,54 +14,58 @@ as the head.
 That brief is the wheel-legged model's, and so is most of this page. The two
 cubes, the direction now, carry no phone: their face is below.
 
-## The two cubes' head: an ABS project box
+## The two cubes' head: bent smoked acrylic + HP DHS-2111 ears
 
-The head is a bought black ABS IP65 junction box (**160 × 110 × 90 mm**,
-updated 2026-12-18; replaced the Patola PB-112TE after the 128 mm mini PC
-stick did not fit its 119–120 mm interior). It lies flat, flanged lid down:
-one 160 × 90 mm side is the face, the 20 mm lid skirt sits at the bottom so
-its perimeter seam reads as a mouth, the lid floor stays on the neck, and the
-70 mm upper body lifts off upward for service. Why, what it moved and the
-numbers, in [`07-no-legs.md`](07-no-legs.md#the-project-box-head-2026-12-17).
+The head is a single sheet of **2 mm smoked acrylic** heat-bent into a U-shell
+(**108 × 136 × 90 mm**, R10 top and chin bends, open back; updated 2026-12-19,
+replacing the ABS project box) over a 3 mm base floor, wrapping **two intact
+HP DHS-2111** 2.0 desktop speakers (`78 × 55 × 64 mm` lying on their 64 mm
+sides) angled **12° outward** like ears, with the **mini PC stick resting on
+top of both speakers** under 25 top vent holes. The continuous smoked acrylic
+front needs no eye cutouts (only one 9 mm hole for the OV5640 lens), the open
+back gives full port access and passive cooling, and the angled speakers' outer
+top ledges (`y = ±68..±88 mm, z = 98 mm`) directly support adult sunglasses'
+temples. Design history and numbers in
+[`07-no-legs.md`](07-no-legs.md#the-bent-acrylic-head-2026-12-19).
 
 | Part | Qty | Mass | Role |
 |---|---|---|---|
-| **Black ABS IP65 junction box, 160 × 110 × 90 mm**, with its 20 mm flanged lid and four corner screws | 1 | ~221 g cut (est.: **weigh it**) | the head (lid down simulates a mouth) |
-| 2 mm smoked acrylic, 38 × 32 mm, 11 mm corners | 2 | ~3 g each (est.) | the eyes' glass, glued behind each window |
-| Aluminium plate, 40 × 56 × 2 mm | 1 | ~12 g (est.) | inside the lid floor: spreads the U-bracket's bolts over the ABS |
-| M3 × 12 countersunk screws, M3 nuts | 4 | ~4 g (est.) | plate, lid floor and U-bracket together, heads flush in the plate, nuts under the bracket |
-| Foam, 1 mm and 3 mm | — | ~1 g | under the mini PC: 1 mm on the plate, 3 mm at its ends |
-| **C3Tech SP-301BK** 2.0 USB+P2 speaker set (plastic cubes discarded) | 1 set (2 drivers + amp board) | ~35 g per 50 mm driver + ~8 g amp board (est.: **weigh it**) | the robot's voice: two stereo ear speakers sealed inside the left and right walls behind 19-hole grilles; amp board on the mini PC's left top, fed from mini PC P2 + USB-A 5 V |
+| **2 mm smoked acrylic sheet**, 136 mm wide strip heat-bent in a U (108 × 136 × 90 mm, R10 bends) | 1 | ~68 g (est.: **weigh it**) | continuous dead-front visor, R10 top/chin bends, vented top roof |
+| **3 mm base floor** (acrylic or black ABS/PETG, 98 × 136 mm) | 1 | ~38 g (est.: **weigh it**) | head floor bolted to the neck; carries both ear speakers and the head board |
+| Aluminium plate, 40 × 56 × 2 mm | 1 | ~12 g (est.) | on top of the base floor: spreads the U-bracket's bolts |
+| M3 × 12 countersunk screws, M3 nuts | 4 | ~4 g (est.) | plate, base floor and U-bracket together |
+| Foam / rubber pads (2.6 mm under speakers, 1 mm under mini PC) + matte-black inner backing strips | — | ~8 g | clear the bolt plate under the speakers, hold the mini PC on top, mask the visor around the eyes |
+| **HP DHS-2111** 2.0 6 W RMS USB+P2 desktop speakers (intact enclosures) | 1 pair | ~135 g each / ~270 g pair (est.: **weigh it**) | the robot's voice and ears: angled ±12° outward, carry the mini PC on top and support adult sunglasses' temples on their outer ledges; fed by mini PC P2 + USB-A 5 V |
 
-The box's numbers, and where each comes from:
+The shell's numbers (`sim/js/box-head.js`):
 
 | | | from |
 |---|---|---|
-| Outside | 160 × 110 × 90 mm (70 mm upper body + 20 mm flanged lid) | vendor listing (lid split is an **estimate**) |
-| Inside | ~154 × 104 × 84 mm | **estimate, measure it** |
-| Lid-screw posts | 4, centres ~146 × 96 mm, ~9 mm across | **estimate** |
-| Bosses on the closed face | 4, 6 × 5 mm, ~120 × 70 mm apart | **estimate** |
-| Wall | ~3 mm nominal | **estimate, measure it** |
-| Corner radius | 6 mm | **estimate** from listing photos |
-| Mass | ~221 g cut in the model (250 g with plate, hardware, acrylic) | **estimate, weigh it** |
+| U-visor envelope | 108 × 136 × 90 mm (deep × wide × tall), open rear | design (`sim/js/box-head.js`) |
+| Width across ear speakers | ~176 mm at the rear outer flare (`y = ±88 mm`) | HP DHS-2111 (`64 × 55 × 78 mm`) at ±12° |
+| Bend radius / sheet | R10 mm (bent over a 20 mm pipe) / 2 mm smoked acrylic | design |
+| Base floor | 3 mm thick, 98 × 136 mm | design |
+| Mass | ~0.130 kg shell + floor + plate + hardware + foam; **0.629 kg** whole head | **estimate, weigh it** |
 
-- **Cuts.** In the upper body's front wall, two windows, 34 × 26 mm with 11 mm
-  corners, 73 mm apart, 32 mm above the lid seam (52 mm above the floor), and
-  a 9 mm hole between them. In the upper body's rear wall, one notch up from
-  the lid seam, 68 × 24 mm, so the lid stays uncut and the upper body lifts
-  off without unplugging the neck's cables. In the top, 35 vent holes of 6 mm
-  on a 10 mm grid (5 × 7) over the mini PC, clear of the bosses. In both side
-  walls, a circular 19-hole ear speaker grille (4 mm holes on a 40 mm rosette,
-  centred at x = −10, z = 84 mm) behind which the two stripped C3Tech 50 mm
-  drivers seal with foam rings. ABS melts under a fast blade: low speed, then a
-  file.
-- **No post filing needed.** With 160 mm width the eyes' acrylic clears the
-  front corner posts by ~12.5 mm.
-- **No cyanoacrylate, solvent or threadlocker on the ABS**: under a screw's
-  load they crack it.
-- **Mass.** The box, plate, bolts, screws, acrylic, nose rest, foam and C3Tech
-  amp board are ~0.258 kg (an estimate); with the mini PC, eyes, ESP32-CAM,
-  head board and both 50 mm ear drivers, the head is ~0.557 kg.
+- **Cuts and holes.** Front visor: only one 9 mm hole centred between the eyes
+  (`z = 86.5 mm`, 58.5 mm above the bottom edge) for the OV5640 lens — no eye
+  windows to cut or glue. Top roof: 25 vent holes of 6 mm on a 10 mm grid
+  (`5 × 5`) directly over the mini PC. Back: completely open for cables, ports
+  and airflow.
+- **Stacking.** Both HP DHS-2111 satellites sit on 2.6 mm pads on the base
+  floor (clearing the 2 mm bolt plate), leaving a 36 mm central floor channel
+  for the head board. The Aitek AMP-8000 mini PC stick (`128 × 51 × 13 mm`)
+  rests flat on 1 mm foam strips **on top of both speakers** (`z = 99..112 mm`),
+  with 4 mm air gap under the vented acrylic roof (`z = 116 mm`).
+- **Sunglasses.** Because the visor is 136 mm wide and adult sunglasses have a
+  ~140 mm hinge span, the temples pass straight back past the visor, rest
+  directly on top of both angled HP DHS-2111 ear speakers (`z = 98 mm`), and
+  curve down behind their rear corners.
+- **Mass.** Shell, base floor, bolt plate, hardware, backing mask, nose rest
+  and foam pads are ~0.130 kg; with the mini PC (0.200 kg), two HP DHS-2111
+  speakers (0.270 kg), eyes (0.009 kg), ESP32-CAM + OV5640 (0.013 kg) and head
+  board (0.007 kg), the whole head is **~0.629 kg** (~0.24 N·m worst tilt
+  torque vs 1.0 N·m MG996R).
 
 ## The two cubes' face: two LED eyes and an ESP32-CAM
 

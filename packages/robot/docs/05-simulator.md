@@ -261,23 +261,24 @@ board (ESP32-S3 + 2 × TMC2208) and its capacitors and down to the 6 V buck,
 the servo rail back to the board and the four 3-wire servo leads from it, the
 4-wire stepper leads with their JSTs, the I²C to the MPU-6050, and the two
 leads that cross the neck, both power from the bank: USB-C to the mini PC and
-the head's 5 V from a USB-A port (the data goes over Wi-Fi). In the head, the
-5 V lands on the head board on the mini PC's top, which feeds the ESP32-CAM
-(lying on its side between the eyes, antenna to the left; its OV5640 taped behind the face's
-9 mm hole, on its flex) and, through its 74AHCT125, the right jewel; the
-second jewel chains off the first. The head is the ABS project box
-(`sim/js/box-head.js`), lid down: its walls with the windows, the camera's
-hole, the rear opening and the vents cut in them, its posts and bosses, the
-dark acrylic behind each window, the bolt plate inside the lid. The eyes are
-drawn behind it, each jewel glued inside a taped PET bottle cap (or, with **Eye
-holders** set to **Printed**, in the printed cup of plan B), and glow
-through the windows as soft 26 mm discs (the caps, the mini PC and the boards
-show with **Case opacity** down). Its collision shape is the box.
-**Eyes**, in the Head tab, sets every LED (below). **Sunglasses**, also in the
-Head tab (off by default), puts a pair of adult sunglasses on the head: the frame
-on the nose rest, two dark tinted lenses that dim the eyes' glow, the temples
-straight past the box's sides, ~6 mm off them as drawn: a real pair sits
-loose. They are an accessory, drawn on the whole robot
+the head's 5 V from a USB-A port (the data goes over Wi-Fi). In the head, the 5 V lands on the head board on the base floor between the ear
+speakers, which feeds the ESP32-CAM (lying on its side between the eyes,
+antenna to the left; its OV5640 taped behind the visor's 9 mm hole, on its
+flex) and, through its 74AHCT125, the right jewel; the second jewel chains off
+the first. The head is a bent 2 mm smoked acrylic U-shell
+(`sim/js/box-head.js`, 108 × 136 × 90 mm, open back) over a 3 mm base floor,
+wrapping two intact HP DHS-2111 2.0 speakers angled ±12° outward like ears,
+with the mini PC stick resting on top of both speakers beneath 25 roof vent
+holes. The eyes sit behind the continuous smoked acrylic visor, each jewel
+glued inside a taped PET bottle cap (or, with **Eye holders** set to
+**Printed**, in the printed cup of plan B), and glow through it as soft 26 mm
+discs (the caps, the mini PC and the boards show with **Case opacity** down).
+Its collision shape is the box. **Eyes**, in the Head tab, sets every LED
+(below). **Sunglasses**, also in the Head tab (off by default), puts a pair of
+adult sunglasses on the head: the frame on the nose rest, two dark tinted
+lenses that dim the eyes' glow, the temples running straight past the 136 mm
+visor and resting directly on top of both angled HP DHS-2111 ear speakers,
+curving down behind them. They are an accessory, drawn on the whole robot
 only (not in the build steps) and left out of the physics (~25 g); from the
 console, `__sim.sunglasses(true)` / `(false)`, and `__sim.sunglasses()` reads
 it. Each multi-core lead is drawn as its wires side

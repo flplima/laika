@@ -21,7 +21,7 @@ mirrors it line for line.
 | **Controller** | the PID cascade on the Arduino first; a trained policy (`ml/`) as the second controller once the body exists | both in the sandbox, switchable |
 | **Brain OS** | Linux on the mini PC stick | done |
 | **Two cubes' head** (2026-12-06) | an ESP32-CAM + OV5640 (a ~R$ 115 kit) is the camera and the eyes' driver; its 5 V from a spare bank USB-A port; Wi-Fi to the mini PC for both | `esp32cam_link`, `ov5640_link`, `head_board_link`; see [`03-hardware.md`](03-hardware.md#the-two-cubes-face-two-led-eyes-and-an-esp32-cam) |
-| **Two cubes' head shell** (2026-12-18) | a black ABS IP65 junction box, 160 × 110 × 90 mm, flanged lid down so its 20 mm seam reads as a mouth; 2 mm smoked acrylic behind its two eye windows (replaced the Patola PB-112TE after the 128 mm mini PC stick did not fit) | `head_link`; see [`03-hardware.md`](03-hardware.md#the-two-cubes-head-an-abs-project-box) |
+| **Two cubes' head shell** (2026-12-19) | a single sheet of 2 mm smoked acrylic bent in a U (`108 × 136 × 90 mm`, R10 bends, open back) wrapping two intact HP DHS-2111 2.0 speakers angled ±12° outward like ears, with the mini PC stick resting on top of both speakers under 25 roof vents | `head_link`, `speaker_*_link`; see [`03-hardware.md`](03-hardware.md#the-two-cubes-head-bent-smoked-acrylic--hp-dhs-2111-ears) |
 
 ## Before ordering
 
@@ -48,27 +48,32 @@ mirrors it line for line.
 - **Multi-port power sharing.** With the mini PC on port 2 the robot bus may
   get 65 W, not 100. Measure what the bank actually delivers with both in use.
 
-## The project-box head: build order
+## The bent-acrylic head: build order
 
-The head is a bought ABS box (2026-12-17). In this order, so each step is
-checked before the next cut:
+The head is a bent 2 mm smoked acrylic U-shell around two intact HP DHS-2111
+ear speakers (2026-12-19). In this order, so each step is checked before the
+next cut:
 
-1. **Measure and weigh the box:** outside, inside, wall, posts (across and
-   apart), bosses, lid; the mini PC, the ESP32-CAM and a taped bottle cap too.
-   Correct `sim/js/box-head.js` and the URDF's `head_link`, and run
-   `npm test`. Between a front post and the ESP32-CAM there are 31.75 mm for a
-   30.4 mm cap: if the posts or the board are bigger, stop here.
-2. **Dry fit, uncut:** the mini PC on its pad and the bolt plate, the caps and
-   the ESP32-CAM held at their places.
-3. **The face:** windows, the camera's hole, the nicks in the front posts; glue the
-   acrylic.
-4. **The rear opening and the vents**, then the lid: tabs off, four holes, the
-   plate and the U-bracket bolted on.
-5. **The eyes and the camera** into the box, the head board on the mini PC;
-   light the eyes on the bench.
-6. **Close and mount it:** the box over the PC onto the lid, its four screws;
-   check the look up and down and the pan with the leads' loop.
-   Then the sunglasses, with pads or a cord.
+1. **Measure and weigh the speakers and mini PC:** confirm the HP DHS-2111
+   satellites (`64 × 55 × 78 mm`, ~270 g/pair), Aitek AMP-8000 (`128 × 51 ×
+   13 mm`), ESP32-CAM and taped bottle caps. Update `sim/js/box-head.js` and
+   `two_cube_robot.urdf` if any dimension differs, then run `npm test`.
+2. **Cut and heat-bend the 2 mm smoked acrylic** into a 136 mm wide U-shell
+   (90 mm tall front visor, 108 mm deep roof, R10 bends over a 20 mm pipe).
+   Drill the single 9 mm camera hole in the front visor and the 25 × 6 mm top
+   vents over the mini PC.
+3. **Prepare the 3 mm base floor:** drill the four M3 holes, bolt the
+   40 × 56 × 2 mm aluminium plate and neck U-bracket, and stick the head board
+   on the bolt plate in the central channel.
+4. **Mount the eyes, camera and ears:** stick the matte-black inner mask,
+   OV5640, ESP32-CAM and taped eye caps behind the visor; set both HP DHS-2111
+   satellites on 2.6 mm pads on the base floor angled 12° outward.
+5. **Seat the mini PC on top** of both ear speakers on 1 mm foam strips, plug
+   in the shortened P2 and USB-A speaker leads and the head wiring, and light
+   the eyes on the bench.
+6. **Mount on the neck:** bolt the U-bracket to the tilt servo, route the
+   mini PC USB-C and head 5 V leads through the pan hub, verify pan/tilt range
+   and test adult sunglasses resting on the nose rest and ear speakers.
 
 ## Later: v2, legs under the two cubes
 

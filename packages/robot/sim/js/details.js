@@ -1150,26 +1150,28 @@ function headBoard(g) {
   header(g, V(HB.eyeHeader[0], HB.eyeHeader[1], t), 3, 'y');                                    // to the right jewel
 }
 
-// One 50 mm ear speaker stripped from a C3Tech SP-301BK USB+P2 cube, mounted
-// inside the left or right head wall facing outward behind its 19-hole grille.
+// One intact HP DHS-2111 2.0 6 W USB+P2 desktop speaker satellite (78 x 55 x
+// 64 mm lying on its side), mounted on the left or right side of the head
+// angled 12 deg outward like an ear. Drawn 0.4 mm inset from its URDF box so
+// it never clips the smoked acrylic visor or the top-mounted mini PC.
 function earSpeaker(g, link) {
   const sy = link.name === 'speaker_left_link' ? 1 : -1;
   item('speakers');
-  cyl(g, 0.0242, 0.0012, 'y', MATS.foam, V(0, sy * 0.0108, 0), 32);                             // sealing ring against wall
-  cyl(g, 0.0248, 0.0030, 'y', MATS.blackSteel, V(0, sy * 0.0086, 0), 32);                       // metal rim
-  const cone = new THREE.CylinderGeometry(sy > 0 ? 0.022 : 0.011, sy > 0 ? 0.011 : 0.022, 0.0065, 32);
-  add(g, cone, MATS.eyeCap, V(0, sy * 0.0040, 0));                                              // paper cone facing outward
-  cyl(g, 0.0075, 0.0020, 'y', MATS.chip, V(0, sy * 0.0045, 0), 20);                             // dust cap
-  cyl(g, 0.0165, 0.0060, 'y', MATS.steel, V(0, sy * 0.0005, 0), 28);                            // stamped basket
-  cyl(g, 0.0120, 0.0080, 'y', MATS.blackSteel, V(0, sy * (-0.0065), 0), 24);                    // ferrite magnet
-  box(g, [0.008, 0.002, 0.006], MATS.pcbGreen, V(0, sy * (-0.004), -0.014));                    // solder terminal tab
+  rbox(g, [0.0772, 0.0542, 0.0632], 0.0045, MATS.abs);
+  // Outward HP DHS-2111 perforated front mesh grille + bezel + driver silhouette
+  rbox(g, [0.071, 0.0010, 0.057], 0.003, MATS.chip, V(0, sy * 0.0268, 0));
+  rbox(g, [0.066, 0.0010, 0.052], 0.0025, MATS.eyeCap, V(0, sy * 0.0270, 0));
+  cyl(g, 0.021, 0.0008, 'y', MATS.chip, V(-0.004, sy * 0.0271, 0), 32);
+  cyl(g, 0.008, 0.0010, 'y', MATS.blackSteel, V(-0.004, sy * 0.0272, 0), 24);
+  // Subtle metallic badge accent on the lower-front corner of the grille
+  cyl(g, 0.0032, 0.0006, 'y', MATS.steel, V(0.024, sy * 0.0273, -0.017), 16);
 }
 
 // The adult sunglasses (GLASSES), worn: the frame on the nose rest, two dark
-// lenses over the eyes, the temples running straight back past the box's
-// sides without touching them (the box is narrower than their hinge span),
-// their tips bent down behind it. A visual accessory: not
-// in the URDF, the physics or the build; drawn only while SUNGLASSES.on.
+// lenses over the eyes, the temples running straight back past the 136 mm visor
+// and resting right on top of the angled HP DHS-2111 ear speakers, their tips
+// curving down right behind the ears. A visual accessory: not in the URDF, the
+// physics or the build; drawn only while SUNGLASSES.on.
 function sunglasses(g, link, m, P) {
   part('sunglasses');
   const G = GLASSES, [lw, lh] = G.lens, [, , ez] = m.joints.eye_left_mount.origin.xyz;
@@ -1186,11 +1188,11 @@ function sunglasses(g, link, m, P) {
     // the end piece out to the hinge, and the hinge
     const outer = G.lensY + lw / 2 + G.rim, end = G.width / 2;
     box(g, [G.depth, end - outer + 0.001, 0.010], MATS.glassesFrame, V(fx, sy * (outer + end) / 2, ez + G.hinge - 0.002));
-    // the temple: flexes slightly outward from the 140 mm hinge to hug the
-    // 160 mm box's sides without clipping, then bends 70 deg down behind it
-    const yHinge = sy * (end - G.temple[0] / 2), ySide = sy * Math.max(end - G.temple[0] / 2, P.W + G.temple[0] / 2 + 0.001);
-    const z = ez + G.hinge, x0 = back + G.depth, xCorner = P.front - BOX.corner, x1 = x0 - (G.templeLen - G.tip), R = 0.012;
-    const arm = [V(x0, yHinge, z), V(P.front + 0.001, ySide, z), V(xCorner, ySide, z), V(x1, ySide, z)];
+    // the temple: runs straight back past the 136 mm acrylic visor, resting on
+    // top of the angled HP DHS-2111 ear speaker ledge, then hooks down behind it
+    const yHinge = sy * (end - G.temple[0] / 2), ySide = sy * Math.max(end - G.temple[0] / 2, P.W + G.temple[0] * 0.6 + 0.0010);
+    const z = ez + G.hinge, x0 = back + G.depth, xCorner = P.front - BOX.corner, x1 = Math.min(x0 - (G.templeLen - G.tip), -0.051), R = 0.012;
+    const arm = [V(x0, yHinge, z), V(P.front + 0.0035, ySide, z), V(xCorner, ySide, z), V(x1, ySide, z)];
     for (let i = 1; i <= 8; i++) { const a = (i / 8) * 1.2; arm.push(V(x1 - R * Math.sin(a), ySide, z - R * (1 - Math.cos(a)))); }
     arm.push(arm.at(-1).clone().addScaledVector(V(-Math.cos(1.2), 0, -Math.sin(1.2)), G.tip - R * 1.2));
     add(g, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(arm), 24, G.temple[0] * 0.6, 8, false), MATS.glassesFrame);
@@ -1203,135 +1205,98 @@ function sunglasses(g, link, m, P) {
   part(link.name);
 }
 
-// The head: the 160 x 110 x 90 mm black ABS IP65 junction box (sim/js/box-head.js),
-// flanged lid DOWN so the lid-to-body perimeter seam 20 mm up across the lower
-// face simulates a mouth. The lid stays bolted to the U-bracket on the neck
-// and cradles the mini PC; the upper body (eyes, camera, rear cable notch,
-// top vents) lifts off upward for service.
+// The head: a bent 2 mm smoked acrylic U-shell (roof -> R10 bend -> continuous
+// dead-front front visor -> R10 chin bend -> bottom lip) wrapping two intact
+// HP DHS-2111 speaker satellites angled 12 deg outward like ears, over a 3 mm
+// base floor, with the mini PC stick resting on top of both speakers.
 function cubeHead(g, link, m) {
-  const v = link.visuals[0], J = m.joints, { wall, glass: Gl, window: W, opening: O, plate, pad } = BOX;
+  const v = link.visuals[0], J = m.joints, { sheet, bend: R, plate, pad } = BOX;
   const eyes = [J.eye_left_mount, J.eye_right_mount].map((j) => j.origin.xyz), ez = eyes[0][2];
   const P = makeBoxHead(v.geometry.size, v.origin.xyz, eyes.map(([, y, z]) => [y, z]));
-  const rr = (w, h, r, sh) => roundRect(w, h, [r, r, r, r], sh);
-  const extrude = (sh, depth, seg = 12) => new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: false, curveSegments: seg });
+  const extrude = (sh, depth, seg = 16) => new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: false, curveSegments: seg });
   const circle = (x, y, r) => new THREE.Path().absarc(x, y, r, 0, Math.PI * 2, true);
-  const shifted = (path, x, y) => new THREE.Path(path.getPoints(16).map((p) => p.add(new THREE.Vector2(x, y))));
-  const cx = (P.front + P.back) / 2, depth = P.front - P.back, c = BOX.corner, yc = P.W - c;
-  const seamGap = BOX.seam, zBody = P.seam + seamGap / 2, zLidTop = P.seam - seamGap / 2;
-  const high = P.inside.top - zBody, lidHigh = zLidTop - P.rim;
-  const corners = (zBase, h, inset = 0, mat = MATS.abs) => {
-    const cr = Math.max(0.001, c - inset), d = depth - 2 * inset, wy = P.W - inset - cr;
-    for (const sx of [1, -1]) for (const sy of [1, -1]) {
-      const sh = new THREE.Shape(), x = cx + sx * (d / 2 - cr), y = sy * wy;
-      sh.moveTo(x, y); sh.lineTo(x + sx * cr, y); sh.quadraticCurveTo(x + sx * cr, y + sy * cr, x, y + sy * cr); sh.closePath();
-      add(g, extrude(sh, h), mat, V(0, 0, zBase));
+  const fullW = 2 * P.W;
+  const xBend = P.front - R, zTopB = P.top - R, zBotB = P.z0 + R;
+
+  // Helper: 90-degree bent strip in (x, z) extruded across the full width along -y from +W.
+  const bendStrip = (zCenter, a0, a1) => {
+    const sh = new THREE.Shape(), rIn = R - sheet, N = 16;
+    for (let i = 0; i <= N; i++) {
+      const a = a0 + (a1 - a0) * (i / N);
+      const x = xBend + R * Math.cos(a), z = zCenter + R * Math.sin(a);
+      if (i === 0) sh.moveTo(x, z); else sh.lineTo(x, z);
     }
+    for (let i = N; i >= 0; i--) {
+      const a = a0 + (a1 - a0) * (i / N);
+      sh.lineTo(xBend + rIn * Math.cos(a), zCenter + rIn * Math.sin(a));
+    }
+    sh.closePath();
+    add(g, extrude(sh, fullW, 1), MATS.acrylic, V(0, P.W, 0), FACING_Y);
   };
 
   part('head-box'); item('head-box');
-  const abs = (geo, pos, quat) => add(g, geo, MATS.abs, pos, quat);
+  // 1. Continuous dead-front 2 mm smoked acrylic front visor (only the 9 mm camera hole!)
   {
-    // the upper body's face (above the mouth seam), between the corners: (y, z) turned to face forward
-    const sh = new THREE.Shape([[-yc, zBody], [yc, zBody], [yc, P.inside.top], [-yc, P.inside.top]].map((p) => new THREE.Vector2(...p)));
-    for (const [y, z] of P.eyes) sh.holes.push(shifted(rr(W.w, W.h, W.r, new THREE.Path()), y, z));
+    const sh = new THREE.Shape([[-P.W, zBotB], [P.W, zBotB], [P.W, zTopB], [-P.W, zTopB]].map((p) => new THREE.Vector2(...p)));
     sh.holes.push(circle(0, ez, BOX.lens));
-    abs(extrude(sh, wall, 24), V(P.inside.front, 0, 0), FACING_X);
+    add(g, extrude(sh, sheet, 24), MATS.acrylic, V(P.inside.front, 0, 0), FACING_X);
   }
+  // 2. Smooth R10 top and bottom chin bends
+  bendStrip(zTopB, 0, Math.PI / 2);
+  bendStrip(zBotB, -Math.PI / 2, 0);
+  // 3. Smoked acrylic top roof with 25 vent holes directly over the top-mounted mini PC
   {
-    // the rear wall of the upper body, its opening a notch up from the lid seam
-    const [y0, y1] = O.y, zt = P.seam + O.h, r = O.r, sh = new THREE.Shape();
-    sh.moveTo(-yc, zBody); sh.lineTo(y0, zBody); sh.lineTo(y0, zt - r); sh.quadraticCurveTo(y0, zt, y0 + r, zt);
-    sh.lineTo(y1 - r, zt); sh.quadraticCurveTo(y1, zt, y1, zt - r); sh.lineTo(y1, zBody);
-    sh.lineTo(yc, zBody); sh.lineTo(yc, P.inside.top); sh.lineTo(-yc, P.inside.top); sh.closePath();
-    abs(extrude(sh, wall), V(P.back, 0, 0), FACING_X);
+    const sh = new THREE.Shape([[P.back, -P.W], [xBend, -P.W], [xBend, P.W], [P.back, P.W]].map((p) => new THREE.Vector2(...p)));
+    for (const x of BOX.vents.x) for (const y of BOX.vents.y) sh.holes.push(circle(x, y, BOX.vents.r));
+    add(g, extrude(sh, sheet, 16), MATS.acrylic, V(0, 0, P.inside.top));
   }
-  // Side walls of the upper body, each punched with a 19-hole circular ear speaker grille.
+  // 4. Matte-black inner backing strips behind the visor (clear of the eye caps and OV5640)
+  part('face'); item('eye-acrylic');
   {
-    const E = BOX.ears, x0 = P.back + c, x1 = P.front - c;
-    for (const y0 of [P.W, -P.W + wall]) {
-      const sh = new THREE.Shape([[x0, zBody], [x1, zBody], [x1, P.inside.top], [x0, P.inside.top]].map((p) => new THREE.Vector2(...p)));
-      for (const [R, n] of E.rings) for (let k = 0; k < n; k++) {
-        const a = (k / n) * Math.PI * 2;
-        sh.holes.push(circle(E.x + R * Math.cos(a), E.z + R * Math.sin(a), E.r));
-      }
-      abs(extrude(sh, wall, 14), V(0, y0, 0), FACING_Y);
+    const mx = P.inside.front - 0.00015, mt = 0.0002;
+    const zLo = ez - 0.0165, zHi = ez + 0.0165, yOut = 0.0535;
+    box(g, [mt, fullW - 0.004, zTopB - zHi - 0.002], MATS.eyeCap, V(mx, 0, (zTopB + zHi) / 2 - 0.001));
+    box(g, [mt, fullW - 0.004, zLo - zBotB - 0.002], MATS.eyeCap, V(mx, 0, (zLo + zBotB) / 2 + 0.001));
+    for (const sy of [1, -1]) {
+      box(g, [mt, P.W - 0.002 - yOut, zHi - zLo], MATS.eyeCap, V(mx, sy * (P.W - 0.002 + yOut) / 2, ez));
     }
   }
-  corners(zBody, high);
-  {
-    const sh = shifted(rr(depth, 2 * P.W, c, new THREE.Path()), cx, 0), top = new THREE.Shape(sh.getPoints());
-    for (const x of BOX.vents.x) for (const y of BOX.vents.y) top.holes.push(circle(x, y, BOX.vents.r));
-    abs(extrude(top, wall), V(0, 0, P.inside.top));
-  }
-  for (const [x, y] of P.bosses) cyl(g, BOX.boss.r, BOX.boss.h, 'z', MATS.abs, V(x, y, P.inside.top - BOX.boss.h / 2), 20);
-  // Four full-height corner posts inside the upper body (12.5 mm clear of the eye acrylic).
-  for (const [x, y] of P.posts) cyl(g, BOX.post.r, high, 'z', MATS.abs, V(x, y, zBody + high / 2), 24);
-
-  // The flanged lid, DOWN: bottom floor + 17 mm perimeter skirt walls + recessed
-  // dark gasket/mouth seam around the perimeter at z = P.seam.
+  part('head-box');
+  // 5. Base floor bolted to the neck U-bracket; speakers sit on vibration pads above the bolt plate
   item('head-lid');
-  abs(extrude(new THREE.Shape(shifted(rr(depth, 2 * P.W, c, new THREE.Path()), cx, 0).getPoints()), BOX.lidFloor - 0.0001), V(0, 0, P.z0));
-  for (const sx of [1, -1]) box(g, [wall, 2 * yc, lidHigh], MATS.abs, V(cx + sx * (depth / 2 - wall / 2), 0, P.rim + lidHigh / 2));
-  for (const sy of [1, -1]) box(g, [depth - 2 * c, wall, lidHigh], MATS.abs, V(cx, sy * (P.W - wall / 2), P.rim + lidHigh / 2));
-  corners(P.rim, lidHigh);
-  for (const [x, y] of P.posts) cyl(g, BOX.post.r, lidHigh, 'z', MATS.abs, V(x, y, P.rim + lidHigh / 2), 24);
-  // Recessed perimeter seam (the "mouth" line across the lower face)
-  {
-    const ins = 0.0012, sw = 0.0022;
-    for (const sx of [1, -1]) box(g, [sw, 2 * (P.W - c), seamGap], MATS.rubber, V(cx + sx * (depth / 2 - ins - sw / 2), 0, P.seam));
-    for (const sy of [1, -1]) box(g, [depth - 2 * c, sw, seamGap], MATS.rubber, V(cx, sy * (P.W - ins - sw / 2), P.seam));
-    corners(zLidTop, seamGap, ins, MATS.rubber);
-  }
-  item('lid-screws');
-  for (const [x, y] of P.posts) cyl(g, 0.0028, 0.0004, 'z', MATS.blackSteel, V(x, y, P.z0 - 0.0001), 16);
-  // The plate that spreads the U-bracket's four M3 bolts inside the lid floor,
-  // their countersunk heads flush in it, and the foam the mini PC lies on:
-  // 1 mm on the plate, 3 mm at its two ends.
+  box(g, [xBend - P.back, fullW, BOX.lidFloor - 0.0001], MATS.abs, V((xBend + P.back) / 2, 0, P.z0 + BOX.lidFloor / 2));
+  // Bolt plate + countersunk bolts
   const [px, py] = plate.at, zp = P.rim + plate.t;
   item('bolt-plate');
   box(g, [plate.x, plate.y, plate.t], MATS.aluminium, V(px, py, P.rim + plate.t / 2));
   item('bracket-bolts');
   for (const [x, y] of BOX.bolts) cyl(g, 0.0029, 0.0002, 'z', MATS.blackSteel, V(x, y, zp + 0.0001), 16);
+  // Foam pads: 2.6 mm rubber/foam spacers under each HP DHS-2111 ear speaker (clearing the bolt plate)
+  // and 0.8 mm double-sided foam strips on top of both speakers carrying the mini PC
   item('pc-foam');
-  box(g, [plate.x - 0.004, plate.y - 0.004, pad - 0.0004], MATS.foam, V(px, py, zp + pad / 2 + 0.0001));
-  for (const y of [0.052, -0.052]) box(g, [0.040, 0.010, plate.t + pad - 0.0002], MATS.foam, V(J.mini_pc_mount.origin.xyz[0], y, P.rim + (plate.t + pad) / 2));
-  // The stripped C3Tech SP-301BK 5 V USB+P2 amplifier board, on foam tape on the
-  // mini PC's left top (mirroring the head board on the right).
-  part('speaker_left_link'); item('audio-amp');
-  {
-    const ax = -0.010, ay = 0.044, az = 0.0472;
-    box(g, [0.032, 0.022, 0.001], MATS.foam, V(ax, ay, az + 0.0005));
-    pcb(g, [0.032, 0.022], MATS.pcbGreen, V(ax, ay, az + 0.0018));
-    chip(g, [0.006, 0.010, 0.002], V(ax + 0.002, ay, az + 0.0036), 'AMP');
-    cyl(g, 0.0035, 0.008, 'z', MATS.cap, V(ax - 0.008, ay - 0.004, az + 0.0066), 16);
-    cyl(g, 0.0045, 0.003, 'z', MATS.header, V(ax + 0.010, ay + 0.006, az + 0.0041), 16);        // inline volume wheel
+  const spTop = J.speaker_left_mount.origin.xyz[2] + 0.032;
+  for (const sy of [1, -1]) {
+    box(g, [0.048, 0.018, 0.0026], MATS.foam, V(-0.012, sy * 0.052, P.rim + 0.0015));
+    box(g, [0.044, 0.014, pad - 0.0002], MATS.foam, V(J.mini_pc_mount.origin.xyz[0], sy * 0.050, spTop + pad / 2));
   }
-  part('head-box');
 
-  // The eyes' acrylic and the nose rest, fitted to the box.
+  // Nose rest & optional adult sunglasses
   part('face');
-  item('eye-acrylic');
-  for (const [x, y, z] of eyes) {
-    const sy = Math.sign(y), w = Gl.inner + Gl.outer;
-    add(g, extrude(rr(w, Gl.h, Gl.r), Gl.t, 16), MATS.acrylic, V(x - Gl.t, y + sy * (Gl.outer - Gl.inner) / 2, z), FACING_X);
-  }
   item('nose-rest');
   {
     const dome = new THREE.SphereGeometry(NOSE.r, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2);
-    add(g, dome, MATS.rubber, V(P.front, 0, ez + NOSE.top - NOSE.r), new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), -Math.PI / 2));   // the dome faces +x
+    add(g, dome, MATS.rubber, V(P.front, 0, ez + NOSE.top - NOSE.r), new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), -Math.PI / 2));
   }
   sunglasses(g, link, m, P);
-  // Neck: the tilt servo's horn at the pivot (drawn with it, on the pan
-  // stage), a U-bracket from it and from an idler screw in the servo's back
-  // up to the lid: four M3 bolts down from the plate inside, nuts below.
+  // Neck U-bracket under the base floor
   const bot = P.z0;
   part('neck-bracket');
   for (const y of [0.0185, -0.0335]) box(g, [0.024, 0.004, bot - 0.004], MATS.bracket, V(0, y, (bot - 0.004) / 2));
   box(g, [0.030, 0.056, 0.004], MATS.bracket, V(0, -0.0075, bot - 0.002));
   item('bracket-bolts');
   for (const [x, y] of BOX.bolts) {
-    cyl(g, 0.0031, 0.0024, 'z', MATS.steel, V(x, y, bot - 0.0052), 6);                // the nut
-    cyl(g, 0.0015, 0.0006, 'z', MATS.blackSteel, V(x, y, bot - 0.0067), 10);          // the bolt's end
+    cyl(g, 0.0031, 0.0024, 'z', MATS.steel, V(x, y, bot - 0.0052), 6);
+    cyl(g, 0.0015, 0.0006, 'z', MATS.blackSteel, V(x, y, bot - 0.0067), 10);
   }
 }
 
@@ -1561,60 +1526,52 @@ export const CABLES = [
   // the tilt -> in through the opening in the box's rear wall. Only the length inside
   // the spool twists when the head pans; the ~80 mm of slack before the
   // module's top takes it up.
-  // bank C2 -> a right-angle plug in the mini PC's USB-C: rises over the lid's
-  // 20 mm rear rim inside the 21.5 mm rear cavity and leaves through the upper
-  // body's rear notch.
+  // bank C2 -> a right-angle plug in the top-mounted mini PC's USB-C through the open rear.
   { wires: ['cableBlack'], r: 0.0022, ends: ['usbc', 'usbcL'], pts: [
     ['powerbank_link', BANK_PORTS.x, BANK_PORTS.usbC[1], 0.079], ['powerbank_link', BANK_PORTS.x, BANK_PORTS.usbC[1], 0.100],
     ['base_link', -0.034, 0.028, 0.104], ['base_link', -0.010, 0.0255, 0.090], ['base_link', 0.012, 0.0245, 0.0865], ['base_link', 0.022, 0.0245, 0.0869], ['base_link', 0.030, 0.024, 0.0860],
     ['base_link', 0.034, 0.022, 0.080], ['base_link', 0.036, 0.014, 0.0695], ['base_link', 0.041, 0.003, 0.068],
     ['neck_link', -0.0015, -0.001, -0.018], ['neck_link', -0.0015, -0.001, -0.012], ['neck_link', -0.0015, -0.001, -0.004], ['neck_link', -0.003, 0.002, 0.0024],
     ['neck_link', -0.0125, 0.010, 0.0024], ['neck_link', -0.0155, 0.0125, 0.009], ['neck_link', -0.028, 0.016, 0.013],
-    ['head_link', -0.074, PC_PORTS.usbC, 0.024], ['head_link', -0.072, PC_PORTS.usbC, 0.056], ['head_link', -0.052, PC_PORTS.usbC, 0.056], ['head_link', -0.046, PC_PORTS.usbC, 0.043],
+    ['head_link', -0.066, PC_PORTS.usbC, 0.026], ['head_link', -0.066, PC_PORTS.usbC, 0.072], ['head_link', -0.062, PC_PORTS.usbC, 0.1055],
     ['mini_pc_link', -0.036, PC_PORTS.usbC, 0], ['mini_pc_link', -0.027, PC_PORTS.usbC, 0]] },
-  // bank USB-A -> the head board's screw terminal: in through the
-  // same rear notch above the lid rim, straight to the board on top of the PC.
+  // bank USB-A -> the head board's screw terminal on the base floor between the ear speakers.
   { wires: ['cableRed', 'cableBlack'], r: 0.0011, ends: ['usba', null], pts: [
     ['powerbank_link', BANK_PORTS.x, BANK_PORTS.usbA[2], 0.079], ['powerbank_link', BANK_PORTS.x, BANK_PORTS.usbA[2], 0.112],
     ['base_link', -0.030, 0.012, 0.108], ['base_link', -0.012, 0.0195, 0.090], ['base_link', 0.012, 0.0195, 0.0865], ['base_link', 0.022, 0.0195, 0.0869], ['base_link', 0.030, 0.0195, 0.0860],
     ['base_link', 0.034, 0.0185, 0.080], ['base_link', 0.037, 0.010, 0.0705], ['base_link', 0.042, 0.0045, 0.068],
     ['neck_link', 0.000, 0.0035, -0.018], ['neck_link', 0.000, 0.0035, -0.012], ['neck_link', 0.000, 0.0035, -0.004], ['neck_link', -0.002, 0.005, 0.0024],
     ['neck_link', -0.017, 0.0115, 0.0024], ['neck_link', -0.021, 0.0125, 0.009], ['neck_link', -0.032, 0.012, 0.012], ['neck_link', -0.048, 0.004, 0.012],
-    ['head_link', -0.074, -0.018, 0.026], ['head_link', -0.072, -0.018, 0.056], ['head_link', -0.050, -0.020, 0.057],
-    ['head_link', -0.040, -0.032, 0.056],
+    ['head_link', -0.064, -0.006, 0.024], ['head_link', -0.062, -0.006, 0.041], ['head_link', -0.046, -0.006, 0.041],
     ['head_board_link', -0.024, -0.006, 0.0005], ['head_board_link', -0.0152, -0.006, -0.0004]] },
-  // The head board -> the ESP32-CAM: 5 V, GND and IO13, from a 3-pin housing
-  // on the board's header up to the camera board's top pin row.
+  // The head board -> the ESP32-CAM: straight up the central channel between the ear speakers.
   { wires: ['cableRed', 'cableBlack', 'cableGreen'], r: 0.0006,
     ends: [ON_PINS('servo', [0, 1, 0]), { kind: 'dupont', dir: [-1, 0, 0], across: [0, 0, 1] }], pts: [
-    ['head_board_link', HB.camHeader[0], HB.camHeader[1], HB_PLUG_TOP], ['head_board_link', HB.camHeader[0], HB.camHeader[1], 0.020],
-    ['head_link', 0.010, -0.034, 0.088], ['head_link', 0.010, -0.014, 0.091],
-    ['esp32cam_link', -0.026, -CAM.rowY, camPinZ(5.5)], ['esp32cam_link', CAM.back - CAM.spacer - 0.014, -CAM.rowY, camPinZ(5.5)]] },
-  // The head board -> the right jewel: 5 V, GND and the lifted data, round
-  // behind the right eye's cap (above the 1000 uF capacitor) to its pads.
+    ['head_board_link', HB.camHeader[0], HB.camHeader[1], HB_PLUG_TOP], ['head_board_link', HB.camHeader[0], HB.camHeader[1], 0.022],
+    ['head_link', 0.010, -0.006, 0.076], ['head_link', 0.014, -0.008, 0.094],
+    ['esp32cam_link', -0.025, -CAM.rowY, camPinZ(5.5)], ['esp32cam_link', CAM.back - CAM.spacer - 0.014, -CAM.rowY, camPinZ(5.5)]] },
+  // The head board -> the right jewel: up the central channel and over the right ear's front-top.
   { wires: ['cableRed', 'cableBlack', 'cableGreen'], r: 0.0006, ends: [ON_PINS('servo', [0, 1, 0]), null], pts: [
-    ['head_board_link', HB.eyeHeader[0], HB.eyeHeader[1], HB_PLUG_TOP], ['head_board_link', HB.eyeHeader[0], HB.eyeHeader[1], 0.020],
-    ['head_link', 0.014, -0.033, 0.091], ['head_link', 0.023, -0.0305, 0.091], ['eye_right_link', -0.0195, 0.006, 0.008], ['eye_right_link', -0.0165, 0.006, 0.006]] },
-  // The chain: the right jewel's data out, 5 V and GND -> up behind the cap,
-  // over the ESP32-CAM's top edge, between the eyes -> the left jewel's pads.
+    ['head_board_link', HB.eyeHeader[0], HB.eyeHeader[1], HB_PLUG_TOP], ['head_board_link', HB.eyeHeader[0], HB.eyeHeader[1], 0.024],
+    ['head_link', 0.018, 0.006, 0.086], ['head_link', 0.022, -0.016, 0.104], ['head_link', 0.028, -0.030, 0.102],
+    ['eye_right_link', -0.0195, 0.006, 0.009], ['eye_right_link', -0.0165, 0.006, 0.006]] },
+  // The chain: right jewel -> over the ESP32-CAM's top edge -> left jewel.
   { wires: ['cableRed', 'cableBlack', 'cableGreen'], r: 0.0006, pts: [
-    ['eye_right_link', -0.0165, 0.006, 0.003], ['eye_right_link', -0.0195, 0.010, 0.010], ['head_link', 0.028, -0.012, 0.098],
-    ['head_link', 0.028, 0.012, 0.098], ['eye_left_link', -0.0195, -0.010, 0.010], ['eye_left_link', -0.0165, -0.006, 0.003]] },
-  // Mini PC P2 audio out -> stripped C3Tech amp board (shortened internal lead).
+    ['eye_right_link', -0.0165, 0.006, 0.003], ['eye_right_link', -0.0195, 0.010, 0.010], ['head_link', 0.030, -0.012, 0.106],
+    ['head_link', 0.030, 0.012, 0.106], ['eye_left_link', -0.0195, -0.010, 0.010], ['eye_left_link', -0.0165, -0.006, 0.003]] },
+  // Mini PC P2 audio out -> main right HP DHS-2111 ear speaker (shortened rear lead).
   { wires: ['cableBlack'], r: 0.0012, pts: [
-    ['mini_pc_link', -0.026, PC_PORTS.p2, 0], ['head_link', -0.043, PC_PORTS.p2, 0.043],
-    ['head_link', -0.042, 0.018, 0.052], ['head_link', -0.025, 0.039, 0.051]] },
-  // Mini PC free USB-A -> stripped C3Tech amp board (5 V power, shortened lead).
+    ['mini_pc_link', -0.026, PC_PORTS.p2, 0], ['head_link', -0.056, PC_PORTS.p2, 0.1055],
+    ['head_link', -0.062, -0.045, 0.085], ['speaker_right_link', -0.044, 0.008, 0.006], ['speaker_right_link', -0.039, 0.008, 0.006]] },
+  // Mini PC free USB-A -> main right HP DHS-2111 ear speaker (5 V power, shortened rear lead).
   { wires: ['cableRed', 'cableBlack'], r: 0.0010, pts: [
-    ['mini_pc_link', -0.026, PC_PORTS.usbA[0], 0], ['head_link', -0.043, PC_PORTS.usbA[0], 0.043],
-    ['head_link', -0.038, 0.036, 0.052], ['head_link', -0.025, 0.047, 0.051]] },
-  // Amp board -> left ear speaker.
-  { wires: ['cableRed', 'cableBlack'], r: 0.0007, pts: [
-    ['head_link', -0.004, 0.053, 0.052], ['head_link', -0.006, 0.056, 0.064], ['speaker_left_link', 0, -0.004, -0.014]] },
-  // Amp board -> right ear speaker (across behind the head board).
-  { wires: ['cableRed', 'cableBlack'], r: 0.0007, pts: [
-    ['head_link', -0.016, 0.035, 0.052], ['head_link', -0.030, 0.006, 0.060],
-    ['head_link', -0.030, -0.038, 0.070], ['head_link', -0.018, -0.056, 0.070], ['speaker_right_link', 0, 0.004, -0.014]] },
+    ['mini_pc_link', -0.026, PC_PORTS.usbA[0], 0], ['head_link', -0.058, PC_PORTS.usbA[0], 0.1055],
+    ['head_link', -0.064, -0.020, 0.086], ['head_link', -0.064, -0.048, 0.066],
+    ['speaker_right_link', -0.044, 0.016, -0.004], ['speaker_right_link', -0.039, 0.016, -0.004]] },
+  // Inter-speaker cable: right HP DHS-2111 -> left HP DHS-2111 across the open back.
+  { wires: ['cableBlack'], r: 0.0010, pts: [
+    ['speaker_right_link', -0.039, -0.006, -0.012], ['head_link', -0.060, -0.044, 0.054],
+    ['head_link', -0.060, 0.044, 0.054], ['speaker_left_link', -0.039, 0.006, -0.012]] },
 ];
 
 // Each cable's build step, in the order above (build.js shows a cable from
@@ -1624,12 +1581,12 @@ const CABLE_ITEMS = [
   'cable-usb-pd', 'wire-pd-fuse', 'wire-fuse-switch', 'wire-switch-split', 'wire-split-controller', 'wire-caps-20v', 'wire-split-xl4016',
   'wire-6v', 'lead-neck', 'lead-pan', 'lead-stepper-left', 'lead-stepper-right', 'lead-imu', 'lead-shoulder', 'lead-elbow', 'lead-mg90s',
   'cable-usb-pc', 'lead-head-power', 'lead-cam', 'lead-eyes', 'lead-eyes-chain',
-  'lead-amp-p2', 'lead-amp-usb', 'lead-speaker-left', 'lead-speaker-right',
+  'lead-amp-p2', 'lead-amp-usb', 'lead-speaker-left',
 ];
 const CABLE_PARTS = [
   'usb-pd', 'wire-20v', 'wire-20v', 'wire-20v', 'wire-20v', 'wire-20v', 'wire-20v', 'wire-6v', 'lead-neck', 'lead-pan',
   'lead-steppers', 'lead-steppers', 'lead-imu', 'lead-arms', 'lead-arms', 'lead-mg90s', 'usb-pc', 'lead-head', 'head-wiring', 'head-wiring', 'head-wiring',
-  'head-wiring', 'head-wiring', 'head-wiring', 'head-wiring',
+  'head-wiring', 'head-wiring', 'head-wiring',
 ];
 if (CABLE_PARTS.length !== CABLES.length) throw new Error(`details.js: ${CABLES.length} cables, ${CABLE_PARTS.length} build parts`);
 if (CABLE_ITEMS.length !== CABLES.length) throw new Error(`details.js: ${CABLES.length} cables, ${CABLE_ITEMS.length} items`);

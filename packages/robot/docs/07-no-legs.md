@@ -633,7 +633,7 @@ shape, and it puts acrylic only where it is needed:
   supports. Four M3 screws through the back half's sides go into heat
   inserts in tabs of the front half; the U-bracket screws up into four
   inserts in the floor. Settings in
-  [`03-hardware.md`](03-hardware.md#the-two-cubes-head-an-abs-project-box).
+  [`03-hardware.md`](03-hardware.md#the-two-cubes-head-bent-smoked-acrylic--hp-dhs-2111-ears).
 - **Everything still fits inside:** the mini PC on its floor (its plugs
   ~22 mm from the back, 13 needed), the ESP32-CAM and the OV5640's flex, the
   head board, the eye caps, the two grommets in the back, six vent slots in
@@ -716,9 +716,40 @@ What it moved (sandbox, arms at rest unless said; the phone a 160 × 76 ×
   off the front corners, drew the slot's tongues just short of the phone
   and bent the temples round the shell.
 
-### The project-box head (2026-12-17, resized 2026-12-18)
+### The bent-acrylic head (2026-12-19)
 
-The head is an off-the-shelf black ABS IP65 junction box, **160 × 110 × 90 mm**
+The head is a single sheet of **2 mm smoked acrylic** bent in a U (**108 ×
+136 × 90 mm**, R10 bends top and bottom, open rear) over a 3 mm base floor,
+wrapping two intact **HP DHS-2111** 2.0 6 W USB+P2 speakers (`78 × 55 × 64 mm`
+lying on their 64 mm sides) angled **12° outward** like ears, with the Aitek
+AMP-8000 mini PC stick (`128 × 51 × 13 mm`) resting flat **on top of both
+speakers** (`z = 99..112 mm`) right beneath 25 top vent holes.
+
+Why this replaced the 160 × 110 × 90 mm ABS junction box + stripped C3Tech
+drivers (2026-12-18):
+- **Reuses existing smoked acrylic** as a continuous dead-front glossy visor —
+  only one 9 mm lens hole to drill, zero eye window cutouts to file and glue.
+- **Better sound, zero speaker surgery:** keeping the HP DHS-2111 cabinets
+  intact preserves their acoustic enclosures (6 W RMS vs 3 W stripped).
+- **Natural sunglasses support:** the 136 mm visor lets adult sunglasses'
+  temples run straight back and rest directly on top of both angled ear
+  speakers (`y = ±68..±88 mm, z = 98 mm`), hooking cleanly behind them.
+- **Open rear & top cooling:** the mini PC sits right under the 25 × 6 mm roof
+  vents with all ports open at the back, while the head board tucks into the
+  36 mm central floor channel between the speakers.
+- **Mass & balance:** whole head is `0.629 kg` (worst tilt torque ~`0.24 N·m`
+  vs `1.0 N·m` MG996R); rear ballast stays at `0.240 kg` a side (66 mm) to keep
+  the CoM behind the axle.
+
+Full parts table and dimensions in
+[`03-hardware.md`](03-hardware.md#the-two-cubes-head-bent-smoked-acrylic--hp-dhs-2111-ears).
+
+### Earlier: the project-box head (2026-12-17, resized 2026-12-18)
+
+*Replaced on 2026-12-19 by [the bent-acrylic head](#the-bent-acrylic-head-2026-12-19),
+kept below for the build history and mass comparisons.*
+
+The previous head was an off-the-shelf black ABS IP65 junction box, **160 × 110 × 90 mm**
 outside with its 20 mm flanged lid (updated 2026-12-18 from the **Patola
 PB-112TE**, 124 × 84.5 × 56 mm, because the real Aitek AMP-8000 mini PC stick
 at 128 × 51 × 13 mm did not fit inside the PB-112TE's 119–120 mm interior).
@@ -740,7 +771,7 @@ What goes: the round shape, the phone slot, and the sunglasses' good fit.
 
 The box's dimensions come from the manufacturer's drawing. The wall
 thickness, corner radius, mass and the lid's tabs are **estimates**, listed
-in [`03-hardware.md`](03-hardware.md#the-two-cubes-head-an-abs-project-box).
+in [`03-hardware.md`](03-hardware.md#the-two-cubes-head-bent-smoked-acrylic--hp-dhs-2111-ears).
 All the numbers below are the sandbox's or calculated, none measured on a
 real box.
 
