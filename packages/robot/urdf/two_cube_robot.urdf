@@ -112,31 +112,31 @@
 
   <!-- ballast: two stacks of steel washers (or M10 nuts on an M6 bolt) on
        the module's floor in its rear corners, beside the bank (where
-       nothing else fits), 24 mm across and 61 mm tall, 0.220 kg each —
-       steel needs 1.45x the volume of lead. (0.195 kg each with the PB-112TE
-       head; +25 g a side here offsets the heavier 160 x 110 x 90 mm ABS box so
-       the CoM stays ~3.3 mm behind the axle.) They are what lets
+       nothing else fits), 24 mm across and 66 mm tall, 0.240 kg each —
+       steel needs 1.45x the volume of lead. (0.220 kg each before the two
+       C3Tech ear speakers + amp board; +20 g a side keeps the CoM behind
+       the axle.) They are what lets
        the wheels sit at the module's centre:
        the arms and the motors are ahead of it, and without them the centre
        of mass would be ~5 mm AHEAD of the axle — the robot would fall on
        its face when the power goes. With them it is ~5 mm behind. -->
   <link name="ballast_left_link">
-    <visual><geometry><cylinder radius="0.012" length="0.061"/></geometry><material name="aluminium"/></visual>
-    <inertial><mass value="0.220"/>
-      <inertia ixx="7.614e-5" iyy="7.614e-5" izz="1.584e-5" ixy="0" ixz="0" iyz="0"/></inertial>
+    <visual><geometry><cylinder radius="0.012" length="0.066"/></geometry><material name="aluminium"/></visual>
+    <inertial><mass value="0.240"/>
+      <inertia ixx="9.576e-5" iyy="9.576e-5" izz="1.728e-5" ixy="0" ixz="0" iyz="0"/></inertial>
   </link>
   <joint name="ballast_left_mount" type="fixed">
     <parent link="base_link"/><child link="ballast_left_link"/>
-    <origin xyz="-0.065 0.060 -0.053" rpy="0 0 0"/>
+    <origin xyz="-0.065 0.060 -0.0505" rpy="0 0 0"/>
   </joint>
   <link name="ballast_right_link">
-    <visual><geometry><cylinder radius="0.012" length="0.061"/></geometry><material name="aluminium"/></visual>
-    <inertial><mass value="0.220"/>
-      <inertia ixx="7.614e-5" iyy="7.614e-5" izz="1.584e-5" ixy="0" ixz="0" iyz="0"/></inertial>
+    <visual><geometry><cylinder radius="0.012" length="0.066"/></geometry><material name="aluminium"/></visual>
+    <inertial><mass value="0.240"/>
+      <inertia ixx="9.576e-5" iyy="9.576e-5" izz="1.728e-5" ixy="0" ixz="0" iyz="0"/></inertial>
   </link>
   <joint name="ballast_right_mount" type="fixed">
     <parent link="base_link"/><child link="ballast_right_link"/>
-    <origin xyz="-0.065 -0.060 -0.053" rpy="0 0 0"/>
+    <origin xyz="-0.065 -0.060 -0.0505" rpy="0 0 0"/>
   </joint>
 
   <!-- the controller: one 80 x 60 mm perfboard carrying an ESP32-S3
@@ -254,9 +254,9 @@
     <parent link="neck_link"/><child link="head_link"/>
     <origin xyz="0 0 0.015" rpy="0 0 0"/>
     <axis xyz="0 1 0"/>
-    <!-- an MG996R: ~1.0 N.m at 6 V. The head and its contents (0.48 kg,
-         ~60 mm from the pivot) need ~0.16-0.20 N.m at worst: a fifth of the
-         servo's. -->
+    <!-- an MG996R: ~1.0 N.m at 6 V. The head and its contents (0.56 kg,
+         ~62.5 mm from the pivot) need ~0.17-0.24 N.m at worst: a quarter of
+         the servo's. -->
     <limit lower="-0.44" upper="0.52" effort="1.0" velocity="6.0"/>
     <dynamics damping="0.05" friction="0.02"/>
   </joint>
@@ -289,13 +289,17 @@
          the ESP32-CAM (4.5) and its pins (8.5) sitting well above and ahead
          of the mini PC (51 mm deep, resting inside the lid tray), plus
          21.5 mm behind the PC for plugs and cables;
+       - each side wall has a circular 19-hole ear speaker grille (4 mm holes
+         on a 40 mm rosette centred at x = -10, z = 84 mm) for the two stripped
+         C3Tech SP-301BK 50 mm drivers mounted inside like ears;
        - the U-bracket's four M3 x 12 go through the lid floor and a 2 mm
          aluminium plate inside it, 40 x 56 mm. The plate and 1 mm of foam
          lift the mini PC 3 mm off the lid's inner floor.
        Mass ESTIMATED: the cut 160 x 110 x 90 mm ABS box and lid ~221 g,
-       plate 12, bolts/nuts 4, lid screws 4, acrylic 6, nose rest/glue/foam 3:
-       0.250 kg (weigh it). Inertia as the uniform box, which the checker
-       holds every link to. The collision shape is the box itself. -->
+       plate 12, bolts/nuts 4, lid screws 4, acrylic 6, nose rest/glue/foam 3,
+       stripped C3Tech USB+P2 amp board 8: 0.258 kg (weigh it). Inertia as the
+       uniform box, which the checker holds every link to. The collision shape
+       is the box itself. -->
   <link name="head_link">
     <visual>
       <origin xyz="-0.005 0 0.073"/>
@@ -308,8 +312,8 @@
     </collision>
     <inertial>
       <origin xyz="-0.005 0 0.070"/>
-      <mass value="0.250"/>
-      <inertia ixx="7.021e-4" iyy="4.208e-4" izz="7.854e-4" ixy="0" ixz="0" iyz="0"/>
+      <mass value="0.258"/>
+      <inertia ixx="7.246e-4" iyy="4.343e-4" izz="8.106e-4" ixy="0" ixz="0" iyz="0"/>
     </inertial>
   </link>
 
@@ -452,6 +456,40 @@
   <joint name="head_board_mount" type="fixed">
     <parent link="head_link"/><child link="head_board_link"/>
     <origin xyz="-0.010 -0.044 0.0545" rpy="0 0 0"/>
+  </joint>
+
+  <!-- speakers (voice): the two 50 mm drivers stripped from a C3Tech SP-301BK
+       2.0 USB+P2 desktop cube speaker, mounted inside the left and right side
+       walls like ears behind two 19-hole circular grilles (x = -10, z = 84 mm).
+       Their stripped 5 V amp board sits on foam tape on the mini PC's left top
+       (mirroring the head board on the right), wired to the mini PC's P2 audio
+       out and one free USB-A port (or the head board's 5 V rail). Each driver
+       is ~50 mm across x 22 mm deep, ~35 g (ESTIMATE: weigh it). -->
+  <link name="speaker_left_link">
+    <visual>
+      <origin rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.025" length="0.022"/></geometry>
+      <material name="dark"/>
+    </visual>
+    <inertial><mass value="0.035"/>
+      <inertia ixx="6.880e-6" iyy="1.094e-5" izz="6.880e-6" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <joint name="speaker_left_mount" type="fixed">
+    <parent link="head_link"/><child link="speaker_left_link"/>
+    <origin xyz="-0.010 0.065 0.084" rpy="0 0 0"/>
+  </joint>
+  <link name="speaker_right_link">
+    <visual>
+      <origin rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.025" length="0.022"/></geometry>
+      <material name="dark"/>
+    </visual>
+    <inertial><mass value="0.035"/>
+      <inertia ixx="6.880e-6" iyy="1.094e-5" izz="6.880e-6" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <joint name="speaker_right_mount" type="fixed">
+    <parent link="head_link"/><child link="speaker_right_link"/>
+    <origin xyz="-0.010 -0.065 0.084" rpy="0 0 0"/>
   </joint>
 
   <link name="camera_link"/>

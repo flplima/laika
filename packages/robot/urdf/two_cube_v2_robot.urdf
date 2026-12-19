@@ -132,8 +132,8 @@
     </collision>
     <inertial>
       <origin xyz="-0.005 0 0.070"/>
-      <mass value="0.250"/>
-      <inertia ixx="7.021e-4" iyy="4.208e-4" izz="7.854e-4" ixy="0" ixz="0" iyz="0"/>
+      <mass value="0.258"/>
+      <inertia ixx="7.246e-4" iyy="4.343e-4" izz="8.106e-4" ixy="0" ixz="0" iyz="0"/>
     </inertial>
   </link>
   <link name="mini_pc_link">
@@ -197,6 +197,32 @@
   <joint name="head_board_mount" type="fixed">
     <parent link="head_link"/><child link="head_board_link"/>
     <origin xyz="-0.010 -0.044 0.0545" rpy="0 0 0"/>
+  </joint>
+  <link name="speaker_left_link">
+    <visual>
+      <origin rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.025" length="0.022"/></geometry>
+      <material name="dark"/>
+    </visual>
+    <inertial><mass value="0.035"/>
+      <inertia ixx="6.880e-6" iyy="1.094e-5" izz="6.880e-6" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <joint name="speaker_left_mount" type="fixed">
+    <parent link="head_link"/><child link="speaker_left_link"/>
+    <origin xyz="-0.010 0.065 0.084" rpy="0 0 0"/>
+  </joint>
+  <link name="speaker_right_link">
+    <visual>
+      <origin rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.025" length="0.022"/></geometry>
+      <material name="dark"/>
+    </visual>
+    <inertial><mass value="0.035"/>
+      <inertia ixx="6.880e-6" iyy="1.094e-5" izz="6.880e-6" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <joint name="speaker_right_mount" type="fixed">
+    <parent link="head_link"/><child link="speaker_right_link"/>
+    <origin xyz="-0.010 -0.065 0.084" rpy="0 0 0"/>
   </joint>
   <link name="camera_link"/>
   <joint name="camera_mount" type="fixed">

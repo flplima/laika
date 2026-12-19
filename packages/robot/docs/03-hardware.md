@@ -31,6 +31,7 @@ numbers, in [`07-no-legs.md`](07-no-legs.md#the-project-box-head-2026-12-17).
 | Aluminium plate, 40 × 56 × 2 mm | 1 | ~12 g (est.) | inside the lid floor: spreads the U-bracket's bolts over the ABS |
 | M3 × 12 countersunk screws, M3 nuts | 4 | ~4 g (est.) | plate, lid floor and U-bracket together, heads flush in the plate, nuts under the bracket |
 | Foam, 1 mm and 3 mm | — | ~1 g | under the mini PC: 1 mm on the plate, 3 mm at its ends |
+| **C3Tech SP-301BK** 2.0 USB+P2 speaker set (plastic cubes discarded) | 1 set (2 drivers + amp board) | ~35 g per 50 mm driver + ~8 g amp board (est.: **weigh it**) | the robot's voice: two stereo ear speakers sealed inside the left and right walls behind 19-hole grilles; amp board on the mini PC's left top, fed from mini PC P2 + USB-A 5 V |
 
 The box's numbers, and where each comes from:
 
@@ -49,14 +50,18 @@ The box's numbers, and where each comes from:
   a 9 mm hole between them. In the upper body's rear wall, one notch up from
   the lid seam, 68 × 24 mm, so the lid stays uncut and the upper body lifts
   off without unplugging the neck's cables. In the top, 35 vent holes of 6 mm
-  on a 10 mm grid (5 × 7) over the mini PC, clear of the bosses. ABS melts
-  under a fast blade: low speed, then a file.
+  on a 10 mm grid (5 × 7) over the mini PC, clear of the bosses. In both side
+  walls, a circular 19-hole ear speaker grille (4 mm holes on a 40 mm rosette,
+  centred at x = −10, z = 84 mm) behind which the two stripped C3Tech 50 mm
+  drivers seal with foam rings. ABS melts under a fast blade: low speed, then a
+  file.
 - **No post filing needed.** With 160 mm width the eyes' acrylic clears the
   front corner posts by ~12.5 mm.
 - **No cyanoacrylate, solvent or threadlocker on the ABS**: under a screw's
   load they crack it.
-- **Mass.** The box, plate, bolts, screws, acrylic, nose rest and foam are
-  ~0.250 kg (an estimate); with what is inside, the head is ~0.479 kg.
+- **Mass.** The box, plate, bolts, screws, acrylic, nose rest, foam and C3Tech
+  amp board are ~0.258 kg (an estimate); with the mini PC, eyes, ESP32-CAM,
+  head board and both 50 mm ear drivers, the head is ~0.557 kg.
 
 ## The two cubes' face: two LED eyes and an ESP32-CAM
 

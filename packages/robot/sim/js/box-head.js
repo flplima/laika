@@ -38,6 +38,9 @@ export const BOX = {
   opening: { y: [-0.026, 0.042], h: 0.024, r: 0.004 },
   // Vents in the top over the mini PC: 6 mm holes on a 10 mm grid (5 x 7 = 35).
   vents: { x: [-0.030, -0.020, -0.010, 0, 0.010], y: [-0.030, -0.020, -0.010, 0, 0.010, 0.020, 0.030], r: 0.003 },
+  // Circular 19-hole ear speaker grilles on both side walls, centred on the two
+  // stripped C3Tech SP-301BK 50 mm drivers (1 centre + 6 at 8 mm + 12 at 16 mm).
+  ears: { x: -0.010, z: 0.084, r: 0.002, rings: [[0, 1], [0.008, 6], [0.016, 12]] },
   // The plate inside the lid that spreads the U-bracket's four M3 bolts:
   // 2 mm aluminium, their countersunk heads flush in it, nuts under the bracket.
   plate: { x: 0.040, y: 0.056, at: [0, -0.0075], t: 0.002 },

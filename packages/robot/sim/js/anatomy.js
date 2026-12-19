@@ -55,7 +55,7 @@ nose-down.`,
       ['Mass', '0.939 kg — structure, buck, boards\' wiring, the neck plate with the pan servo, belt and bearing, the arm servos and drive; estimate'],
       ['Size', '160 × 160 × 175 mm, 17.5 mm off the ground'],
       ['Frame', 'base_link, at the box\'s centre, 0.105 m up; the axle 42.5 mm straight below'],
-      ['Ballast', '2 stacks of steel washers, 0.220 kg each (61 mm), in the rear floor corners beside the bank — what lets the wheels sit at the centre'],
+      ['Ballast', '2 stacks of steel washers, 0.240 kg each (66 mm), in the rear floor corners beside the bank — what lets the wheels sit at the centre'],
       ['Houses', 'power bank (back) · steppers, controller (ESP32-S3 + 2 × TMC2208), buck, capacitors, neck plate with the pan servo, arm servos (front) · PD trigger, fuse, switch (right wall) · IMU (floor)'],
       ['Rests', 'parked on its wheels and the arms\' hooks at ~−2°; without the arms, on its rear bottom edge — the CoM is 3 mm behind the axle'],
       ['Stops', 'its bottom edges: 14° each way (the sandbox touches ~2° sooner)'],
@@ -91,14 +91,14 @@ lowest point stays ~16.5 mm above it, at every pan angle. It can wear adult
 sunglasses (the sidebar's Sunglasses switch), their temples flexing slightly to
 hug the 160 mm sides.`,
     facts: [
-      ['Mass', '0.250 kg — box and lid (~221 g cut), plate, bolts, screws, acrylic and nose rest, an estimate; 0.479 kg with the eyes, the ESP32-CAM, the head board and the mini PC'],
+      ['Mass', '0.258 kg — box and lid (~221 g cut), plate, bolts, screws, acrylic, nose rest and C3Tech amp board, an estimate; 0.557 kg with the eyes, the ESP32-CAM, the head board, the ear speakers and the mini PC'],
       ['Size', '110 × 160 × 90 mm (deep × wide × tall), outside, with the flanged lid down (20 mm skirt)'],
       ['Box', 'Generic black ABS IP65 junction box, ~3 mm walls (estimate); flanged lid down so its perimeter seam simulates a mouth'],
       ['Eyes', 'two 34 × 26 mm windows with 11 mm corners, 73 mm apart; 2 mm smoked acrylic, 38 × 32 mm, glued behind each; the camera\'s 9 mm hole between them'],
-      ['Openings', 'one notch in the upper body\'s rear wall, 68 × 24 mm above the lid seam; 35 vent holes of 6 mm in the top'],
+      ['Openings', 'one notch in the upper body\'s rear wall, 68 × 24 mm above the lid seam; 35 vent holes of 6 mm in the top; two 19-hole circular ear speaker grilles (4 mm holes) in the side walls'],
       ['Sunglasses', 'adult, optional: front ~140 mm, lenses ~55 × 45 mm, centres 73 mm apart, temples ~140 mm flexing slightly round the 160 mm box'],
       ['Joints', 'neck_tilt · revolute · 30° down, 25° up, on neck_pan · ±90° — see Neck'],
-      ['Load', '~0.16–0.20 N·m at worst on the tilt (a fifth of the MG996R\'s 1.0 N·m)'],
+      ['Load', '~0.17–0.24 N·m at worst on the tilt (a quarter of the MG996R\'s 1.0 N·m)'],
       ['Crossing the neck', 'power only: USB-C for the mini PC, and 5 V from a bank USB-A port for the ESP32-CAM and the eyes; the data goes over Wi-Fi'],
     ],
     mount: 'Pitches on the pan stage 15 mm over the pan joint — at (42, 0, 104.5) mm from base_link centred, 17 mm above the module\'s top edge; its floor 28 mm above the pivot.',
@@ -171,7 +171,7 @@ in the head's top.`,
       ['OS', 'Linux (replaced Windows 11)'],
       ['Size', '128 × 51 × 13 mm (Aitek AMP-8000)'],
       ['Mass', '0.200 kg — estimate, weigh it'],
-      ['Ports used', 'USB-C in (bank) · Wi-Fi → ESP32-S3 and ESP32-CAM; both USB-A free'],
+      ['Ports used', 'USB-C in (bank) · P2 + 1 × USB-A → C3Tech ear speakers · Wi-Fi → ESP32-S3 and ESP32-CAM · 1 × USB-A free'],
     ],
     mount: 'Flat on foam on the head\'s floor (the box\'s lid and its plate), its centre 8 mm behind the neck pivot, long side across, under the vents; its ports 9.5 mm from the back wall, at its opening.',
     doc: '../docs/03-hardware.md',
@@ -298,6 +298,28 @@ convention (z forward, y down).`,
       ['Frames', 'camera_link · camera_optical_frame (rpy −90°, 0, −90°)'],
     ],
     mount: 'Board on its side between the eye caps, on foam tape on the face\'s inside, the 5V/GND/IO12/IO13 row on top; the camera taped behind the face\'s 9 mm hole — it turns and tilts with the head.',
+    doc: '../docs/03-hardware.md',
+  },
+  {
+    id: 'speakers', name: 'Ear speakers · C3Tech SP-301BK', group: 'brain',
+    links: ['speaker_left_link', 'speaker_right_link'], anchor: 'speaker_left_link',
+    role: 'The robot\'s voice: two 50 mm drivers mounted inside the head\'s sides like ears.',
+    detail: `Two 50 mm drivers and the tiny 5 V amplifier board stripped out of a C3Tech
+SP-301BK 2.0 USB+P2 desktop cube speaker (plastic cubes discarded). Each driver
+sits sealed against the inside of a side wall behind a 19-hole circular grille
+(4 mm holes, 40 mm rosette, centred at x = −10, z = 84 mm), so the head's sides
+read like ears and the closed ABS box acts as the acoustic enclosure. The
+stripped amp board sits on foam tape on the mini PC's left top, mirroring the
+head board on the right, fed by shortened leads from the mini PC's 3.5 mm P2
+audio jack and one of its free USB-A 5 V ports (or the head board's 5 V if a
+ground loop hums).`,
+    facts: [
+      ['Donor', 'C3Tech SP-301BK 2.0 · 3 W RMS total · USB 5 V + 3.5 mm P2 (plastic shells removed)'],
+      ['Drivers', '2 × 50 mm × 22 mm round full-range, sealed inside both side walls behind 19-hole grilles'],
+      ['Mass', '~0.035 kg per driver + ~0.008 kg amp board — estimate, weigh them'],
+      ['Input', 'mini PC 3.5 mm P2 audio out + 5 V from a free USB-A port (or head board 5 V)'],
+    ],
+    mount: 'Foam-ring sealed inside the left and right walls at (−10, ±65, 84) mm; amp board on foam tape on the mini PC\'s left top.',
     doc: '../docs/03-hardware.md',
   },
   // ---------------------------------------------------------------- motion
@@ -431,6 +453,8 @@ export const RELATIONS = [
   { from: 'controller', to: 'minipc', kind: 'data', bidir: true, label: 'Wi-Fi (UDP) · setpoints down, telemetry up — nothing through the neck' },
   { from: 'camera',     to: 'minipc', kind: 'data', label: 'Wi-Fi · the OV5640 as an MJPEG stream' },
   { from: 'minipc',     to: 'camera', kind: 'command', label: 'Wi-Fi (UDP) · what the eyes show: LED 0–13, colour, intensity, effect' },
+  { from: 'minipc',     to: 'speakers', kind: 'power', label: 'USB-A 5 V (shortened lead) → stripped C3Tech amp board' },
+  { from: 'minipc',     to: 'speakers', kind: 'data', label: '3.5 mm P2 analog audio → C3Tech amp → left & right ear speakers' },
 
   // command -------------------------------------------------------------
   { from: 'controller', to: 'motors', kind: 'command', label: 'step + dir pulses from RMT hardware · wheel speed from the balance loop; the step count is the only odometry' },

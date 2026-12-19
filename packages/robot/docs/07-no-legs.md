@@ -726,9 +726,11 @@ Mounted **flanged lid down**, the lid's perimeter seam 20 mm up across the lower
 face simulates a **mouth**, while the 70 mm upper body lifts off upward for
 service. With 154 × 104 × 84 mm inside, the eyes move back to 73 mm apart
 (12.5 mm clear of the corner posts, no filing), the ESP32-CAM and eyes sit well
-above and ahead of the mini PC, and 21.5 mm remain behind the PC for cables;
-the rear ballast grows +25 g a side (0.195 → 0.220 kg) to keep the CoM behind
-the axle.
+above and ahead of the mini PC, and 21.5 mm remain behind the PC for cables.
+Both side walls carry a 19-hole circular ear grille (4 mm holes, 40 mm rosette)
+for two 50 mm drivers stripped from a C3Tech SP-301BK USB+P2 speaker set (its
+tiny 5 V amp board sits on the mini PC's left top, fed by P2 + USB-A); the rear
+ballast grows to 0.240 kg a side (66 mm) to keep the CoM behind the axle.
 
 Historical note (2026-12-17, when the Patola PB-112TE first replaced the
 printed PETG Pebble): The Pebble
