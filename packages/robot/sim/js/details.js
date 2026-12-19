@@ -1153,19 +1153,55 @@ function headBoard(g) {
 // One intact HP DHS-2111 2.0 6 W USB+P2 desktop speaker satellite (78 x 55 x
 // 64 mm lying on its side), mounted straight (0 deg yaw) on the left or right
 // side of the head and projecting 14.5 mm outward past the 136 mm visor like
-// an ear. Drawn 0.4 mm inset from its URDF box so it never clips the visor,
-// infill trim plates or top-mounted mini PC.
+// an ear. Modelled after the real HP DHS-2111: glossy piano-black rounded
+// squircle body, inset satin-silver faceplate, black rubber surround roll, and
+// a concave brushed-silver cone with a domed silver dust cap.
 function earSpeaker(g, link) {
   const sy = link.name === 'speaker_left_link' ? 1 : -1;
+  MATS.hpGloss ??= new THREE.MeshPhysicalMaterial({ color: 0x111215, roughness: 0.14, metalness: 0.05, clearcoat: 0.9, clearcoatRoughness: 0.12 });
+  MATS.hpSilver ??= std({ color: 0xd0d5dc, roughness: 0.32, metalness: 0.35 });
+  MATS.hpCone ??= std({ color: 0xdce1e7, roughness: 0.30, metalness: 0.35, side: THREE.DoubleSide });
+  MATS.hpCap ??= std({ color: 0xedf1f5, roughness: 0.18, metalness: 0.42, side: THREE.DoubleSide });
+  MATS.hpSurround ??= std({ color: 0x131417, roughness: 0.85, metalness: 0.04 });
+  MATS.hpLogo ??= std({ color: 0x545960, roughness: 0.4, metalness: 0.3 });
+  const extrudeY = (sh, depth, yStart, mat) => {
+    const geo = new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: false, curveSegments: 24 });
+    // FACING_Y extrudes along -y, so place at the +y end of the desired [y0, y1] span.
+    return add(g, geo, mat, V(0, sy > 0 ? yStart + depth : -yStart, 0), FACING_Y);
+  };
   item('speakers');
-  rbox(g, [0.0772, 0.0542, 0.0632], 0.0045, MATS.abs);
-  // Outward HP DHS-2111 perforated front mesh grille + bezel + driver silhouette
-  rbox(g, [0.071, 0.0010, 0.057], 0.003, MATS.chip, V(0, sy * 0.0268, 0));
-  rbox(g, [0.066, 0.0010, 0.052], 0.0025, MATS.eyeCap, V(0, sy * 0.0270, 0));
-  cyl(g, 0.021, 0.0008, 'y', MATS.chip, V(-0.004, sy * 0.0271, 0), 32);
-  cyl(g, 0.008, 0.0010, 'y', MATS.blackSteel, V(-0.004, sy * 0.0272, 0), 24);
-  // Subtle metallic badge accent on the lower-front corner of the grille
-  cyl(g, 0.0032, 0.0006, 'y', MATS.steel, V(0.024, sy * 0.0273, -0.017), 16);
+  // 1. Glossy piano-black rounded pebble/squircle cabinet (ends at y = 0.0208, behind the recessed cone!)
+  add(g, new RoundedBoxGeometry(0.0772, 0.0476, 0.0632, 5, 0.014), MATS.hpGloss, V(0, -sy * 0.0030, 0));
+  // 2. Glossy piano-black outer bezel lip carrying the cabinet smoothly forward around the silver faceplate
+  {
+    const lip = roundRect(0.075, 0.061, [0.0155, 0.0155, 0.0155, 0.0155]);
+    const inner = new THREE.Path(); roundRect(0.0626, 0.0496, [0.0138, 0.0138, 0.0138, 0.0138], inner);
+    lip.holes.push(inner);
+    extrudeY(lip, 0.0062, 0.0204, MATS.hpGloss);
+  }
+  // 3. Satin-silver inset rounded-squircle faceplate with circular driver opening
+  {
+    const face = roundRect(0.0632, 0.0502, [0.014, 0.014, 0.014, 0.014]);
+    face.holes.push(new THREE.Path().absarc(0, 0, 0.0204, 0, Math.PI * 2, true));
+    extrudeY(face, 0.0020, 0.0242, MATS.hpSilver);
+  }
+  // 4. Black rubber half-roll surround ring + subtle inner silver rim + dark backing behind cone
+  ring(g, 0.0196, 0.0022, 'y', MATS.hpSurround, V(0, sy * 0.0252, 0));
+  // 5. Real 3D concave brushed-silver speaker cone + shiny convex dome dust cap (clear of cabinet at 0.0208!)
+  {
+    const flip = sy < 0 ? new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), Math.PI) : null;
+    const conePts = [[0.0188, 0.0254], [0.0154, 0.0238], [0.0118, 0.0222], [0.0088, 0.0212]].map(([r, y]) => new THREE.Vector2(r, y));
+    add(g, new THREE.LatheGeometry(conePts, 40), MATS.hpCone, null, flip);
+    const capPts = [];
+    for (let i = 0; i <= 12; i++) {
+      const a = (i / 12) * (Math.PI / 2);
+      capPts.push(new THREE.Vector2(0.0090 * Math.cos(a), 0.0212 + 0.0040 * Math.sin(a)));
+    }
+    add(g, new THREE.LatheGeometry(capPts, 32), MATS.hpCap, null, flip);
+  }
+  // 6. Subtle circular HP badge embossed on the top of the glossy shell (flush under the temple)
+  cyl(g, 0.0052, 0.0002, 'z', MATS.hpLogo, V(0, sy * 0.001, 0.03165), 24);
+  cyl(g, 0.0044, 0.00025, 'z', MATS.hpGloss, V(0, sy * 0.001, 0.03168), 24);
 }
 
 // The adult sunglasses (GLASSES), worn: the frame on the nose rest, two dark
@@ -1288,9 +1324,26 @@ function cubeHead(g, link, m) {
     cheek.closePath();
     const cheekGeo = extrude(cheek, trimT, 1);
     const railLen = spFront - 0.0002 - (P.back + 0.0002), railX = (P.back + 0.0002 + spFront - 0.0002) / 2;
+    // Four tiny spandrel corner gussets closing the R14 rounded corners around the HP DHS-2111 speaker
+    const spX = J.speaker_left_mount.origin.xyz[0], spZ = J.speaker_left_mount.origin.xyz[2];
+    const spHw = 0.0392, spHh = 0.0322, spR = 0.0145;
+    const cornerGeos = [[1, 1, 0, Math.PI / 2], [-1, 1, Math.PI / 2, Math.PI], [-1, -1, Math.PI, 1.5 * Math.PI], [1, -1, 1.5 * Math.PI, 2 * Math.PI]].map(([sx, sz, a0, a1]) => {
+      const cx0 = spX + sx * (spHw - spR), cz0 = spZ + sz * (spHh - spR);
+      const sh = new THREE.Shape();
+      sh.moveTo(spX + sx * spHw, spZ + sz * spHh);
+      sh.lineTo(cx0 + spR * Math.cos(a0), cz0 + spR * Math.sin(a0));
+      for (let i = 1; i <= 8; i++) {
+        const a = a0 + (a1 - a0) * (i / 8);
+        sh.lineTo(cx0 + spR * Math.cos(a), cz0 + spR * Math.sin(a));
+      }
+      sh.closePath();
+      return extrude(sh, trimT, 1);
+    });
     for (const sy of [1, -1]) {
       // Front curved cheek sealing the side between the visor/bends and the speaker front
       add(g, cheekGeo, MATS.abs, V(0, sy > 0 ? P.W : -P.W + trimT, 0), FACING_Y);
+      // Corner gussets hugging the four R14 rounded corners of the HP DHS-2111 speaker
+      for (const cg of cornerGeos) add(g, cg, MATS.abs, V(0, sy > 0 ? P.W : -P.W + trimT, 0), FACING_Y);
       // Upper side rail closing the 18 mm slot between speaker top and smoked acrylic roof
       box(g, [railLen, trimT, zHi - 0.0984], MATS.abs, V(railX, sy * (P.W - trimT / 2), (0.0984 + zHi) / 2));
       // Lower side trim closing the 2.6 mm vibration-pad gap under the speaker
