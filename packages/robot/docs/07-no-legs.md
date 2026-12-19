@@ -716,10 +716,22 @@ What it moved (sandbox, arms at rest unless said; the phone a 160 × 76 ×
   off the front corners, drew the slot's tongues just short of the phone
   and bent the temples round the shell.
 
-### The project-box head (2026-12-17)
+### The project-box head (2026-12-17, resized 2026-12-18)
 
-The head is now an off-the-shelf black ABS project box, the **Patola
-PB-112TE**: 124 × 84.5–85 × 56 mm outside with its lid. The Pebble
+The head is an off-the-shelf black ABS IP65 junction box, **160 × 110 × 90 mm**
+outside with its 20 mm flanged lid (updated 2026-12-18 from the **Patola
+PB-112TE**, 124 × 84.5 × 56 mm, because the real Aitek AMP-8000 mini PC stick
+at 128 × 51 × 13 mm did not fit inside the PB-112TE's 119–120 mm interior).
+Mounted **flanged lid down**, the lid's perimeter seam 20 mm up across the lower
+face simulates a **mouth**, while the 70 mm upper body lifts off upward for
+service. With 154 × 104 × 84 mm inside, the eyes move back to 73 mm apart
+(12.5 mm clear of the corner posts, no filing), the ESP32-CAM and eyes sit well
+above and ahead of the mini PC, and 21.5 mm remain behind the PC for cables;
+the rear ballast grows +25 g a side (0.195 → 0.220 kg) to keep the CoM behind
+the axle.
+
+Historical note (2026-12-17, when the Patola PB-112TE first replaced the
+printed PETG Pebble): The Pebble
 was two prints, ~145 g and ~10 hours; this needs no printer.
 The box needs holes, a file and glue. It is also smaller and 32 g lighter.
 What goes: the round shape, the phone slot, and the sunglasses' good fit.

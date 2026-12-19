@@ -55,7 +55,7 @@ nose-down.`,
       ['Mass', '0.939 kg — structure, buck, boards\' wiring, the neck plate with the pan servo, belt and bearing, the arm servos and drive; estimate'],
       ['Size', '160 × 160 × 175 mm, 17.5 mm off the ground'],
       ['Frame', 'base_link, at the box\'s centre, 0.105 m up; the axle 42.5 mm straight below'],
-      ['Ballast', '2 stacks of steel washers, 0.195 kg each (54 mm), in the rear floor corners beside the bank — what lets the wheels sit at the centre'],
+      ['Ballast', '2 stacks of steel washers, 0.220 kg each (61 mm), in the rear floor corners beside the bank — what lets the wheels sit at the centre'],
       ['Houses', 'power bank (back) · steppers, controller (ESP32-S3 + 2 × TMC2208), buck, capacitors, neck plate with the pan servo, arm servos (front) · PD trigger, fuse, switch (right wall) · IMU (floor)'],
       ['Rests', 'parked on its wheels and the arms\' hooks at ~−2°; without the arms, on its rear bottom edge — the CoM is 3 mm behind the axle'],
       ['Stops', 'its bottom edges: 14° each way (the sandbox touches ~2° sooner)'],
@@ -66,40 +66,39 @@ nose-down.`,
     id: 'head', name: 'Head', group: 'body', links: ['head_link'],
     joints: ['neck_tilt'],
     role: 'The upper cube: the eyes, the camera and the brain, on the neck.',
-    detail: `An off-the-shelf black ABS project box, the Patola PB-112TE, lying flat
-with its lid down: 85 deep × 124 wide × 56 tall. One long side wall is the
-face: two windows (34 × 26 mm, 11 mm corners) and the camera's 9 mm hole
-between them. Behind each window a 2 mm piece of smoked acrylic is glued, then
-the baking-paper diffuser and the taped bottle cap with its jewel: switched
-off the windows are two dark glass eyes, lit they glow through them as soft
-discs. The eyes are 72 mm apart and 29 mm above the floor, each cap squeezed
-between the ESP32-CAM and one of the box's lid-screw posts; the front posts
-need a small nick for the acrylic. The lid is the floor and stays on the
-neck: a U-bracket from the tilt servo's horn bolts through it into an
-aluminium plate inside that spreads the load. Four screws out and the box
-lifts off upward. The mini PC lies on the floor behind the eyes, under 25
-vent holes drilled in the top. Plastic all round, so the PC's Wi-Fi is not
-inside metal. One opening in the back, open at the bottom so the box lifts
-over the cables, takes the PC's plugs and the two leads, both power from the
-bank, which reach the neck up through its hollow pan hub, with a loop behind
-the head for the tilt: USB-C for the mini PC, and a 2-wire 5 V lead from a
-USB-A port for the head board, which feeds the ESP32-CAM and the eyes. No data
+    detail: `An off-the-shelf black ABS IP65 junction box, 110 deep × 160 wide × 90 tall,
+lying flat with its flanged lid down: the 20 mm lid skirt sits at the bottom so
+its perimeter seam across the lower face reads as a mouth, while the 70 mm
+upper body lifts off upward for service. One 160 × 90 mm side is the face: two
+windows (34 × 26 mm, 11 mm corners) and the camera's 9 mm hole between them,
+centred 32 mm above the mouth seam (52 mm above the floor). Behind each window
+a 2 mm piece of smoked acrylic is glued, then the baking-paper diffuser and the
+taped bottle cap with its jewel: switched off the windows are two dark glass
+eyes, lit they glow through them as soft discs. The eyes are 73 mm apart
+(matching adult sunglasses), 12.5 mm clear of the corner posts. The lid stays
+on the neck: a U-bracket from the tilt servo's horn bolts through its floor
+into an aluminium plate inside that spreads the load. Four screws out and the
+upper body lifts off upward. The mini PC (128 × 51 × 13 mm) lies flat inside
+the lid tray, under 35 vent holes drilled in the top. Plastic all round, so the
+PC's Wi-Fi is not inside metal. One notch in the upper body's rear wall, open
+at the lid seam so the lid stays uncut and the box lifts over the cables, takes
+the two power leads from the bank through the hollow pan hub: USB-C for the
+mini PC, and a 2-wire 5 V lead from a USB-A port for the head board. No data
 crosses the neck: the mini PC talks to the wheel module and to the ESP32-CAM
-over Wi-Fi. The front is 40 mm ahead of the pivot, the back 44.5 mm behind
-it, the floor 45 mm above the module's top edge: looking up 25° its lowest
-point stays 23 mm above it, looking down 30° 21 mm, at every pan angle. It can
-wear adult sunglasses (the sidebar's Sunglasses switch), but loosely: the
-temples pass ~7 mm off each side, so only the nose rest holds them without
-pads or a cord.`,
+over Wi-Fi. The front is 50 mm ahead of the pivot, the back 60 mm behind it,
+the floor 45 mm above the module's top edge: looking up 25° or down 30° its
+lowest point stays ~16.5 mm above it, at every pan angle. It can wear adult
+sunglasses (the sidebar's Sunglasses switch), their temples flexing slightly to
+hug the 160 mm sides.`,
     facts: [
-      ['Mass', '0.133 kg — box and lid (~105 g cut), plate, bolts, screws, acrylic and nose rest, an estimate; 0.362 kg with the eyes, the ESP32-CAM, the head board and the mini PC'],
-      ['Size', '85 × 124 × 56 mm (deep × wide × tall), outside, with the lid'],
-      ['Box', 'Patola PB-112TE, black ABS, ~2 mm walls (estimate); lid down, four self-tapping screws, its two tabs cut flush'],
-      ['Eyes', 'two 34 × 26 mm windows with 11 mm corners; 2 mm smoked acrylic, 37.5 × 32 mm, glued behind each; the camera\'s 9 mm hole between them'],
-      ['Openings', 'one notch in the back, 68 × 24 mm; 25 vent holes of 6 mm in the top'],
-      ['Sunglasses', 'adult, optional and loose: front ~140 mm, lenses ~55 × 45 mm, centres ~73 mm apart, temples ~140 mm — an estimate, check a real pair'],
+      ['Mass', '0.250 kg — box and lid (~221 g cut), plate, bolts, screws, acrylic and nose rest, an estimate; 0.479 kg with the eyes, the ESP32-CAM, the head board and the mini PC'],
+      ['Size', '110 × 160 × 90 mm (deep × wide × tall), outside, with the flanged lid down (20 mm skirt)'],
+      ['Box', 'Generic black ABS IP65 junction box, ~3 mm walls (estimate); flanged lid down so its perimeter seam simulates a mouth'],
+      ['Eyes', 'two 34 × 26 mm windows with 11 mm corners, 73 mm apart; 2 mm smoked acrylic, 38 × 32 mm, glued behind each; the camera\'s 9 mm hole between them'],
+      ['Openings', 'one notch in the upper body\'s rear wall, 68 × 24 mm above the lid seam; 35 vent holes of 6 mm in the top'],
+      ['Sunglasses', 'adult, optional: front ~140 mm, lenses ~55 × 45 mm, centres 73 mm apart, temples ~140 mm flexing slightly round the 160 mm box'],
       ['Joints', 'neck_tilt · revolute · 30° down, 25° up, on neck_pan · ±90° — see Neck'],
-      ['Load', '~0.17 N·m at worst on the tilt (~0.19 with the sunglasses)'],
+      ['Load', '~0.16–0.20 N·m at worst on the tilt (a fifth of the MG996R\'s 1.0 N·m)'],
       ['Crossing the neck', 'power only: USB-C for the mini PC, and 5 V from a bank USB-A port for the ESP32-CAM and the eyes; the data goes over Wi-Fi'],
     ],
     mount: 'Pitches on the pan stage 15 mm over the pan joint — at (42, 0, 104.5) mm from base_link centred, 17 mm above the module\'s top edge; its floor 28 mm above the pivot.',
@@ -170,7 +169,7 @@ in the head's top.`,
       ['CPU', 'Celeron J4105 · 4C/4T · 10 W'],
       ['Memory', '8 GB LPDDR4 · 128 GB eMMC'],
       ['OS', 'Linux (replaced Windows 11)'],
-      ['Size', '100 × 50 × 20 mm'],
+      ['Size', '128 × 51 × 13 mm (Aitek AMP-8000)'],
       ['Mass', '0.200 kg — estimate, weigh it'],
       ['Ports used', 'USB-C in (bank) · Wi-Fi → ESP32-S3 and ESP32-CAM; both USB-A free'],
     ],
@@ -256,7 +255,7 @@ tape, the foam and the paper. The Head tab's Eye holders switch shows it.`,
     facts: [
       ['Part', '2 × WS2812B Jewel (7 LEDs) · round PCB 23 mm · 1.6 mm, each in a taped PET bottle cap'],
       ['Mass', '0.0015 kg jewel + 0.003 kg taped cap and glue, each — estimates, weigh them'],
-      ['Centres', '±36 mm either side (0.5 mm inside the adult sunglasses\' lens centres), 29 mm above the head\'s floor'],
+      ['Centres', '±36.5 mm either side (73 mm apart, matching adult sunglasses), 52 mm above the head\'s floor (32 mm above the mouth seam)'],
       ['Current', '~0.45 A at 5 V for all 14 white at the 50 % cap (0.84 A uncapped)'],
       ['Data', 'one wire, 800 kHz, through both jewels'],
     ],

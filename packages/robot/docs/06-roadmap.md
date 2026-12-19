@@ -21,7 +21,7 @@ mirrors it line for line.
 | **Controller** | the PID cascade on the Arduino first; a trained policy (`ml/`) as the second controller once the body exists | both in the sandbox, switchable |
 | **Brain OS** | Linux on the mini PC stick | done |
 | **Two cubes' head** (2026-12-06) | an ESP32-CAM + OV5640 (a ~R$ 115 kit) is the camera and the eyes' driver; its 5 V from a spare bank USB-A port; Wi-Fi to the mini PC for both | `esp32cam_link`, `ov5640_link`, `head_board_link`; see [`03-hardware.md`](03-hardware.md#the-two-cubes-face-two-led-eyes-and-an-esp32-cam) |
-| **Two cubes' head shell** (2026-12-17) | an ABS project box, Patola PB-112TE, lid down; 2 mm smoked acrylic behind its two eye windows (before, a printed PETG "pebble") | `head_link`; see [`03-hardware.md`](03-hardware.md#the-two-cubes-head-an-abs-project-box) |
+| **Two cubes' head shell** (2026-12-18) | a black ABS IP65 junction box, 160 × 110 × 90 mm, flanged lid down so its 20 mm seam reads as a mouth; 2 mm smoked acrylic behind its two eye windows (replaced the Patola PB-112TE after the 128 mm mini PC stick did not fit) | `head_link`; see [`03-hardware.md`](03-hardware.md#the-two-cubes-head-an-abs-project-box) |
 
 ## Before ordering
 

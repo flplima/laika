@@ -132,28 +132,28 @@
   </joint>
   <link name="head_link">
     <visual>
-      <origin xyz="-0.00225 0 0.056"/>
-      <geometry><box size="0.0845 0.124 0.056"/></geometry>
+      <origin xyz="-0.005 0 0.073"/>
+      <geometry><box size="0.110 0.160 0.090"/></geometry>
       <material name="dark"/>
     </visual>
     <collision>
-      <origin xyz="-0.00225 0 0.056"/>
-      <geometry><box size="0.0845 0.124 0.056"/></geometry>
+      <origin xyz="-0.005 0 0.073"/>
+      <geometry><box size="0.110 0.160 0.090"/></geometry>
     </collision>
     <inertial>
-      <origin xyz="0 -0.001 0.051"/>
-      <mass value="0.133"/>
-      <inertia ixx="2.052e-4" iyy="1.139e-4" izz="2.496e-4" ixy="0" ixz="0" iyz="0"/>
+      <origin xyz="-0.005 0 0.070"/>
+      <mass value="0.250"/>
+      <inertia ixx="7.021e-4" iyy="4.208e-4" izz="7.854e-4" ixy="0" ixz="0" iyz="0"/>
     </inertial>
   </link>
   <link name="mini_pc_link">
-    <visual><geometry><box size="0.050 0.100 0.020"/></geometry><material name="shell"/></visual>
+    <visual><geometry><box size="0.051 0.128 0.013"/></geometry><material name="shell"/></visual>
     <inertial><mass value="0.200"/>
-      <inertia ixx="1.733e-4" iyy="4.833e-5" izz="2.083e-4" ixy="0" ixz="0" iyz="0"/></inertial>
+      <inertia ixx="2.759e-4" iyy="4.617e-5" izz="3.164e-4" ixy="0" ixz="0" iyz="0"/></inertial>
   </link>
   <joint name="mini_pc_mount" type="fixed">
     <parent link="head_link"/><child link="mini_pc_link"/>
-    <origin xyz="-0.00775 0 0.044" rpy="0 0 0"/>
+    <origin xyz="-0.010 0 0.0405" rpy="0 0 0"/>
   </joint>
   <link name="eye_left_link">
     <visual>
@@ -166,7 +166,7 @@
   </link>
   <joint name="eye_left_mount" type="fixed">
     <parent link="head_link"/><child link="eye_left_link"/>
-    <origin xyz="0.03765 0.036 0.057" rpy="0 0 0"/>
+    <origin xyz="0.0469 0.0365 0.080" rpy="0 0 0"/>
   </joint>
   <link name="eye_right_link">
     <visual>
@@ -179,7 +179,7 @@
   </link>
   <joint name="eye_right_mount" type="fixed">
     <parent link="head_link"/><child link="eye_right_link"/>
-    <origin xyz="0.03765 -0.036 0.057" rpy="0 0 0"/>
+    <origin xyz="0.0469 -0.0365 0.080" rpy="0 0 0"/>
   </joint>
   <link name="esp32cam_link">
     <visual><geometry><box size="0.0045 0.027 0.0405"/></geometry><material name="dark"/></visual>
@@ -188,7 +188,7 @@
   </link>
   <joint name="esp32cam_mount" type="fixed">
     <parent link="head_link"/><child link="esp32cam_link"/>
-    <origin xyz="0.0295 0 0.057" rpy="-1.5708 0 0"/>
+    <origin xyz="0.03875 0 0.080" rpy="-1.5708 0 0"/>
   </joint>
   <link name="ov5640_link">
     <visual><geometry><box size="0.006 0.0085 0.0085"/></geometry><material name="dark"/></visual>
@@ -206,7 +206,7 @@
   </link>
   <joint name="head_board_mount" type="fixed">
     <parent link="head_link"/><child link="head_board_link"/>
-    <origin xyz="-0.00175 -0.040 0.0615" rpy="0 0 0"/>
+    <origin xyz="-0.010 -0.044 0.0545" rpy="0 0 0"/>
   </joint>
   <link name="camera_link"/>
   <joint name="camera_mount" type="fixed">

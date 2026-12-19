@@ -16,51 +16,47 @@ cubes, the direction now, carry no phone: their face is below.
 
 ## The two cubes' head: an ABS project box
 
-The head is a bought black ABS project box, the **Patola PB-112TE**
-(2026-12-17; before, a printed PETG shell, the "Pebble"). It lies flat, lid
-down, its long side across: one 124 × 53 mm side wall is the face, and the lid
-is the floor and stays on the neck, so the box lifts off upward. Why, what it
-moved and what is tight, in
-[`07-no-legs.md`](07-no-legs.md#the-project-box-head-2026-12-17).
+The head is a bought black ABS IP65 junction box (**160 × 110 × 90 mm**,
+updated 2026-12-18; replaced the Patola PB-112TE after the 128 mm mini PC
+stick did not fit its 119–120 mm interior). It lies flat, flanged lid down:
+one 160 × 90 mm side is the face, the 20 mm lid skirt sits at the bottom so
+its perimeter seam reads as a mouth, the lid floor stays on the neck, and the
+70 mm upper body lifts off upward for service. Why, what it moved and the
+numbers, in [`07-no-legs.md`](07-no-legs.md#the-project-box-head-2026-12-17).
 
 | Part | Qty | Mass | Role |
 |---|---|---|---|
-| **Patola PB-112TE**, black ABS, with its lid and four self-tapping screws | 1 | ~105 g cut (est., ~90 if every wall is 2 mm: **weigh it**) | the head |
-| 2 mm smoked acrylic, 37.5 × 32 mm, 11 mm corners | 2 | ~3 g each (est.) | the eyes' glass, glued behind each window |
-| Aluminium plate, 40 × 56 × 2 mm | 1 | ~12 g (est.) | inside the lid: spreads the U-bracket's bolts over the thin ABS |
-| M3 × 12 countersunk screws, M3 nuts | 4 | ~4 g (est.) | plate, lid and U-bracket together, heads flush in the plate, nuts under the bracket |
+| **Black ABS IP65 junction box, 160 × 110 × 90 mm**, with its 20 mm flanged lid and four corner screws | 1 | ~221 g cut (est.: **weigh it**) | the head (lid down simulates a mouth) |
+| 2 mm smoked acrylic, 38 × 32 mm, 11 mm corners | 2 | ~3 g each (est.) | the eyes' glass, glued behind each window |
+| Aluminium plate, 40 × 56 × 2 mm | 1 | ~12 g (est.) | inside the lid floor: spreads the U-bracket's bolts over the ABS |
+| M3 × 12 countersunk screws, M3 nuts | 4 | ~4 g (est.) | plate, lid floor and U-bracket together, heads flush in the plate, nuts under the bracket |
 | Foam, 1 mm and 3 mm | — | ~1 g | under the mini PC: 1 mm on the plate, 3 mm at its ends |
-| Kapton tape | — | — | on the mini PC's front edge, 1.5 mm behind the ESP32-CAM's bare pins |
 
 The box's numbers, and where each comes from:
 
 | | | from |
 |---|---|---|
-| Outside | 124 × 84.5–85 × 56 mm with the lid, 53 without | the manufacturer's drawing |
-| Inside | 119–120 × 80 mm, 49–51 deep | the drawing |
-| Lid-screw posts | 4, centres 111 × 71.5 mm, 6–7 mm across, full depth | the drawing |
-| Bosses on the closed face | 4, 6 × 4 mm, 55 × 44.5 mm apart | the drawing; that the 55 runs along the long side is an **estimate** |
-| Wall | ~2 mm nominal; 2.25 in the model (the outside less the inside) | **estimate, measure it** |
-| Corner radius | 3 mm | **estimate** |
-| Lid's tabs | one on each short end, a hole each, ~18 mm out | **estimate**, scaled from a photo |
-| Mass | 105 g in the model | **estimate**, from its area at 1.05 g/cm³ |
+| Outside | 160 × 110 × 90 mm (70 mm upper body + 20 mm flanged lid) | vendor listing (lid split is an **estimate**) |
+| Inside | ~154 × 104 × 84 mm | **estimate, measure it** |
+| Lid-screw posts | 4, centres ~146 × 96 mm, ~9 mm across | **estimate** |
+| Bosses on the closed face | 4, 6 × 5 mm, ~120 × 70 mm apart | **estimate** |
+| Wall | ~3 mm nominal | **estimate, measure it** |
+| Corner radius | 6 mm | **estimate** from listing photos |
+| Mass | ~221 g cut in the model (250 g with plate, hardware, acrylic) | **estimate, weigh it** |
 
-- **Cuts.** In the face, two windows, 34 × 26 mm with 11 mm corners, 72 mm
-  apart, 26 mm up from the wall's free edge, and a 9 mm hole between them. In the
-  rear wall, one notch up from the free edge, 68 × 24 mm, for the mini PC's
-  plugs and the two leads: open at the bottom, so the box lifts off without
-  unplugging the neck's cables. In the top, 25 vent holes of 6 mm on a 10 mm
-  grid over the mini PC, 2.3 mm or more clear of the bosses. The lid's two tabs
-  come off flush (they could stay, as ears). ABS melts under a fast
-  blade: low speed, then a file.
-- **The front posts need a nick.** Each eye's acrylic passes a front lid-screw
-  post and would overlap it by up to 1.8 mm. File 1.7 × 2.8 mm off the post's
-  front inner side, 33 mm long. It stays clear of the screw's hole.
+- **Cuts.** In the upper body's front wall, two windows, 34 × 26 mm with 11 mm
+  corners, 73 mm apart, 32 mm above the lid seam (52 mm above the floor), and
+  a 9 mm hole between them. In the upper body's rear wall, one notch up from
+  the lid seam, 68 × 24 mm, so the lid stays uncut and the upper body lifts
+  off without unplugging the neck's cables. In the top, 35 vent holes of 6 mm
+  on a 10 mm grid (5 × 7) over the mini PC, clear of the bosses. ABS melts
+  under a fast blade: low speed, then a file.
+- **No post filing needed.** With 160 mm width the eyes' acrylic clears the
+  front corner posts by ~12.5 mm.
 - **No cyanoacrylate, solvent or threadlocker on the ABS**: under a screw's
   load they crack it.
 - **Mass.** The box, plate, bolts, screws, acrylic, nose rest and foam are
-  ~0.133 kg (an estimate), 32 g less than the Pebble; with what is inside the
-  head is 0.362 kg.
+  ~0.250 kg (an estimate); with what is inside, the head is ~0.479 kg.
 
 ## The two cubes' face: two LED eyes and an ESP32-CAM
 
@@ -533,9 +529,9 @@ needs it; it is forty minutes and four solder joints, not a part.
 
 ### Mini PC stick — in hand
 
-ASAWAKA (Aitek) model 8000: Intel Celeron **J4105**, 4 cores, 10 W TDP, 8 GB
-LPDDR4 (the maximum), 128 GB eMMC, **passively cooled**, 100 × 50 × 20 mm. It
-shipped with Windows 11 Pro and **runs Linux now**.
+ASAWAKA (Aitek) model 8000 (AMP-8000): Intel Celeron **J4105**, 4 cores, 10 W
+TDP, 8 GB LPDDR4 (the maximum), 128 GB eMMC, **passively cooled**, 128 × 51 ×
+13 mm. It shipped with Windows 11 Pro and **runs Linux now**.
 
 - **Power it from the bank's second USB-C port.** Check the label on its
   adapter: if it takes 5 V, a plain cable does it; if it takes 12 V, a second

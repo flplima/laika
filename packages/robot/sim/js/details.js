@@ -1166,13 +1166,14 @@ function sunglasses(g, link, m, P) {
     // the end piece out to the hinge, and the hinge
     const outer = G.lensY + lw / 2 + G.rim, end = G.width / 2;
     box(g, [G.depth, end - outer + 0.001, 0.010], MATS.glassesFrame, V(fx, sy * (outer + end) / 2, ez + G.hinge - 0.002));
-    // the temple: straight back from the hinge, then its tip, 70 degrees
-    // round a 12 mm bend and down
-    const y = sy * (end - G.temple[0] / 2), z = ez + G.hinge, x0 = back + G.depth, x1 = x0 - (G.templeLen - G.tip), R = 0.012;
-    box(g, [x0 - x1, G.temple[0], G.temple[1]], MATS.glassesFrame, V((x0 + x1) / 2, y, z));
-    const pts = Array.from({ length: 9 }, (_, i) => { const a = (i / 8) * 1.2; return V(x1 - R * Math.sin(a), y, z - R * (1 - Math.cos(a))); });
-    pts.push(pts.at(-1).clone().addScaledVector(V(-Math.cos(1.2), 0, -Math.sin(1.2)), G.tip - R * 1.2));
-    add(g, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 16, G.temple[0] * 0.6, 8, false), MATS.glassesFrame);
+    // the temple: flexes slightly outward from the 140 mm hinge to hug the
+    // 160 mm box's sides without clipping, then bends 70 deg down behind it
+    const yHinge = sy * (end - G.temple[0] / 2), ySide = sy * Math.max(end - G.temple[0] / 2, P.W + G.temple[0] / 2 + 0.001);
+    const z = ez + G.hinge, x0 = back + G.depth, xCorner = P.front - BOX.corner, x1 = x0 - (G.templeLen - G.tip), R = 0.012;
+    const arm = [V(x0, yHinge, z), V(P.front + 0.001, ySide, z), V(xCorner, ySide, z), V(x1, ySide, z)];
+    for (let i = 1; i <= 8; i++) { const a = (i / 8) * 1.2; arm.push(V(x1 - R * Math.sin(a), ySide, z - R * (1 - Math.cos(a)))); }
+    arm.push(arm.at(-1).clone().addScaledVector(V(-Math.cos(1.2), 0, -Math.sin(1.2)), G.tip - R * 1.2));
+    add(g, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(arm), 24, G.temple[0] * 0.6, 8, false), MATS.glassesFrame);
   }
   // the bridge, between the rims, on the nose rest
   // (its bottom edge where the dome meets the frame's back, standOff out of the face)
@@ -1182,11 +1183,11 @@ function sunglasses(g, link, m, P) {
   part(link.name);
 }
 
-// The head: the project box (sim/js/box-head.js), lid down. Its lid, walls and
-// top, with the eye windows, the camera's hole, the rear opening and the
-// vents cut in them, its four posts and four bosses; the acrylic behind each
-// window and the nose rest; the plate inside the lid and the foam under the
-// mini PC; a U-bracket under the lid to the tilt servo's horn.
+// The head: the 160 x 110 x 90 mm black ABS IP65 junction box (sim/js/box-head.js),
+// flanged lid DOWN so the lid-to-body perimeter seam 20 mm up across the lower
+// face simulates a mouth. The lid stays bolted to the U-bracket on the neck
+// and cradles the mini PC; the upper body (eyes, camera, rear cable notch,
+// top vents) lifts off upward for service.
 function cubeHead(g, link, m) {
   const v = link.visuals[0], J = m.joints, { wall, glass: Gl, window: W, opening: O, plate, pad } = BOX;
   const eyes = [J.eye_left_mount, J.eye_right_mount].map((j) => j.origin.xyz), ez = eyes[0][2];
@@ -1195,61 +1196,66 @@ function cubeHead(g, link, m) {
   const extrude = (sh, depth, seg = 12) => new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: false, curveSegments: seg });
   const circle = (x, y, r) => new THREE.Path().absarc(x, y, r, 0, Math.PI * 2, true);
   const shifted = (path, x, y) => new THREE.Path(path.getPoints(16).map((p) => p.add(new THREE.Vector2(x, y))));
-  const cx = (P.front + P.back) / 2, depth = P.front - P.back, c = BOX.corner, yc = P.W - c, high = P.inside.top - P.rim;
+  const cx = (P.front + P.back) / 2, depth = P.front - P.back, c = BOX.corner, yc = P.W - c;
+  const seamGap = BOX.seam, zBody = P.seam + seamGap / 2, zLidTop = P.seam - seamGap / 2;
+  const high = P.inside.top - zBody, lidHigh = zLidTop - P.rim;
+  const corners = (zBase, h, inset = 0, mat = MATS.abs) => {
+    const cr = Math.max(0.001, c - inset), d = depth - 2 * inset, wy = P.W - inset - cr;
+    for (const sx of [1, -1]) for (const sy of [1, -1]) {
+      const sh = new THREE.Shape(), x = cx + sx * (d / 2 - cr), y = sy * wy;
+      sh.moveTo(x, y); sh.lineTo(x + sx * cr, y); sh.quadraticCurveTo(x + sx * cr, y + sy * cr, x, y + sy * cr); sh.closePath();
+      add(g, extrude(sh, h), mat, V(0, 0, zBase));
+    }
+  };
 
   part('head-box'); item('head-box');
   const abs = (geo, pos, quat) => add(g, geo, MATS.abs, pos, quat);
   {
-    // the face, between the corners: (y, z) turned to face forward
-    const sh = new THREE.Shape([[-yc, P.rim], [yc, P.rim], [yc, P.inside.top], [-yc, P.inside.top]].map((p) => new THREE.Vector2(...p)));
+    // the upper body's face (above the mouth seam), between the corners: (y, z) turned to face forward
+    const sh = new THREE.Shape([[-yc, zBody], [yc, zBody], [yc, P.inside.top], [-yc, P.inside.top]].map((p) => new THREE.Vector2(...p)));
     for (const [y, z] of P.eyes) sh.holes.push(shifted(rr(W.w, W.h, W.r, new THREE.Path()), y, z));
     sh.holes.push(circle(0, ez, BOX.lens));
     abs(extrude(sh, wall, 24), V(P.inside.front, 0, 0), FACING_X);
   }
   {
-    // the rear wall, its opening a notch up from the free edge
-    const [y0, y1] = O.y, zt = P.rim + O.h, r = O.r, sh = new THREE.Shape();
-    sh.moveTo(-yc, P.rim); sh.lineTo(y0, P.rim); sh.lineTo(y0, zt - r); sh.quadraticCurveTo(y0, zt, y0 + r, zt);
-    sh.lineTo(y1 - r, zt); sh.quadraticCurveTo(y1, zt, y1, zt - r); sh.lineTo(y1, P.rim);
-    sh.lineTo(yc, P.rim); sh.lineTo(yc, P.inside.top); sh.lineTo(-yc, P.inside.top); sh.closePath();
+    // the rear wall of the upper body, its opening a notch up from the lid seam
+    const [y0, y1] = O.y, zt = P.seam + O.h, r = O.r, sh = new THREE.Shape();
+    sh.moveTo(-yc, zBody); sh.lineTo(y0, zBody); sh.lineTo(y0, zt - r); sh.quadraticCurveTo(y0, zt, y0 + r, zt);
+    sh.lineTo(y1 - r, zt); sh.quadraticCurveTo(y1, zt, y1, zt - r); sh.lineTo(y1, zBody);
+    sh.lineTo(yc, zBody); sh.lineTo(yc, P.inside.top); sh.lineTo(-yc, P.inside.top); sh.closePath();
     abs(extrude(sh, wall), V(P.back, 0, 0), FACING_X);
   }
-  for (const sy of [1, -1]) box(g, [depth - 2 * c, wall, high], MATS.abs, V(cx, sy * (P.W - wall / 2), P.rim + high / 2));
-  for (const sx of [1, -1]) for (const sy of [1, -1]) {
-    const sh = new THREE.Shape(), x = cx + sx * (depth / 2 - c), y = sy * yc;       // a corner, rounded outside
-    sh.moveTo(x, y); sh.lineTo(x + sx * c, y); sh.quadraticCurveTo(x + sx * c, y + sy * c, x, y + sy * c); sh.closePath();
-    abs(extrude(sh, high), V(0, 0, P.rim));
-  }
+  for (const sy of [1, -1]) box(g, [depth - 2 * c, wall, high], MATS.abs, V(cx, sy * (P.W - wall / 2), zBody + high / 2));
+  corners(zBody, high);
   {
     const sh = shifted(rr(depth, 2 * P.W, c, new THREE.Path()), cx, 0), top = new THREE.Shape(sh.getPoints());
     for (const x of BOX.vents.x) for (const y of BOX.vents.y) top.holes.push(circle(x, y, BOX.vents.r));
     abs(extrude(top, wall), V(0, 0, P.inside.top));
   }
   for (const [x, y] of P.bosses) cyl(g, BOX.boss.r, BOX.boss.h, 'z', MATS.abs, V(x, y, P.inside.top - BOX.boss.h / 2), 20);
-  // The posts. Behind the face the eyes' acrylic needs a nick out of each
-  // front one, over its height.
-  for (const [x, y] of P.posts) {
-    const r = BOX.post.r, sy = Math.sign(y);
-    const column = (z0, z1) => cyl(g, r, z1 - z0, 'z', MATS.abs, V(x, y, (z0 + z1) / 2), 32);
-    if (x < cx) { column(P.rim, P.inside.top); continue; }
-    const nx = eyes[0][0] - Gl.t - 0.0003, ny = Math.abs(eyes[0][1]) + Gl.outer + 0.0003;   // the nick's inner corner
-    const zn = [ez - Gl.h / 2 - 0.0005, ez + Gl.h / 2 + 0.0005], pts = [];
-    let cut = false;
-    for (let i = 0; i < 96; i++) {
-      const a = i / 96 * Math.PI * 2, px = x + r * Math.cos(a), py = Math.abs(y) + r * Math.sin(a);
-      if (px > nx && py < ny) { if (!cut) { pts.push(new THREE.Vector2(nx, sy * ny)); cut = true; } } else pts.push(new THREE.Vector2(px, sy * py));
-    }
-    column(P.rim, zn[0]); column(zn[1], P.inside.top);
-    abs(extrude(new THREE.Shape(pts), zn[1] - zn[0]), V(0, 0, zn[0]));
-  }
-  // The lid, its tabs cut off flush, on its four screws from below.
+  // Four full-height corner posts inside the upper body (12.5 mm clear of the eye acrylic).
+  for (const [x, y] of P.posts) cyl(g, BOX.post.r, high, 'z', MATS.abs, V(x, y, zBody + high / 2), 24);
+
+  // The flanged lid, DOWN: bottom floor + 17 mm perimeter skirt walls + recessed
+  // dark gasket/mouth seam around the perimeter at z = P.seam.
   item('head-lid');
-  abs(extrude(new THREE.Shape(shifted(rr(depth, 2 * P.W, c, new THREE.Path()), cx, 0).getPoints()), BOX.lid - 0.0001), V(0, 0, P.z0));
+  abs(extrude(new THREE.Shape(shifted(rr(depth, 2 * P.W, c, new THREE.Path()), cx, 0).getPoints()), BOX.lidFloor - 0.0001), V(0, 0, P.z0));
+  for (const sx of [1, -1]) box(g, [wall, 2 * yc, lidHigh], MATS.abs, V(cx + sx * (depth / 2 - wall / 2), 0, P.rim + lidHigh / 2));
+  for (const sy of [1, -1]) box(g, [depth - 2 * c, wall, lidHigh], MATS.abs, V(cx, sy * (P.W - wall / 2), P.rim + lidHigh / 2));
+  corners(P.rim, lidHigh);
+  for (const [x, y] of P.posts) cyl(g, BOX.post.r, lidHigh, 'z', MATS.abs, V(x, y, P.rim + lidHigh / 2), 24);
+  // Recessed perimeter seam (the "mouth" line across the lower face)
+  {
+    const ins = 0.0012, sw = 0.0022;
+    for (const sx of [1, -1]) box(g, [sw, 2 * (P.W - c), seamGap], MATS.rubber, V(cx + sx * (depth / 2 - ins - sw / 2), 0, P.seam));
+    for (const sy of [1, -1]) box(g, [depth - 2 * c, sw, seamGap], MATS.rubber, V(cx, sy * (P.W - ins - sw / 2), P.seam));
+    corners(zLidTop, seamGap, ins, MATS.rubber);
+  }
   item('lid-screws');
   for (const [x, y] of P.posts) cyl(g, 0.0028, 0.0004, 'z', MATS.blackSteel, V(x, y, P.z0 - 0.0001), 16);
-  // The plate that spreads the U-bracket's bolts inside, their countersunk
-  // heads flush in it, and the foam the mini PC lies on: 1 mm on the plate,
-  // 3 mm at its two ends.
+  // The plate that spreads the U-bracket's four M3 bolts inside the lid floor,
+  // their countersunk heads flush in it, and the foam the mini PC lies on:
+  // 1 mm on the plate, 3 mm at its two ends.
   const [px, py] = plate.at, zp = P.rim + plate.t;
   item('bolt-plate');
   box(g, [plate.x, plate.y, plate.t], MATS.aluminium, V(px, py, P.rim + plate.t / 2));
@@ -1257,7 +1263,7 @@ function cubeHead(g, link, m) {
   for (const [x, y] of BOX.bolts) cyl(g, 0.0029, 0.0002, 'z', MATS.blackSteel, V(x, y, zp + 0.0001), 16);
   item('pc-foam');
   box(g, [plate.x - 0.004, plate.y - 0.004, pad - 0.0004], MATS.foam, V(px, py, zp + pad / 2 + 0.0001));
-  for (const y of [0.040, -0.044]) box(g, [0.040, 0.010, plate.t + pad - 0.0002], MATS.foam, V(J.mini_pc_mount.origin.xyz[0], y, P.rim + (plate.t + pad) / 2));
+  for (const y of [0.052, -0.052]) box(g, [0.040, 0.010, plate.t + pad - 0.0002], MATS.foam, V(J.mini_pc_mount.origin.xyz[0], y, P.rim + (plate.t + pad) / 2));
 
   // The eyes' acrylic and the nose rest, fitted to the box.
   part('face');
@@ -1512,42 +1518,45 @@ export const CABLES = [
   // the tilt -> in through the opening in the box's rear wall. Only the length inside
   // the spool twists when the head pans; the ~80 mm of slack before the
   // module's top takes it up.
-  // bank C2 -> a right-angle plug in the mini PC's USB-C (there are 9.5 mm behind it, inside the box).
+  // bank C2 -> a right-angle plug in the mini PC's USB-C: rises over the lid's
+  // 20 mm rear rim inside the 21.5 mm rear cavity and leaves through the upper
+  // body's rear notch.
   { wires: ['cableBlack'], r: 0.0022, ends: ['usbc', 'usbcL'], pts: [
     ['powerbank_link', BANK_PORTS.x, BANK_PORTS.usbC[1], 0.079], ['powerbank_link', BANK_PORTS.x, BANK_PORTS.usbC[1], 0.100],
     ['base_link', -0.034, 0.028, 0.104], ['base_link', -0.010, 0.0255, 0.090], ['base_link', 0.012, 0.0245, 0.0865], ['base_link', 0.022, 0.0245, 0.0869], ['base_link', 0.030, 0.024, 0.0860],
     ['base_link', 0.034, 0.022, 0.080], ['base_link', 0.036, 0.014, 0.0695], ['base_link', 0.041, 0.003, 0.068],
     ['neck_link', -0.0015, -0.001, -0.018], ['neck_link', -0.0015, -0.001, -0.012], ['neck_link', -0.0015, -0.001, -0.004], ['neck_link', -0.003, 0.002, 0.0024],
-    ['neck_link', -0.0125, 0.010, 0.0024], ['neck_link', -0.0155, 0.0125, 0.009], ['neck_link', -0.028, 0.016, 0.013], ['head_link', -0.060, PC_PORTS.usbC, 0.022], ['head_link', -0.059, PC_PORTS.usbC, 0.042], ['head_link', -0.051, PC_PORTS.usbC, 0.044],
-    ['mini_pc_link', -0.036, PC_PORTS.usbC, 0], ['mini_pc_link', -0.0265, PC_PORTS.usbC, 0]] },
+    ['neck_link', -0.0125, 0.010, 0.0024], ['neck_link', -0.0155, 0.0125, 0.009], ['neck_link', -0.028, 0.016, 0.013],
+    ['head_link', -0.074, PC_PORTS.usbC, 0.024], ['head_link', -0.072, PC_PORTS.usbC, 0.056], ['head_link', -0.052, PC_PORTS.usbC, 0.056], ['head_link', -0.046, PC_PORTS.usbC, 0.043],
+    ['mini_pc_link', -0.036, PC_PORTS.usbC, 0], ['mini_pc_link', -0.027, PC_PORTS.usbC, 0]] },
   // bank USB-A -> the head board's screw terminal: in through the
-  // same opening, up behind the mini PC and over its top.
+  // same rear notch above the lid rim, straight to the board on top of the PC.
   { wires: ['cableRed', 'cableBlack'], r: 0.0011, ends: ['usba', null], pts: [
     ['powerbank_link', BANK_PORTS.x, BANK_PORTS.usbA[2], 0.079], ['powerbank_link', BANK_PORTS.x, BANK_PORTS.usbA[2], 0.112],
     ['base_link', -0.030, 0.012, 0.108], ['base_link', -0.012, 0.0195, 0.090], ['base_link', 0.012, 0.0195, 0.0865], ['base_link', 0.022, 0.0195, 0.0869], ['base_link', 0.030, 0.0195, 0.0860],
     ['base_link', 0.034, 0.0185, 0.080], ['base_link', 0.037, 0.010, 0.0705], ['base_link', 0.042, 0.0045, 0.068],
     ['neck_link', 0.000, 0.0035, -0.018], ['neck_link', 0.000, 0.0035, -0.012], ['neck_link', 0.000, 0.0035, -0.004], ['neck_link', -0.002, 0.005, 0.0024],
-    ['neck_link', -0.017, 0.0115, 0.0024], ['neck_link', -0.021, 0.0125, 0.009], ['neck_link', -0.032, 0.012, 0.012], ['neck_link', -0.048, 0.004, 0.012], ['head_link', -0.060, -0.018, 0.024], ['head_link', -0.058, -0.018, 0.042], ['head_link', -0.048, -0.019, 0.047],
-    ['head_link', -0.039, -0.024, 0.053], ['head_link', -0.036, -0.034, 0.0595],
+    ['neck_link', -0.017, 0.0115, 0.0024], ['neck_link', -0.021, 0.0125, 0.009], ['neck_link', -0.032, 0.012, 0.012], ['neck_link', -0.048, 0.004, 0.012],
+    ['head_link', -0.074, -0.018, 0.026], ['head_link', -0.072, -0.018, 0.056], ['head_link', -0.050, -0.020, 0.057],
+    ['head_link', -0.040, -0.032, 0.056],
     ['head_board_link', -0.024, -0.006, 0.0005], ['head_board_link', -0.0152, -0.006, -0.0004]] },
   // The head board -> the ESP32-CAM: 5 V, GND and IO13, from a 3-pin housing
-  // on the board's header to a 4-pin one on the camera board's 5V, GND, IO12
-  // (empty) and IO13 pins, which point back over the mini PC's top.
+  // on the board's header up to the camera board's top pin row.
   { wires: ['cableRed', 'cableBlack', 'cableGreen'], r: 0.0006,
     ends: [ON_PINS('servo', [0, 1, 0]), { kind: 'dupont', dir: [-1, 0, 0], across: [0, 0, 1] }], pts: [
-    ['head_board_link', HB.camHeader[0], HB.camHeader[1], HB_PLUG_TOP], ['head_board_link', HB.camHeader[0], HB.camHeader[1], 0.016],
-    ['head_link', 0.009, -0.032, 0.0775], ['head_link', 0.006, -0.014, 0.074],
+    ['head_board_link', HB.camHeader[0], HB.camHeader[1], HB_PLUG_TOP], ['head_board_link', HB.camHeader[0], HB.camHeader[1], 0.020],
+    ['head_link', 0.010, -0.034, 0.088], ['head_link', 0.010, -0.014, 0.091],
     ['esp32cam_link', -0.026, -CAM.rowY, camPinZ(5.5)], ['esp32cam_link', CAM.back - CAM.spacer - 0.014, -CAM.rowY, camPinZ(5.5)]] },
   // The head board -> the right jewel: 5 V, GND and the lifted data, round
-  // behind the right eye's cap to its pads.
+  // behind the right eye's cap (above the 1000 uF capacitor) to its pads.
   { wires: ['cableRed', 'cableBlack', 'cableGreen'], r: 0.0006, ends: [ON_PINS('servo', [0, 1, 0]), null], pts: [
-    ['head_board_link', HB.eyeHeader[0], HB.eyeHeader[1], HB_PLUG_TOP], ['head_board_link', HB.eyeHeader[0], HB.eyeHeader[1], 0.016],
-    ['head_link', 0.015, -0.0375, 0.0765], ['head_link', 0.0185, -0.034, 0.071], ['eye_right_link', -0.0195, 0.006, 0.006], ['eye_right_link', -0.0165, 0.006, 0.006]] },
+    ['head_board_link', HB.eyeHeader[0], HB.eyeHeader[1], HB_PLUG_TOP], ['head_board_link', HB.eyeHeader[0], HB.eyeHeader[1], 0.020],
+    ['head_link', 0.014, -0.033, 0.091], ['head_link', 0.023, -0.0305, 0.091], ['eye_right_link', -0.0195, 0.006, 0.008], ['eye_right_link', -0.0165, 0.006, 0.006]] },
   // The chain: the right jewel's data out, 5 V and GND -> up behind the cap,
   // over the ESP32-CAM's top edge, between the eyes -> the left jewel's pads.
   { wires: ['cableRed', 'cableBlack', 'cableGreen'], r: 0.0006, pts: [
-    ['eye_right_link', -0.0165, 0.006, 0.003], ['eye_right_link', -0.0195, 0.010, 0.010], ['head_link', 0.0185, -0.012, 0.075],
-    ['head_link', 0.0185, 0.012, 0.075], ['eye_left_link', -0.0195, -0.010, 0.010], ['eye_left_link', -0.0165, -0.006, 0.003]] },
+    ['eye_right_link', -0.0165, 0.006, 0.003], ['eye_right_link', -0.0195, 0.010, 0.010], ['head_link', 0.028, -0.012, 0.098],
+    ['head_link', 0.028, 0.012, 0.098], ['eye_left_link', -0.0195, -0.010, 0.010], ['eye_left_link', -0.0165, -0.006, 0.003]] },
 ];
 
 // Each cable's build step, in the order above (build.js shows a cable from
