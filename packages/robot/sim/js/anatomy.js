@@ -73,7 +73,7 @@ fitting flush around two intact HP DHS-2111 2.0 desktop speakers (78 × 55 ×
 64 mm lying on their side, aligned straight at 0° yaw and projecting 14.5 mm
 past each side like ears). The continuous smoked acrylic front is dead-front
 glossy black when off, with only one 9 mm hole for the OV5640 lens between the
-eyes; switched on, the two WS2812B jewels (73 mm apart, inside taped bottle
+eyes; switched on, the two WS2812B jewels (61 mm apart, inside taped bottle
 caps with baking-paper diffusers) glow right through it. The base floor bolts
 to the neck U-bracket through a 40 × 56 × 2 mm aluminium plate; the head board
 sits on that plate in the 55 mm central channel between the speakers. The mini
@@ -89,7 +89,7 @@ top of both protruding HP DHS-2111 ear speakers, curving down behind them.`,
       ['Mass', '0.145 kg — bent 2 mm smoked acrylic U-shell (~68 g), 3 mm base floor (~38 g), 2 mm side/rear infill trim plates (~15 g), aluminium bolt plate, bolts, backing mask, nose rest and foam pads (estimate); 0.644 kg with the mini PC, two HP DHS-2111 speakers, eyes, ESP32-CAM and head board'],
       ['Size', '108 × 136 × 90 mm (deep × wide × tall) acrylic U-shell; 165 mm across the outer faces of the protruding HP DHS-2111 ears'],
       ['Shell', 'Bent 2 mm smoked acrylic U-visor (R10 top/chin bends) + matte-black 2 mm side/rear infill trim plates on a 3 mm base floor'],
-      ['Eyes', 'continuous dead-front 2 mm smoked acrylic (no eye cutouts), 73 mm apart, matte-black inner mask; one 9 mm camera hole between them'],
+      ['Eyes', 'continuous dead-front 2 mm smoked acrylic (no eye cutouts), 61 mm apart (±30.5 mm), matte-black inner mask; one 9 mm camera hole between them'],
       ['Openings', '92 × 17 mm top rear window for mini PC ports and exhaust, 18 × 15 mm bottom notch for 5 V lead, 25 vent holes of 6 mm (5 × 5) in the top roof'],
       ['Sunglasses', 'adult, optional: front ~140 mm, lenses ~55 × 45 mm, centres 73 mm apart, temples run straight past the 136 mm visor and rest directly on top of the 14.5 mm protruding HP DHS-2111 ear ledges'],
       ['Joints', 'neck_tilt · revolute · 30° down, 25° up, on neck_pan · ±90° — see Neck'],
@@ -250,7 +250,7 @@ tape, the foam and the paper. The Head tab's Eye holders switch shows it.`,
     facts: [
       ['Part', '2 × WS2812B Jewel (7 LEDs) · round PCB 23 mm · 1.6 mm, each in a taped PET bottle cap'],
       ['Mass', '0.0015 kg jewel + 0.003 kg taped cap and glue, each — estimates, weigh them'],
-      ['Centres', '±36.5 mm either side (73 mm apart, matching adult sunglasses), 58.5 mm above the head\'s bottom edge'],
+      ['Centres', '±30.5 mm either side (61 mm apart, flanking the upright 27 mm ESP32-CAM), 58.5 mm above the head\'s bottom edge'],
       ['Current', '~0.45 A at 5 V for all 14 white at the 50 % cap (0.84 A uncapped)'],
       ['Data', 'one wire, 800 kHz, through both jewels'],
     ],

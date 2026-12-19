@@ -281,8 +281,9 @@
          matte-black 2 mm side/rear infill trim plates with a 92 x 17 mm top
          rear port window and an 18 x 15 mm bottom 5 V cable notch;
        - front visor has only one 9 mm hole centred between the eyes (z = 86.5 mm)
-         for the OV5640 lens; the two WS2812B eyes sit 73 mm apart behind the
-         continuous smoked acrylic (dead-front when off, glowing discs when on);
+         for the OV5640 lens; the two WS2812B eyes sit 61 mm apart (+-30.5 mm)
+         behind the continuous smoked acrylic (dead-front when off, glowing
+         discs when on), flanking the upright ESP32-CAM (27 mm wide, antenna up);
        - top roof has 25 vent holes (6 mm, 5 x 5 grid) directly over the
          top-mounted mini PC (z = 99..112 mm, 4 mm air gap under the roof);
        - base floor (3 mm) bolts to the neck U-bracket through a 40 x 56 x 2 mm
@@ -355,7 +356,7 @@
   </link>
   <joint name="eye_left_mount" type="fixed">
     <parent link="head_link"/><child link="eye_left_link"/>
-    <origin xyz="0.052 0.0365 0.0865" rpy="0 0 0"/>
+    <origin xyz="0.052 0.0305 0.0865" rpy="0 0 0"/>
   </joint>
   <link name="eye_right_link">
     <visual>
@@ -368,7 +369,7 @@
   </link>
   <joint name="eye_right_mount" type="fixed">
     <parent link="head_link"/><child link="eye_right_link"/>
-    <origin xyz="0.052 -0.0365 0.0865" rpy="0 0 0"/>
+    <origin xyz="0.052 -0.0305 0.0865" rpy="0 0 0"/>
   </joint>
 
   <!-- vision and the eyes' driver: an ESP32-CAM (AI-Thinker style: ESP32,
@@ -402,7 +403,7 @@
   </link>
   <joint name="esp32cam_mount" type="fixed">
     <parent link="head_link"/><child link="esp32cam_link"/>
-    <origin xyz="0.04175 0 0.0865" rpy="-1.5708 0 0"/>
+    <origin xyz="0.04175 0 0.0865" rpy="0 0 0"/>
   </joint>
 
   <!-- the OV5640 camera module on its flex from the ESP32-CAM: an 8.5 mm
@@ -423,7 +424,7 @@
   </link>
   <joint name="ov5640_mount" type="fixed">
     <parent link="esp32cam_link"/><child link="ov5640_link"/>
-    <origin xyz="0.00675 0 0" rpy="1.5708 0 0"/>
+    <origin xyz="0.00675 0 0" rpy="0 0 0"/>
   </joint>
 
   <!-- the head board: a 30 x 24 mm piece of perfboard on foam tape on the

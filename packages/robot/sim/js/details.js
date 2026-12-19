@@ -1255,7 +1255,7 @@ function cubeHead(g, link, m) {
   part('face'); item('eye-acrylic');
   {
     const mx = P.inside.front - 0.00015, mt = 0.0002;
-    const zLo = ez - 0.0165, zHi = ez + 0.0165, yOut = 0.0535;
+    const zLo = ez - 0.0165, zHi = ez + 0.0165, yOut = 0.0475;
     box(g, [mt, fullW - 0.004, zTopB - zHi - 0.002], MATS.eyeCap, V(mx, 0, (zTopB + zHi) / 2 - 0.001));
     box(g, [mt, fullW - 0.004, zLo - zBotB - 0.002], MATS.eyeCap, V(mx, 0, (zLo + zBotB) / 2 + 0.001));
     for (const sy of [1, -1]) {
@@ -1589,17 +1589,17 @@ export const CABLES = [
   { wires: ['cableRed', 'cableBlack', 'cableGreen'], r: 0.0006,
     ends: [ON_PINS('servo', [0, 1, 0]), { kind: 'dupont', dir: [-1, 0, 0], across: [0, 0, 1] }], pts: [
     ['head_board_link', HB.camHeader[0], HB.camHeader[1], HB_PLUG_TOP], ['head_board_link', HB.camHeader[0], HB.camHeader[1], 0.022],
-    ['head_link', 0.010, -0.006, 0.076], ['head_link', 0.014, -0.008, 0.094],
+    ['head_link', 0.010, -0.009, 0.072], ['head_link', 0.014, -0.011, 0.081],
     ['esp32cam_link', -0.025, -CAM.rowY, camPinZ(5.5)], ['esp32cam_link', CAM.back - CAM.spacer - 0.014, -CAM.rowY, camPinZ(5.5)]] },
   // The head board -> the right jewel: up the central channel and over the right ear's front-top.
   { wires: ['cableRed', 'cableBlack', 'cableGreen'], r: 0.0006, ends: [ON_PINS('servo', [0, 1, 0]), null], pts: [
     ['head_board_link', HB.eyeHeader[0], HB.eyeHeader[1], HB_PLUG_TOP], ['head_board_link', HB.eyeHeader[0], HB.eyeHeader[1], 0.024],
-    ['head_link', 0.018, 0.006, 0.086], ['head_link', 0.022, -0.016, 0.104], ['head_link', 0.028, -0.030, 0.102],
+    ['head_link', 0.018, 0.006, 0.086], ['head_link', 0.022, -0.016, 0.104], ['head_link', 0.028, -0.024, 0.102],
     ['eye_right_link', -0.0195, 0.006, 0.009], ['eye_right_link', -0.0165, 0.006, 0.006]] },
-  // The chain: right jewel -> over the ESP32-CAM's top edge -> left jewel.
+  // The chain: right jewel -> over the upright ESP32-CAM's top edge -> left jewel.
   { wires: ['cableRed', 'cableBlack', 'cableGreen'], r: 0.0006, pts: [
-    ['eye_right_link', -0.0165, 0.006, 0.003], ['eye_right_link', -0.0195, 0.010, 0.010], ['head_link', 0.030, -0.012, 0.106],
-    ['head_link', 0.030, 0.012, 0.106], ['eye_left_link', -0.0195, -0.010, 0.010], ['eye_left_link', -0.0165, -0.006, 0.003]] },
+    ['eye_right_link', -0.0165, 0.006, 0.003], ['eye_right_link', -0.0195, 0.008, 0.012], ['head_link', 0.032, -0.012, 0.111],
+    ['head_link', 0.032, 0.012, 0.111], ['eye_left_link', -0.0195, -0.008, 0.012], ['eye_left_link', -0.0165, -0.006, 0.003]] },
   // Mini PC P2 audio out -> main right HP DHS-2111 ear speaker (shortened rear lead).
   { wires: ['cableBlack'], r: 0.0012, pts: [
     ['mini_pc_link', -0.026, PC_PORTS.p2, 0], ['head_link', -0.060, PC_PORTS.p2, 0.1055],

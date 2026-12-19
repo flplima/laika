@@ -156,7 +156,7 @@
   </link>
   <joint name="eye_left_mount" type="fixed">
     <parent link="head_link"/><child link="eye_left_link"/>
-    <origin xyz="0.052 0.0365 0.0865" rpy="0 0 0"/>
+    <origin xyz="0.052 0.0305 0.0865" rpy="0 0 0"/>
   </joint>
   <link name="eye_right_link">
     <visual>
@@ -169,7 +169,7 @@
   </link>
   <joint name="eye_right_mount" type="fixed">
     <parent link="head_link"/><child link="eye_right_link"/>
-    <origin xyz="0.052 -0.0365 0.0865" rpy="0 0 0"/>
+    <origin xyz="0.052 -0.0305 0.0865" rpy="0 0 0"/>
   </joint>
   <link name="esp32cam_link">
     <visual><geometry><box size="0.0045 0.027 0.0405"/></geometry><material name="dark"/></visual>
@@ -178,7 +178,7 @@
   </link>
   <joint name="esp32cam_mount" type="fixed">
     <parent link="head_link"/><child link="esp32cam_link"/>
-    <origin xyz="0.04175 0 0.0865" rpy="-1.5708 0 0"/>
+    <origin xyz="0.04175 0 0.0865" rpy="0 0 0"/>
   </joint>
   <link name="ov5640_link">
     <visual><geometry><box size="0.006 0.0085 0.0085"/></geometry><material name="dark"/></visual>
@@ -187,7 +187,7 @@
   </link>
   <joint name="ov5640_mount" type="fixed">
     <parent link="esp32cam_link"/><child link="ov5640_link"/>
-    <origin xyz="0.00675 0 0" rpy="1.5708 0 0"/>
+    <origin xyz="0.00675 0 0" rpy="0 0 0"/>
   </joint>
   <link name="head_board_link">
     <visual><geometry><box size="0.030 0.024 0.012"/></geometry><material name="dark"/></visual>
