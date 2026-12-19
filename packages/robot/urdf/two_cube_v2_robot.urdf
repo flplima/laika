@@ -132,8 +132,8 @@
     </collision>
     <inertial>
       <origin xyz="-0.002 0 0.071"/>
-      <mass value="0.130"/>
-      <inertia ixx="2.881e-4" iyy="2.141e-4" izz="3.267e-4" ixy="0" ixz="0" iyz="0"/>
+      <mass value="0.145"/>
+      <inertia ixx="3.214e-4" iyy="2.388e-4" izz="3.644e-4" ixy="0" ixz="0" iyz="0"/>
     </inertial>
   </link>
   <link name="mini_pc_link">
@@ -208,7 +208,7 @@
   </link>
   <joint name="speaker_left_mount" type="fixed">
     <parent link="head_link"/><child link="speaker_left_link"/>
-    <origin xyz="-0.012 0.053 0.066" rpy="0 0 -0.21"/>
+    <origin xyz="-0.015 0.055 0.066" rpy="0 0 0"/>
   </joint>
   <link name="speaker_right_link">
     <visual>
@@ -220,7 +220,7 @@
   </link>
   <joint name="speaker_right_mount" type="fixed">
     <parent link="head_link"/><child link="speaker_right_link"/>
-    <origin xyz="-0.012 -0.053 0.066" rpy="0 0 0.21"/>
+    <origin xyz="-0.015 -0.055 0.066" rpy="0 0 0"/>
   </joint>
   <link name="camera_link"/>
   <joint name="camera_mount" type="fixed">

@@ -266,19 +266,20 @@ speakers, which feeds the ESP32-CAM (lying on its side between the eyes,
 antenna to the left; its OV5640 taped behind the visor's 9 mm hole, on its
 flex) and, through its 74AHCT125, the right jewel; the second jewel chains off
 the first. The head is a bent 2 mm smoked acrylic U-shell
-(`sim/js/box-head.js`, 108 × 136 × 90 mm, open back) over a 3 mm base floor,
-wrapping two intact HP DHS-2111 2.0 speakers angled ±12° outward like ears,
-with the mini PC stick resting on top of both speakers beneath 25 roof vent
-holes. The eyes sit behind the continuous smoked acrylic visor, each jewel
-glued inside a taped PET bottle cap (or, with **Eye holders** set to
+(`sim/js/box-head.js`, 108 × 136 × 90 mm) over a 3 mm base floor, closed around
+the sides and back by matte-black 2 mm infill trim plates around two intact
+HP DHS-2111 2.0 speakers aligned straight (`0°` yaw) and projecting 14.5 mm per
+side like ears, with the mini PC stick resting on top of both speakers beneath
+25 roof vent holes. The eyes sit behind the continuous smoked acrylic visor,
+each jewel glued inside a taped PET bottle cap (or, with **Eye holders** set to
 **Printed**, in the printed cup of plan B), and glow through it as soft 26 mm
 discs (the caps, the mini PC and the boards show with **Case opacity** down).
 Its collision shape is the box. **Eyes**, in the Head tab, sets every LED
 (below). **Sunglasses**, also in the Head tab (off by default), puts a pair of
 adult sunglasses on the head: the frame on the nose rest, two dark tinted
 lenses that dim the eyes' glow, the temples running straight past the 136 mm
-visor and resting directly on top of both angled HP DHS-2111 ear speakers,
-curving down behind them. They are an accessory, drawn on the whole robot
+visor and resting directly on top of both 14.5 mm protruding HP DHS-2111 ear
+ledges, curving down behind them. They are an accessory, drawn on the whole robot
 only (not in the build steps) and left out of the physics (~25 g); from the
 console, `__sim.sunglasses(true)` / `(false)`, and `__sim.sunglasses()` reads
 it. Each multi-core lead is drawn as its wires side

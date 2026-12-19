@@ -1,8 +1,9 @@
 // The head's shell: a single sheet of 2 mm smoked acrylic bent in a U
 // (top roof -> R10 bend -> continuous dead-front front visor -> R10 chin bend
-// -> bottom lip) wrapping two intact HP DHS-2111 desktop speaker satellites
-// (78 x 55 x 64 mm lying on their side, angled 12 deg outward like ears) over
-// a 3 mm base floor, with the mini PC stick resting on top of both speakers.
+// -> bottom lip) over a 3 mm base floor, closed around the sides and back by
+// matte-black 2 mm infill trim plates around two straight HP DHS-2111 desktop
+// speakers (78 x 55 x 64 mm lying on their side, projecting 14.5 mm outward on
+// each side like ears), with the mini PC stick resting on top of both speakers.
 // Pure maths, no three.js: the drawing (details.js) and the arms' keep-out
 // (control.js) both read the shape from here.
 

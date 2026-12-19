@@ -719,11 +719,13 @@ What it moved (sandbox, arms at rest unless said; the phone a 160 × 76 ×
 ### The bent-acrylic head (2026-12-19)
 
 The head is a single sheet of **2 mm smoked acrylic** bent in a U (**108 ×
-136 × 90 mm**, R10 bends top and bottom, open rear) over a 3 mm base floor,
-wrapping two intact **HP DHS-2111** 2.0 6 W USB+P2 speakers (`78 × 55 × 64 mm`
-lying on their 64 mm sides) angled **12° outward** like ears, with the Aitek
-AMP-8000 mini PC stick (`128 × 51 × 13 mm`) resting flat **on top of both
-speakers** (`z = 99..112 mm`) right beneath 25 top vent holes.
+136 × 90 mm**, R10 bends top and bottom) over a 3 mm base floor, closed around
+the sides and back by **2 mm matte-black infill trim plates** (acrylic, PVC or
+EVA) around two intact **HP DHS-2111** 2.0 6 W USB+P2 speakers (`78 × 55 ×
+64 mm` lying on their 64 mm sides, aligned straight at `0°` yaw and projecting
+**14.5 mm** past each side like ears), with the Aitek AMP-8000 mini PC stick
+(`128 × 51 × 13 mm`) resting flat **on top of both speakers** (`z = 99..112 mm`)
+right beneath 25 top vent holes.
 
 Why this replaced the 160 × 110 × 90 mm ABS junction box + stripped C3Tech
 drivers (2026-12-18):
@@ -731,13 +733,16 @@ drivers (2026-12-18):
   only one 9 mm lens hole to drill, zero eye window cutouts to file and glue.
 - **Better sound, zero speaker surgery:** keeping the HP DHS-2111 cabinets
   intact preserves their acoustic enclosures (6 W RMS vs 3 W stripped).
-- **Natural sunglasses support:** the 136 mm visor lets adult sunglasses'
-  temples run straight back and rest directly on top of both angled ear
-  speakers (`y = ±68..±88 mm, z = 98 mm`), hooking cleanly behind them.
-- **Open rear & top cooling:** the mini PC sits right under the 25 × 6 mm roof
-  vents with all ports open at the back, while the head board tucks into the
-  36 mm central floor channel between the speakers.
-- **Mass & balance:** whole head is `0.629 kg` (worst tilt torque ~`0.24 N·m`
+- **Clean, gap-free silhouette & natural sunglasses support:** 2 mm matte-black
+  side/rear trim plates seal every side gap and the rear centre bay while
+  leaving a `92 × 17 mm` rear port window; adult sunglasses' temples run
+  straight past the 136 mm visor, rest directly on top of both 14.5 mm
+  protruding ear ledges (`y = ±68..±82.5 mm, z = 98 mm`), and hook cleanly
+  behind them.
+- **Cooling & layout:** the mini PC sits right under the 25 × 6 mm roof vents
+  with all ports accessible at the rear window, while the head board tucks into
+  the 55 mm central floor channel between the speakers.
+- **Mass & balance:** whole head is `0.644 kg` (worst tilt torque ~`0.24 N·m`
   vs `1.0 N·m` MG996R); rear ballast stays at `0.240 kg` a side (66 mm) to keep
   the CoM behind the axle.
 

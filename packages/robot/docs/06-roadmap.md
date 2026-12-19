@@ -21,7 +21,7 @@ mirrors it line for line.
 | **Controller** | the PID cascade on the Arduino first; a trained policy (`ml/`) as the second controller once the body exists | both in the sandbox, switchable |
 | **Brain OS** | Linux on the mini PC stick | done |
 | **Two cubes' head** (2026-12-06) | an ESP32-CAM + OV5640 (a ~R$ 115 kit) is the camera and the eyes' driver; its 5 V from a spare bank USB-A port; Wi-Fi to the mini PC for both | `esp32cam_link`, `ov5640_link`, `head_board_link`; see [`03-hardware.md`](03-hardware.md#the-two-cubes-face-two-led-eyes-and-an-esp32-cam) |
-| **Two cubes' head shell** (2026-12-19) | a single sheet of 2 mm smoked acrylic bent in a U (`108 × 136 × 90 mm`, R10 bends, open back) wrapping two intact HP DHS-2111 2.0 speakers angled ±12° outward like ears, with the mini PC stick resting on top of both speakers under 25 roof vents | `head_link`, `speaker_*_link`; see [`03-hardware.md`](03-hardware.md#the-two-cubes-head-bent-smoked-acrylic--hp-dhs-2111-ears) |
+| **Two cubes' head shell** (2026-12-19) | a single sheet of 2 mm smoked acrylic bent in a U (`108 × 136 × 90 mm`, R10 bends) closed by matte-black 2 mm side/rear infill trim plates around two straight HP DHS-2111 2.0 speakers projecting 14.5 mm per side like ears, with the mini PC stick resting on top of both speakers under 25 roof vents | `head_link`, `speaker_*_link`; see [`03-hardware.md`](03-hardware.md#the-two-cubes-head-bent-smoked-acrylic--hp-dhs-2111-ears) |
 
 ## Before ordering
 
@@ -65,9 +65,12 @@ next cut:
 3. **Prepare the 3 mm base floor:** drill the four M3 holes, bolt the
    40 × 56 × 2 mm aluminium plate and neck U-bracket, and stick the head board
    on the bolt plate in the central channel.
-4. **Mount the eyes, camera and ears:** stick the matte-black inner mask,
-   OV5640, ESP32-CAM and taped eye caps behind the visor; set both HP DHS-2111
-   satellites on 2.6 mm pads on the base floor angled 12° outward.
+4. **Mount the eyes, camera, ears and infill trim:** stick the matte-black inner
+   mask, OV5640, ESP32-CAM and taped eye caps behind the visor; set both
+   HP DHS-2111 satellites straight (`0°` yaw) on 2.6 mm pads on the base floor
+   projecting 14.5 mm per side, and close the side/rear gaps with 2 mm
+   matte-black infill trim plates (leaving the `92 × 17 mm` rear port window
+   and `18 × 15 mm` bottom 5 V notch).
 5. **Seat the mini PC on top** of both ear speakers on 1 mm foam strips, plug
    in the shortened P2 and USB-A speaker leads and the head wiring, and light
    the eyes on the bench.

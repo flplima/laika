@@ -67,30 +67,31 @@ nose-down.`,
     joints: ['neck_tilt'],
     role: 'The upper cube: the eyes, the camera and the brain, on the neck.',
     detail: `A single sheet of 2 mm smoked acrylic bent into a U-shell (108 deep × 136 wide ×
-90 tall, R10 bends top and bottom, open back) over a 3 mm base floor, wrapping
-two intact HP DHS-2111 2.0 desktop speakers (78 × 55 × 64 mm lying on their
-side) mounted on the left and right angled 12° outward like ears. The continuous
-smoked acrylic front is dead-front glossy black when off, with only one 9 mm
-hole for the OV5640 lens between the eyes; switched on, the two WS2812B jewels
-(73 mm apart, inside taped bottle caps with baking-paper diffusers) glow right
-through it. The base floor bolts to the neck U-bracket through a 40 × 56 × 2 mm
-aluminium plate; the head board sits on that plate in the 36 mm central channel
-between the angled speakers. The mini PC stick (128 × 51 × 13 mm) rests flat ON
-TOP of both speakers right below the 25 top vent holes, its ports freely
-accessible at the open back. Plastic and acrylic all round, so Wi-Fi is never
-shielded. Only power crosses the neck through the hollow pan hub (USB-C for the
-mini PC, 5 V from a bank USB-A port for the head board); all data goes over
-Wi-Fi. Adult sunglasses (the sidebar's Sunglasses switch) fit naturally: the
-bridge sits on the nose rest, and the temples run straight past the 136 mm visor
-to rest directly on top of both angled HP DHS-2111 ear speakers, curving down
-behind them.`,
+90 tall, R10 bends top and bottom) over a 3 mm base floor, closed around the
+sides and back by matte-black 2 mm infill trim plates (acrylic, PVC or EVA)
+fitting flush around two intact HP DHS-2111 2.0 desktop speakers (78 × 55 ×
+64 mm lying on their side, aligned straight at 0° yaw and projecting 14.5 mm
+past each side like ears). The continuous smoked acrylic front is dead-front
+glossy black when off, with only one 9 mm hole for the OV5640 lens between the
+eyes; switched on, the two WS2812B jewels (73 mm apart, inside taped bottle
+caps with baking-paper diffusers) glow right through it. The base floor bolts
+to the neck U-bracket through a 40 × 56 × 2 mm aluminium plate; the head board
+sits on that plate in the 55 mm central channel between the speakers. The mini
+PC stick (128 × 51 × 13 mm) rests flat ON TOP of both speakers right below the
+25 top vent holes, its ports accessible through a 92 × 17 mm rear port window.
+Plastic and acrylic all round, so Wi-Fi is never shielded. Only power crosses
+the neck through the hollow pan hub (USB-C for the mini PC, 5 V from a bank
+USB-A port for the head board); all data goes over Wi-Fi. Adult sunglasses
+(the sidebar's Sunglasses switch) fit naturally: the bridge sits on the nose
+rest, and the temples run straight past the 136 mm visor to rest directly on
+top of both protruding HP DHS-2111 ear speakers, curving down behind them.`,
     facts: [
-      ['Mass', '0.130 kg — bent 2 mm smoked acrylic U-shell (~68 g), 3 mm base floor (~38 g), aluminium bolt plate, bolts, backing mask, nose rest and foam pads (estimate); 0.629 kg with the mini PC, two HP DHS-2111 speakers, eyes, ESP32-CAM and head board'],
-      ['Size', '108 × 136 × 90 mm (deep × wide × tall) acrylic U-shell; ~176 mm across the rear outer flare of the angled HP DHS-2111 ears'],
-      ['Shell', 'Bent 2 mm smoked acrylic U-visor (R10 top/chin bends, open rear) on a 3 mm base floor'],
+      ['Mass', '0.145 kg — bent 2 mm smoked acrylic U-shell (~68 g), 3 mm base floor (~38 g), 2 mm side/rear infill trim plates (~15 g), aluminium bolt plate, bolts, backing mask, nose rest and foam pads (estimate); 0.644 kg with the mini PC, two HP DHS-2111 speakers, eyes, ESP32-CAM and head board'],
+      ['Size', '108 × 136 × 90 mm (deep × wide × tall) acrylic U-shell; 165 mm across the outer faces of the protruding HP DHS-2111 ears'],
+      ['Shell', 'Bent 2 mm smoked acrylic U-visor (R10 top/chin bends) + matte-black 2 mm side/rear infill trim plates on a 3 mm base floor'],
       ['Eyes', 'continuous dead-front 2 mm smoked acrylic (no eye cutouts), 73 mm apart, matte-black inner mask; one 9 mm camera hole between them'],
-      ['Openings', 'open rear for full port access and passive cooling; 25 vent holes of 6 mm (5 × 5) in the top roof over the mini PC'],
-      ['Sunglasses', 'adult, optional: front ~140 mm, lenses ~55 × 45 mm, centres 73 mm apart, temples run straight past the 136 mm visor and rest directly on top of the angled HP DHS-2111 ear speakers'],
+      ['Openings', '92 × 17 mm top rear window for mini PC ports and exhaust, 18 × 15 mm bottom notch for 5 V lead, 25 vent holes of 6 mm (5 × 5) in the top roof'],
+      ['Sunglasses', 'adult, optional: front ~140 mm, lenses ~55 × 45 mm, centres 73 mm apart, temples run straight past the 136 mm visor and rest directly on top of the 14.5 mm protruding HP DHS-2111 ear ledges'],
       ['Joints', 'neck_tilt · revolute · 30° down, 25° up, on neck_pan · ±90° — see Neck'],
       ['Load', '~0.24 N·m at worst on the tilt (a quarter of the MG996R\'s 1.0 N·m)'],
       ['Crossing the neck', 'power only: USB-C for the mini PC, and 5 V from a bank USB-A port for the ESP32-CAM and the eyes; the data goes over Wi-Fi'],
@@ -167,7 +168,7 @@ in the head's top.`,
       ['Mass', '0.200 kg — estimate, weigh it'],
       ['Ports used', 'USB-C in (bank) · P2 + 1 × USB-A → HP DHS-2111 ear speakers · Wi-Fi → ESP32-S3 and ESP32-CAM · 1 × USB-A free'],
     ],
-    mount: 'Flat on 1 mm foam pads ON TOP of both angled HP DHS-2111 ear speakers (z = 99..112 mm), 4 mm under the vented smoked acrylic roof, ports facing the open back.',
+    mount: 'Flat on 1 mm foam pads ON TOP of both HP DHS-2111 ear speakers (z = 99..112 mm), 4 mm under the vented smoked acrylic roof, ports facing the 92 × 17 mm rear window.',
     doc: '../docs/03-hardware.md',
   },
   {
@@ -297,22 +298,23 @@ convention (z forward, y down).`,
   {
     id: 'speakers', name: 'Ear speakers · HP DHS-2111', group: 'brain',
     links: ['speaker_left_link', 'speaker_right_link'], anchor: 'speaker_left_link',
-    role: 'The robot\'s voice and ears: two intact HP DHS-2111 satellites angled 12° outward.',
+    role: 'The robot\'s voice and ears: two intact HP DHS-2111 satellites aligned straight and projecting 14.5 mm per side.',
     detail: `Two intact HP DHS-2111 2.0 6 W RMS USB+P2 desktop speakers (78 × 55 × 64 mm
-each, lying on their 64 mm sides on 2.6 mm pads on the base floor) angled 12°
-outward so their perforated front mesh grilles project slightly forward like
-ears. No enclosures are stripped: their intact acoustic chambers keep real
-mid-bass, their flat tops at z = 98 mm carry the mini PC inside the 136 mm
-visor, and their outer top ledges (y = ±68..±88 mm) directly support adult
-sunglasses' temples. Driven straight from the mini PC's 3.5 mm P2 audio jack
-and one free USB-A 5 V port at the open back.`,
+each, lying on their 64 mm sides on 2.6 mm pads on the base floor) aligned
+straight (0° yaw) and projecting 14.5 mm past each side of the 136 mm visor
+like over-ear headphones. No enclosures are stripped: their intact acoustic
+chambers keep real mid-bass, their flat tops at z = 98 mm carry the mini PC
+inside the visor, and their 14.5 mm protruding outer ledges (y = ±68..±82.5 mm)
+directly support adult sunglasses' temples. Matte-black 2 mm infill trim plates
+close the gaps around them. Driven straight from the mini PC's 3.5 mm P2 audio
+jack and one free USB-A 5 V port at the rear.`,
     facts: [
       ['Model', 'HP DHS-2111 2.0 · 6 W RMS (2 × 3 W) · 4 Ω · USB 5 V + 3.5 mm P2 (intact enclosures)'],
-      ['Size', '78 × 55 × 64 mm per satellite (lying on its 64 mm side), angled ±12° outward'],
+      ['Size', '78 × 55 × 64 mm per satellite (lying on its 64 mm side), straight (0° yaw), 14.5 mm outer ear projection'],
       ['Mass', '~0.135 kg per satellite (~270 g pair) — estimate, weigh them'],
-      ['Input', 'mini PC 3.5 mm P2 audio out + 5 V from a free USB-A port at the open rear'],
+      ['Input', 'mini PC 3.5 mm P2 audio out + 5 V from a free USB-A port at the rear port window'],
     ],
-    mount: 'On 2.6 mm rubber/foam pads on the base floor at (−12, ±53, 66) mm, yawed ∓12° outward; carry the mini PC on top.',
+    mount: 'On 2.6 mm rubber/foam pads on the base floor at (−15, ±55, 66) mm, 0° yaw; carry the mini PC on top.',
     doc: '../docs/03-hardware.md',
   },
   // ---------------------------------------------------------------- motion

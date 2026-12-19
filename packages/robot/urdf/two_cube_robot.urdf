@@ -265,17 +265,21 @@
   <!-- head: a single sheet of 2 mm smoked acrylic bent into a U-shell
        (top roof -> R10 bend -> continuous dead-front front visor -> R10 chin
        bend -> bottom lip, 108 x 136 x 90 mm) over a 3 mm base floor bolted to
-       the neck, wrapping two intact HP DHS-2111 2.0 desktop speaker satellites
-       (78 x 55 x 64 mm lying on their side, angled 12 deg outward like ears),
-       with the Aitek AMP-8000 mini PC stick (128 x 51 x 13 mm) resting on top
-       of both speakers under the vented roof. Replaced the ABS project box
-       (2026-12-19): reuses the smoked acrylic visor, eliminates cutting eye
-       windows or stripping speaker enclosures, and turns the angled speakers'
-       top ledges (y = +-68..+-88 mm, z = 98 mm) into direct supports for adult
-       sunglasses' temples. sim/js/box-head.js has its numbers:
+       the neck, closed on the sides and back by matte-black 2 mm infill trim
+       plates (acrylic, PVC or EVA) around two straight HP DHS-2111 2.0 desktop
+       speaker satellites (78 x 55 x 64 mm lying on their side, 0 deg yaw,
+       projecting 14.5 mm past each side like ears), with the Aitek AMP-8000
+       mini PC stick (128 x 51 x 13 mm) resting on top of both speakers under
+       the vented roof. Replaced the ABS project box (2026-12-19): reuses the
+       smoked acrylic visor, eliminates cutting eye windows or stripping
+       speaker enclosures, closes every side/rear gap cleanly while leaving a
+       92 x 17 mm rear port window, and turns the speakers' 14.5 mm protruding
+       top ledges (y = +-68..+-82.5 mm, z = 98 mm) into direct supports for
+       adult sunglasses' temples. sim/js/box-head.js has its numbers:
        - visor shell: 108 deep x 136 wide x 90 tall mm (x in [-56, +52],
-         y in [-68, +68], z in [28, 118] mm), R10 bends top and bottom, open
-         rear for full port access and passive airflow;
+         y in [-68, +68], z in [28, 118] mm), R10 bends top and bottom,
+         matte-black 2 mm side/rear infill trim plates with a 92 x 17 mm top
+         rear port window and an 18 x 15 mm bottom 5 V cable notch;
        - front visor has only one 9 mm hole centred between the eyes (z = 86.5 mm)
          for the OV5640 lens; the two WS2812B eyes sit 73 mm apart behind the
          continuous smoked acrylic (dead-front when off, glowing discs when on);
@@ -284,12 +288,13 @@
        - base floor (3 mm) bolts to the neck U-bracket through a 40 x 56 x 2 mm
          aluminium plate; the two HP DHS-2111 speakers sit on 2.6 mm rubber/foam
          pads clearing the bolt plate, with the head board on the bolt plate in
-         the 36 mm central floor channel between them.
+         the 55 mm central floor channel between them.
        Mass ESTIMATED: 2 mm bent smoked acrylic U-shell ~68 g, 3 mm base floor
-       ~38 g, aluminium bolt plate 12 g, M3 bolts/nuts 4 g, matte backing/nose
-       rest/foam pads 8 g: 0.130 kg (weigh it). Total head mass with mini PC
-       (200 g), two HP DHS-2111 speakers (270 g), ESP32-CAM (10 g), OV5640
-       (3 g), head board (7 g) and eyes (9 g) is 0.629 kg. -->
+       ~38 g, 2 mm matte-black side/rear infill trim plates ~15 g, aluminium
+       bolt plate 12 g, M3 bolts/nuts 4 g, matte backing/nose rest/foam pads
+       8 g: 0.145 kg (weigh it). Total head mass with mini PC (200 g), two
+       HP DHS-2111 speakers (270 g), ESP32-CAM (10 g), OV5640 (3 g), head board
+       (7 g) and eyes (9 g) is 0.644 kg. -->
   <link name="head_link">
     <visual>
       <origin xyz="-0.002 0 0.073"/>
@@ -302,8 +307,8 @@
     </collision>
     <inertial>
       <origin xyz="-0.002 0 0.071"/>
-      <mass value="0.130"/>
-      <inertia ixx="2.881e-4" iyy="2.141e-4" izz="3.267e-4" ixy="0" ixz="0" iyz="0"/>
+      <mass value="0.145"/>
+      <inertia ixx="3.214e-4" iyy="2.388e-4" izz="3.644e-4" ixy="0" ixz="0" iyz="0"/>
     </inertial>
   </link>
 
@@ -444,10 +449,10 @@
 
   <!-- speakers (voice): two intact HP DHS-2111 2.0 6 W USB+P2 satellites
        (78 long x 55 deep x 64 tall mm lying on their side, ~135 g each),
-       mounted on 2.6 mm pads on the base floor angled 12 deg outward like ears
-       projecting sound slightly forward. Their flat top at z = 98 mm supports
-       the mini PC inside the 136 mm visor and forms an outer ear ledge
-       (y = +-68..+-88 mm) that directly supports adult sunglasses' temples. -->
+       mounted straight (0 deg yaw) on 2.6 mm pads on the base floor and
+       projecting 14.5 mm past each side of the 136 mm visor like ears. Their
+       flat top at z = 98 mm supports the mini PC inside the visor and forms an
+       outer ear ledge (y = +-68..+-82.5 mm) for adult sunglasses' temples. -->
   <link name="speaker_left_link">
     <visual>
       <geometry><box size="0.078 0.055 0.064"/></geometry>
@@ -458,7 +463,7 @@
   </link>
   <joint name="speaker_left_mount" type="fixed">
     <parent link="head_link"/><child link="speaker_left_link"/>
-    <origin xyz="-0.012 0.053 0.066" rpy="0 0 -0.21"/>
+    <origin xyz="-0.015 0.055 0.066" rpy="0 0 0"/>
   </joint>
   <link name="speaker_right_link">
     <visual>
@@ -470,7 +475,7 @@
   </link>
   <joint name="speaker_right_mount" type="fixed">
     <parent link="head_link"/><child link="speaker_right_link"/>
-    <origin xyz="-0.012 -0.053 0.066" rpy="0 0 0.21"/>
+    <origin xyz="-0.015 -0.055 0.066" rpy="0 0 0"/>
   </joint>
 
   <link name="camera_link"/>

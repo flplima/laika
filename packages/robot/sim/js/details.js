@@ -1151,9 +1151,10 @@ function headBoard(g) {
 }
 
 // One intact HP DHS-2111 2.0 6 W USB+P2 desktop speaker satellite (78 x 55 x
-// 64 mm lying on its side), mounted on the left or right side of the head
-// angled 12 deg outward like an ear. Drawn 0.4 mm inset from its URDF box so
-// it never clips the smoked acrylic visor or the top-mounted mini PC.
+// 64 mm lying on its side), mounted straight (0 deg yaw) on the left or right
+// side of the head and projecting 14.5 mm outward past the 136 mm visor like
+// an ear. Drawn 0.4 mm inset from its URDF box so it never clips the visor,
+// infill trim plates or top-mounted mini PC.
 function earSpeaker(g, link) {
   const sy = link.name === 'speaker_left_link' ? 1 : -1;
   item('speakers');
@@ -1189,9 +1190,9 @@ function sunglasses(g, link, m, P) {
     const outer = G.lensY + lw / 2 + G.rim, end = G.width / 2;
     box(g, [G.depth, end - outer + 0.001, 0.010], MATS.glassesFrame, V(fx, sy * (outer + end) / 2, ez + G.hinge - 0.002));
     // the temple: runs straight back past the 136 mm acrylic visor, resting on
-    // top of the angled HP DHS-2111 ear speaker ledge, then hooks down behind it
+    // top of the protruding HP DHS-2111 ear speaker ledge, then hooks down behind it
     const yHinge = sy * (end - G.temple[0] / 2), ySide = sy * Math.max(end - G.temple[0] / 2, P.W + G.temple[0] * 0.6 + 0.0010);
-    const z = ez + G.hinge, x0 = back + G.depth, xCorner = P.front - BOX.corner, x1 = Math.min(x0 - (G.templeLen - G.tip), -0.051), R = 0.012;
+    const z = ez + G.hinge, x0 = back + G.depth, xCorner = P.front - BOX.corner, x1 = Math.min(x0 - (G.templeLen - G.tip), -0.056), R = 0.012;
     const arm = [V(x0, yHinge, z), V(P.front + 0.0035, ySide, z), V(xCorner, ySide, z), V(x1, ySide, z)];
     for (let i = 1; i <= 8; i++) { const a = (i / 8) * 1.2; arm.push(V(x1 - R * Math.sin(a), ySide, z - R * (1 - Math.cos(a)))); }
     arm.push(arm.at(-1).clone().addScaledVector(V(-Math.cos(1.2), 0, -Math.sin(1.2)), G.tip - R * 1.2));
@@ -1265,6 +1266,46 @@ function cubeHead(g, link, m) {
   // 5. Base floor bolted to the neck U-bracket; speakers sit on vibration pads above the bolt plate
   item('head-lid');
   box(g, [xBend - P.back, fullW, BOX.lidFloor - 0.0001], MATS.abs, V((xBend + P.back) / 2, 0, P.z0 + BOX.lidFloor / 2));
+  // 6. Matte-black 2 mm side & rear infill trim plates closing the gaps around the
+  //    straight HP DHS-2111 ear speakers, front visor bay, top roof and rear centre bay
+  //    (leaving a 92 x 17 mm rear window for the mini PC ports and an 18 x 15 mm bottom cable notch)
+  {
+    const trimT = 0.002, spFront = 0.0246, zLo = P.rim + 0.0002, zHi = P.inside.top - 0.0002;
+    const rArc = R - sheet - 0.0004, aBot = -Math.asin((zBotB - zLo) / rArc), N = 10;
+    const cheek = new THREE.Shape();
+    cheek.moveTo(spFront, zLo);
+    cheek.lineTo(xBend + rArc * Math.cos(aBot), zLo);
+    for (let i = 1; i <= N; i++) {
+      const a = aBot + (0 - aBot) * (i / N);
+      cheek.lineTo(xBend + rArc * Math.cos(a), zBotB + rArc * Math.sin(a));
+    }
+    cheek.lineTo(xBend + rArc, zTopB);
+    for (let i = 1; i <= N; i++) {
+      const a = (Math.PI / 2) * (i / N);
+      cheek.lineTo(xBend + rArc * Math.cos(a), zTopB + rArc * Math.sin(a));
+    }
+    cheek.lineTo(spFront, zTopB + rArc);
+    cheek.closePath();
+    const cheekGeo = extrude(cheek, trimT, 1);
+    const railLen = spFront - 0.0002 - (P.back + 0.0002), railX = (P.back + 0.0002 + spFront - 0.0002) / 2;
+    for (const sy of [1, -1]) {
+      // Front curved cheek sealing the side between the visor/bends and the speaker front
+      add(g, cheekGeo, MATS.abs, V(0, sy > 0 ? P.W : -P.W + trimT, 0), FACING_Y);
+      // Upper side rail closing the 18 mm slot between speaker top and smoked acrylic roof
+      box(g, [railLen, trimT, zHi - 0.0984], MATS.abs, V(railX, sy * (P.W - trimT / 2), (0.0984 + zHi) / 2));
+      // Lower side trim closing the 2.6 mm vibration-pad gap under the speaker
+      box(g, [railLen, trimT, 0.0336 - zLo], MATS.abs, V(railX, sy * (P.W - trimT / 2), (zLo + 0.0336) / 2));
+    }
+    // Rear infill cover plates (x in [-0.0558, -0.0544], 0.4 mm behind the speakers' rear face)
+    const rx = P.back + 0.0009, rt = 0.0014;
+    // Center bay between the speakers (above the 18 x 15 mm bottom notch for the 5 V lead)
+    box(g, [rt, 0.0542, 0.0980 - 0.0465], MATS.abs, V(rx, 0, (0.0465 + 0.0980) / 2));
+    box(g, [rt, 0.0241, 0.0463 - zLo], MATS.abs, V(rx, 0.01505, (zLo + 0.0463) / 2));
+    box(g, [rt, 0.0121, 0.0463 - zLo], MATS.abs, V(rx, -0.02105, (zLo + 0.0463) / 2));
+    // Upper rear corner flanks framing the 92 x 17 mm mini PC port & exhaust bay
+    box(g, [rt, 0.0218, zHi - 0.0984], MATS.abs, V(rx, 0.0549, (0.0984 + zHi) / 2));
+    box(g, [rt, 0.0178, zHi - 0.0984], MATS.abs, V(rx, -0.0569, (0.0984 + zHi) / 2));
+  }
   // Bolt plate + countersunk bolts
   const [px, py] = plate.at, zp = P.rim + plate.t;
   item('bolt-plate');
@@ -1276,7 +1317,7 @@ function cubeHead(g, link, m) {
   item('pc-foam');
   const spTop = J.speaker_left_mount.origin.xyz[2] + 0.032;
   for (const sy of [1, -1]) {
-    box(g, [0.048, 0.018, 0.0026], MATS.foam, V(-0.012, sy * 0.052, P.rim + 0.0015));
+    box(g, [0.048, 0.018, 0.0026], MATS.foam, V(-0.015, sy * 0.053, P.rim + 0.0015));
     box(g, [0.044, 0.014, pad - 0.0002], MATS.foam, V(J.mini_pc_mount.origin.xyz[0], sy * 0.050, spTop + pad / 2));
   }
 
@@ -1561,17 +1602,17 @@ export const CABLES = [
     ['head_link', 0.030, 0.012, 0.106], ['eye_left_link', -0.0195, -0.010, 0.010], ['eye_left_link', -0.0165, -0.006, 0.003]] },
   // Mini PC P2 audio out -> main right HP DHS-2111 ear speaker (shortened rear lead).
   { wires: ['cableBlack'], r: 0.0012, pts: [
-    ['mini_pc_link', -0.026, PC_PORTS.p2, 0], ['head_link', -0.056, PC_PORTS.p2, 0.1055],
-    ['head_link', -0.062, -0.045, 0.085], ['speaker_right_link', -0.044, 0.008, 0.006], ['speaker_right_link', -0.039, 0.008, 0.006]] },
+    ['mini_pc_link', -0.026, PC_PORTS.p2, 0], ['head_link', -0.060, PC_PORTS.p2, 0.1055],
+    ['head_link', -0.063, -0.045, 0.086], ['speaker_right_link', -0.044, 0.008, 0.006], ['speaker_right_link', -0.039, 0.008, 0.006]] },
   // Mini PC free USB-A -> main right HP DHS-2111 ear speaker (5 V power, shortened rear lead).
   { wires: ['cableRed', 'cableBlack'], r: 0.0010, pts: [
-    ['mini_pc_link', -0.026, PC_PORTS.usbA[0], 0], ['head_link', -0.058, PC_PORTS.usbA[0], 0.1055],
-    ['head_link', -0.064, -0.020, 0.086], ['head_link', -0.064, -0.048, 0.066],
+    ['mini_pc_link', -0.026, PC_PORTS.usbA[0], 0], ['head_link', -0.061, PC_PORTS.usbA[0], 0.1055],
+    ['head_link', -0.064, -0.020, 0.086], ['head_link', -0.064, -0.046, 0.066],
     ['speaker_right_link', -0.044, 0.016, -0.004], ['speaker_right_link', -0.039, 0.016, -0.004]] },
-  // Inter-speaker cable: right HP DHS-2111 -> left HP DHS-2111 across the open back.
+  // Inter-speaker cable: right HP DHS-2111 -> left HP DHS-2111 across the back.
   { wires: ['cableBlack'], r: 0.0010, pts: [
-    ['speaker_right_link', -0.039, -0.006, -0.012], ['head_link', -0.060, -0.044, 0.054],
-    ['head_link', -0.060, 0.044, 0.054], ['speaker_left_link', -0.039, 0.006, -0.012]] },
+    ['speaker_right_link', -0.039, -0.006, -0.012], ['head_link', -0.062, -0.048, 0.054],
+    ['head_link', -0.062, 0.048, 0.054], ['speaker_left_link', -0.039, 0.006, -0.012]] },
 ];
 
 // Each cable's build step, in the order above (build.js shows a cable from
