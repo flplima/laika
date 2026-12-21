@@ -18,6 +18,8 @@ import { SecretInbox } from "../core/secret-inbox.service";
 import { Http } from "../core/http.service";
 import { Thinking } from "../core/thinking.service";
 import { ThreadsHandle } from "../threads/threads.handle";
+import { CallInvites } from "../calls/calls.invites.service";
+import { CallInviteError } from "../runtime/runtime.errors";
 import { Events } from "../events/events.service";
 import { EventLog } from "../events/events.log";
 import { MessagesRead } from "../projections/messages.read";
@@ -44,7 +46,7 @@ import type {
 } from "./triggers";
 import { discoverAll } from "./plugins.loader";
 import { collectPluginTools } from "./plugin-tools";
-import { collectCallModes } from "./plugins.call";
+import { callModeId, collectCallModes } from "./plugins.call";
 import type { SkillDoc } from "./plugin-docs";
 import { splitPluginDirs } from "./plugins.watcher";
 import { Classifier, cosine } from "../core/classifier.service";
@@ -128,6 +130,7 @@ const makeSkillRegistry = Effect.gen(function* () {
       // Late-bound: Threads depends on this registry, so it can't be yielded
       // here; it fills this handle at boot (see threads/threads.handle.ts).
       const threadsHandle = yield* ThreadsHandle;
+      const callInvites = yield* CallInvites;
 
       const pluginDirs = splitPluginDirs(yield* AppConfig.userPluginDir);
       const userSkillDirs = splitPluginDirs(yield* AppConfig.userSkillDirs);
@@ -389,6 +392,26 @@ const makeSkillRegistry = Effect.gen(function* () {
                   Effect.flatMap((t) => t.cancel(threadId)),
                 ),
               ),
+          },
+          call: {
+            invite: (mode, options) => {
+              // Only the plugin's own modes, and only those this server offers.
+              const id = callModeId(skillName, mode);
+              const entry = callModes.find((m) => m.id === id);
+              if (!entry) {
+                const own = callModes.filter((m) => m.plugin === skillName).map((m) => m.mode.id);
+                return run(
+                  Effect.fail(
+                    new CallInviteError({
+                      message:
+                        `call.invite: plugin "${skillName}" has no call mode "${mode}" on this server` +
+                        (own.length > 0 ? ` (its modes: ${own.join(", ")})` : ""),
+                    }),
+                  ),
+                );
+              }
+              return run(callInvites.invite({ id, title: entry.mode.title }, options));
+            },
           },
           assets: {
             store: (bytes, opts) => run(assets.store(bytes, opts)),

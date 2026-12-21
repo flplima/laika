@@ -122,3 +122,8 @@ export class ThreadError extends Data.TaggedError("ThreadError")<{
   /** `name_taken`: a spawn asked for a name another thread has. */
   readonly code?: "name_taken";
 }> {}
+
+/** `ctx.call.invite` was refused: an unknown mode, or options out of range. */
+export class CallInviteError extends Data.TaggedError("CallInviteError")<{
+  readonly message: string;
+}> {}

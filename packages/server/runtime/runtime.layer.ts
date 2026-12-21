@@ -41,6 +41,7 @@ import { EventDispatcherLive } from "../plugins/plugins.event-dispatcher";
 import { MemorySubscriberLive } from "../plugins/memory-subscriber";
 import { PushSubscriberLive } from "../plugins/push-subscriber";
 import { Calls } from "../calls/calls.service";
+import { CallInvites } from "../calls/calls.invites.service";
 import { HttpServerLive } from "../http/http.server";
 import { Threads } from "../threads/threads.service";
 import { ThreadsHandle } from "../threads/threads.handle";
@@ -107,9 +108,15 @@ const ProjectionLayer = MessageProjectionLive.pipe(
   Layer.provide(Layer.merge(EventsBusLive, InfrastructureLive)),
 );
 
+// Invitations to a call (ctx.call.invite): a projection of the log with a
+// timer for snoozes, read by the registry's plugin context.
+const CallInvitesLive = CallInvites.Default.pipe(
+  Layer.provide(Layer.merge(EventsBusLive, InfrastructureLive)),
+);
+
 const SkillsRegistryLayer = SkillRegistry.Default.pipe(
   Layer.provide(
-    Layer.mergeAll(EventsBusLive, InfrastructureLive, ThinkingLive, StateLive),
+    Layer.mergeAll(EventsBusLive, InfrastructureLive, ThinkingLive, StateLive, CallInvitesLive),
   ),
 );
 

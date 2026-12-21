@@ -96,6 +96,8 @@ packages/server/
 ├── calls/                          # live voice calls (see "live voice calls" in §7)
 │   ├── calls.service.ts            # one call at a time; a socket connects here
 │   ├── calls.session.ts            # one call: client ⇄ voice model, from start to onEnded, across dropped sockets
+│   ├── calls.invites.ts            # pure: an invitation's options, its message, the fold of open ones and snoozes
+│   ├── calls.invites.service.ts    # ctx.call.invite, and the timer that brings a snoozed invitation back
 │   ├── calls.timer.ts              # pure: phases, warnings, extensions, when time is up
 │   ├── calls.transcript.ts         # pure: speech fragments merged into turns
 │   └── calls.tools.ts              # what the voice model may call (read-only)
@@ -712,8 +714,23 @@ export default registerPlugin("standup", handlers, {
 - **The end**: at the limit the call ends once the model stops talking, or 35 s later at most.
 - **A dropped connection** does not end the call at once: the client has 30 s to take it back, with the clock running. After that `call.reason` is `dropped`, and `durationSec` counts up to the drop.
 
+**Inviting the user.** A plugin can ask the user to a call, from any handler or tool, with `ctx.call.invite(mode, options?)`. `mode` is one of the plugin's own modes, by its short id; another plugin's mode, or one this server doesn't offer, rejects with a `CallInviteError`.
+
+```typescript
+standup: onSchedule({ cron: "0 9 * * 1-5" }, async ({ call, logger }) => {
+  const result = await call.invite("daily"); // or { text, answer, snooze, decline, snoozeMinutes, maxSnoozes, expiresMinutes, snoozeReply }
+  if (!result.sent) logger.info(`no invitation: ${result.reason}`);
+}),
+```
+
+- It sends one assistant message with `callInvite` set (`packages/shared/call.ts`) and three buttons: answer, snooze, decline (defaults "Answer", "Later", "Not now"; pass your own labels in another language). The usual push for assistant messages notifies the user; there is no quiet-hours gate, so pick the schedule's hours yourself.
+- **Answer**: the client starts the call. **Not now**, or no answer within `expiresMinutes` (default 60): nothing more. Laika never invites again on her own.
+- **Later**: Laika says when she'll ask again (`snoozeReply`, `{when}` is "at 18:45" when `TZ` is set, else "in 15 minutes"; `null` says nothing) and the invitation comes back after `snoozeMinutes` (default 15) as a new message, with one snooze less. `maxSnoozes` (default 2) is how many; the last one has no snooze button (`callInvite.snooze: null`); 0 means none at all.
+- It resolves `{ sent: true, messageId }`, or `{ sent: false, reason }` without sending: `call_live` (a call is on this server), `open` (an invitation to this mode is unanswered) or `snoozed` (one will come back by itself).
+
 The rest, for working on core:
 
+- **Invitations** (`calls/calls.invites*.ts`) are a projection of the log, no event type of their own: the invitation's state rides on its message (`metadata.callInviteState`), a snooze is the user's `MessageActionSelectedEvent`, and the message that brings it back names it (`snoozedFrom`). The **server that sent the invitation** brings it back, wherever the user answered: it ran the plugin, so it has the mode, and its gate expires the invitation. Other servers fold the same snooze and leave it. After a restart the fold re-arms pending snoozes; one that fell due while the server was down comes back at boot if less than an hour late, and is dropped otherwise. While a call is on, a due snooze waits for it to end.
 - **Protocol.** `packages/shared/call.ts`: one WebSocket at `/api/call`, binary frames for audio, JSON for the rest. `GET /api/call/modes` lists the modes. Browsers don't apply CORS to WebSockets, so the route checks `Origin` itself: its own host, `PUBLIC_URL`, `LAIKA_SERVERS`, loopback, or none (a native app).
 - **One call at a time per server.** A second `start` gets an `error` frame and is closed. So does one while a call waits for its client to come back.
 - **Resume.** When the socket goes away the call stays for `CALL_RESUME_GRACE_SEC`. The clock runs and can end it, the model is cut and told to wait, its audio is dropped, and tool results are held, since it would answer them aloud. A new socket whose first frame is `resume` with the call's id and token (from `started`) becomes the client: it gets `resumed`, then the `tool` and `bookmark` frames it missed. Transcript turns are not sent again. A refused `resume` gets `ended` with a `message`. A drop before `started` abandons the call.
@@ -748,6 +765,7 @@ Handler context (`plugins/plugins.context.ts`):
 - `assets.store(bytes, {mimeType, filename})` / `assets.storeMarkdown(content, filename)`: persist an attachment under `storage/assets` and get its `Attachment` descriptor back (served by `GET /api/assets/:filename`); pass it to `reply(..., { attachments })`.
 - `logger.info/warn/error(...)`: structured log with plugin+handler annotated automatically.
 - `eventLog.getById(id)`: read one event back, e.g. to walk a reply's causation chain to the message that started it.
+- `call.invite(mode, options?)`: invite the user to a call in one of the plugin's own modes (see "live voice calls" above).
 - Also there: `http`, `browser`, `agent`, `mcp`, `secret`, `storage` (a per-plugin KV) and `thinking(text)`. Their shapes are in `plugins/plugins.context.ts`.
 
 ### instruction skills: SKILL.md

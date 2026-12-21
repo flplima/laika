@@ -44,6 +44,31 @@ and decides what to do when the call ends. A call can have phases, each with
 a `title` for the person and a `nudge` for the model. If the connection drops,
 the user has 30 seconds to come back before the call ends. `call` is the smallest example.
 
+A plugin can also invite the user to one of its own calls, from any handler
+or tool, with `ctx.call.invite(mode, options?)`. A schedule is the usual
+place:
+
+```typescript
+export default registerPlugin(
+  "practice",
+  {
+    invite: onSchedule({ cron: "0 18 * * 1-5" }, async ({ call }) => {
+      await call.invite("speaking", { snoozeMinutes: 30 });
+    }),
+  },
+  { calls: [{ id: "speaking", title: "Speaking practice", /* ... */ }] },
+);
+```
+
+The user gets one message with three buttons: Answer starts the call, Later
+brings the invitation back after `snoozeMinutes` (15 by default, twice at
+most: `maxSnoozes`), and Not now, or no answer within `expiresMinutes` (60),
+ends it. Laika never asks again on her own. Labels and text are options, for
+plugins in another language. No invitation goes out while a call is on or
+another one to the same mode is still open or snoozed; the result says so
+(`{ sent: false, reason }`). There are no quiet hours: the schedule decides
+when.
+
 How to write one, every trigger and the whole handler context are in
 [`packages/server/README.md`](../packages/server/README.md#7-authoring-a-plugin).
 

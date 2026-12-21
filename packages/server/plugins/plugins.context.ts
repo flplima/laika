@@ -7,6 +7,7 @@ import type {
   AgentStep,
   AgentStopReason,
 } from "../core/agent.service";
+import type { CallInviteOptions, CallInviteResult } from "../calls/calls.invites";
 import type {
   MemoryRecord,
   RecalledMemory,
@@ -15,6 +16,7 @@ import type {
 
 export type { AgentResult, AgentStep, AgentStopReason };
 export type { MemoryRecord, RecalledMemory, RememberResult };
+export type { CallInviteOptions, CallInviteResult };
 
 /**
  * Sqlite-backed key/value store auto-namespaced per skill. Skills write JSON
@@ -390,6 +392,19 @@ export interface BrowserCapability {
   open<T>(fn: (page: BrowserPage) => Promise<T>): Promise<T>;
 }
 
+export interface CallCapability {
+  /**
+   * Invite the user to a call in one of this plugin's own modes (its short
+   * id, as in `calls: [{ id }]`): one assistant message with Answer, Later
+   * and Not now. Answer starts the call on the client; Later brings the
+   * invitation back after `snoozeMinutes`; Not now, or no answer before
+   * `expiresMinutes`, ends it. Nothing is sent when a call is on, or when an
+   * invitation to this mode is still open or snoozed: the result says why.
+   * Rejects for a mode the plugin does not have, or options out of range.
+   */
+  invite(mode: string, options?: CallInviteOptions): Promise<CallInviteResult>;
+}
+
 export interface HandlerContextBase {
   ai: AiCapability;
   bash: BashCapability;
@@ -403,6 +418,7 @@ export interface HandlerContextBase {
   memory: MemoryCapability;
   assets: AssetsCapability;
   threads: ThreadsCapability;
+  call: CallCapability;
   reply: (
     content: string,
     opts?: {
