@@ -61,6 +61,8 @@ export interface CallMode {
    */
   readonly phases?: ReadonlyArray<{
     readonly id: string;
+    /** What a person reads. Default: the id. */
+    readonly title?: string;
     readonly at: number;
     readonly nudge: string;
   }>;
@@ -90,6 +92,7 @@ export const viewCallMode = (entry: ExportedCallMode): CallModeView => ({
   language: entry.mode.language,
   durationSec: entry.mode.durationSec,
   maxExtendSec: entry.mode.maxExtendSec ?? 0,
+  phases: (entry.mode.phases ?? []).map(({ id, title }) => ({ id, title: title ?? id })),
 });
 
 const MODE_ID_RE = /^[a-z][a-z0-9-]*$/;
@@ -144,6 +147,10 @@ export const callModesError = (
         return `${at} phase "${phase.id}": \`at\` must be a fraction from 0 to 1, in ascending order`;
       }
       last = phase.at;
+      const { title } = phase;
+      if (title !== undefined && (typeof title !== "string" || !title.trim())) {
+        return `${at} phase "${phase.id}": \`title\` must be a non-empty string`;
+      }
     }
     const writing = writingTools(mode, known);
     if (writing.length > 0) return `${at} ${notReadOnly(writing)}`;

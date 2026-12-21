@@ -2,7 +2,7 @@ import { Effect } from "effect";
 import { buildCallTools, runCallTool } from "../calls/calls.tools";
 import { registerPlugin } from "./make-plugin";
 import { collectPluginTools } from "./plugin-tools";
-import { collectCallModes, type CallMode } from "./plugins.call";
+import { collectCallModes, viewCallMode, type CallMode } from "./plugins.call";
 import type { HandlerContextBase, SharedPluginTool } from "./plugins.context";
 
 const mode = (extra: Partial<CallMode> = {}): CallMode => ({
@@ -34,11 +34,22 @@ describe("registerPlugin calls", () => {
     [mode({ title: " " }), /title/],
     [mode({ phases: [{ id: "a", at: 0.5, nudge: "" }, { id: "b", at: 0.2, nudge: "" }] }), /ascending/],
     [mode({ phases: [{ id: "a", at: 1.2, nudge: "" }] }), /fraction/],
+    [mode({ phases: [{ id: "a", title: " ", at: 0, nudge: "" }] }), /title/],
+    [mode({ phases: [{ id: "a", title: 3 as never, at: 0, nudge: "" }] }), /title/],
   ])("rejects a malformed mode (%#)", (m, message) => {
     expect(() => registerPlugin("demo", {}, { calls: [m] })).toThrow(message);
   });
   it("rejects two modes with one id", () => {
     expect(() => registerPlugin("demo", {}, { calls: [mode(), mode()] })).toThrow(/twice/);
+  });
+});
+
+describe("viewCallMode", () => {
+  const phasesOf = (m: CallMode) => viewCallMode({ id: "demo__chat", plugin: "demo", mode: m }).phases;
+  it("names each phase, by its id when it has no title", () => {
+    const phases = [{ id: "a", title: "Warm-up", at: 0, nudge: "x" }, { id: "b", at: 0.5, nudge: "y" }];
+    expect(phasesOf(mode({ phases }))).toEqual([{ id: "a", title: "Warm-up" }, { id: "b", title: "b" }]);
+    expect(phasesOf(mode())).toEqual([]);
   });
 });
 
