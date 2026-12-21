@@ -1,21 +1,24 @@
 import { parseCallClientFrame, type CallModesResponse } from "@laika/shared/call";
+import { uuidv7 } from "@laika/shared/uuid-v7";
 import { Context, Effect, Layer, Queue } from "effect";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { Assets } from "../core/assets.service";
 import { RealtimeVoice } from "../core/realtime-voice.service";
 import { Thinking } from "../core/thinking.service";
 import { Events } from "../events/events.service";
 import { viewCallMode } from "../plugins/plugins.call";
 import { SkillRegistry } from "../plugins/plugins.registry";
-import { runCall, type CallClient, type CallInput } from "./calls.session";
+import { refuseResume, runCall, type CallClient, type CallInput } from "./calls.session";
 
 /**
  * Live voice calls. A client's socket (`http/routes/call.ts`) connects here;
- * its first frame picks a mode, and the call then runs on a fiber of this
- * service, not of the request, so it outlives the socket long enough to be
- * logged and to run its `onEnded`.
+ * its first frame picks a mode, or takes back the call on the line. The call
+ * runs on a fiber of this service, not of the request, so it outlives the
+ * socket: long enough for a `resume`, to be logged and to run its `onEnded`.
  *
  * One call at a time per server: there is one user, and a second call would
- * only be a forgotten tab talking to itself.
+ * only be a forgotten tab talking to itself. A call waiting for its client to
+ * come back is still on the line.
  */
 
 /** What a socket feeds. Safe to call at any time, in any order. */
@@ -24,6 +27,18 @@ export interface CallConnection {
   readonly audio: (pcm: Uint8Array) => Effect.Effect<void>;
   readonly gone: Effect.Effect<void>;
 }
+
+interface LiveCall {
+  readonly callId: string;
+  readonly resumeToken: string;
+  readonly inbox: Queue.Queue<CallInput>;
+}
+
+/** In constant time, and over digests, so the length does not leak either. */
+const sameToken = (a: string, b: string): boolean => {
+  const digest = (v: string) => createHash("sha256").update(v).digest();
+  return timingSafeEqual(digest(a), digest(b));
+};
 
 const makeCalls = Effect.gen(function* () {
   const registry = yield* SkillRegistry;
@@ -34,8 +49,8 @@ const makeCalls = Effect.gen(function* () {
   const scope = yield* Effect.scope;
   const deps = { registry, voice, events, assets, thinking };
 
-  /** The inbox of the call on the line, if any. */
-  let live: Queue.Queue<CallInput> | null = null;
+  /** The call on the line, if any. */
+  let live: LiveCall | null = null;
 
   const modes: CallModesResponse = { modes: registry.callModes.map(viewCallMode) };
 
@@ -54,18 +69,40 @@ const makeCalls = Effect.gen(function* () {
       Effect.gen(function* () {
         const entry = registry.callModes.find((m) => m.id === modeId);
         if (!entry) return yield* refuse(`There is no call mode "${modeId}".`);
-        const queue = yield* Queue.unbounded<CallInput>();
+        const call: LiveCall = {
+          callId: uuidv7(),
+          resumeToken: randomBytes(24).toString("base64url"),
+          inbox: yield* Queue.unbounded<CallInput>(),
+        };
         // Nothing yields between the check and the claim.
         if (live) return yield* refuse("Another call is already on.");
-        live = queue;
-        inbox = queue;
+        live = call;
+        inbox = call.inbox;
         const hungUp = Effect.sync(() => {
-          if (live === queue) live = null;
+          if (live === call) live = null;
         });
         yield* Effect.forkIn(
-          runCall(deps, { entry, client, inbox: queue, hungUp }).pipe(Effect.ensuring(hungUp)),
+          runCall(deps, { ...call, entry, client, hungUp }).pipe(Effect.ensuring(hungUp)),
           scope,
         );
+      });
+
+    const resume = (callId: string, token: string) =>
+      Effect.suspend(() => {
+        if (!live) {
+          refused = true;
+          return refuseResume(client, "That call is already over.");
+        }
+        const known = sameToken(token, live.resumeToken);
+        if (callId !== live.callId || !known) {
+          refused = true;
+          return refuseResume(client, "That call could not be taken back.");
+        }
+        // The check and the offer are one step: a call that ends from here on
+        // finds this input in its queue and answers it.
+        inbox = live.inbox;
+        Queue.offerUnsafe(inbox, { type: "client_back", client });
+        return Effect.void;
       });
 
     return {
@@ -74,18 +111,18 @@ const makeCalls = Effect.gen(function* () {
           if (refused) return Effect.void;
           const frame = parseCallClientFrame(raw);
           if (!frame) return client.send({ type: "error", message: "Not a frame I know." });
-          if (inbox) return put({ type: "client_frame", frame });
+          if (inbox) return put({ type: "client_frame", from: client, frame });
           switch (frame.type) {
             case "start":
               return start(frame.mode);
             case "resume":
-              return refuse("That call is over: this server cannot take a call back yet.");
+              return resume(frame.callId, frame.token);
             default:
               return refuse("No call has started.");
           }
         }),
-      audio: (pcm) => put({ type: "client_audio", pcm }),
-      gone: Effect.suspend(() => put({ type: "client_gone" })),
+      audio: (pcm) => put({ type: "client_audio", from: client, pcm }),
+      gone: Effect.suspend(() => put({ type: "client_gone", from: client })),
     };
   };
 

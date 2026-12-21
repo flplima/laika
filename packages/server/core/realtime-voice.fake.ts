@@ -62,6 +62,7 @@ export const makeFakeRealtimeVoice = (): RealtimeVoiceAdapter => ({
         sendAudio: () => answer,
         pauseAudio: Effect.void,
         sendNote: () => Effect.void,
+        interrupt: () => Effect.void,
         sendText: () =>
           Effect.suspend(() => {
             if (opened) return answer;

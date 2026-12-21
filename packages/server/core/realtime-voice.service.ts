@@ -62,6 +62,8 @@ export interface RealtimeVoiceSession {
   readonly pauseAudio: Effect.Effect<void>;
   /** Tell the model something without making it speak or cutting its turn. */
   readonly sendNote: (text: string) => Effect.Effect<void>;
+  /** Like `sendNote`, but at once: a turn the model is in the middle of is cut. */
+  readonly interrupt: (text: string) => Effect.Effect<void>;
   /** A turn in text: the model answers it aloud. */
   readonly sendText: (text: string) => Effect.Effect<void>;
   readonly sendToolResult: (result: RealtimeVoiceToolResult) => Effect.Effect<void>;

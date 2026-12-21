@@ -16,6 +16,7 @@ export default registerPlugin("probe", {}, {
   tools: [{ name: "look", description: "Looks.", readOnly: true, execute: async () => "seen" }],
   calls: [{
     id: "try", title: "Try", language: "en-US", durationSec: 60,
+    phases: [{ id: "open", title: "Opening", at: 0, nudge: "Open." }, { id: "rest", at: 0.5, nudge: "Go on." }],
     tools: ["probe__look"],
     briefing: async (ctx) => ({ system: "Test.", context: String("reply" in ctx) }),
     onEnded: async (call, { reply }) => { await reply("ENDED " + JSON.stringify(call)); },
@@ -66,6 +67,29 @@ const dial = async () => {
     send: (frame: unknown) => ws.send(JSON.stringify(frame)),
     see: (what: string, match: (f: CallServerFrame) => boolean) =>
       until(what, () => frames.find(match)),
+  };
+};
+
+/** What a client's `GET /api/events` stream has carried so far. */
+const listen = async () => {
+  const stop = new AbortController();
+  const res = await fetch(`http://127.0.0.1:${port}/api/events`, { signal: stop.signal });
+  const got = { text: "" };
+  void (async () => {
+    const decoder = new TextDecoder();
+    for await (const chunk of res.body!) got.text += decoder.decode(chunk, { stream: true });
+  })().catch(() => {}); // aborted
+  await until("the replay to end", () => got.text.includes("event: live"));
+  const parse = (text: string): any[] =>
+    text.split("\n\n").flatMap((block) => {
+      const data = /^event: event\ndata: (.*)$/s.exec(block)?.[1];
+      return data ? [JSON.parse(data)] : [];
+    });
+  return {
+    replayed: () => parse(got.text.split("event: live")[0]!),
+    // The last block may still be half received.
+    live: () => parse(got.text.split("event: live")[1]!.split("\n\n").slice(0, -1).join("\n\n")),
+    stop: () => stop.abort(),
   };
 };
 
@@ -135,8 +159,11 @@ describe("GET /api/call", () => {
     const { modes } = (await (await fetch(`http://127.0.0.1:${port}/api/call/modes`)).json()) as any;
     expect(modes).toEqual(
       expect.arrayContaining([
-        { id: "call__talk", plugin: "call", title: "Talk", language: "en-US", durationSec: 300, maxExtendSec: 120 },
-        { id: "probe__try", plugin: "probe", title: "Try", language: "en-US", durationSec: 60, maxExtendSec: 0 },
+        { id: "call__talk", plugin: "call", title: "Talk", language: "en-US", durationSec: 300, maxExtendSec: 120, phases: [] },
+        {
+          id: "probe__try", plugin: "probe", title: "Try", language: "en-US", durationSec: 60, maxExtendSec: 0,
+          phases: [{ id: "open", title: "Opening" }, { id: "rest", title: "rest" }],
+        },
       ]),
     );
   });
@@ -189,20 +216,66 @@ describe("GET /api/call", () => {
     expect(await asset.json()).toEqual(handed);
   });
 
-  it("logs a call whose client just left, and takes the next one", async () => {
+  it("sends a call's events to clients, live and on replay", async () => {
+    const watching = await listen();
     const call = await dial();
-    call.send({ type: "start", mode: "call__talk" });
-    const started = (await call.see("started", (f) => f.type === "started")) as any;
-    call.ws.close();
-    const ended = await until("call_ended", async () =>
-      (await eventLog()).find((e) => e.type === "call_ended" && e.data.callId === started.callId),
-    );
-    expect(ended.data.reason).toBe("dropped");
-    const next = await dial();
-    next.send({ type: "start", mode: "call__talk" });
-    await next.see("started", (f) => f.type === "started");
-    next.send({ type: "end" });
-    await until("the socket to close", () => next.got.closeCode === 1000);
+    call.send({ type: "start", mode: "probe__try" });
+    const { callId } = (await call.see("started", (f) => f.type === "started")) as any;
+    call.send({ type: "end" });
+    const ofCall = (events: any[]) =>
+      events.filter((e) => e.data?.callId === callId).map((e) => [e.type, e.data.title]);
+    const both = [["call_started", "Try"], ["call_ended", "Try"]];
+    await until("both events, live", () => ofCall(watching.live()).length === 2);
+    expect(ofCall(watching.live())).toEqual(both);
+    watching.stop();
+    const reloaded = await listen();
+    expect(ofCall(reloaded.replayed())).toEqual(both);
+    reloaded.stop();
+  });
+
+  it("takes a dropped call back on a new socket, or from one still open", async () => {
+    const first = await dial();
+    first.send({ type: "start", mode: "call__talk" });
+    const { callId, resumeToken } = (await first.see("started", (f) => f.type === "started")) as any;
+    await until("audio", () => first.got.audioBytes > 0);
+    first.ws.close();
+    await until("the socket to close", () => first.got.closeCode !== 0);
+
+    const thief = await dial();
+    thief.send({ type: "resume", callId, token: "wrong" });
+    await until("the thief's socket to close", () => thief.got.closeCode === 1000);
+    expect(thief.frames).toEqual([
+      { type: "ended", reason: "dropped", durationSec: 0, message: expect.any(String) },
+    ]);
+
+    const second = await dial();
+    second.send({ type: "resume", callId, token: resumeToken });
+    const resumed = (await second.see("resumed", (f) => f.type === "resumed")) as any;
+    expect(second.frames[0]).toBe(resumed);
+    expect(resumed).toMatchObject({ callId, limitSec: 300, phase: null, muted: false });
+    await second.see("the clock going on", (f) => f.type === "timer" && f.elapsedSec > resumed.elapsedSec);
+    second.ws.send(new Uint8Array(640));
+    await until("the model's answer", () => second.got.audioBytes > 0);
+
+    // The second socket is still open when the third asks.
+    const third = await dial();
+    third.send({ type: "resume", callId, token: resumeToken });
+    await third.see("resumed", (f) => f.type === "resumed");
+    await until("the replaced socket to close", () => second.got.closeCode === 1000);
+    expect(second.frames.some((f) => f.type === "ended")).toBe(false);
+    await third.see("the clock going on", (f) => f.type === "timer" && f.elapsedSec > 1);
+    third.send({ type: "end" });
+    await until("the last socket to close", () => third.got.closeCode === 1000);
+    expect(third.frames.at(-1)).toMatchObject({ type: "ended", reason: "user" });
+
+    const late = await dial();
+    late.send({ type: "resume", callId, token: resumeToken });
+    await until("the late socket to close", () => late.got.closeCode === 1000);
+    expect(late.frames).toEqual([
+      { type: "ended", reason: "dropped", durationSec: 0, message: "That call is already over." },
+    ]);
+    const ends = (await eventLog()).filter((e) => e.type === "call_ended" && e.data.callId === callId);
+    expect(ends.map((e) => e.data.reason)).toEqual(["user"]);
   });
 
   it("leaves Vite's own socket alone", async () => {

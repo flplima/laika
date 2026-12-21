@@ -316,6 +316,10 @@ const makeConversation = (opts: {
       notes.push(text);
       if (!speaking) flushNotes();
     },
+    interrupt: (text: string): void => {
+      notes.push(text);
+      flushNotes();
+    },
     sendText: (text: string): void => {
       flushNotes();
       send((c) =>
@@ -376,6 +380,7 @@ export const makeGeminiRealtimeVoice = (opts: {
           sendAudio: (pcm) => Effect.sync(() => talk.sendAudio(pcm)),
           pauseAudio: Effect.sync(talk.pauseAudio),
           sendNote: (text) => Effect.sync(() => talk.sendNote(text)),
+          interrupt: (text) => Effect.sync(() => talk.interrupt(text)),
           sendText: (text) => Effect.sync(() => talk.sendText(text)),
           sendToolResult: (r) =>
             Effect.sync(() =>

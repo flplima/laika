@@ -40,7 +40,9 @@ A plugin can also share tools with Laika and her threads:
 And it can define a kind of live voice call:
 `registerPlugin(name, handlers, { calls: [...] })`. It writes the briefing,
 lists the tools the voice model may use (only ones marked `readOnly: true`)
-and decides what to do when the call ends. `call` is the smallest example.
+and decides what to do when the call ends. A call can have phases, each with
+a `title` for the person and a `nudge` for the model. If the connection drops,
+the user has 30 seconds to come back before the call ends. `call` is the smallest example.
 
 How to write one, every trigger and the whole handler context are in
 [`packages/server/README.md`](../packages/server/README.md#7-authoring-a-plugin).

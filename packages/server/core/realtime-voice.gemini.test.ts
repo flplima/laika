@@ -118,6 +118,18 @@ describe("Gemini Live adapter", () => {
     });
   });
 
+  it("interrupts at once, after the notes that were waiting", async () => {
+    await withSession(async ({ lines, session, from }) => {
+      from(0, { serverContent: speech });
+      await run(session.sendNote("a"));
+      await run(session.interrupt("b"));
+      expect(lines[0]!.sent.map(([, p]) => [p.turns[0].parts[0].text, p.turnComplete])).toEqual([
+        ["a", false],
+        ["b", false],
+      ]);
+    });
+  });
+
   it("on goAway, lets the turn finish, resumes with the handle and sends what was held", async () => {
     await withSession(async ({ lines, events, session, from }) => {
       from(0, handle("h1"));

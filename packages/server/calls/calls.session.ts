@@ -3,17 +3,16 @@ import type {
   CallEndReason,
   CallServerFrame,
 } from "@laika/shared/call";
-import { CALL_OUTPUT_SAMPLE_RATE } from "@laika/shared/call";
+import { CALL_OUTPUT_SAMPLE_RATE, CALL_RESUME_GRACE_SEC } from "@laika/shared/call";
 import { CallEndedEvent, CallStartedEvent } from "@laika/shared/events";
-import { uuidv7 } from "@laika/shared/uuid-v7";
 import { Cause, Clock, Effect, Exit, Queue, type Scope, Stream } from "effect";
-import { randomBytes } from "node:crypto";
 import type { AgentTool } from "../core/agent.tool";
 import type { Assets } from "../core/assets.service";
 import type {
   RealtimeVoiceAdapter,
   RealtimeVoiceEvent,
   RealtimeVoiceSession,
+  RealtimeVoiceToolResult,
 } from "../core/realtime-voice.service";
 import type { Thinking } from "../core/thinking.service";
 import type { Events } from "../events/events.service";
@@ -45,9 +44,10 @@ import {
  * queue, taken by one fiber. So its state is plain variables that nothing
  * else touches, and the order of things is the order of the queue.
  *
- * The client is an attachment, not the call: the socket's route only puts
- * inputs on the queue. That is what lets a later `resume` hand the same call
- * a new client; today `client_gone` just ends it.
+ * The client is an attachment, not the call. When it goes away the call waits
+ * `CALL_RESUME_GRACE_SEC` for another to take its place (`client_back`), with
+ * the clock running and the model told to be quiet. What a client sends says
+ * who it is `from`: once replaced, a client is ignored, its leaving included.
  */
 
 export interface CallClient {
@@ -57,9 +57,13 @@ export interface CallClient {
 }
 
 export type CallInput =
-  | { readonly type: "client_frame"; readonly frame: CallClientFrame }
-  | { readonly type: "client_audio"; readonly pcm: Uint8Array }
-  | { readonly type: "client_gone" }
+  | { readonly type: "client_frame"; readonly from: CallClient; readonly frame: CallClientFrame }
+  | { readonly type: "client_audio"; readonly from: CallClient; readonly pcm: Uint8Array }
+  | { readonly type: "client_gone"; readonly from: CallClient }
+  /** A socket whose `resume` checked out, even if the old one looks open. */
+  | { readonly type: "client_back"; readonly client: CallClient }
+  /** The wait that began with the `drop`th drop is over. */
+  | { readonly type: "grace_over"; readonly drop: number }
   | { readonly type: "ready"; readonly voice: RealtimeVoiceSession }
   | { readonly type: "not_ready"; readonly message: string }
   | { readonly type: "voice"; readonly event: RealtimeVoiceEvent }
@@ -87,6 +91,17 @@ const ON_ENDED_TIMEOUT = "2 minutes";
 /** PCM16 mono. */
 const OUTPUT_BYTES_PER_MS = (CALL_OUTPUT_SAMPLE_RATE * 2) / 1000;
 
+const LINE_DROPPED =
+  "[LINE DROPPED] The user's connection dropped: they cannot hear you. Stop talking and wait.";
+const LINE_BACK =
+  "[LINE BACK] The user's connection dropped for a moment and is back. They may have missed your last words.";
+
+/** Answer a `resume` that cannot be honored. */
+export const refuseResume = (client: CallClient, message: string): Effect.Effect<void> =>
+  client
+    .send({ type: "ended", reason: "dropped", durationSec: 0, message })
+    .pipe(Effect.andThen(client.close));
+
 /** The rules of any call, after the mode's own prompt. */
 const composeSystem = (
   entry: ExportedCallMode,
@@ -106,6 +121,9 @@ const composeSystem = (
 export const runCall = (
   deps: CallDeps,
   opts: {
+    readonly callId: string;
+    /** What `started` hands the client, for a later `resume`. */
+    readonly resumeToken: string;
     readonly entry: ExportedCallMode;
     readonly client: CallClient;
     readonly inbox: Queue.Queue<CallInput>;
@@ -113,12 +131,20 @@ export const runCall = (
     readonly hungUp: Effect.Effect<void>;
   },
 ): Effect.Effect<void> => {
-  const { entry, client, inbox } = opts;
+  const { callId, entry, inbox } = opts;
   const { mode } = entry;
-  const callId = uuidv7();
   const put = (input: CallInput) => Effect.asVoid(Queue.offer(inbox, input));
 
   // ── State ────────────────────────────────────────────────────────────────
+  /** Null while the call waits for its client to come back. */
+  let client: CallClient | null = opts.client;
+  let drops = 0;
+  let droppedAt = 0;
+  /** Kept for the client's return: frames it would miss, and answers the model would speak. */
+  const missedFrames: CallServerFrame[] = [];
+  const heldResults: RealtimeVoiceToolResult[] = [];
+  /** What went wrong, for a person, when the call ends by `error`. */
+  let failure = "Something went wrong on the server.";
   /** Set once the call is live; it stays set after the call ends. */
   let voice: RealtimeVoiceSession | null = null;
   let tools: ReadonlyArray<AgentTool> = [];
@@ -138,13 +164,21 @@ export const runCall = (
   const elapsedAt = (now: number) =>
     voice === null ? 0 : Math.max(0, Math.floor((now - startedAt) / 1000));
   const elapsed = Effect.map(Clock.currentTimeMillis, elapsedAt);
-  const speaking = (now: number) => modelTurn || now < playedAt;
+  /** Whether the client is hearing the model; nobody is when it is away. */
+  const speaking = (now: number) => client !== null && (modelTurn || now < playedAt);
+
+  const send = (frame: CallServerFrame): Effect.Effect<void> =>
+    Effect.suspend(() => {
+      if (client) return client.send(frame);
+      if (frame.type === "tool" || frame.type === "bookmark") missedFrames.push(frame);
+      return Effect.void;
+    });
 
   const show = (step: TranscriptStep): Effect.Effect<void> => {
     transcript = step.transcript;
     return Effect.forEach(
       step.shown,
-      (turn) => client.send({ type: "transcript", ...turn }),
+      (turn) => send({ type: "transcript", ...turn }),
       { discard: true },
     );
   };
@@ -196,10 +230,10 @@ export const runCall = (
       startedAt = yield* Clock.currentTimeMillis;
       voice = session;
       timer = startTimer(mode);
-      yield* client.send({
+      yield* send({
         type: "started",
         callId,
-        resumeToken: randomBytes(24).toString("base64url"),
+        resumeToken: opts.resumeToken,
         mode: viewCallMode(entry),
         startedAt,
         limitSec: timer.limitSec,
@@ -212,7 +246,7 @@ export const runCall = (
         durationSec: mode.durationSec,
       });
       startedEventId = (event?.id as string | undefined) ?? null;
-      yield* client.send({ type: "timer", ...viewTimer(timer, 0) });
+      yield* send({ type: "timer", ...viewTimer(timer, 0) });
       yield* Effect.forkScoped(
         Stream.runForEach(session.events, (event) => put({ type: "voice", event })),
       );
@@ -252,12 +286,13 @@ export const runCall = (
       switch (event.type) {
         case "audio":
           yield* show(closeTurn(transcript, "user"));
+          if (!client) return null;
           modelTurn = true;
           playedAt = Math.max(now, playedAt) + event.pcm.byteLength / OUTPUT_BYTES_PER_MS;
           yield* client.sendAudio(event.pcm);
           return null;
         case "transcript":
-          if (event.speaker === "assistant") modelTurn = true;
+          if (event.speaker === "assistant" && client) modelTurn = true;
           yield* show(
             addFragment(transcript, {
               speaker: event.speaker,
@@ -270,7 +305,7 @@ export const runCall = (
           modelTurn = false;
           playedAt = now;
           yield* show(closeTurn(transcript, "assistant"));
-          yield* client.send({ type: "interrupted" });
+          yield* send({ type: "interrupted" });
           return null;
         case "turn_complete":
           modelTurn = false;
@@ -284,7 +319,7 @@ export const runCall = (
             ok: false,
           };
           toolCalls.push(call);
-          yield* client.send({ type: "tool", id: call.id, name: call.name, status: "started" });
+          yield* send({ type: "tool", id: call.id, name: call.name, status: "started" });
           yield* Effect.forkScoped(
             runCallTool(tools, call.name, event.args).pipe(
               // A tool may have lit the chat's "Thinking…" with ctx.ai.
@@ -299,7 +334,7 @@ export const runCall = (
           return null;
         case "closed":
           yield* Effect.logError(`Calls: ${callId}: the voice model hung up: ${event.reason}`);
-          yield* client.send({ type: "error", message: "The voice model hung up." });
+          failure = "The voice model hung up.";
           return "error";
       }
     });
@@ -308,11 +343,39 @@ export const runCall = (
     const now = yield* Clock.currentTimeMillis;
     const tick = tickTimer(timer, elapsedAt(now));
     timer = tick.state;
-    yield* client.send({ type: "timer", ...tick.view });
+    yield* send({ type: "timer", ...tick.view });
     for (const nudge of tick.nudges) yield* voice!.sendNote(nudge);
     if (tick.due === "cap") return "cap";
     return tick.due === "limit" && !speaking(now) ? "timer" : null;
   });
+
+  /** The client went away: hold the line for it, and quiet the model. */
+  const onGone: Effect.Effect<void, never, Scope.Scope> = Effect.gen(function* () {
+    client = null;
+    droppedAt = yield* Clock.currentTimeMillis;
+    const drop = ++drops;
+    modelTurn = false;
+    playedAt = droppedAt;
+    if (!muted) yield* voice!.pauseAudio;
+    yield* voice!.interrupt(LINE_DROPPED);
+    yield* Effect.forkScoped(
+      Effect.sleep(CALL_RESUME_GRACE_SEC * 1000).pipe(
+        Effect.andThen(put({ type: "grace_over", drop })),
+      ),
+    );
+  });
+
+  /** A new socket takes the call, from nobody or from a socket left half open. */
+  const onBack = (next: CallClient): Effect.Effect<void> =>
+    Effect.gen(function* () {
+      const old = client;
+      client = next;
+      if (old) yield* old.close;
+      yield* send({ type: "resumed", callId, ...viewTimer(timer, yield* elapsed), muted });
+      for (const frame of missedFrames.splice(0)) yield* send(frame);
+      yield* voice!.sendNote(LINE_BACK);
+      for (const result of heldResults.splice(0)) yield* voice!.sendToolResult(result);
+    });
 
   const onFrame = (frame: CallClientFrame): Effect.Effect<Verdict> =>
     Effect.gen(function* () {
@@ -327,7 +390,7 @@ export const runCall = (
           const sec = yield* elapsed;
           const { state, grantedSec } = extendTimer(timer);
           timer = state;
-          yield* client.send({ type: "timer", ...viewTimer(timer, sec) });
+          yield* send({ type: "timer", ...viewTimer(timer, sec) });
           if (grantedSec > 0) {
             yield* voice!.sendNote(
               `[TIMER] The user added time: ${formatClock(timer.limitSec - sec)} left now. No need to wrap up yet.`,
@@ -337,7 +400,7 @@ export const runCall = (
         }
         case "start":
         case "resume":
-          yield* client.send({ type: "error", message: "This call has already started." });
+          yield* send({ type: "error", message: "This call has already started." });
           return null;
       }
     });
@@ -345,10 +408,11 @@ export const runCall = (
   const handle = (input: CallInput): Effect.Effect<Verdict, never, Scope.Scope> =>
     Effect.gen(function* () {
       if (!voice) {
-        // Still preparing: only going live, failing or leaving matter.
+        // Still preparing: only going live, failing or leaving matter. No
+        // `client_back` can come: the token goes out with `started`.
         if (input.type === "ready") yield* goLive(input.voice);
         if (input.type === "not_ready") {
-          yield* client.send({ type: "error", message: input.message });
+          yield* send({ type: "error", message: input.message });
           return "abandoned";
         }
         const left =
@@ -358,12 +422,18 @@ export const runCall = (
       }
       switch (input.type) {
         case "client_audio":
-          if (!muted) yield* voice.sendAudio(input.pcm);
+          if (input.from === client && !muted) yield* voice.sendAudio(input.pcm);
           return null;
         case "client_frame":
-          return yield* onFrame(input.frame);
+          return input.from === client ? yield* onFrame(input.frame) : null;
         case "client_gone":
-          return "dropped";
+          if (input.from === client) yield* onGone;
+          return null;
+        case "client_back":
+          yield* onBack(input.client);
+          return null;
+        case "grace_over":
+          return client === null && input.drop === drops ? "dropped" : null;
         case "voice":
           return yield* onVoice(input.event);
         case "tick":
@@ -371,23 +441,24 @@ export const runCall = (
         case "bookmark": {
           const { category, summary } = input;
           bookmarks.push({ category, summary, atSec: yield* elapsed });
-          yield* client.send({ type: "bookmark", category, summary });
+          yield* send({ type: "bookmark", category, summary });
           return null;
         }
         case "tool_done": {
           const { call, outcome } = input;
           call.ok = outcome.ok;
-          yield* client.send({
+          yield* send({
             type: "tool",
             id: call.id,
             name: call.name,
             status: outcome.ok ? "done" : "failed",
           });
-          yield* voice.sendToolResult(
-            outcome.ok
-              ? { id: call.id, name: call.name, output: outcome.output }
-              : { id: call.id, name: call.name, error: outcome.error },
-          );
+          const result: RealtimeVoiceToolResult = outcome.ok
+            ? { id: call.id, name: call.name, output: outcome.output }
+            : { id: call.id, name: call.name, error: outcome.error };
+          // The model answers a result aloud: not to an empty line.
+          if (client) yield* voice.sendToolResult(result);
+          else heldResults.push(result);
           return null;
         }
         case "ready":
@@ -408,15 +479,33 @@ export const runCall = (
 
   // ── After the call ───────────────────────────────────────────────────────
 
+  /** Free the line, and answer a `resume` that came as the call ended. */
+  const hangUp = Effect.gen(function* () {
+    yield* opts.hungUp;
+    for (const input of yield* Queue.clear(inbox)) {
+      if (input.type === "client_back") {
+        yield* refuseResume(input.client, "That call is already over.");
+      }
+    }
+  });
+
+  const closeClient = Effect.suspend(() => client?.close ?? Effect.void);
+
   /** Tell the client, free the line, keep the transcript, log the event. */
   const conclude = (reason: CallEndReason) =>
     Effect.gen(function* () {
-      endedAt = yield* Clock.currentTimeMillis;
+      // Nobody was there for the wait: a dropped call lasted until the drop.
+      endedAt = reason === "dropped" ? droppedAt : yield* Clock.currentTimeMillis;
       const durationSec = elapsedAt(endedAt);
       yield* show(closeTurn(transcript));
-      yield* client.send({ type: "ended", reason, durationSec });
-      yield* client.close;
-      yield* opts.hungUp;
+      yield* send({
+        type: "ended",
+        reason,
+        durationSec,
+        ...(reason === "error" ? { message: failure } : {}),
+      });
+      yield* closeClient;
+      yield* hangUp;
       const ended: EndedCall = {
         callId,
         mode: entry.id,
@@ -482,9 +571,10 @@ export const runCall = (
       if (Exit.isFailure(outcome) && !cut) {
         yield* Effect.logError(`Calls: ${callId} crashed`, outcome.cause);
       }
+      if (cut) failure = "The server stopped.";
       if (verdict === "abandoned" || voice === null) {
-        yield* client.close;
-        yield* opts.hungUp;
+        yield* closeClient;
+        yield* hangUp;
         return;
       }
       // Cut by a shutdown, the call is still logged; only its hook is skipped.

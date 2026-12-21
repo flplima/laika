@@ -95,7 +95,7 @@ packages/server/
 │   └── threads.hashtags.ts         # a chat message's #names: to those threads, or the main agent spawns them
 ├── calls/                          # live voice calls (see "live voice calls" in §7)
 │   ├── calls.service.ts            # one call at a time; a socket connects here
-│   ├── calls.session.ts            # one call: client ⇄ voice model, from start to onEnded
+│   ├── calls.session.ts            # one call: client ⇄ voice model, from start to onEnded, across dropped sockets
 │   ├── calls.timer.ts              # pure: phases, warnings, extensions, when time is up
 │   ├── calls.transcript.ts         # pure: speech fragments merged into turns
 │   └── calls.tools.ts              # what the voice model may call (read-only)
@@ -689,8 +689,8 @@ export default registerPlugin("standup", handlers, {
       durationSec: 8 * 60,
       maxExtendSec: 240, // the user may add time, 2 minutes at a go
       phases: [
-        { id: "done", at: 0, nudge: "Ask what got done." },
-        { id: "next", at: 0.6, nudge: "Move on to what is next." },
+        { id: "done", title: "What got done", at: 0, nudge: "Ask what got done." },
+        { id: "next", title: "What is next", at: 0.6, nudge: "Move on to what is next." },
       ],
       tools: ["issues__list"], // full names, readOnly tools only
       briefing: async ({ storage }) => ({
@@ -708,16 +708,19 @@ export default registerPlugin("standup", handlers, {
 - **A call only reads.** Speech gets misheard and nothing is confirmed on a call. A mode that lists a tool not marked `readOnly` is refused when plugins load (its own tool: `registerPlugin` throws; another plugin's: the mode is left out, with an error in the boot log). When a call starts, its tools are filtered again, and a name no plugin offers is logged and skipped.
 - **Every call also has** `get_call_timer` and `bookmark_insight(category, summary)`, which keeps a line for `onEnded`.
 - **`briefing`** runs before each call (30 s at most) with a handler's usual context, minus `reply`. **`onEnded`** runs after it however it ended, with `reply` too; check `call.reason`. A throw there is logged.
-- **Phases**: `at` is a fraction of the limit. The model is told each `nudge` silently as its phase begins; the opening one goes with the greeting. It is also told to wrap up at 90 s left and to say goodbye at 30 s.
+- **Phases**: `at` is a fraction of the limit; `title` is what a person reads (default: the id), sent to clients with the mode. The model is told each `nudge` silently as its phase begins; the opening one goes with the greeting. It is also told to wrap up at 90 s left and to say goodbye at 30 s.
 - **The end**: at the limit the call ends once the model stops talking, or 35 s later at most.
+- **A dropped connection** does not end the call at once: the client has 30 s to take it back, with the clock running. After that `call.reason` is `dropped`, and `durationSec` counts up to the drop.
 
 The rest, for working on core:
 
 - **Protocol.** `packages/shared/call.ts`: one WebSocket at `/api/call`, binary frames for audio, JSON for the rest. `GET /api/call/modes` lists the modes. Browsers don't apply CORS to WebSockets, so the route checks `Origin` itself: its own host, `PUBLIC_URL`, `LAIKA_SERVERS`, loopback, or none (a native app).
-- **One call at a time per server.** A second `start` gets an `error` frame and is closed. A client that drops ends the call (`dropped`); `resume` is in the protocol but refused for now.
+- **One call at a time per server.** A second `start` gets an `error` frame and is closed. So does one while a call waits for its client to come back.
+- **Resume.** When the socket goes away the call stays for `CALL_RESUME_GRACE_SEC`. The clock runs and can end it, the model is cut and told to wait, its audio is dropped, and tool results are held, since it would answer them aloud. A new socket whose first frame is `resume` with the call's id and token (from `started`) becomes the client: it gets `resumed`, then the `tool` and `bookmark` frames it missed. Transcript turns are not sent again. A refused `resume` gets `ended` with a `message`. A drop before `started` abandons the call.
+- **Takeover.** A valid `resume` also wins over a socket that still looks open, as a network change leaves it. The old socket is closed without an `ended`, and nothing it sends later counts, its closing included: every client input on the queue says which client it is `from`.
 - **One queue, one fiber.** Everything that happens to a call is an input on its queue (`calls.session.ts`), so its state needs no locks. The fiber belongs to `Calls`, not to the request, and so outlives the socket.
 - **The model.** `RealtimeVoice` has two adapters: Gemini Live (`CALL_VOICE_MODEL`, `CALL_VOICE_NAME`, the `GOOGLE_GENERATIVE_AI_API_KEY`, whatever `AI_PROVIDER` is) and an offline one with `AI_PROVIDER=fake`. Reconnecting when Google ends a connection happens inside the Gemini adapter.
-- **Events.** `call_started` and `call_ended`, emitted by the server holding the socket. The transcript is not in the log: `call_ended.transcriptAssetId` names a JSON asset with the whole call.
+- **Events.** `call_started` and `call_ended`, emitted by the server holding the socket and sent to clients like any other event. Both carry the mode's `title`; calls logged before that field existed lack it, so a reader falls back to `mode`. The transcript is not in the log: `call_ended.transcriptAssetId` names a JSON asset with the whole call.
 
 ### your own plugins: `~/.config/laika`
 

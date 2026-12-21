@@ -2,7 +2,7 @@
  * The call session on a test clock, with a voice model the test plays itself.
  * The whole thing over a real socket is in calls.socket.test.ts.
  */
-import type { CallServerFrame } from "@laika/shared/call";
+import { CALL_RESUME_GRACE_SEC, type CallServerFrame } from "@laika/shared/call";
 import { Effect, Layer, Queue, Stream } from "effect";
 import * as TestClock from "effect/testing/TestClock";
 import { Assets } from "../core/assets.service";
@@ -66,6 +66,7 @@ const withCalls = (
                   sendAudio: note("audio"),
                   pauseAudio: note("pause")(""),
                   sendNote: note("note"),
+                  interrupt: note("interrupt"),
                   sendText: note("text"),
                   sendToolResult: note("tool"),
                   close: Effect.void,
@@ -121,6 +122,17 @@ const begin = (desk: Desk) =>
     expect(client.frames[0]?.type).toBe("started");
     return client;
   });
+type Started = Extract<CallServerFrame, { type: "started" }>;
+/** A new socket whose first frame asks for `call` back. */
+const takeBack = (desk: Desk, call: { frames: CallServerFrame[] }, wrong: { callId?: string; token?: string } = {}) =>
+  Effect.gen(function* () {
+    const { callId, resumeToken } = call.frames[0] as Started;
+    const client = desk.dial();
+    yield* client.on.text(JSON.stringify({ type: "resume", callId, token: resumeToken, ...wrong }));
+    yield* settle;
+    return client;
+  });
+const refusal = { type: "ended", reason: "dropped", durationSec: 0, message: expect.stringMatching(/^That call/) };
 const last = (frames: CallServerFrame[]) => frames[frames.length - 1];
 const audio = (sec: number): RealtimeVoiceEvent => ({ type: "audio", pcm: new Uint8Array(48_000 * sec) });
 
@@ -194,10 +206,153 @@ describe("Calls", () => {
         yield* desk.model({ type: "transcript", speaker: "user", text: "wait" });
         yield* c.on.gone;
         yield* settle;
+        const frames = c.frames.length;
+        yield* desk.pass(CALL_RESUME_GRACE_SEC - 1);
+        expect(desk.ended).toEqual([]);
+        yield* desk.pass(1);
+        expect(c.frames).toHaveLength(frames);
         expect(desk.ended).toMatchObject([
           { reason: "dropped", durationSec: 4, transcript: [{ speaker: "user", text: "wait", atSec: 4 }] },
         ]);
-        expect(desk.log[1]!.data).toMatchObject({ reason: "dropped", transcriptAssetId: "abc.json" });
+        expect(desk.log.map((e) => e.data.title)).toEqual(["T", "T"]);
+        expect(desk.log[1]!.data).toMatchObject({ reason: "dropped", durationSec: 4, transcriptAssetId: "abc.json" });
+        const late = yield* takeBack(desk, c);
+        expect(late.frames).toEqual([refusal]);
+        expect(late.closed()).toBe(true);
+      }),
+    ));
+
+  it("hands the call to a socket that resumes it within the grace", () =>
+    withCalls({}, (desk) =>
+      Effect.gen(function* () {
+        const c = yield* begin(desk);
+        yield* desk.pass(4);
+        yield* desk.model(audio(1));
+        yield* c.on.gone;
+        yield* settle;
+        expect(desk.toModel.slice(-2)).toEqual(["pause:", expect.stringMatching(/^interrupt:\[LINE DROPPED\]/)]);
+
+        yield* desk.pass(5);
+        const told = desk.toModel.length;
+        yield* desk.model(audio(1), { type: "tool_call", id: "1", name: "bookmark_insight", args: { category: "idea", summary: "x" } });
+        yield* desk.model({ type: "tool_call", id: "2", name: "nope", args: {} });
+        expect(desk.toModel).toHaveLength(told); // no answer to speak to nobody
+
+        const back = yield* takeBack(desk, c);
+        const { callId } = c.frames[0] as Started;
+        expect(back.frames[0]).toEqual({
+          type: "resumed", callId, elapsedSec: 9, remainingSec: 51, limitSec: 60, phase: null, muted: false,
+        });
+        expect(back.frames).toContainEqual({ type: "tool", id: "1", name: "bookmark_insight", status: "done" });
+        expect(back.frames).toContainEqual({ type: "bookmark", category: "idea", summary: "x" });
+        expect(desk.toModel.slice(told)).toEqual([
+          expect.stringMatching(/^note:\[LINE BACK\]/), "tool:bookmark_insight", "tool:nope",
+        ]);
+        expect([c.audio.length, back.audio.length]).toEqual([1, 0]);
+
+        yield* desk.model(audio(1), { type: "turn_complete" });
+        yield* back.on.audio(new Uint8Array(4));
+        yield* desk.pass(1);
+        expect(back.audio).toHaveLength(1);
+        expect(desk.toModel.at(-1)).toBe("audio:4");
+        expect(last(back.frames)).toMatchObject({ type: "timer", elapsedSec: 10 });
+        // The first drop's wait is over by now, and means nothing any more.
+        yield* desk.pass(CALL_RESUME_GRACE_SEC);
+        expect(back.closed()).toBe(false);
+        yield* back.on.text('{"type":"end"}');
+        yield* settle;
+        expect(last(back.frames)).toEqual({ type: "ended", reason: "user", durationSec: 40 });
+        expect(desk.log.map((e) => e.type)).toEqual(["call_started", "call_ended"]);
+      }),
+    ));
+
+  it("waits the whole grace again after a second drop, and keeps the mute", () =>
+    withCalls({ durationSec: 200 }, (desk) =>
+      Effect.gen(function* () {
+        const c = yield* begin(desk);
+        yield* c.on.text('{"type":"mute","muted":true}');
+        yield* c.on.gone;
+        yield* desk.pass(20);
+        const second = yield* takeBack(desk, c);
+        expect(second.frames[0]).toMatchObject({ type: "resumed", muted: true });
+        yield* second.on.audio(new Uint8Array(4));
+        yield* second.on.gone;
+        yield* desk.pass(CALL_RESUME_GRACE_SEC - 1);
+        expect(desk.ended).toEqual([]);
+        yield* desk.pass(1);
+        expect(desk.ended).toMatchObject([{ reason: "dropped", durationSec: 20 }]);
+        expect(desk.toModel.filter((t) => t.startsWith("audio") || t.startsWith("pause"))).toEqual(["pause:"]);
+      }),
+    ));
+
+  it("lets a valid resume take over a socket that still looks open", () =>
+    withCalls({}, (desk) =>
+      Effect.gen(function* () {
+        const old = yield* begin(desk);
+        yield* desk.pass(2);
+        const next = yield* takeBack(desk, old);
+        expect(old.closed()).toBe(true);
+        expect(old.frames.some((f) => f.type === "ended")).toBe(false);
+        expect(next.frames[0]).toMatchObject({ type: "resumed", elapsedSec: 2 });
+        const told = desk.toModel.length;
+        yield* old.on.audio(new Uint8Array(4));
+        yield* old.on.text('{"type":"end"}');
+        yield* old.on.gone;
+        yield* desk.pass(CALL_RESUME_GRACE_SEC + 1);
+        expect(desk.toModel.slice(told).filter((t) => !t.includes("[TIMER"))).toEqual([]);
+        expect(last(next.frames)).toMatchObject({ type: "timer", elapsedSec: 33 });
+        expect(next.closed()).toBe(false);
+      }),
+    ));
+
+  it("refuses a wrong token or call id, and leaves the call alone", () =>
+    withCalls({}, (desk) =>
+      Effect.gen(function* () {
+        const c = yield* begin(desk);
+        for (const wrong of [{ token: "nope" }, { callId: "nope" }]) {
+          const thief = yield* takeBack(desk, c, wrong);
+          expect(thief.frames).toEqual([refusal]);
+          expect(thief.closed()).toBe(true);
+          yield* thief.on.text('{"type":"end"}');
+          yield* thief.on.gone;
+        }
+        yield* desk.pass(1);
+        expect(last(c.frames)).toMatchObject({ type: "timer", elapsedSec: 1 });
+      }),
+    ));
+
+  it("answers a resume that arrives as the call ends", () =>
+    withCalls({}, (desk) =>
+      Effect.gen(function* () {
+        const c = yield* begin(desk);
+        const { callId, resumeToken } = c.frames[0] as Started;
+        const late = desk.dial();
+        yield* c.on.text('{"type":"end"}');
+        yield* late.on.text(JSON.stringify({ type: "resume", callId, token: resumeToken }));
+        yield* settle;
+        expect(last(c.frames)).toMatchObject({ type: "ended", reason: "user" });
+        expect(late.frames).toEqual([refusal]);
+        expect(late.closed()).toBe(true);
+      }),
+    ));
+
+  it("still ends by the timer, and holds the line, while nobody is there", () =>
+    withCalls({}, (desk) =>
+      Effect.gen(function* () {
+        const c = yield* begin(desk);
+        yield* desk.pass(25);
+        yield* desk.model(audio(1)); // a turn the provider never closes
+        yield* desk.pass(20);
+        yield* c.on.gone;
+        yield* settle;
+        const other = desk.dial();
+        yield* other.on.text(START);
+        yield* settle;
+        expect(other.frames).toEqual([{ type: "error", message: "Another call is already on." }]);
+        yield* desk.pass(15);
+        expect(desk.ended).toMatchObject([{ reason: "timer", durationSec: 60 }]);
+        expect((yield* takeBack(desk, c)).frames).toEqual([refusal]);
+        yield* begin(desk);
       }),
     ));
 
@@ -261,16 +416,21 @@ describe("Calls", () => {
       }),
     ));
 
-  it("refuses resume, an unknown mode and a first frame that is not start", () =>
+  it("refuses an unknown mode and a first frame that is not start", () =>
     withCalls({}, (desk) =>
       Effect.gen(function* () {
-        for (const frame of ['{"type":"resume","callId":"a","token":"b"}', '{"type":"start","mode":"x"}', '{"type":"end"}']) {
+        for (const frame of ['{"type":"start","mode":"x"}', '{"type":"end"}']) {
           const c = desk.dial();
           yield* c.on.text(frame);
           yield* settle;
           expect(c.frames.map((f) => f.type)).toEqual(["error"]);
           expect(c.closed()).toBe(true);
         }
+        const c = desk.dial();
+        yield* c.on.text('{"type":"resume","callId":"a","token":"b"}');
+        yield* settle;
+        expect(c.frames).toEqual([refusal]);
+        expect(c.closed()).toBe(true);
         expect(desk.log).toEqual([]);
       }),
     ));
@@ -280,10 +440,9 @@ describe("Calls", () => {
       Effect.gen(function* () {
         const c = yield* begin(desk);
         yield* desk.model({ type: "closed", reason: "quota" });
-        expect(c.frames.slice(-2)).toEqual([
-          { type: "error", message: "The voice model hung up." },
-          { type: "ended", reason: "error", durationSec: 0 },
-        ]);
+        expect(last(c.frames)).toEqual({
+          type: "ended", reason: "error", durationSec: 0, message: "The voice model hung up.",
+        });
         expect(desk.ended).toHaveLength(1);
       }),
     ));
