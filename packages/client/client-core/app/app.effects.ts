@@ -10,7 +10,7 @@
  * own failure event).
  */
 
-import { Effect, Option, Stream } from "effect";
+import { Clock, Duration, Effect, Option, Stream } from "effect";
 import { createEffectEventStreamLogic } from "@xstate/effect";
 import type { AnyActorRef } from "xstate";
 
@@ -21,6 +21,7 @@ import {
 import { LocalDatabase } from "../services/local-database.service";
 import { ServerDirectory } from "../services/server-directory.service";
 import { ServerEvents } from "../services/server-events.service";
+import { callInviteOf, openInviteDeadlines } from "../call-invite";
 import { lastPendingThreadMessage } from "../thread-cards";
 import { olderPageRequest } from "./app.actions";
 import { translateServerEvent, type ServerStreamEvent } from "./app.events";
@@ -188,6 +189,33 @@ export const effects = {
   saveTouchedMessage: ({ context, event, self }) => {
     const touched = context.messages.find((m) => m.id === event.data.messageId);
     return touched ? saveAndAnnounce(self, touched) : Effect.void;
+  },
+
+  // The clock of the open call invitations: `CALL_INVITES_DUE` at once for
+  // those past their time, else once the next one's is. Only the newest
+  // watch delivers. A saved message that is no invitation changes nothing.
+  watchInviteDeadlines: ({ context, event, self }) => {
+    if (
+      event.type === "MESSAGE_SAVED_ON_DATABASE" &&
+      !callInviteOf(event.data.message)
+    ) {
+      return Effect.void;
+    }
+    const deadlines = openInviteDeadlines(context.messages);
+    if (deadlines.length === 0) return Effect.void;
+    const next = Math.min(...deadlines.map((d) => d.deadline));
+    return latestOnly(self, "inviteDeadlines")(
+      Clock.currentTimeMillis.pipe(
+        Effect.flatMap((now) =>
+          next <= now
+            ? Effect.succeed(now)
+            : Effect.sleep(Duration.millis(next - now)).pipe(
+                Effect.andThen(Clock.currentTimeMillis),
+              ),
+        ),
+      ),
+      (now) => ({ type: "CALL_INVITES_DUE", data: { now } }),
+    );
   },
 
   // On connect: the message queued while offline, before the flush moves it.

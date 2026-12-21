@@ -32,6 +32,7 @@ export interface CallInviteState {
 
 interface InviteMeta {
   readonly callInvite?: unknown;
+  readonly answerTimeoutMs?: unknown;
   readonly answered?: unknown;
   readonly selected?: unknown;
   readonly callUnavailable?: unknown;
@@ -97,6 +98,44 @@ export const callInviteOf = (message: {
     unavailableHere: meta.callUnavailable === true,
   };
 };
+
+/**
+ * How long an invitation waits for an answer when the server does not say
+ * (`answerTimeoutMs` on the message).
+ */
+export const DEFAULT_INVITE_TIMEOUT_MS = 60 * 60 * 1000;
+
+/**
+ * The open invitations among `messages`, each with the time (epoch ms) past
+ * which it has missed: its message's time plus its `answerTimeoutMs`. The
+ * server says so too, with a `MessageActionSelectedEvent`; this is for a
+ * client that cannot wait for it (it was closed, or the event is late).
+ */
+export const openInviteDeadlines = (
+  messages: ReadonlyArray<{
+    readonly id: string;
+    readonly role: string;
+    readonly createdAt: string;
+    readonly metadata?: string | null;
+  }>,
+): ReadonlyArray<{ readonly id: string; readonly deadline: number }> =>
+  messages.flatMap((m) => {
+    const state = callInviteOf(m);
+    if (!state || state.outcome !== "open") return [];
+    const at = Date.parse(m.createdAt);
+    if (!Number.isFinite(at)) return [];
+    const timeout = parseMeta(m.metadata)?.answerTimeoutMs;
+    return [
+      {
+        id: m.id,
+        deadline:
+          at +
+          (typeof timeout === "number" && timeout > 0
+            ? timeout
+            : DEFAULT_INVITE_TIMEOUT_MS),
+      },
+    ];
+  });
 
 /** The line under an invitation once it is settled, or while it waits. */
 export const callInviteStatus = (state: CallInviteState): string | null => {

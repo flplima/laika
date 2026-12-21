@@ -2573,6 +2573,137 @@
     "thinking": null
    }
   },
+  "scenario call-invite-replayed": {
+   "steps": [
+    "open",
+    "frame replay {\"total\":4}",
+    "frame event {\"causationId\":null,\"data\":{\"actions\":[\"Answer\",\"In 10 min\",\"Not now\"],\"callInvite\":{\"answer\":\"Answe",
+    "frame event {\"causationId\":null,\"data\":{\"messageId\":\"#0\",\"selected\":\"Answer\"},\"id\":\"#1\",\"source\":\"server\",\"times",
+    "frame event {\"causationId\":null,\"data\":{\"actions\":[\"Answer\",\"In 10 min\",\"Not now\"],\"callInvite\":{\"answer\":\"Answe",
+    "frame event {\"causationId\":null,\"data\":{\"actions\":[\"Answer\",\"In 10 min\",\"Not now\"],\"answerTimeoutMs\":1800000,\"ca",
+    "frame live {\"at\":1782909999000}",
+    "msg {\"_tag\":\"ChangedDraft\",\"value\":\"h\"}",
+    "msg {\"_tag\":\"ChangedDraft\",\"value\":\"he\"}",
+    "msg {\"_tag\":\"ChangedDraft\",\"value\":\"hel\"}",
+    "msg {\"_tag\":\"ChangedDraft\",\"value\":\"hell\"}",
+    "msg {\"_tag\":\"ChangedDraft\",\"value\":\"hello\"}",
+    "msg {\"_tag\":\"ChangedDraft\",\"value\":\"hello \"}",
+    "msg {\"_tag\":\"ChangedDraft\",\"value\":\"hello l\"}",
+    "msg {\"_tag\":\"ChangedDraft\",\"value\":\"hello la\"}",
+    "msg {\"_tag\":\"ChangedDraft\",\"value\":\"hello lai\"}",
+    "msg {\"_tag\":\"ChangedDraft\",\"value\":\"hello laik\"}",
+    "msg {\"_tag\":\"ChangedDraft\",\"value\":\"hello laika\"}",
+    "msg {\"_tag\":\"SubmittedDraft\"}",
+    "replies",
+    "drop",
+    "tick 3000ms",
+    "open",
+    "frame replay {\"total\":0}",
+    "frame live {\"at\":1782909999000}"
+   ],
+   "hashes": [
+    "0673fc0bb4f53b05",
+    "d4620a2fce146e81",
+    "d4620a2fce146e81",
+    "fa7f46db3aa9688f",
+    "eb5a4036adb477f0",
+    "89532d3c63f9bff1",
+    "bb5c9c38d0021295",
+    "b8b686574352bd7e",
+    "7d6702aa09cd7c93",
+    "ef9c83d58a9a52fe",
+    "0ea242d36d82e69d",
+    "90fbd00850dd4a37",
+    "5b1f3e5b618f822b",
+    "4846589e276df8a5",
+    "619ee01ba302aa29",
+    "b3ace69cc5d47a98",
+    "ae71357f5b327e04",
+    "07563f9602709b66",
+    "f01401db8b4bd3f5",
+    "b566e109906a7b8d",
+    "816260bf3f1c146e",
+    "428ab60b9be0b6ca",
+    "9d47ba93fb2a1a8f",
+    "d2d9d4fc6eeff9d8",
+    "d2d9d4fc6eeff9d8",
+    "1a73d05436f7fea5"
+   ],
+   "final": {
+    "classifyResult": {
+     "available": false,
+     "candidates": [],
+     "text": "",
+     "threshold": 1
+    },
+    "composerMode": {
+     "_tag": "AnsweringQuestion",
+     "actions": [
+      "Answer",
+      "In 10 min",
+      "Not now"
+     ],
+     "messageId": "#3",
+     "prompt": "Shall we do the weekly review now?"
+    },
+    "connection": {
+     "_tag": "Connected"
+    },
+    "connectionPhase": {
+     "_tag": "Live",
+     "initializedAt": 1782993600000
+    },
+    "draft": "",
+    "draftIntent": {
+     "_tag": "Untyped"
+    },
+    "intentOverride": null,
+    "lastMessageId": "#4",
+    "messages": [
+     {
+      "content": "hello laika",
+      "createdAt": "2026-07-02T12:00:00.000Z",
+      "id": "#4",
+      "role": "user",
+      "type": "text"
+     },
+     {
+      "content": "Shall we do the weekly review now?",
+      "createdAt": "2026-07-02T11:55:00.000Z",
+      "id": "#3",
+      "metadata": "{\"actions\":[\"Answer\",\"In 10 min\",\"Not now\"],\"answered\":false,\"selected\":null,\"callInvite\":{\"mode\":\"demo__review\",\"title\":\"Weekly review\",\"answer\":\"Answer\",\"snooze\":\"In 10 min\",\"decline\":\"Not now\"},\"answerTimeoutMs\":1800000}",
+      "role": "assistant",
+      "type": "text"
+     },
+     {
+      "content": "Review this morning?",
+      "createdAt": "2026-07-02T10:00:00.000Z",
+      "id": "#2",
+      "metadata": "{\"actions\":[\"Answer\",\"In 10 min\",\"Not now\"],\"answered\":true,\"selected\":null,\"callInvite\":{\"mode\":\"demo__review\",\"title\":\"Weekly review\",\"answer\":\"Answer\",\"snooze\":\"In 10 min\",\"decline\":\"Not now\"},\"expired\":true}",
+      "role": "assistant",
+      "type": "text"
+     },
+     {
+      "content": "Review before lunch?",
+      "createdAt": "2026-07-02T09:00:00.000Z",
+      "id": "#0",
+      "metadata": "{\"actions\":[\"Answer\",\"In 10 min\",\"Not now\"],\"answered\":true,\"selected\":\"Answer\",\"callInvite\":{\"mode\":\"demo__review\",\"title\":\"Weekly review\",\"answer\":\"Answer\",\"snooze\":\"In 10 min\",\"decline\":\"Not now\"},\"expired\":true}",
+      "role": "assistant",
+      "type": "text"
+     }
+    ],
+    "nextDraftId": null,
+    "outbox": {
+     "_tag": "Idle"
+    },
+    "pendingMessages": [],
+    "queuedMessage": null,
+    "railOpen": false,
+    "replay": null,
+    "serverInitializedAt": 1782993600000,
+    "thinking": null
+   }
+  },
   "scenario stream-down": {
    "steps": [
     "tick 3000ms",

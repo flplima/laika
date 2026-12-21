@@ -120,6 +120,16 @@ idle → inCall { connecting → live ⇄ reconnecting, live → ending } → id
   starts a call in the invitation's mode by id, even one the modes list
   lacks (a failure is the usual `failed`); in a call it does nothing. Only
   a tap does this: a replayed invitation never starts a call.
+- **An invitation from history stays answerable while it is open.** The app
+  is usually opened from the push of one, so unlike other questions it is
+  not cut off at the session's first catch-up: the newest open invitation
+  owns the options bar, replayed or not. It is open until an answer event
+  for it or its deadline: its time plus `answerTimeoutMs` (60 min without
+  one). `watchInviteDeadlines` (an effect, on the app's Effect `Clock`)
+  sends `CALL_INVITES_DUE` once one passes, and `expireInvites` marks it
+  missed. A replay can bring an invitation and its answer back to back,
+  the answer arriving before the invitation is stored; `ServerEvents` then
+  sends the invitation again, answered, so the answer is not lost.
 - **Where there are no calls** (iOS and macOS: no call host), `viewChat` has
   no `call` chrome, so Answer sends `TappedUnavailableCall` instead: nothing
   goes to the server, the invitation stays open (snooze and decline work),

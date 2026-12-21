@@ -55,6 +55,12 @@ export interface Scenario {
    * produces (packages/core/http/routes/events.ts).
    */
   replayBacklog?: number;
+  /**
+   * Frames the server replays before going live, after the backlog: what
+   * happened while the app was closed. A thunk for frames with ids and times
+   * of now.
+   */
+  replay?: WireEvent[] | (() => WireEvent[]);
   /** How the fake server answers a posted user message. */
   onUserMessage?: (userEvent: WireEvent) => WireEvent[];
   /** Delay before `onUserMessage` frames arrive, ms. Default 120. */
@@ -225,6 +231,31 @@ export const liveThinking = (
 
 const ASSISTANT_REPLY =
   "Rio de Janeiro is **28°C** and sunny right now.\n\n- feels like 31°C\n- humidity 62%";
+
+/** Frames of a scenario's `replay`, its thunk called. */
+export const replayFrames = (scenario: Scenario): WireEvent[] =>
+  typeof scenario.replay === "function"
+    ? scenario.replay()
+    : (scenario.replay ?? []);
+
+/** An invitation replayed from `agoMs` before now. */
+const replayedInvite = (
+  agoMs: number,
+  content: string,
+  extra: Record<string, unknown> = {},
+): WireEvent => {
+  const frame = liveMessage({
+    content,
+    role: "assistant",
+    actions: [CALL_INVITE.answer, CALL_INVITE.snooze!, CALL_INVITE.decline],
+    callInvite: CALL_INVITE,
+  });
+  return {
+    ...frame,
+    timestamp: Date.now() - agoMs,
+    data: { ...frame.data, ...extra },
+  };
+};
 
 /** The invitation of the `call-invite` scenario. */
 export const CALL_INVITE: CallInvite = {
@@ -693,6 +724,29 @@ export const SCENARIOS: Scenario[] = [
         callInvite: CALL_INVITE,
       }),
     ],
+  },
+
+  {
+    id: "call-invite-replayed",
+    title: "Invitations that came while the app was closed",
+    description:
+      "Three invitations replayed on opening the app: one answered (it says so), one past its time (missed) and one still open, which owns the options bar and can be answered as if it had just arrived. Replaying them starts no call.",
+    replay: () => {
+      const answered = replayedInvite(3 * 3600_000, "Review before lunch?");
+      return [
+        answered,
+        {
+          ...answered,
+          id: uuidv7(),
+          type: "MessageActionSelectedEvent",
+          data: { messageId: answered.id, selected: CALL_INVITE.answer },
+        },
+        replayedInvite(2 * 3600_000, "Review this morning?"),
+        replayedInvite(5 * 60_000, "Shall we do the weekly review now?", {
+          answerTimeoutMs: 30 * 60_000,
+        }),
+      ];
+    },
   },
 
   {

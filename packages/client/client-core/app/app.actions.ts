@@ -11,6 +11,7 @@
 
 import { uuidv7 } from "@laika/shared/uuid-v7";
 import { isCallCard } from "../call-card";
+import { callInviteOf, openInviteDeadlines } from "../call-invite";
 import { autoRoutedCandidate, CLASSIFY_MIN_CHARS } from "../classify";
 import type { Message as LegacyMessage } from "../message";
 import { orderMessagesForDisplay } from "../order-messages";
@@ -157,9 +158,17 @@ export const computeComposerMode = (
   for (let i = ordered.length - 1; i >= 0; i--) {
     const msg = ordered[i];
     if (!msg || msg.role !== "assistant" || !msg.metadata) continue;
-    const createdMs = Date.parse(msg.createdAt);
-    if (Number.isFinite(createdMs) && createdMs < serverInitializedAt) {
-      continue;
+    // An invitation to a call stays answerable from history while it is
+    // open: it is what the user opened the app for. It closes when the
+    // server answers it or its time is up (`expireInvites`).
+    const invite = callInviteOf(msg);
+    if (invite) {
+      if (invite.outcome !== "open") continue;
+    } else {
+      const createdMs = Date.parse(msg.createdAt);
+      if (Number.isFinite(createdMs) && createdMs < serverInitializedAt) {
+        continue;
+      }
     }
     try {
       const meta = JSON.parse(msg.metadata) as {
@@ -605,6 +614,32 @@ export const actions: AppActions = {
         meta.selectedOption = event.data.selectedOption;
       }),
     }),
+
+  // Missed: the invitations whose time is up, with no answer from the server
+  // yet. The same mark as a question answered with nothing.
+  expireInvites: ({ context, event }) => {
+    const due = new Set(
+      openInviteDeadlines(context.messages)
+        .filter((d) => d.deadline <= event.data.now)
+        .map((d) => d.id),
+    );
+    if (due.size === 0) return;
+    return synced(context, {
+      messages: context.messages.map((m) => {
+        if (!due.has(m.id) || !m.metadata) return m;
+        const meta = JSON.parse(m.metadata) as Record<string, unknown>;
+        return {
+          ...m,
+          metadata: JSON.stringify({
+            ...meta,
+            answered: true,
+            selected: null,
+            expired: true,
+          }),
+        };
+      }),
+    });
+  },
 
   markCallUnavailable: ({ context, event }) =>
     synced(context, {

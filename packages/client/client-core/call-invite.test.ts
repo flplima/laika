@@ -13,8 +13,15 @@ import { linkCallInvites } from "./call-machine";
 import {
   callInviteOf,
   callInviteStatus,
+  DEFAULT_INVITE_TIMEOUT_MS,
   invitationAnsweredBy,
+  openInviteDeadlines,
 } from "./call-invite";
+import {
+  actions,
+  computeComposerMode,
+  initialContext,
+} from "./app/app.actions";
 
 const INVITE: CallInvite = {
   mode: "demo__review",
@@ -133,4 +140,34 @@ test("snooze, decline and every other Msg start no call", () => {
   linked.send({ _tag: "DismissedQuestion", messageId: "m1" });
   assert.equal(appSent.length, 4);
   assert.deepEqual(callSent, []);
+});
+
+const at = (id: string, minutesAgo: number, extra: Record<string, unknown> = {}) => ({
+  ...open(id),
+  createdAt: new Date(NOW - minutesAgo * 60_000).toISOString(),
+  metadata: JSON.stringify({ ...JSON.parse(open(id).metadata), ...extra }),
+});
+const NOW = Date.UTC(2026, 6, 2, 12, 0, 0);
+
+test("an open invitation's deadline: its time plus answerTimeoutMs, 60 min by default", () => {
+  assert.deepEqual(openInviteDeadlines([at("a", 10), at("b", 10, { answerTimeoutMs: 120_000 })]), [
+    { id: "a", deadline: NOW - 10 * 60_000 + DEFAULT_INVITE_TIMEOUT_MS },
+    { id: "b", deadline: NOW - 10 * 60_000 + 120_000 },
+  ]);
+  assert.deepEqual(openInviteDeadlines([settled("Answer")]), []);
+});
+
+test("an open invitation from before this session owns the bar, the newest first; a missed one does not", () => {
+  const messages = [at("old", 30), at("new", 5)];
+  const mode = computeComposerMode(messages as never, [], NOW, null);
+  assert.equal(mode._tag, "AnsweringQuestion");
+  assert.equal((mode as { messageId: string }).messageId, "new");
+
+  const expired = actions.expireInvites({
+    context: { ...initialContext, messages, serverInitializedAt: NOW } as never,
+    event: { type: "CALL_INVITES_DUE", data: { now: NOW + 40 * 60_000 } },
+  } as never) as { messages: typeof messages; composerMode: { _tag: string; messageId?: string } };
+  assert.equal(callInviteOf(expired.messages[0]!)?.outcome, "expired");
+  assert.equal(callInviteOf(expired.messages[1]!)?.outcome, "open");
+  assert.equal(expired.composerMode.messageId, "new");
 });

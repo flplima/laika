@@ -299,3 +299,74 @@ test("Not now declines: the reply goes, no call starts", async () => {
   expect(audio.log).toEqual([]);
   expect(screen.queryByRole("region", { name: "Voice call" })).toBeNull();
 });
+
+// ── Invitations that came while the app was closed ────────────────────────
+
+const mountReplayed = async (testClock = false): Promise<FakeCallAudio> => {
+  const audio = makeFakeCallAudio();
+  handle = await mountScenario(SCENARIOS_BY_ID["call-invite-replayed"]!, {
+    call: { modes: [REVIEW_MODE], audio: audio.service },
+    testClock,
+  });
+  mountWebApp();
+  await waitFor(() => expect(handle!.isStreamOpen()).toBe(true));
+  return audio;
+};
+
+test("replayed: the open one owns the bar, the others say how they ended, and nothing starts", async () => {
+  const audio = await mountReplayed();
+  expect(
+    await screen.findByRole("group", {
+      name: "📞 Weekly review: Shall we do the weekly review now?",
+    }),
+  ).toBeInTheDocument();
+  expect(await card("Review before lunch?")).toHaveTextContent("📞 Answer");
+  expect(await card("Review this morning?")).toHaveTextContent(
+    "Missed: no answer",
+  );
+  const open = await card("Shall we do the weekly review now?");
+  expect(open).not.toHaveTextContent("Missed");
+  for (const name of ["Answer", "In 10 min", "Not now"]) {
+    expect(screen.getByRole("button", { name })).toBeInTheDocument();
+  }
+  await new Promise((r) => setTimeout(r, 50));
+  expect(audio.log).toEqual([]);
+  expect(handle!.posted).toHaveLength(0);
+  expect(screen.queryByRole("region", { name: "Voice call" })).toBeNull();
+});
+
+test("replayed: Answer on the open one sends the reply and starts the call", async () => {
+  const audio = await mountReplayed();
+  await userEvent.click(await screen.findByRole("button", { name: "Answer" }));
+  await waitFor(() =>
+    expect(bar()).toHaveTextContent("Weekly review · connecting…"),
+  );
+  expect(audio.log).toEqual([
+    "unlock",
+    "start https://scenario.laika.test/api demo__review",
+  ]);
+  await waitFor(() =>
+    expect(
+      handle!.posted.some(
+        (e) => (e.data as { content?: string }).content === "Answer",
+      ),
+    ).toBe(true),
+  );
+  expect(
+    await card("Shall we do the weekly review now?"),
+  ).toHaveTextContent("📞 Answer");
+});
+
+test("replayed: an open invitation is missed once its time is up", async () => {
+  await mountReplayed(true);
+  await screen.findByRole("button", { name: "Answer" });
+  // It came 5 min ago with 30 min to answer: 25 min more and it is missed.
+  // The machine's TestClock starts at 0, so bring it to now first.
+  await handle!.advanceTime(Date.now() + 25 * 60_000 + 1000);
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Answer" })).toBeNull(),
+  );
+  expect(await card("Shall we do the weekly review now?")).toHaveTextContent(
+    "Missed: no answer",
+  );
+});

@@ -95,8 +95,19 @@ export const appMachineSpec: StatechartSpec<
     APP_FOREGROUNDED: { effects: ["chooseServer"] },
 
     // Local database
-    MESSAGES_LOADED: { actions: ["storeLoadedMessages"] },
-    MESSAGE_SAVED_ON_DATABASE: { actions: ["addSavedMessage"] },
+    MESSAGES_LOADED: {
+      actions: ["storeLoadedMessages"],
+      effects: ["watchInviteDeadlines"],
+    },
+    MESSAGE_SAVED_ON_DATABASE: {
+      actions: ["addSavedMessage"],
+      effects: ["watchInviteDeadlines"],
+    },
+    // A call invitation's time is up; then wait for the next one's.
+    CALL_INVITES_DUE: {
+      actions: ["expireInvites"],
+      effects: ["watchInviteDeadlines"],
+    },
     OLDER_MESSAGES_REQUESTED: {
       exec: [
         {
@@ -217,6 +228,7 @@ export const appMachineSpec: StatechartSpec<
         MESSAGES_LOADED: {
           target: "online",
           actions: ["enterConnectingToServer", "storeLoadedMessages"],
+          effects: ["watchInviteDeadlines"],
         },
         MESSAGES_LOAD_FAILED: toDisconnected,
         ERROR_OCCURRED: toDisconnected,
@@ -268,7 +280,10 @@ export const appMachineSpec: StatechartSpec<
           on: {
             // Another "connected" does what the first one did with the queue.
             SERVER_CONNECTION_ESTABLISHED: { exec: [...postQueuedOnConnect] },
-            SERVER_INITIALIZED_CLIENT: { actions: ["markLive"] },
+            SERVER_INITIALIZED_CLIENT: {
+              actions: ["markLive"],
+              effects: ["watchInviteDeadlines"],
+            },
             MESSAGE_RECEIVED_FROM_SERVER: {
               actions: ["countReplayed"],
               effects: ["saveIncomingMessage"],
@@ -290,6 +305,7 @@ export const appMachineSpec: StatechartSpec<
                 SERVER_INITIALIZED_CLIENT: {
                   target: "live",
                   actions: ["markLive"],
+                  effects: ["watchInviteDeadlines"],
                 },
               },
             },
@@ -461,6 +477,7 @@ export type AppActions = {
   readonly markConfirmSelected: On<"CONFIRM_OPTION_SELECTED">;
   readonly markConfirmTimedOut: On<"CONFIRM_TIMEOUT">;
   readonly markCallUnavailable: On<"CALL_INVITE_UNAVAILABLE">;
+  readonly expireInvites: On<"CALL_INVITES_DUE">;
   readonly markQuestionAnswered: (
     args: Args<
       Events["MESSAGE_ACTION_SELECTED"] | Events["CANCEL_PENDING_QUESTION"]
@@ -521,6 +538,7 @@ export type AppEffects = {
     | Events["CANCEL_PENDING_QUESTION"]
     | Events["QUESTION_OPTION_TAPPED"]
   >;
+  readonly watchInviteDeadlines: Fx<AppAnyEvent>;
   readonly postQueuedMessage: Fx<AppAnyEvent>;
   readonly postInFlightMessage: Fx<AppAnyEvent>;
   readonly postCancellation: Fx<Events["CANCEL_PENDING_QUESTION"]>;

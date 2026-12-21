@@ -272,6 +272,11 @@ export class ServerEventsConnection {
   private onEvent: (event: any) => void;
   private deps: ServerEventsDeps;
   private lastSeenId: string | null = null;
+  /**
+   * The call invitations this connection delivered, newest last, so their
+   * answer can be delivered with them (see `MessageActionSelectedEvent`).
+   */
+  private readonly invites = new Map<string, Record<string, unknown>>();
   private stream: EventStreamHandle | null = null;
   private closed = false;
   private readonly memory: ConnectionMemory;
@@ -506,7 +511,13 @@ export class ServerEventsConnection {
         }
         // An invitation to a call rides beside its buttons (call-invite.ts).
         if (hasActions && data.callInvite && typeof data.callInvite === "object") {
-          metaObj = { ...(metaObj ?? {}), callInvite: data.callInvite };
+          metaObj = {
+            ...(metaObj ?? {}),
+            callInvite: data.callInvite,
+            ...(typeof data.answerTimeoutMs === "number"
+              ? { answerTimeoutMs: data.answerTimeoutMs }
+              : {}),
+          };
         }
         const metadata = metaObj ? JSON.stringify(metaObj) : undefined;
         // The event id IS the message id (per shared/events.ts).
@@ -518,6 +529,12 @@ export class ServerEventsConnection {
           createdAt: new Date(event.timestamp).toISOString(),
           metadata,
         };
+        if (metaObj?.callInvite) {
+          this.invites.set(message.id, message);
+          if (this.invites.size > 50) {
+            this.invites.delete(this.invites.keys().next().value!);
+          }
+        }
         this.dispatch(
           new MessageReceivedFromServerEvent(
             { message },
@@ -538,6 +555,28 @@ export class ServerEventsConnection {
         return;
       }
       case MessageActionSelectedEvent.type: {
+        // A replay brings an invitation and its answer back to back, and the
+        // answer can reach the chat before the invitation is stored: it
+        // would be lost, and the invitation shown open (or missed). So the
+        // invitation comes again, answered, to be stored that way.
+        const invite = this.invites.get(String(event.data?.messageId));
+        if (invite && typeof invite.metadata === "string") {
+          const answered = {
+            ...invite,
+            metadata: JSON.stringify({
+              ...JSON.parse(invite.metadata),
+              answered: true,
+              selected: event.data?.selected ?? null,
+            }),
+          };
+          this.invites.set(String(invite.id), answered);
+          this.dispatch(
+            new MessageReceivedFromServerEvent(
+              { message: answered },
+              { causationId: event.causationId ?? undefined },
+            ),
+          );
+        }
         this.dispatch(
           new MessageActionSelectedLocalEvent(
             {

@@ -380,6 +380,30 @@ describe('full-app iOS Native scenarios', () => {
     });
   });
 
+  test('call-invite-replayed: the open one keeps its buttons, the others say how they ended', async () => {
+    const app = await boot('call-invite-replayed');
+    await vi.waitFor(() => {
+      const text = app.getScreenText();
+      expect(text).toContain('Review before lunch?');
+      expect(text).toContain('📞 Answer');
+      expect(text).toContain('Missed: no answer');
+      expect(text).toContain('📞 Weekly review: Shall we do the weekly review now?');
+    });
+    expect(presence(app.isComposerVisible())).toBe('absent');
+    expect(handle!.posted).toHaveLength(0);
+    // No calls here: Answer explains, and the invitation stays open.
+    expect(app.tapByLabel('Answer')).toBe(true);
+    await vi.waitFor(() =>
+      expect(app.getScreenText()).toContain(
+        "Calls aren't available on this device yet.",
+      ),
+    );
+    expect(handle!.posted).toHaveLength(0);
+    expect(app.tapByLabel('Not now')).toBe(true);
+    await vi.waitFor(() => expect(handle!.posted).toHaveLength(1));
+    expect(handle!.posted[0]!.data).toMatchObject({ content: 'Not now' });
+  });
+
   test('round-trip: sending POSTs the wire event, then the reply lands over SSE', async () => {
     const app = await boot('round-trip');
 

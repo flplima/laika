@@ -4,6 +4,7 @@ import type { EventStreamHandlers } from '@laika/client/client-core/server-event
 import { InMemoryKv } from '../platform/ios.kv.js';
 import { setPlatformOptionsForTesting } from '../state/mobile-chat.platform.js';
 import {
+  replayFrames,
   scenarioId,
   scenarioTimestamp,
   wireMessage,
@@ -121,7 +122,11 @@ export async function mountScenario(
         h.onOpen();
 
         const backlog = scenario.replayBacklog ?? 0;
-        h.onEvent('replay', JSON.stringify({ total: backlog }));
+        const replayed = replayFrames(scenario);
+        h.onEvent(
+          'replay',
+          JSON.stringify({ total: backlog + replayed.length }),
+        );
 
         const goLive = () => {
           h.onEvent('live', JSON.stringify({ at: scenarioTimestamp(9999) }));
@@ -145,10 +150,12 @@ export async function mountScenario(
             );
           }
           if (sent < backlog) setTimeout(pump, 8);
-          else goLive();
+          else {
+            for (const event of replayed) push(event);
+            goLive();
+          }
         };
-        if (backlog > 0) pump();
-        else goLive();
+        pump();
       }, 0);
       return {
         close: () => {

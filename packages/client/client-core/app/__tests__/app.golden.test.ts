@@ -29,6 +29,7 @@ import * as fc from "fast-check";
 import { Message } from "../../../view/chat.model";
 import {
   SCENARIOS,
+  replayFrames,
   SCENARIOS_BY_ID,
   scenarioId,
   scenarioTimestamp,
@@ -196,10 +197,12 @@ const run = async (
 const connect = (
   scenario: Scenario,
   pushes: ReadonlyArray<WireEvent>,
+  replayed: ReadonlyArray<WireEvent> = replayFrames(scenario),
 ): Step[] => [
   { kind: "open" },
-  replayStarted(scenario.replayBacklog ?? 0),
+  replayStarted((scenario.replayBacklog ?? 0) + replayed.length),
   ...backlog(scenario.replayBacklog ?? 0),
+  ...replayed.map(frame),
   goneLive,
   ...pushes.map(frame),
 ];

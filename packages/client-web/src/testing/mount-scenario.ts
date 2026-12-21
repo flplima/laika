@@ -4,6 +4,7 @@ import type { EventStreamHandlers } from "@laika/client/client-core/server-event
 import type { CallAudio } from "@laika/client/client-core/services/call-audio.service";
 import type { CallModeView } from "@laika/shared/call";
 import {
+  replayFrames,
   scenarioId,
   scenarioTimestamp,
   wireMessage,
@@ -162,7 +163,11 @@ export async function mountScenario(
         // Mirror the server's catch-up protocol: announce the backlog size,
         // stream it, then mark live. See packages/core/http/routes/events.ts.
         const backlog = scenario.replayBacklog ?? 0;
-        h.onEvent("replay", JSON.stringify({ total: backlog }));
+        const replayed = replayFrames(scenario);
+        h.onEvent(
+          "replay",
+          JSON.stringify({ total: backlog + replayed.length }),
+        );
 
         const goLive = () => {
           // Live marker first, THEN the pushes: they represent traffic arriving
@@ -191,10 +196,12 @@ export async function mountScenario(
             );
           }
           if (sent < backlog) setTimeout(pump, 8);
-          else goLive();
+          else {
+            for (const event of replayed) push(event);
+            goLive();
+          }
         };
-        if (backlog > 0) pump();
-        else goLive();
+        pump();
       }, 0);
       return {
         close: () => {

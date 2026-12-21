@@ -161,6 +161,8 @@ export interface Events {
     "QUESTION_OPTION_TAPPED",
     { readonly messageId: string; readonly option: string }
   >;
+  /** The app's clock passed the deadline of an open call invitation. */
+  CALL_INVITES_DUE: AppEventOf<"CALL_INVITES_DUE", { readonly now: number }>;
   /** Answer on a call invitation, where this device cannot make calls. */
   CALL_INVITE_UNAVAILABLE: AppEventOf<
     "CALL_INVITE_UNAVAILABLE",
