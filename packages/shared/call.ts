@@ -24,11 +24,19 @@ export interface CallModeView {
   readonly durationSec: number;
   /** How far `extend` can push the limit in total; 0 when it cannot. */
   readonly maxExtendSec: number;
+  /** The parts of the call, in order: `timer.phase` names one by its id. */
+  readonly phases?: ReadonlyArray<{ readonly id: string; readonly title: string }>;
 }
 
 export interface CallModesResponse {
   readonly modes: ReadonlyArray<CallModeView>;
 }
+
+/**
+ * How long the server keeps a call whose socket went away, waiting for a
+ * `resume`. The clock keeps running meanwhile. A client gives up after it too.
+ */
+export const CALL_RESUME_GRACE_SEC = 30;
 
 /** Why a call ended. `dropped`: the client went away and never came back. */
 export type CallEndReason = "user" | "timer" | "cap" | "error" | "dropped";
@@ -38,7 +46,11 @@ export type CallSpeaker = "user" | "assistant";
 export type CallClientFrame =
   /** First frame of a new call. */
   | { readonly type: "start"; readonly mode: string }
-  /** First frame of a socket that takes a call back after a drop. */
+  /**
+   * First frame of a socket that takes a call back after a drop, within
+   * `CALL_RESUME_GRACE_SEC`. The server answers `resumed`, or `ended` when the
+   * call is gone or the token is wrong.
+   */
   | { readonly type: "resume"; readonly callId: string; readonly token: string }
   /** The microphone was muted or unmuted: no audio frames come while muted. */
   | { readonly type: "mute"; readonly muted: boolean }
@@ -56,6 +68,20 @@ export type CallServerFrame =
       /** Epoch ms. */
       readonly startedAt: number;
       readonly limitSec: number;
+    }
+  /**
+   * Answers `resume`: the call goes on, on this socket. The client kept its
+   * own transcript; turns it missed while away are not sent again.
+   */
+  | {
+      readonly type: "resumed";
+      readonly callId: string;
+      readonly elapsedSec: number;
+      readonly remainingSec: number;
+      readonly limitSec: number;
+      readonly phase: string | null;
+      /** What the server holds: the client sends `mute` again if it differs. */
+      readonly muted: boolean;
     }
   /** Once a second. `phase` is the mode's current phase id, if it has phases. */
   | {
@@ -82,8 +108,17 @@ export type CallServerFrame =
       readonly status: "started" | "done" | "failed";
     }
   | { readonly type: "bookmark"; readonly category: string; readonly summary: string }
-  /** Last frame; the server closes the socket after it. */
-  | { readonly type: "ended"; readonly reason: CallEndReason; readonly durationSec: number }
+  /**
+   * Last frame; the server closes the socket after it. `message` says why in
+   * words a person can read, when the reason alone would not (`error`, a
+   * `resume` that came too late).
+   */
+  | {
+      readonly type: "ended";
+      readonly reason: CallEndReason;
+      readonly durationSec: number;
+      readonly message?: string;
+    }
   /** Something went wrong that does not end the call by itself. */
   | { readonly type: "error"; readonly message: string };
 
