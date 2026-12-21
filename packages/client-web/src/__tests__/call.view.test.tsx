@@ -352,9 +352,9 @@ test("replayed: Answer on the open one sends the reply and starts the call", asy
       ),
     ).toBe(true),
   );
-  expect(
-    await card("Shall we do the weekly review now?"),
-  ).toHaveTextContent("📞 Answer");
+  expect(await card("Shall we do the weekly review now?")).toHaveTextContent(
+    "📞 Answer",
+  );
 });
 
 test("replayed: an open invitation is missed once its time is up", async () => {
