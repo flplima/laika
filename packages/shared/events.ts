@@ -660,6 +660,8 @@ export interface CallStartedData {
   callId: string;
   /** The call mode, `<plugin>__<mode>`. */
   mode: string;
+  /** The mode's title then. Missing from events logged before it was added. */
+  title: string;
   /** Epoch ms. */
   startedAt: number;
   /** The limit it started with. */
@@ -673,6 +675,8 @@ export class CallStartedEvent extends BaseEvent<CallStartedData> {
 export interface CallEndedData {
   callId: string;
   mode: string;
+  /** As in {@link CallStartedData}. */
+  title: string;
   reason: CallEndReason;
   /** How long it lasted. */
   durationSec: number;

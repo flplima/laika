@@ -104,6 +104,8 @@ export const ThreadFollowupCancelRequestedDataSchema = Schema.Struct({
 export const CallStartedDataSchema = Schema.Struct({
   callId: Schema.String,
   mode: Schema.String,
+  // Optional here: a call logged before titles were has none.
+  title: Schema.optional(Schema.String),
   startedAt: Schema.Number,
   durationSec: Schema.Number,
 });
@@ -111,6 +113,7 @@ export const CallStartedDataSchema = Schema.Struct({
 export const CallEndedDataSchema = Schema.Struct({
   callId: Schema.String,
   mode: Schema.String,
+  title: Schema.optional(Schema.String),
   reason: Schema.Literals(["user", "timer", "cap", "error", "dropped"]),
   durationSec: Schema.Number,
   bookmarks: Schema.Array(

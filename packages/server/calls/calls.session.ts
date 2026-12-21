@@ -207,6 +207,7 @@ export const runCall = (
       const event = yield* emitLogged(CallStartedEvent.type, {
         callId,
         mode: entry.id,
+        title: mode.title,
         startedAt,
         durationSec: mode.durationSec,
       });
@@ -445,6 +446,7 @@ export const runCall = (
       const event = yield* emitLogged(CallEndedEvent.type, {
         callId,
         mode: entry.id,
+        title: mode.title,
         reason,
         durationSec,
         bookmarks,
