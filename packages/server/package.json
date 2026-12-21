@@ -25,6 +25,7 @@
     "@browserbasehq/stagehand": "^3.4.0",
     "@effect/ai-typesafe": "4.1.0",
     "@effect/platform-node": "4.1.0",
+    "@google/genai": "^2.32.0",
     "@huggingface/transformers": "^4.3.2",
     "@laika/shared": "*",
     "@modelcontextprotocol/sdk": "^1.29.0",

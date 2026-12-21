@@ -209,7 +209,7 @@ const sanitizeGeminiSchema = (value: unknown): unknown => {
   return out;
 };
 
-const geminiParameters = (
+export const geminiParameters = (
   schema: Record<string, unknown>,
 ): Record<string, unknown> | undefined => {
   const clean = sanitizeGeminiSchema(schema) as Record<string, unknown>;

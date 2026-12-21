@@ -43,6 +43,12 @@ export ANTHROPIC_API_KEY=              # anthropic
 # export OPENAI_MODEL=gpt-4o-mini
 # export ANTHROPIC_MODEL=claude-haiku-4-5-20251001
 
+# Live voice calls (packages/server/calls): a speech-to-speech Gemini Live
+# model, using GOOGLE_GENERATIVE_AI_API_KEY whatever AI_PROVIDER is (`fake`
+# answers offline). The voice is one of Gemini's prebuilt ones, e.g. Puck.
+# export CALL_VOICE_MODEL=gemini-3.8-live
+# export CALL_VOICE_NAME=
+
 # ── Routing ──────────────────────────────────────────────────────────────────
 # The local MiniLM classifier routes a message to a plugin on its own when it is
 # confident. Below this score nothing matches (default 0.55).

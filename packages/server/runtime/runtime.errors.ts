@@ -17,6 +17,12 @@ export class TranscriberError extends Data.TaggedError("TranscriberError")<{
   readonly cause?: unknown;
 }> {}
 
+/** A live voice session could not be opened (Gemini Live). */
+export class RealtimeVoiceError extends Data.TaggedError("RealtimeVoiceError")<{
+  readonly message: string;
+  readonly cause?: unknown;
+}> {}
+
 export class ClassifierError extends Data.TaggedError("ClassifierError")<{
   readonly message: string;
   readonly cause?: unknown;

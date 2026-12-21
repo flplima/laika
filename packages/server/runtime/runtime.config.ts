@@ -177,6 +177,11 @@ export const AppConfig = {
   // model (AI_PROVIDER + its *_MODEL). An agent thread picks one by alias.
   languageModelFast: Config.option(Config.String("LANGUAGE_MODEL_FAST")),
   languageModelSmart: Config.option(Config.String("LANGUAGE_MODEL_SMART")),
+  // ── Live voice calls (see core/realtime-voice.service.ts) ────────────────
+  // Gemini Live, with GOOGLE_GENERATIVE_AI_API_KEY; AI_PROVIDER=fake is offline.
+  callVoiceModel: Config.withDefault(Config.String("CALL_VOICE_MODEL"), "gemini-3.8-live"),
+  /** One of Gemini's prebuilt voices. Unset: the model's own default. */
+  callVoiceName: Config.option(Config.String("CALL_VOICE_NAME")),
   // ── DecisionModel (see core/decision-model.service.ts) ───────────────────
   // jev (TypeSafe, needs TYPESAFE_API_KEY) | gemini (Gemini Decision, needs
   // GOOGLE_GENERATIVE_AI_API_KEY) | off. Off, or no key, keeps routing local.
