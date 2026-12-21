@@ -124,4 +124,37 @@ describe("ConversationGate with replicated events", () => {
     expect(out.before).toBe(0);
     expect(out.after).toEqual([out.localQ]);
   });
+
+  it("keeps an invitation to a call open under a later question, and flags it", async () => {
+    const out = await run(
+      Effect.gen(function* () {
+        const events = yield* Events;
+        const gate = yield* ConversationGate;
+        const invite = yield* events.emit({
+          type: MessageCreatedEvent.type,
+          data: question("call?", {
+            actions: ["Answer", "Later", "Not now"],
+            callInvite: { mode: "p__t", title: "T", answer: "Answer", snooze: "Later", decline: "Not now" },
+          }),
+        });
+        const q = yield* events.emit({ type: MessageCreatedEvent.type, data: question("sure?") });
+        const both = yield* gate.openQuestions(q.id);
+        const answer = yield* events.emit({
+          type: MessageActionSelectedEvent.type,
+          data: { messageId: q.id, selected: "Yes" },
+        });
+        const after = yield* gate.openQuestions(answer.id);
+        return {
+          both: both.map((x) => [x.id, x.callInvite ?? false]),
+          after: after.map((x) => x.id),
+          ids: { invite: invite.id, q: q.id },
+        };
+      }),
+    );
+    expect(out.both).toEqual([
+      [out.ids.q, false],
+      [out.ids.invite, true],
+    ]);
+    expect(out.after).toEqual([out.ids.invite]);
+  });
 });

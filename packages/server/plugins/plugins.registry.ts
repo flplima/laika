@@ -46,7 +46,7 @@ import type {
 } from "./triggers";
 import { discoverAll } from "./plugins.loader";
 import { collectPluginTools } from "./plugin-tools";
-import { callModeId, collectCallModes } from "./plugins.call";
+import { collectCallModes, resolveInviteMode } from "./plugins.call";
 import type { SkillDoc } from "./plugin-docs";
 import { splitPluginDirs } from "./plugins.watcher";
 import { Classifier, cosine } from "../core/classifier.service";
@@ -396,21 +396,10 @@ const makeSkillRegistry = Effect.gen(function* () {
           call: {
             invite: (mode, options) => {
               // Only the plugin's own modes, and only those this server offers.
-              const id = callModeId(skillName, mode);
-              const entry = callModes.find((m) => m.id === id);
-              if (!entry) {
-                const own = callModes.filter((m) => m.plugin === skillName).map((m) => m.mode.id);
-                return run(
-                  Effect.fail(
-                    new CallInviteError({
-                      message:
-                        `call.invite: plugin "${skillName}" has no call mode "${mode}" on this server` +
-                        (own.length > 0 ? ` (its modes: ${own.join(", ")})` : ""),
-                    }),
-                  ),
-                );
-              }
-              return run(callInvites.invite({ id, title: entry.mode.title }, options));
+              const resolved = resolveInviteMode(skillName, mode, callModes);
+              return "error" in resolved
+                ? run(Effect.fail(new CallInviteError({ message: resolved.error })))
+                : run(callInvites.invite(resolved, options));
             },
           },
           assets: {

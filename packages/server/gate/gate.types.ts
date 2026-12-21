@@ -20,6 +20,12 @@ export interface OpenQuestion {
    * response"; the others follow along through replication.
    */
   readonly origin?: string;
+  /**
+   * True when the question is an invitation to a call (its message has
+   * `callInvite`). Only an exact label answers it: any other reply goes on
+   * as an ordinary message, and the invitation stays open.
+   */
+  readonly callInvite?: boolean;
 }
 
 /** An assistant message asking for a secret reply (say, an OAuth code). */

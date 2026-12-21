@@ -95,6 +95,26 @@ export const viewCallMode = (entry: ExportedCallMode): CallModeView => ({
   phases: (entry.mode.phases ?? []).map(({ id, title }) => ({ id, title: title ?? id })),
 });
 
+/**
+ * The mode `ctx.call.invite(mode)` names: one of the calling plugin's own,
+ * by its short id, among the modes this server offers. Or why not.
+ */
+export const resolveInviteMode = (
+  plugin: string,
+  mode: string,
+  offered: ReadonlyArray<ExportedCallMode>,
+): { readonly id: string; readonly title: string } | { readonly error: string } => {
+  const id = callModeId(plugin, mode);
+  const entry = offered.find((m) => m.id === id && m.plugin === plugin);
+  if (entry) return { id, title: entry.mode.title };
+  const own = offered.filter((m) => m.plugin === plugin).map((m) => m.mode.id);
+  return {
+    error:
+      `call.invite: plugin "${plugin}" has no call mode "${mode}" on this server` +
+      (own.length > 0 ? ` (its modes: ${own.join(", ")})` : ""),
+  };
+};
+
 const MODE_ID_RE = /^[a-z][a-z0-9-]*$/;
 
 /** The listed tools that exist and are not read-only. */

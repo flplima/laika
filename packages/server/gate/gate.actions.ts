@@ -68,6 +68,7 @@ export const actions: ConversationGateActions<Actors> = {
         event.timestamp +
         (typeof timeout === "number" && timeout > 0 ? timeout : DEFAULT_ANSWER_TIMEOUT_MS),
       ...(event.origin ? { origin: event.origin } : {}),
+      ...(event.data.callInvite ? { callInvite: true } : {}),
     };
     return {
       openQuestions: [

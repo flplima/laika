@@ -188,6 +188,14 @@ const make = Effect.gen(function* () {
     pendingQuestion: (afterEventId?: string): Effect.Effect<OpenQuestion | null> =>
       Effect.map(caughtUp(afterEventId), () => mirror.context.openQuestions.at(-1) ?? null),
 
+    /**
+     * Every open question, newest first: the first is the one
+     * {@link pendingQuestion} returns. Pass the triggering event's id to read
+     * the gate as of that event.
+     */
+    openQuestions: (afterEventId?: string): Effect.Effect<ReadonlyArray<OpenQuestion>> =>
+      Effect.map(caughtUp(afterEventId), () => [...mirror.context.openQuestions].reverse()),
+
     /** The secret request the next reply fulfils, or null. */
     pendingSecret: (afterEventId?: string): Effect.Effect<OpenSecret | null> =>
       Effect.map(caughtUp(afterEventId), () => mirror.context.openSecrets.at(-1) ?? null),

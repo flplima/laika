@@ -305,10 +305,12 @@ export const SkillDispatcherLive = Layer.effectDiscard(
     // and the pending-question gate hijacks every later message. Emitting
     // `selected: null` marks it answered (composer returns) and lets the skill's
     // own MessageActionSelectedEvent handler treat it as "no response".
+    // An invitation to a call is left open: it never hijacks the composer, and
+    // a failing handler is no reason to withdraw it.
     yield* Effect.forkScoped(
       subscribeWithCausation(SkillFailedEvent, (event) =>
         Effect.gen(function* () {
-          const pending = yield* gate.pendingQuestion();
+          const pending = (yield* gate.openQuestions()).find((q) => !q.callInvite);
           if (pending && pending.actions.length > 0) {
             yield* events.emit({
               type: MessageActionSelectedEvent.type,

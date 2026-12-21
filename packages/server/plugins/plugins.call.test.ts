@@ -2,7 +2,7 @@ import { Effect } from "effect";
 import { buildCallTools, runCallTool } from "../calls/calls.tools";
 import { registerPlugin } from "./make-plugin";
 import { collectPluginTools } from "./plugin-tools";
-import { collectCallModes, viewCallMode, type CallMode } from "./plugins.call";
+import { collectCallModes, resolveInviteMode, viewCallMode, type CallMode } from "./plugins.call";
 import type { HandlerContextBase, SharedPluginTool } from "./plugins.context";
 
 const mode = (extra: Partial<CallMode> = {}): CallMode => ({
@@ -102,5 +102,27 @@ describe("buildCallTools", () => {
     expect(await run("bookmark_insight", {})).toMatchObject({ ok: false, error: expect.stringMatching(/invalid args/) });
     expect(await run("bookmark_insight", { category: "idea", summary: " " })).toMatchObject({ ok: false });
     expect(saved).toEqual([["idea", "x"]]);
+  });
+});
+
+describe("resolveInviteMode (ctx.call.invite)", () => {
+  const offered = [
+    { id: "demo__chat", plugin: "demo", mode: mode() },
+    { id: "other__drill", plugin: "other", mode: mode({ id: "drill", title: "Drill" }) },
+  ];
+  it("finds the plugin's own mode by its short id", () => {
+    expect(resolveInviteMode("demo", "chat", offered)).toEqual({ id: "demo__chat", title: "Chat" });
+  });
+  it("refuses an unknown mode, naming the plugin's own", () => {
+    expect(resolveInviteMode("demo", "nope", offered)).toEqual({
+      error: 'call.invite: plugin "demo" has no call mode "nope" on this server (its modes: chat)',
+    });
+  });
+  it("refuses another plugin's mode, by short or full id", () => {
+    expect(resolveInviteMode("demo", "drill", offered)).toHaveProperty("error");
+    expect(resolveInviteMode("demo", "other__drill", offered)).toHaveProperty("error");
+    expect(resolveInviteMode("third", "chat", offered)).toEqual({
+      error: 'call.invite: plugin "third" has no call mode "chat" on this server',
+    });
   });
 });

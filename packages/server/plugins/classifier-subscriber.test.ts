@@ -11,6 +11,7 @@ import * as path from "node:path";
 import {
   IntentionMatchedEvent,
   IntentionUnknownEvent,
+  MessageActionSelectedEvent,
   MessageCreatedEvent,
 } from "@laika/shared/events";
 import type { AgentRunOptions } from "../core/agent.service";
@@ -27,7 +28,8 @@ import { ConversationGate } from "../gate/gate.service";
 import { MessagesRead } from "../projections/messages.read";
 import { TestConfigLayer } from "../tests/test-runtime";
 import { Threads } from "../threads/threads.service";
-import { ClassifierSubscriberLive } from "./classifier-subscriber";
+import type { OpenQuestion } from "../gate/gate.types";
+import { answerTarget, ClassifierSubscriberLive } from "./classifier-subscriber";
 import { registerPlugin } from "./make-plugin";
 import { collectPluginTools } from "./plugin-tools";
 import type { HandlerContextBase } from "./plugins.context";
@@ -51,7 +53,12 @@ const demo = registerPlugin(
   },
 );
 
-const harness = (content: string, existing: ReadonlyArray<string>) => {
+const harness = (
+  content: string,
+  existing: ReadonlyArray<string>,
+  /** Open questions, oldest first, as the gate holds them. */
+  open: ReadonlyArray<OpenQuestion> = [],
+) => {
   const db = path.join(os.tmpdir(), `laika-hashtags-${Date.now()}-${Math.random()}.sqlite`);
   const sent: Array<{ threadId: string; content: string }> = [];
   const runs: AgentRunOptions[] = [];
@@ -110,7 +117,8 @@ const harness = (content: string, existing: ReadonlyArray<string>) => {
   } as unknown as typeof Classifier.Service);
   const Gate = Layer.succeed(ConversationGate)({
     pendingSecret: () => Effect.succeed(null),
-    pendingQuestion: () => Effect.succeed(null),
+    pendingQuestion: () => Effect.succeed(open.at(-1) ?? null),
+    openQuestions: () => Effect.succeed([...open].reverse()),
   } as unknown as typeof ConversationGate.Service);
   const Reads = Layer.succeed(MessagesRead)({
     recent: () => Effect.sync(() => [lastUser]),
@@ -183,7 +191,8 @@ const harness = (content: string, existing: ReadonlyArray<string>) => {
           );
           const unknown = all.some((e) => e.type === IntentionUnknownEvent.type);
           const matched = all.some((e) => e.type === IntentionMatchedEvent.type);
-          if (matched || replied || (!unknown && sent.length > 0 && i > 20)) break;
+          const answered = all.some((e) => e.type === MessageActionSelectedEvent.type);
+          if (matched || answered || replied || (!unknown && sent.length > 0 && i > 20)) break;
           yield* Effect.sleep("5 millis");
         }
         return yield* log.all();
@@ -247,5 +256,62 @@ describe("#names in a chat message", () => {
     expect(h.runs).toHaveLength(1);
     expect(h.runs[0]!.goal).toContain("the user named #log-watch");
     expect(h.runs[0]!.goal).toContain("#notes-review already has this message");
+  });
+});
+
+const invitation: OpenQuestion = {
+  id: "invite-1",
+  actions: ["Answer", "Later", "Not now"],
+  deadline: Date.now() + 3_600_000,
+  callInvite: true,
+};
+const question: OpenQuestion = {
+  id: "question-1",
+  actions: ["Yes", "No"],
+  deadline: Date.now() + 600_000,
+};
+const selections = (all: ReadonlyArray<{ type: string; data: unknown }>) =>
+  all.filter((e) => e.type === MessageActionSelectedEvent.type).map((e) => e.data);
+
+describe("a reply while a question is open", () => {
+  it("with a call invitation open, an unrelated message is classified and the invitation stays open", async () => {
+    const h = harness("look at the logs", [], [invitation]);
+    const all = await h.go();
+    expect(types(all)).toContain(IntentionMatchedEvent.type);
+    expect(selections(all)).toEqual([]);
+  });
+
+  it("the invitation's exact label (any case, spaces around) answers it, without the classifier", async () => {
+    const h = harness("  later ", [], [invitation]);
+    const all = await h.go();
+    expect(selections(all)).toEqual([{ messageId: "invite-1", selected: "Later" }]);
+    expect(types(all)).not.toContain(IntentionMatchedEvent.type);
+  });
+
+  it("an ordinary question still takes any reply, as before", async () => {
+    const h = harness("look at the logs", [], [question]);
+    const all = await h.go();
+    expect(selections(all)).toHaveLength(1);
+    expect((selections(all)[0] as { messageId: string }).messageId).toBe("question-1");
+    expect(types(all)).not.toContain(IntentionMatchedEvent.type);
+  });
+
+  it("a question asked after the invitation is answered first; the invitation waits under it", async () => {
+    const h = harness("Answer", [], [invitation, question]);
+    const all = await h.go();
+    expect((selections(all)[0] as { messageId: string }).messageId).toBe("question-1");
+  });
+});
+
+describe("answerTarget", () => {
+  it("passes an invitation by for anything but its exact label", () => {
+    expect(answerTarget("sure, call me", [invitation])).toEqual({ kind: "none" });
+    expect(answerTarget("not now", [invitation])).toEqual({ kind: "exact", id: "invite-1", label: "Not now" });
+  });
+  it("newest first: an ordinary question on top takes the reply", () => {
+    expect(answerTarget("Later", [question, invitation])).toMatchObject({ kind: "match", id: "question-1" });
+  });
+  it("an ordinary question under an invitation gets what the invitation passes by", () => {
+    expect(answerTarget("yes", [invitation, question])).toMatchObject({ kind: "match", id: "question-1" });
   });
 });

@@ -26,6 +26,33 @@ const TOP_CANDIDATES = 3;
 
 const norm = (s: string): string => s.trim().toLowerCase();
 
+/** The label `text` is, by the exact check alone, or undefined. */
+const exactLabel = (text: string, labels: ReadonlyArray<string>): string | undefined =>
+  labels.find((l) => norm(l) === norm(text));
+
+/**
+ * Which open question a user's reply answers, newest first. An ordinary
+ * question takes any reply (`match`: the labels, then the model). An
+ * invitation to a call takes only an exact label (`exact`); any other reply
+ * passes it by, to the next question down, or to no question at all
+ * (`none`), and goes on as an ordinary message. The invitation stays open.
+ */
+export const answerTarget = (
+  text: string,
+  questions: ReadonlyArray<{ readonly id: string; readonly actions: readonly string[]; readonly callInvite?: boolean }>,
+):
+  | { readonly kind: "exact"; readonly id: string; readonly label: string }
+  | { readonly kind: "match"; readonly id: string; readonly actions: readonly string[] }
+  | { readonly kind: "none" } => {
+  for (const q of questions) {
+    if (q.actions.length === 0) return { kind: "none" };
+    if (!q.callInvite) return { kind: "match", id: q.id, actions: q.actions };
+    const label = exactLabel(text, q.actions);
+    if (label !== undefined) return { kind: "exact", id: q.id, label };
+  }
+  return { kind: "none" };
+};
+
 /**
  * Resolve a user reply to one of an action message's button labels. First an
  * exact (trimmed, case-insensitive) comparison; on no match, the default AI
@@ -38,7 +65,7 @@ const matchAction = (
   ai: typeof LanguageModel.Service,
 ): Effect.Effect<string | null> =>
   Effect.gen(function* () {
-    const exact = labels.find((l) => norm(l) === norm(text));
+    const exact = exactLabel(text, labels);
     if (exact !== undefined) return exact;
 
     const prompt = `
@@ -178,12 +205,17 @@ export const ClassifierSubscriberLive = Layer.effectDiscard(
         // buttons and is still unanswered, this user message IS the answer.
         // Match it against the labels (exact, then AI), record the selection,
         // and skip the classifier/skills entirely.
-        const pending = fromUser ? yield* gate.pendingQuestion(event.id) : null;
-        if (pending && pending.actions.length > 0) {
-          const selected = yield* matchAction(text, pending.actions, ai);
+        // An invitation to a call is the exception: only its exact label
+        // answers it, and anything else carries on below (see answerTarget).
+        const target = fromUser
+          ? answerTarget(text, yield* gate.openQuestions(event.id))
+          : ({ kind: "none" } as const);
+        if (target.kind !== "none") {
+          const selected =
+            target.kind === "exact" ? target.label : yield* matchAction(text, target.actions, ai);
           yield* events.emit({
             type: MessageActionSelectedEvent.type,
-            data: { messageId: pending.id, selected },
+            data: { messageId: target.id, selected },
           });
           return;
         }
