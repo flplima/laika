@@ -23,6 +23,7 @@ import {
   draftSegments,
   type DraftSegment,
 } from "../client-core/classify";
+import { isCallCard } from "../client-core/call-card";
 import { orderMessagesForDisplay } from "../client-core/order-messages";
 import {
   interleaveThreadCards,
@@ -740,8 +741,13 @@ export const viewChat = <Node>(
       });
     }
     // Bubbles group only with an adjacent bubble: a card between two breaks
-    // the run.
+    // the run, a thread's or a call's.
     const m = entry.message;
+    const groupsWith = (other: (typeof entries)[number] | undefined): boolean =>
+      other?.kind === "message" &&
+      other.message.role === m.role &&
+      !isCallCard(m) &&
+      !isCallCard(other.message);
     const prev = entries[idx - 1];
     const next = entries[idx + 1];
     const attachments = parseBubbleAttachments(m.metadata);
@@ -760,10 +766,8 @@ export const viewChat = <Node>(
       content: m.content,
       isPending: Boolean(m.pending),
       isSecret: m.type === "secret",
-      groupedWithPrev:
-        prev?.kind === "message" && prev.message.role === m.role,
-      groupedWithNext:
-        next?.kind === "message" && next.message.role === m.role,
+      groupedWithPrev: groupsWith(prev),
+      groupedWithNext: groupsWith(next),
       ...(attachments.length > 0 ? { attachments } : {}),
       ...(threadLinks.length > 0 ? { threadLinks } : {}),
     });

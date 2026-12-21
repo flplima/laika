@@ -2318,6 +2318,137 @@
     "thinking": null
    }
   },
+  "scenario call-ended": {
+   "steps": [
+    "open",
+    "frame replay {\"total\":0}",
+    "frame live {\"at\":1782909999000}",
+    "frame event {\"causationId\":null,\"data\":{\"content\":\"call me at ten\",\"metadata\":null,\"role\":\"user\",\"type\":\"text\"},",
+    "frame event {\"causationId\":null,\"data\":{\"callId\":\"call-3\",\"mode\":\"demo__review\",\"startedAt\":0},\"id\":\"#1\",\"source",
+    "frame event {\"causationId\":null,\"data\":{\"bookmarks\":[{\"atSec\":40,\"category\":\"win\",\"summary\":\"shipped the release",
+    "frame event {\"causationId\":null,\"data\":{\"content\":\"Good talk.\",\"metadata\":null,\"role\":\"assistant\",\"type\":\"text\"}",
+    "frame event {\"causationId\":null,\"data\":{\"bookmarks\":[],\"callId\":\"call-5\",\"durationSec\":65,\"mode\":\"demo__review\",",
+    "msg {\"_tag\":\"ChangedDraft\",\"value\":\"h\"}",
+    "msg {\"_tag\":\"ChangedDraft\",\"value\":\"he\"}",
+    "msg {\"_tag\":\"ChangedDraft\",\"value\":\"hel\"}",
+    "msg {\"_tag\":\"ChangedDraft\",\"value\":\"hell\"}",
+    "msg {\"_tag\":\"ChangedDraft\",\"value\":\"hello\"}",
+    "msg {\"_tag\":\"ChangedDraft\",\"value\":\"hello \"}",
+    "msg {\"_tag\":\"ChangedDraft\",\"value\":\"hello l\"}",
+    "msg {\"_tag\":\"ChangedDraft\",\"value\":\"hello la\"}",
+    "msg {\"_tag\":\"ChangedDraft\",\"value\":\"hello lai\"}",
+    "msg {\"_tag\":\"ChangedDraft\",\"value\":\"hello laik\"}",
+    "msg {\"_tag\":\"ChangedDraft\",\"value\":\"hello laika\"}",
+    "msg {\"_tag\":\"SubmittedDraft\"}",
+    "replies",
+    "drop",
+    "tick 3000ms",
+    "open",
+    "frame replay {\"total\":0}",
+    "frame live {\"at\":1782909999000}"
+   ],
+   "hashes": [
+    "0673fc0bb4f53b05",
+    "d4620a2fce146e81",
+    "d4620a2fce146e81",
+    "0c8ec6bb025db026",
+    "4c8ea91c78d497cf",
+    "e2a756d6e047848c",
+    "4284bfe6fa02f058",
+    "48def157319d33f7",
+    "60691df9b03470ff",
+    "90011918984d527a",
+    "c3a035c6cacfb13a",
+    "676f349e37381431",
+    "ce95c941fbe61a32",
+    "29071f138eacec0f",
+    "63fe4ed9827394bb",
+    "82c4081860d4a3cb",
+    "9021de651806060f",
+    "c965cea9ba1e9ebc",
+    "03ed1b2e1441a61d",
+    "75365692a0898b81",
+    "1c002919b5193731",
+    "9d4c22d94ec4bef0",
+    "78e70534716743e9",
+    "b0ca74a7e42624e0",
+    "401f7409dfe8790b",
+    "401f7409dfe8790b",
+    "76e93a1cfcb8bc19"
+   ],
+   "final": {
+    "classifyResult": {
+     "available": false,
+     "candidates": [],
+     "text": "",
+     "threshold": 1
+    },
+    "composerMode": {
+     "_tag": "ComposingText"
+    },
+    "connection": {
+     "_tag": "Connected"
+    },
+    "connectionPhase": {
+     "_tag": "Live",
+     "initializedAt": 1782993600000
+    },
+    "draft": "",
+    "draftIntent": {
+     "_tag": "Untyped"
+    },
+    "intentOverride": null,
+    "lastMessageId": "#5",
+    "messages": [
+     {
+      "content": "hello laika",
+      "createdAt": "2026-07-02T12:00:00.000Z",
+      "id": "#5",
+      "role": "user",
+      "type": "text"
+     },
+     {
+      "content": "📞 **demo__review** · 1:05 · connection dropped",
+      "createdAt": "2026-07-01T10:00:05.000Z",
+      "id": "#4",
+      "role": "assistant",
+      "type": "call"
+     },
+     {
+      "content": "Good talk.",
+      "createdAt": "2026-07-01T10:00:04.000Z",
+      "id": "#3",
+      "role": "assistant",
+      "type": "text"
+     },
+     {
+      "content": "📞 **Weekly review** · 8:32\n- **win**: shipped the release\n- **next**: call the bank",
+      "createdAt": "2026-07-01T10:00:03.000Z",
+      "id": "#2",
+      "metadata": "{\"attachments\":[{\"kind\":\"url\",\"url\":\"/api/assets/transcript-3.json\",\"title\":\"Transcript\"}]}",
+      "role": "assistant",
+      "type": "call"
+     },
+     {
+      "content": "call me at ten",
+      "createdAt": "2026-07-01T10:00:01.000Z",
+      "id": "#0",
+      "role": "user",
+      "type": "text"
+     }
+    ],
+    "nextDraftId": null,
+    "outbox": {
+     "_tag": "Idle"
+    },
+    "pendingMessages": [],
+    "queuedMessage": null,
+    "railOpen": false,
+    "replay": null,
+    "serverInitializedAt": 1782993600000,
+    "thinking": null
+   }
+  },
   "scenario stream-down": {
    "steps": [
     "tick 3000ms",

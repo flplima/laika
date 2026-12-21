@@ -10,6 +10,7 @@
  */
 
 import { uuidv7 } from "@laika/shared/uuid-v7";
+import { isCallCard } from "../call-card";
 import { autoRoutedCandidate, CLASSIFY_MIN_CHARS } from "../classify";
 import type { Message as LegacyMessage } from "../message";
 import { orderMessagesForDisplay } from "../order-messages";
@@ -125,7 +126,8 @@ export const computeComposerMode = (
   ) as unknown as ReadonlyArray<ChatMessage>;
 
   // If the newest message is from the user, any preceding secret request has been answered.
-  const newestMsg = ordered[ordered.length - 1];
+  // A call card answers nothing: a secret asked for before it is still awaited.
+  const newestMsg = ordered.filter((m) => !isCallCard(m)).at(-1);
   if (newestMsg?.role === "assistant") {
     const newestMs = Date.parse(newestMsg.createdAt);
     if (!Number.isFinite(newestMs) || newestMs >= serverInitializedAt) {

@@ -1,4 +1,5 @@
 import type { BaseEventJSON } from "@laika/shared/base-event.class";
+import { CallEndedEvent, type CallEndedData } from "@laika/shared/events";
 import { uuidv7 } from "@laika/shared/uuid-v7";
 
 /**
@@ -165,6 +166,26 @@ export const wireThread = (
   timestamp: scenarioTimestamp(n),
   source: "server",
   data,
+});
+
+/** The `call_ended` a finished voice call leaves in the log. */
+export const wireCallEnded = (
+  n: number,
+  data: Partial<CallEndedData> & { readonly title?: string } = {},
+): WireEvent => ({
+  id: scenarioId(n),
+  type: CallEndedEvent.type,
+  causationId: null,
+  timestamp: scenarioTimestamp(n),
+  source: "server",
+  data: {
+    callId: `call-${n}`,
+    mode: "demo__review",
+    reason: "user",
+    durationSec: 512,
+    bookmarks: [],
+    ...data,
+  },
 });
 
 /**
@@ -606,6 +627,31 @@ export const SCENARIOS: Scenario[] = [
     documents: {
       "/api/assets/review-tmuxy.md": REVIEW_DOCUMENT,
     },
+  },
+
+  {
+    id: "call-ended",
+    title: "Finished voice calls",
+    description:
+      "Two calls among the messages, each a card where it ended: its title, how long it lasted, what was bookmarked and its transcript. Only the one that broke says why. A call that starts draws nothing.",
+    push: [
+      wireMessage(1, { content: "call me at ten", role: "user" }),
+      {
+        ...wireCallEnded(2),
+        type: "call_started",
+        data: { callId: "call-3", mode: "demo__review", startedAt: 0 },
+      },
+      wireCallEnded(3, {
+        title: "Weekly review",
+        bookmarks: [
+          { category: "win", summary: "shipped the release", atSec: 40 },
+          { category: "next", summary: "call the bank", atSec: 300 },
+        ],
+        transcriptAssetId: "transcript-3.json",
+      }),
+      wireMessage(4, { content: "Good talk.", role: "assistant" }),
+      wireCallEnded(5, { reason: "dropped", durationSec: 65 }),
+    ],
   },
 
   {

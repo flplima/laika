@@ -16,6 +16,7 @@ import {
   ThreadEventReceivedEvent,
 } from "./local-events";
 import {
+  CallEndedEvent,
   MessageActionSelectedEvent,
   MessageCreatedEvent,
   THREAD_EVENT_TYPES,
@@ -24,6 +25,7 @@ import {
 } from "@laika/shared/events";
 import type { BaseEventJSON } from "@laika/shared/base-event.class";
 import { isUuidV7 } from "@laika/shared/uuid-v7";
+import { callCardMessage } from "./call-card";
 import { FOLLOWUP_CANCEL_REQUESTED } from "./thread-followups";
 
 /**
@@ -515,6 +517,17 @@ export class ServerEventsConnection {
         this.dispatch(
           new MessageReceivedFromServerEvent(
             { message },
+            { causationId: event.causationId ?? undefined },
+          ),
+        );
+        return;
+      }
+      case CallEndedEvent.type: {
+        // A finished call is a message of the chat: stored, paged and replayed
+        // like one.
+        this.dispatch(
+          new MessageReceivedFromServerEvent(
+            { message: callCardMessage(event) },
             { causationId: event.causationId ?? undefined },
           ),
         );

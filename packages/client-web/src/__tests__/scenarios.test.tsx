@@ -640,6 +640,37 @@ describe("full-app scenarios", () => {
     expect(dialog.textContent).toContain("use std::io::Write;");
   });
 
+  test("call-ended: a finished call is a card where it ended, with its bookmarks and transcript", async () => {
+    const container = await boot("call-ended");
+    await screen.findByText("Weekly review");
+    await screen.findByText("demo__review");
+    const bubbles = [...container.querySelectorAll(".bubble")];
+    // In time order, and nothing for the call that started.
+    expect(bubbles.map((b) => b.textContent?.split(" · ")[0])).toEqual([
+      "call me at ten",
+      "📞 Weekly review",
+      "Good talk.",
+      "📞 demo__review",
+    ]);
+    const [, card, reply, broken] = bubbles as HTMLElement[];
+    expect(card).toHaveTextContent("📞 Weekly review · 8:32");
+    expect(card).not.toHaveTextContent("dropped");
+    expect(
+      within(card!)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent),
+    ).toEqual(["win: shipped the release", "next: call the bank"]);
+    expect(
+      within(card!).getByRole("link", { name: /Transcript/ }),
+    ).toHaveAttribute("href", "/api/assets/transcript-3.json");
+    expect(broken).toHaveTextContent("1:05 · connection dropped");
+    expect(within(broken!).queryByRole("link")).toBeNull();
+    // A card stands alone among the assistant's bubbles.
+    for (const b of [card, reply, broken]) {
+      expect(b!.className).not.toContain("bubble--grouped");
+    }
+  });
+
   test("grouped-bubbles: consecutive messages from the same sender share flat inner corners", async () => {
     await boot("grouped-bubbles");
 

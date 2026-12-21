@@ -515,6 +515,29 @@ describe('full-app iOS Native scenarios', () => {
     });
   });
 
+  test('call-ended: a finished call is a bubble with its transcript link', async () => {
+    const app = await boot('call-ended');
+    await vi.waitFor(() =>
+      expect(app.getScreenText()).toContain('📞 demo__review · 1:05 · connection dropped'),
+    );
+    const root = app.getRoot();
+    if (root._tag !== 'Screen' || root.transcript._tag !== 'Transcript') {
+      throw new Error('no transcript');
+    }
+    const card = root.transcript.items.find(
+      (i) => i._tag === 'Bubble' && i.displayText.includes('Weekly review'),
+    );
+    expect(card).toMatchObject({
+      _tag: 'Bubble',
+      groupedWithPrev: false,
+      groupedWithNext: false,
+      attachments: [
+        { kind: 'url', url: '/api/assets/transcript-3.json', onOpenHandlerId: null },
+      ],
+    });
+    expect(app.getScreenText()).toContain('shipped the release');
+  });
+
   test('grouped-bubbles: consecutive messages set groupedWithPrev and groupedWithNext', async () => {
     const app = await boot('grouped-bubbles');
 
