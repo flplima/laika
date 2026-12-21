@@ -60,7 +60,8 @@ export default defineConfig(() => {
         "/api": {
           target,
           changeOrigin: true,
-          ws: false,
+          // The voice call's socket, `/api/call`.
+          ws: true,
           configure: (proxy) => {
             proxy.on("proxyRes", (proxyRes) => {
               if (

@@ -1,0 +1,64 @@
+/**
+ * The audio half of a live voice call, as one Effect service: it owns the
+ * call's WebSocket (`<api base>/call`), the microphone and the speaker.
+ *
+ * Samples never leave it. The call machine and the view only see the text
+ * frames (`CallServerFrame`) that `start` streams, and tell it what the user
+ * pressed (`mute`, `extend`, `end`). Each platform supplies its own layer
+ * through its platform seam; one without calls yet uses
+ * {@link unavailableCallAudio}.
+ */
+
+import { Context, Data, Effect, Layer, Stream } from "effect";
+import type { CallServerFrame } from "@laika/shared/call";
+
+/** Why a call could not start or went on no longer; `reason` is shown as is. */
+export class CallAudioError extends Data.TaggedError("CallAudioError")<{
+  readonly reason: string;
+}> {}
+
+export class CallAudio extends Context.Service<
+  CallAudio,
+  {
+    /** False where this platform cannot make calls: no Call button. */
+    readonly available: boolean;
+    /**
+     * Called synchronously inside the tap that starts a call: browsers only
+     * let audio play from a context opened during a user gesture.
+     */
+    readonly unlock: () => void;
+    /**
+     * Start a call of `modeId` on the server at `baseUrl` (an API base) and
+     * stay on it. The stream ends once the call is over and its last audio
+     * has played; closing it early ends the call and releases everything.
+     */
+    readonly start: (
+      baseUrl: string,
+      modeId: string,
+    ) => Stream.Stream<CallServerFrame, CallAudioError>;
+    readonly mute: (muted: boolean) => Effect.Effect<void>;
+    /** Ask for more time; the next `timer` frame has the answer. */
+    readonly extend: Effect.Effect<void>;
+    /** Hang up: playback stops at once, the server answers with `ended`. */
+    readonly end: Effect.Effect<void>;
+  }
+>()("@laika/client/CallAudio") {
+  static layer(audio: CallAudio["Service"]): Layer.Layer<CallAudio> {
+    return Layer.succeed(CallAudio, audio);
+  }
+}
+
+/** For a platform with no call audio yet. */
+export const unavailableCallAudio: CallAudio["Service"] = {
+  available: false,
+  unlock: () => {},
+  start: () =>
+    Stream.fail(
+      new CallAudioError({
+        reason: "calls are not available on this device yet",
+      }),
+    ),
+  mute: () => Effect.void,
+  extend: Effect.void,
+  end: Effect.void,
+};

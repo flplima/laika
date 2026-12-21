@@ -29,6 +29,7 @@
     "src/web.app.ts",
     "src/pwa.ts",
     "src/chat/web-chat.platform.ts",
+    "src/call/web-call-audio.layer.ts",
     "src/testing/mount-scenario.ts",
     "src/__tests__/**/*.ts",
     "src/__tests__/**/*.tsx",

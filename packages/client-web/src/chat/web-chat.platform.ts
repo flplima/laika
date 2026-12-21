@@ -3,6 +3,11 @@ import {
   clientLayer,
   type ClientServices,
 } from "@laika/client/client-core/services/client.layer";
+import {
+  callLayer,
+  type CallServices,
+} from "@laika/client/client-core/services/call.layer";
+import type { CallAudio } from "@laika/client/client-core/services/call-audio.service";
 import type {
   OpenEventStream,
   ServerEventsDeps,
@@ -15,6 +20,7 @@ import {
   makeServerDirectory,
   type ServerDirectory,
 } from "@laika/client/client-core/services/server-directory.service";
+import { makeWebCallAudio } from "@/call/web-call-audio.layer";
 import { uuidv7 } from "@laika/shared/uuid-v7";
 
 const CLIENT_ID_KEY = "laika_client_id";
@@ -140,6 +146,8 @@ export interface WebPlatformOptions {
    * a test passes a TestClock here so it controls the machine's timers.
    */
   services?: Layer.Layer<never>;
+  /** The voice call's audio and socket: a test passes a scripted one. */
+  callAudio?: CallAudio["Service"];
 }
 
 /**
@@ -225,3 +233,13 @@ export const createWebAppLayer = (): Layer.Layer<ClientServices> => {
   const services = platformOptionsOverride?.services;
   return services ? Layer.merge(layer, services) : layer;
 };
+
+/**
+ * The Effect services the call actor runs on: the browser's audio, on the
+ * server the app uses at the moment a call starts.
+ */
+export const createWebCallLayer = (): Layer.Layer<CallServices> =>
+  callLayer({
+    audio: platformOptionsOverride?.callAudio ?? makeWebCallAudio(),
+    apiBaseUrl: currentApiBaseUrl,
+  });

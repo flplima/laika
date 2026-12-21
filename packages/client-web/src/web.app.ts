@@ -5,8 +5,16 @@ import {
   startAppHost,
   type AppHost,
 } from "@laika/client/client-core/app-machine";
-import { useChatView } from "@laika/client/react/app.hooks";
-import { createWebAppLayer } from "@/chat/web-chat.platform";
+import {
+  refreshModesOnConnect,
+  startCallHost,
+  type CallHost,
+} from "@laika/client/client-core/call-machine";
+import { useCallView, useChatView } from "@laika/client/react/app.hooks";
+import {
+  createWebAppLayer,
+  createWebCallLayer,
+} from "@/chat/web-chat.platform";
 
 // ---------------------------------------------------------------------------
 // XState decides, React renders.
@@ -14,15 +22,26 @@ import { createWebAppLayer } from "@/chat/web-chat.platform";
 // The XState app actor (`startAppHost`) is the state runtime. React only
 // draws its chat Model through the shared `viewChat` and the React binding
 // (`useChatView`), and every Msg the view emits goes to the actor as user
-// input, so what the user does shows in the same frame.
+// input, so what the user does shows in the same frame. A voice call has its
+// own actor (`startCallHost`), drawn on the same screen.
 // ---------------------------------------------------------------------------
 
 /** The root component: the app shell around the shared chat view. */
-function WebApp({ host }: { readonly host: AppHost }): ReactNode {
+function WebApp({
+  host,
+  call,
+}: {
+  readonly host: AppHost;
+  readonly call: CallHost;
+}): ReactNode {
   return createElement(
     "div",
     { className: "app" },
-    createElement("main", { className: "app__chat" }, useChatView(host)),
+    createElement(
+      "main",
+      { className: "app__chat" },
+      useChatView(host, useCallView(call)),
+    ),
   );
 }
 
@@ -138,10 +157,12 @@ export function mountWebApp(targetContainer?: HTMLElement): {
     })();
 
   const app = startAppHost(createWebAppLayer());
+  const call = startCallHost(createWebCallLayer());
+  const stopModes = refreshModesOnConnect(app, call);
   const root = createRoot(wrapper);
   // The first frame is drawn before this returns, as it was before React.
   flushSync(() => {
-    root.render(createElement(WebApp, { host: app }));
+    root.render(createElement(WebApp, { host: app, call }));
   });
 
   const stopScroll = listenForScrollToOlder(app);
@@ -158,6 +179,8 @@ export function mountWebApp(targetContainer?: HTMLElement): {
     stopScroll();
     activeAppCleanups.delete(unmount);
     root.unmount();
+    stopModes();
+    call.stop();
     app.stop();
     if (!targetContainer && wrapper.parentNode) {
       wrapper.parentNode.removeChild(wrapper);

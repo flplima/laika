@@ -11,6 +11,11 @@ import {
   type ClientServices,
 } from '@laika/client/client-core/services/client.layer';
 import {
+  callLayer,
+  type CallServices,
+} from '@laika/client/client-core/services/call.layer';
+import { unavailableCallAudio } from '@laika/client/client-core/services/call-audio.service';
+import {
   makeServerDirectory,
   MAX_SERVERS,
   type ServerDirectory,
@@ -209,6 +214,18 @@ export const createMobileAppLayer = (
   });
   return platform.services ? Layer.merge(layer, platform.services) : layer;
 };
+
+/**
+ * The call services on this platform: calls are not available here yet, so
+ * no call host starts and the view offers no Call button.
+ */
+export const createMobileCallLayer = (
+  platform: MobilePlatform,
+): Layer.Layer<CallServices> =>
+  callLayer({
+    audio: unavailableCallAudio,
+    apiBaseUrl: () => platform.serverEventsDeps.apiBaseUrl,
+  });
 
 /**
  * Boots the app actor and its iOS Native renderer (`startIosNativeRuntime`)

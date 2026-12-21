@@ -9,6 +9,7 @@
  *    - Inline functions inside `*MachineSpec` (`laika/pure-statechart-spec`)
  *    - Side effects (`Effect.runFork(...)` or `fetch(...)`) and React imports in the view's `*.ui.ts`
  *    - UI imports (`react`) in Effect `*.commands.ts` / `*.effects.ts`
+ *    - The same for the call machine, its view and its host
  *    - Ambiguous generic filenames (`model.ts`, `machine.ts`) and `.machine.gen.ts` files (`laika/filename-convention`)
  */
 import { test } from "node:test";
@@ -101,6 +102,39 @@ test("ESLint rules catch impure state actions, inline functions in *MachineSpec,
     codegenMessages.some((m) => m.ruleId === "laika/filename-convention"),
     "must catch banned .machine.gen.ts file",
   );
+
+  // 6. The call machine is held to the same rules as the app machine
+  const rulesFor = (file: string, code: string) =>
+    new Set(
+      linter
+        .verify(code, eslintConfig as any, { filename: path.join(repoRoot, file) })
+        .map((m) => m.ruleId),
+    );
+  const impure = `import React from "react";\nexport const bad = () => fetch("/api/call");\n`;
+  for (const file of [
+    "packages/client/client-core/call/call.actions.ts",
+    "packages/client/view/call.model.ts",
+    "packages/client/view/call.ui.ts",
+  ]) {
+    const rules = rulesFor(file, impure);
+    assert.ok(rules.has("no-restricted-imports"), `must catch react import in ${file}`);
+    assert.ok(rules.has("no-restricted-syntax"), `must catch fetch() in ${file}`);
+  }
+  assert.ok(
+    rulesFor(
+      "packages/client/client-core/call/call.machine.ts",
+      `export const callMachineSpec = { on: { GO: () => {} } };\n`,
+    ).has("laika/pure-statechart-spec"),
+    "must catch inline function inside callMachineSpec",
+  );
+  for (const host of ["app-machine.ts", "call-machine.ts"]) {
+    assert.ok(
+      rulesFor(`packages/client/client-core/${host}`, `export const x = 1;\n`).has(
+        "laika/xstate-effect-host",
+      ),
+      `${host} must be hosted through @xstate/effect`,
+    );
+  }
 
   assert.equal(CANONICAL_VERSIONS.xstate, "6.0.0-beta.3");
   assert.equal(CANONICAL_VERSIONS["@xstate/effect"], "1.0.0-beta.2");

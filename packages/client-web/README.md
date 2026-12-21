@@ -17,13 +17,18 @@ src/
   pwa.ts               registers sw.js
   index.css            the whole stylesheet, colours only via var(--laika-*)
   chat/
-    web-chat.platform.ts  the platform seam: client id, message store, the Effect Layer
+    web-chat.platform.ts  the platform seam: client id, message store, the Effect Layers
+  call/
+    web-call-audio.layer.ts  a voice call: microphone, playback, wake lock, its socket
+    pcm-capture.worklet.js   the microphone as 16 kHz PCM16, on the audio thread
   testing/
     mount-scenario.ts  installs a fake server behind the real app
   __tests__/
     scenarios.test.tsx      integration tests over the shared scenarios
     journey.model.test.tsx  model-based tests walking all 12 edges of journey.machine.ts
     catch-up.window.test.tsx  long catch-ups render in a bounded message window
+    call.view.test.tsx      a voice call in the app, over a scripted one
+    web-call-audio.layer.test.ts  the call's audio and socket, over fake Web Audio
     pwa.test.ts             the manifest, its icons, and the theme colour
 ```
 
@@ -41,13 +46,13 @@ The root `eslint.config.mjs` keeps the three apart (pinned by `packages/shared/s
 ## how react draws the actor
 
 - **One root, no state.** `mountWebApp` starts the actor (`startAppHost`),
-  creates a `react-dom/client` root and renders `WebApp`, whose only hook is
-  `useChatView(host)`. The first frame is drawn with `flushSync`, so the DOM
+  creates a `react-dom/client` root and renders `WebApp`, whose only hooks are
+  `useChatView(host, …)` and, for a voice call, `useCallView(call)`. The first frame is drawn with `flushSync`, so the DOM
   is there when `mountWebApp` returns; `unmount()` unmounts the root and stops
   the actor.
 - **Actor snapshots: one render per animation frame.** A catch-up makes the
   actor take a snapshot per server event; the store behind `useChatView`
-  (`createAppModelStore`) coalesces them to the next `requestAnimationFrame`
+  (`createModelStore`) coalesces them to the next `requestAnimationFrame`
   and computes `model()` once per frame.
 - **User input: rendered in the same event.** A Msg from the view goes to
   `host.send(msg, { userInput: true })`, which applies it to `model()` at
@@ -123,6 +128,24 @@ npm run test:web        # vitest + jsdom
 
 For the whole stack against a real server and a real browser, see
 [`tests/`](../../tests/README.md) at the repo root.
+
+## voice calls
+
+The machine and the view are shared ([`@laika/client`](../client/README.md#voice-calls));
+this package adds the browser's audio, in `src/call/web-call-audio.layer.ts`.
+
+- **HTTPS only.** Browsers hide the microphone from insecure origins
+  (`localhost` aside); there the Call button does not show.
+- **The worklet is plain JavaScript**, imported with `?url&no-inline`: Vite
+  serves it as is in dev and emits it as a hashed asset in the build. It
+  cannot import anything.
+- **Two AudioContexts.** Playback's opens inside the tap, or the browser keeps
+  it silent. The microphone's opens once the microphone is on, because that can
+  change the device's rate.
+- **Playback is scheduled on the audio clock**, each chunk where the last one
+  ends. `interrupted` stops every scheduled chunk at once.
+- **Everything is released** on End, on failure, on unmount and on `pagehide`:
+  microphone, contexts, socket, screen wake lock.
 
 ## installable (PWA)
 

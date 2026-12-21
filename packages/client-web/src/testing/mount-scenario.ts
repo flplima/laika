@@ -1,6 +1,8 @@
 import { Effect, Layer, Scope, type Context } from "effect";
 import { TestClock } from "effect/testing";
 import type { EventStreamHandlers } from "@laika/client/client-core/server-events";
+import type { CallAudio } from "@laika/client/client-core/services/call-audio.service";
+import type { CallModeView } from "@laika/shared/call";
 import {
   scenarioId,
   scenarioTimestamp,
@@ -87,6 +89,14 @@ export interface MountOptions {
     readonly nodes: Readonly<Record<string, string>>;
     readonly down?: ReadonlyArray<string>;
   };
+  /**
+   * Voice calls: `GET /api/call/modes` answers with `modes`, and the call
+   * itself is `audio` (`makeFakeCallAudio`). Without it the server has none.
+   */
+  readonly call?: {
+    readonly modes: ReadonlyArray<CallModeView>;
+    readonly audio: CallAudio["Service"];
+  };
 }
 
 export async function mountScenario(
@@ -129,6 +139,7 @@ export async function mountScenario(
   // ── The scripted SSE transport ────────────────────────────────────────────
   setPlatformOptionsForTesting({
     ...(clock ? { services: Layer.succeedContext(clock) } : {}),
+    ...(options.call ? { callAudio: options.call.audio } : {}),
     database,
     apiBaseUrl: API_BASE,
     getClientId: () => "web_scenario_client",
@@ -218,6 +229,10 @@ export async function mountScenario(
         JSON.stringify({ accepted: [{ id: wire.id, isNew: true }] }),
         { status: 202, headers: { "content-type": "application/json" } },
       );
+    }
+
+    if (options.call && url === `${API_BASE}/call/modes`) {
+      return Response.json({ modes: options.call.modes });
     }
 
     // Several servers: the list, and each one's health.

@@ -1,6 +1,6 @@
 # @laika/client
 
-What the web, iOS and macOS clients share and the server never imports: the app state machine, the Effect services that talk to the server, the chat view written once, the React glue and the design tokens. A client only adds its platform seam (which store, which SSE transport) and a renderer. Like `@laika/shared`, it is source-exported, so there is no build step. It depends on `@laika/shared`, never the other way round.
+What the web, iOS and macOS clients share and the server never imports: the app and voice call state machines, the Effect services that talk to the server, the chat view written once, the React glue and the design tokens. A client only adds its platform seam (which store, which SSE transport) and a renderer. Like `@laika/shared`, it is source-exported, so there is no build step. It depends on `@laika/shared`, never the other way round.
 
 ## structure
 
@@ -9,9 +9,14 @@ client-core/
   app-machine.ts            startAppHost: runs the app actor on a client's Layers
   app/                      the app machine: app.machine.ts, app.types.ts, app.actions.ts,
                             app.effects.ts, app.events.ts (Msg → event), app.selectors.ts
+  call-machine.ts           startCallHost: runs the call actor, beside the app actor
+  call/                     the voice call machine: call.machine.ts, call.types.ts,
+                            call.actions.ts, call.effects.ts, call.events.ts;
+                            call-audio.fake.ts, a scripted call for tests
   app/__tests__/            golden tests that pin the machine step by step
   services/                 the Effect services: LocalDatabase, ServerEvents,
-                            ServerDirectory (which server), clientLayer
+                            ServerDirectory (which server), clientLayer;
+                            CallAudio and CallServer, callLayer
   server-events.ts          the /api/events client: SSE stream and POSTs
   local-events.ts           app-internal events, never on the wire
   order-messages.ts, message.ts, markdown.ts, classify.ts
@@ -21,12 +26,13 @@ client-core/
 view/
   chat.model.ts             the view's Model and Message types
   chat.ui.ts                viewChat(model, ui), written once over the UiBuilder contract
+  call.model.ts, call.ui.ts viewCall(model, ui): the Call button and the call bar
   chat.react-binding.ts     UiBuilder → React elements (web)
   chat.ios-binding.ts       UiBuilder → IosNativeNode JSON (iOS and macOS)
   chat.ios-nodes.schema.ts  the node tree as an Effect Schema; the Swift types are generated from it
   chat.ios-runtime.ts       the host the iOS bundle runs in JavaScriptCore
 react/
-  app.hooks.ts              useAppModel, useChatView: a useSyncExternalStore over the host
+  app.hooks.ts              useAppModel, useChatView, useCallView: a useSyncExternalStore over a host
 design/
   tokens.css                colours and fonts as CSS custom properties
 ```
@@ -40,7 +46,7 @@ design/
 
 ## xstate decides, effect does the I/O, the view only renders
 
-The app machine (`client-core/app/`) is the only state runtime the web and iOS apps run. Every side effect is Effect. The view (`viewChat` in `view/chat.ui.ts`) is written once and only renders: React draws it on the web, and the iOS and macOS apps draw the same tree in SwiftUI through `chat.ios-binding.ts`.
+The app machine (`client-core/app/`) is the state runtime of the chat, and the only one the iOS and macOS apps run; the web also runs the [call machine](#voice-calls). Every side effect is Effect. The view (`viewChat` in `view/chat.ui.ts`) is written once and only renders: React draws it on the web, and the iOS and macOS apps draw the same tree in SwiftUI through `chat.ios-binding.ts`.
 
 - `startAppHost(layer)` (`client-core/app-machine.ts`) starts the actor on a client's Layers and gives a renderer the chat `Model` (`toChatModel(snapshot)`, `app/app.selectors.ts`) and a `send` for UI Msgs. The web hosts it in React (`react/app.hooks.ts`, mounted by `client-web/src/web.app.ts`), iOS in `view/chat.ios-runtime.ts`.
 - The machine's states are the `Model`'s `ConnectionState`, and its context holds the rest of it, UI state included (draft, intent rail, sheets, thread cards).
@@ -50,6 +56,40 @@ The app machine (`client-core/app/`) is the only state runtime the web and iOS a
 - Agent threads: `thread-cards.ts` folds the `Thread*Event`s into cards, each with its conversation for the sheet a card opens (`threadSheet` in the context: which thread, half or full height, its own draft, the tool calls opened). The sheet's composer posts a `ThreadMessageSentEvent` (`postThreadMessage`) under the id of the pending message it shows at once; the server's copy clears the pending mark. The fold drops a replayed event (by event id, step index and run number), clips tool args and results to 500 characters, keeps 60 entries per card and the conversation of the newest 20 cards only. A card also keeps the thread's follow-ups (`thread-followups.ts`): its status line says when the next one is, the sheet lists them with a ✕ (`postFollowupCancel`) and heads each message one sent with `⏰ check N · HH:MM`. Each card has a `#name` and a description; `thread-hashtags.ts` links the known names in chat bubbles (a `thread` markdown node, which the parser never makes itself) and completes one being typed in the composer. See [`agent-threads.md` §10](../server/docs/agent-threads.md#10-ui).
 
 The services in `client-core/services/` carry no UI: `LocalDatabase` (`load`, `loadOlder`, `save`, `loadThreads`, `saveThreads`, `reset`; thread cards are stored through `ThreadCardSchema`, only by an adapter that keeps a cursor across restarts, so iOS and macOS but not the web), `ServerEvents` (the SSE stream as domain events, the posts (messages, cancellations, a thread's ✕, its sheet's messages and a follow-up's ✕), draft classification, attachment documents), and `clientLayer({ database, serverEvents })` that builds both.
+
+## voice calls
+
+A live voice call has its own machine (`client-core/call/`) and its own host
+(`startCallHost`, `client-core/call-machine.ts`). It is not a region of the
+app machine, for two reasons: a call lives on its own socket, on the server
+where it started, while the app machine reconnects, resets and moves between
+servers; and the app machine's golden file stays about the chat. These two are
+the clients' only state runtimes.
+
+```
+idle → inCall { connecting → live → ending } → idle
+          └─ no microphone, no server, dropped → failed → (dismissed) idle
+```
+
+- **`CallAudio` owns the socket and the sound**
+  (`services/call-audio.service.ts`; the protocol is `@laika/shared/call`).
+  `inCall` invokes `start(base, mode)`, a stream of the server's text frames;
+  audio samples never reach the machine or the view. Leaving `inCall` by any
+  path closes the stream, and that releases the microphone. The stream ends
+  only once the last audio has played, which is what `ending` waits for (12 s
+  at most).
+- **The server owns the clock.** `remainingSec` is the last `timer` frame's;
+  the client never counts.
+- **`unlock()` runs inside the tap.** The actor takes its events after the
+  tap is over, too late for a browser to allow sound, so `CallHost.send` calls
+  it when the Msg is about to start a call.
+- **The modes** (`CallServer`, `GET <base>/call/modes`) load each time the chat
+  connects (`refreshModesOnConnect`). No modes, or an `available: false`
+  audio, and there is no Call button. iOS and macOS use
+  `unavailableCallAudio` and start no call host yet.
+- **The view uses the chat's node kinds** (`viewCall` in `view/call.ui.ts`):
+  no new one for a binding to learn. `viewChat` takes its result as a third
+  argument and places it: the button in the header, the bar above the footer.
 
 ## several servers
 
@@ -100,6 +140,10 @@ GOLDEN_UPDATE=1 npx vitest run packages/client/client-core/app/__tests__/app.gol
 ```
 
 `app/__tests__/app.oddities.test.ts` pins five oddities the old `update` had, fixed on purpose.
+
+The voice call: `call/call.actions.test.ts` (pure logic) and
+`call/call.statechart.test.ts` (the machine on its real host, every way in and
+out, over `makeFakeCallAudio`).
 
 Several servers: `app/__tests__/server-directory.service.test.ts` (the
 directory's choice, on a fake fetch and a TestClock),

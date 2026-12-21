@@ -70,6 +70,19 @@ export interface ScreenProps<Node> {
    * more servers: a small, quiet label. Null with one server.
    */
   readonly serverLabel?: string | null;
+  /** Only where the client makes calls (the web, today). */
+  readonly call?: CallChrome<Node>;
+}
+
+/**
+ * What a live voice call puts on the chat's screen (`viewCall` in
+ * `call.ui.ts`), on the clients that make calls.
+ */
+export interface CallChrome<Node> {
+  /** The Call button, in the header. Null: no call to offer, or in one. */
+  readonly button: Node | null;
+  /** The call bar's lines, above the footer. Empty when there is no call. */
+  readonly bar: ReadonlyArray<Node>;
 }
 
 export interface TranscriptProps<Node> {
@@ -184,6 +197,8 @@ export interface ThreadNoteProps {
    * `system` (a follow-up's check) sits in the middle.
    */
   readonly role: "user" | "assistant" | "system";
+  /** `warning` stands out: a call running out of time, or what broke it. */
+  readonly tone?: "warning";
 }
 
 /** A follow-up of a thread, in its sheet. */
@@ -237,6 +252,8 @@ export interface QuestionOptionsBarProps<Msg> {
   readonly messageId: string;
   readonly prompt: string;
   readonly options: ReadonlyArray<QuestionOptionItem<Msg>>;
+  /** What the dismiss button says instead of "×" (a call's "End"). */
+  readonly dismissText?: string;
   readonly onDismiss: Msg;
 }
 
@@ -584,6 +601,7 @@ export const viewThreadSheet = <Node>(
 export const viewChat = <Node>(
   model: Model,
   ui: UiBuilder<Node, Message>,
+  call?: CallChrome<Node>,
 ): Node => {
   const ordered = orderMessagesForDisplay(
     model.messages as unknown as LegacyMessage[],
@@ -794,5 +812,6 @@ export const viewChat = <Node>(
     modalSheet: modalSheetNode,
     threadSheet: threadSheetNode,
     serverLabel: model.serverNode ?? null,
+    ...(call ? { call } : {}),
   });
 };

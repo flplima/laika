@@ -34,7 +34,7 @@ import {
   linkThreadHashtags,
 } from "../client-core/thread-hashtags";
 import type { Message, Model } from "./chat.model";
-import { viewChat, type UiBuilder } from "./chat.ui";
+import { viewChat, type CallChrome, type UiBuilder } from "./chat.ui";
 
 type Props = Record<string, unknown> | null;
 
@@ -209,10 +209,11 @@ const sheetDrag = (
   };
 };
 
-export const makeReactUiBuilder = (
-  dispatch: (message: Message) => void,
-): UiBuilder<ReactNode, Message> => {
-  const on = (message: Message) => () => dispatch(message);
+/** Generic in the Msg: the chat's view and the call's each have their own. */
+export const makeReactUiBuilder = <Msg = Message>(
+  dispatch: (message: Msg) => void,
+): UiBuilder<ReactNode, Msg> => {
+  const on = (message: Msg) => () => dispatch(message);
 
   return {
     screen: ({
@@ -222,11 +223,14 @@ export const makeReactUiBuilder = (
       modalSheet,
       threadSheet,
       serverLabel,
+      call,
     }) =>
       el(
         "div",
         {
-          className: `chat chat--${connectionStatus}`,
+          className: `chat chat--${connectionStatus}${
+            call && call.bar.length > 0 ? " chat--in-call" : ""
+          }`,
           "data-connection": connectionStatus,
         },
         serverLabel
@@ -236,8 +240,23 @@ export const makeReactUiBuilder = (
               serverLabel,
             )
           : null,
+        call?.button
+          ? el("div", { className: "chat__call-button" }, call.button)
+          : null,
         transcript,
-        footer,
+        // Always there, so a call starting never remounts the composer.
+        el(
+          "div",
+          { className: "chat__dock" },
+          call && call.bar.length > 0
+            ? el(
+                "section",
+                { className: "call-bar", "aria-label": "Voice call" },
+                ...call.bar,
+              )
+            : null,
+          footer,
+        ),
         modalSheet ?? null,
         threadSheet ?? null,
       ),
@@ -711,18 +730,24 @@ export const makeReactUiBuilder = (
         ),
       ),
 
-    threadNote: ({ text, role }) =>
+    threadNote: ({ text, role, tone }) =>
       el(
         "div",
         {
           className: `thread-note thread-note--${
             role === "user" ? "mine" : role === "system" ? "system" : "theirs"
-          }`,
+          }${tone ? ` thread-note--${tone}` : ""}`,
         },
         text,
       ),
 
-    questionOptionsBar: ({ messageId, prompt, options, onDismiss }) =>
+    questionOptionsBar: ({
+      messageId,
+      prompt,
+      options,
+      dismissText,
+      onDismiss,
+    }) =>
       el(
         "div",
         {
@@ -750,11 +775,15 @@ export const makeReactUiBuilder = (
             {
               type: "button",
               className: "composer__rail-toggle question-options__dismiss",
-              "aria-label": "Dismiss question",
-              title: "Dismiss without answering",
+              ...(dismissText
+                ? {}
+                : {
+                    "aria-label": "Dismiss question",
+                    title: "Dismiss without answering",
+                  }),
               onClick: on(onDismiss),
             },
-            "×",
+            dismissText ?? "×",
           ),
         ),
       ),
@@ -978,4 +1007,5 @@ export const makeReactUiBuilder = (
 export const reactView = (
   model: Model,
   dispatch: (message: Message) => void,
-): ReactNode => viewChat(model, makeReactUiBuilder(dispatch));
+  call?: CallChrome<ReactNode>,
+): ReactNode => viewChat(model, makeReactUiBuilder(dispatch), call);

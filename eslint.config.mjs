@@ -92,9 +92,13 @@ const KEBAB_CASE_TS_FILE = /^[a-z0-9]+(-[a-z0-9]+)*(\.[a-z0-9-]+)*\.ts$/;
 const STATECHART_QUARTETS = [
   { dir: "packages/server/gate", domain: "gate" },
   { dir: "packages/client/client-core/app", domain: "app" },
+  { dir: "packages/client/client-core/call", domain: "call" },
 ];
 
-const VIEW_FEATURES = [{ dir: "packages/client/view", domain: "chat" }];
+const VIEW_FEATURES = [
+  { dir: "packages/client/view", domain: "chat" },
+  { dir: "packages/client/view", domain: "call" },
+];
 
 function toRepoRel(filename) {
   return path.relative(repoRoot, filename).split(path.sep).join("/");
@@ -421,8 +425,11 @@ export default [
       "packages/server/gate/gate.machine.ts",
       "packages/client/client-core/app/app.actions.ts",
       "packages/client/client-core/app/app.machine.ts",
+      "packages/client/client-core/call/call.actions.ts",
+      "packages/client/client-core/call/call.machine.ts",
       "packages/client/client-core/journey/journey.machine.ts",
       "packages/client/view/chat.model.ts",
+      "packages/client/view/call.model.ts",
     ],
     rules: {
       "laika/pure-statechart-spec": "error",
@@ -501,6 +508,7 @@ export default [
   {
     files: [
       "packages/client/client-core/app-machine.ts",
+      "packages/client/client-core/call-machine.ts",
       "packages/server/gate/gate.service.ts",
     ],
     rules: {
@@ -513,6 +521,7 @@ export default [
   {
     files: [
       "packages/client/view/chat.ui.ts",
+      "packages/client/view/call.ui.ts",
       "packages/client/view/chat.ios-binding.ts",
       "packages/client-mobile/src/mobile.app.ts",
     ],
@@ -581,6 +590,7 @@ export default [
   {
     files: [
       "packages/client/view/chat.ui.ts",
+      "packages/client/view/call.ui.ts",
       "packages/client/view/chat.react-binding.ts",
       "packages/client/view/chat.ios-binding.ts",
     ],
@@ -630,6 +640,11 @@ export default [
       "packages/client/client-core/services/local-database.service.ts",
       "packages/client/client-core/services/server-events.service.ts",
       "packages/client/client-core/services/client.layer.ts",
+      "packages/client/client-core/call/call.effects.ts",
+      "packages/client/client-core/services/call-audio.service.ts",
+      "packages/client/client-core/services/call-server.service.ts",
+      "packages/client/client-core/services/call.layer.ts",
+      "packages/client-web/src/call/web-call-audio.layer.ts",
     ],
     rules: {
       "laika/effect-io-requires-effect": "error",

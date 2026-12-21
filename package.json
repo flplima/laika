@@ -45,7 +45,7 @@
     "test": "npm run lint && npm run test:shared && npm run test:client && npm run test:core && npm run test:mobile && npm run test:web",
     "test:core": "npm run test -w @laika/server",
     "test:shared": "tsx --test \"packages/shared/statecharts/*.test.ts\"",
-    "test:client": "npx vitest run packages/client/client-core/app/__tests__/ && tsx --test \"packages/client/client-core/app/*.test.ts\" \"packages/client/client-core/*.test.ts\"",
+    "test:client": "npx vitest run packages/client/client-core/app/__tests__/ && tsx --test \"packages/client/client-core/app/*.test.ts\" \"packages/client/client-core/call/*.test.ts\" \"packages/client/client-core/*.test.ts\"",
     "test:mobile": "npm --prefix packages/client-mobile run test",
     "test:web": "npm run test -w @laika/client-web",
     "test:e2e": "vitest run --config tests/vitest.config.ts",

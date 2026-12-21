@@ -1,0 +1,108 @@
+/**
+ * The call machine's events and where they come from: the view's Msgs
+ * (`messageToCallEvent`) and the server's frames (`frameToCallEvent`). Pure.
+ */
+
+import type { CallServerFrame } from "@laika/shared/call";
+import type { TaggedMessage } from "../app/app.events";
+import type { CallEvent, CallEventType } from "./call.machine";
+import type { CallModel, CallStatus, Context } from "./call.types";
+
+/** Every call Msg the view emits, and the machine event it is. */
+export const CALL_MESSAGE_EVENT_TYPES = {
+  ToggledCallPicker: "PICKER_TOGGLED",
+  SelectedCallMode: "MODE_SELECTED",
+  ToggledCallMute: "MUTE_TOGGLED",
+  ClickedExtendCall: "EXTEND_REQUESTED",
+  ClickedEndCall: "END_REQUESTED",
+  DismissedCallFailure: "FAILURE_DISMISSED",
+} as const satisfies Record<string, CallEventType>;
+
+/** A view Msg as the machine event it is. */
+export const messageToCallEvent = (
+  message: TaggedMessage,
+): { readonly type: string; readonly data: Record<string, unknown> } => {
+  const { _tag, ...data } = message;
+  const type =
+    CALL_MESSAGE_EVENT_TYPES[_tag as keyof typeof CALL_MESSAGE_EVENT_TYPES];
+  if (type === undefined) {
+    throw new Error(`No call machine event for view message "${_tag}"`);
+  }
+  return { type, data };
+};
+
+/**
+ * A server frame as a machine event, or null for one this client does not
+ * know. `started` also carries a resume token, for a reconnect that does not
+ * exist yet: it is a credential, so it stays out of the machine.
+ */
+export const frameToCallEvent = (frame: CallServerFrame): CallEvent | null => {
+  switch (frame.type) {
+    case "started":
+      return {
+        type: "CALL_STARTED",
+        data: {
+          callId: frame.callId,
+          mode: frame.mode,
+          limitSec: frame.limitSec,
+        },
+      };
+    case "timer":
+      return {
+        type: "TIMER_TICKED",
+        data: {
+          remainingSec: frame.remainingSec,
+          limitSec: frame.limitSec,
+          phase: frame.phase,
+        },
+      };
+    case "transcript":
+      return {
+        type: "TRANSCRIPT_RECEIVED",
+        data: {
+          speaker: frame.speaker,
+          text: frame.text,
+          final: frame.final,
+          atSec: frame.atSec,
+        },
+      };
+    case "interrupted":
+      return { type: "INTERRUPTED", data: {} };
+    case "tool":
+      return {
+        type: "TOOL_CHANGED",
+        data: { id: frame.id, name: frame.name, status: frame.status },
+      };
+    case "bookmark":
+      return { type: "BOOKMARK_ADDED", data: {} };
+    case "ended":
+      return { type: "CALL_ENDED", data: { reason: frame.reason } };
+    case "error":
+      return { type: "NOTICE_RECEIVED", data: { message: frame.message } };
+    default:
+      return null;
+  }
+};
+
+const statusOf = (value: unknown): CallStatus => {
+  const leaf =
+    value !== null && typeof value === "object"
+      ? (value as { readonly inCall?: unknown }).inCall
+      : value;
+  switch (leaf) {
+    case "idle":
+    case "connecting":
+    case "live":
+    case "ending":
+    case "failed":
+      return leaf;
+    default:
+      throw new Error(`Unknown call machine state ${JSON.stringify(value)}`);
+  }
+};
+
+/** The actor's snapshot as what the view draws. */
+export const toCallModel = (snapshot: {
+  readonly value: unknown;
+  readonly context: Context;
+}): CallModel => ({ ...snapshot.context, status: statusOf(snapshot.value) });

@@ -70,7 +70,7 @@ type Constructors<F extends Record<string, Schema.Struct.Fields>> = {
  * A constructor runs the variant's `make`, so it returns a plain object with
  * `_tag` first and the fields in declaration order.
  */
-const taggedUnion = <const F extends Record<string, Schema.Struct.Fields>>(
+export const taggedUnion = <const F extends Record<string, Schema.Struct.Fields>>(
   casesByTag: F,
 ) => {
   const union = Schema.TaggedUnion(casesByTag);

@@ -16,16 +16,32 @@ import {
   type ReactNode,
 } from "react";
 import type { AppHost } from "../client-core/app-machine";
+import type { CallHost, CallModel } from "../client-core/call-machine";
+import type { CallMessage } from "../view/call.model";
+import { viewCall } from "../view/call.ui";
 import type { Message, Model } from "../view/chat.model";
-import { reactView } from "../view/chat.react-binding";
+import { makeReactUiBuilder, reactView } from "../view/chat.react-binding";
+import type { CallChrome } from "../view/chat.ui";
 
-/** An `AppHost` seen as a React external store. */
-export interface AppModelStore {
+/** An actor's host seen as a React external store. */
+export interface ModelStore<M, Msg> {
   readonly subscribe: (onChange: () => void) => () => void;
   /** The current Model; the same object until something changes. */
-  readonly getSnapshot: () => Model;
+  readonly getSnapshot: () => M;
   /** A UI Msg: user input, so its Model is the next snapshot at once. */
-  readonly dispatch: (message: Message) => void;
+  readonly dispatch: (message: Msg) => void;
+}
+
+export type AppModelStore = ModelStore<Model, Message>;
+
+/** What the store needs of a host: `AppHost` and `CallHost` both have it. */
+interface ModelHost<M, Msg> {
+  readonly model: () => M;
+  readonly send: (
+    message: Msg,
+    options?: { readonly userInput?: boolean },
+  ) => void;
+  readonly subscribe: (listener: () => void) => { unsubscribe(): void };
 }
 
 /** Runs `draw` before the next frame; returns a cancel. */
@@ -58,12 +74,12 @@ const nextAnimationFrame: ScheduleFrame = (draw) => {
  * actor gets to it, and notifies React in the same event. A controlled
  * `<textarea>` needs exactly that: its value must change in the same event.
  */
-export function createAppModelStore(
-  host: AppHost,
+export function createModelStore<M, Msg>(
+  host: ModelHost<M, Msg>,
   scheduleFrame: ScheduleFrame = nextAnimationFrame,
-): AppModelStore {
+): ModelStore<M, Msg> {
   const listeners = new Set<() => void>();
-  let cached: Model | null = null;
+  let cached: M | null = null;
   let unsubscribeHost: (() => void) | null = null;
   let cancelFrame: (() => void) | null = null;
   const draw = () => {
@@ -113,7 +129,10 @@ export function useAppModel(host: AppHost): {
   readonly model: Model;
   readonly dispatch: (message: Message) => void;
 } {
-  const store = useMemo(() => createAppModelStore(host), [host]);
+  const store = useMemo(
+    () => createModelStore<Model, Message>(host),
+    [host],
+  );
   const model = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const dispatch = useCallback(
     (message: Message) => store.dispatch(message),
@@ -122,8 +141,27 @@ export function useAppModel(host: AppHost): {
   return { model, dispatch };
 }
 
-/** The whole chat, `viewChat` drawn with the React binding, kept current. */
-export function useChatView(host: AppHost): ReactNode {
+/**
+ * The whole chat, `viewChat` drawn with the React binding, kept current.
+ * `call` is what `useCallView` returns, on a client that makes calls.
+ */
+export function useChatView(
+  host: AppHost,
+  call?: CallChrome<ReactNode>,
+): ReactNode {
   const { model, dispatch } = useAppModel(host);
-  return reactView(model, dispatch);
+  return reactView(model, dispatch, call);
+}
+
+/** The Call button and the call bar, kept current, for `useChatView`. */
+export function useCallView(host: CallHost): CallChrome<ReactNode> {
+  const store = useMemo(
+    () => createModelStore<CallModel, CallMessage>(host),
+    [host],
+  );
+  const model = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  return useMemo(
+    () => viewCall(model, makeReactUiBuilder<CallMessage>(store.dispatch)),
+    [model, store],
+  );
 }
