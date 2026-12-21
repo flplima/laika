@@ -223,7 +223,9 @@ const mountInvite = async (
 };
 
 const card = (text: string) =>
-  screen.findByText(text).then((el) => el.closest(".bubble") ?? el.parentElement!);
+  screen
+    .findByText(text)
+    .then((el) => el.closest(".bubble") ?? el.parentElement!);
 
 test("an invitation is a card with 📞 and its title, and its buttons in the bar", async () => {
   const audio = await mountInvite([REVIEW_MODE]);
@@ -248,7 +250,9 @@ test("Answer sends the reply and starts the call in the invitation's mode", asyn
   // The mode is not among this server's: it starts anyway, by id.
   const audio = await mountInvite([QUICK_MODE]);
   await userEvent.click(await screen.findByRole("button", { name: "Answer" }));
-  await waitFor(() => expect(bar()).toHaveTextContent("Weekly review · connecting…"));
+  await waitFor(() =>
+    expect(bar()).toHaveTextContent("Weekly review · connecting…"),
+  );
   expect(audio.log).toEqual([
     "unlock",
     "start https://scenario.laika.test/api demo__review",
