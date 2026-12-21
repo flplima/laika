@@ -1,4 +1,5 @@
 import type { BaseEventJSON } from "@laika/shared/base-event.class";
+import type { CallInvite } from "@laika/shared/call";
 import { CallEndedEvent, type CallEndedData } from "@laika/shared/events";
 import { uuidv7 } from "@laika/shared/uuid-v7";
 
@@ -123,6 +124,8 @@ export const wireMessage = (
     metadata?: Record<string, unknown>;
     /** Action-button labels — these are what put the options bar on screen. */
     actions?: string[];
+    /** An invitation to a voice call; `actions` are its labels. */
+    callInvite?: CallInvite;
   },
   causationId: string | null = null,
 ): WireEvent => ({
@@ -137,6 +140,7 @@ export const wireMessage = (
     type: data.type ?? "text",
     metadata: data.metadata ? JSON.stringify(data.metadata) : null,
     ...(data.actions ? { actions: data.actions } : {}),
+    ...(data.callInvite ? { callInvite: data.callInvite } : {}),
   },
 });
 
@@ -221,6 +225,15 @@ export const liveThinking = (
 
 const ASSISTANT_REPLY =
   "Rio de Janeiro is **28°C** and sunny right now.\n\n- feels like 31°C\n- humidity 62%";
+
+/** The invitation of the `call-invite` scenario. */
+export const CALL_INVITE: CallInvite = {
+  mode: "demo__review",
+  title: "Weekly review",
+  answer: "Answer",
+  snooze: "In 10 min",
+  decline: "Not now",
+};
 
 export const SCENARIOS: Scenario[] = [
   {
@@ -651,6 +664,34 @@ export const SCENARIOS: Scenario[] = [
       }),
       wireMessage(4, { content: "Good talk.", role: "assistant" }),
       wireCallEnded(5, { reason: "dropped", durationSec: 65 }),
+    ],
+  },
+
+  {
+    id: "call-invite",
+    title: "An invitation to a voice call",
+    description:
+      "Laika invites the user to a call: a card with 📞, the call's title and the message, and its buttons in the options bar. Answer starts the call where calls work and says why not where they don't; an older invitation from history has settled (missed) and starts nothing.",
+    seed: [
+      { content: "remind me to do the weekly review", role: "user" },
+      {
+        content: "Time for the weekly review?",
+        role: "assistant",
+        metadata: {
+          actions: ["Answer", "Not now"],
+          answered: true,
+          selected: null,
+          callInvite: { ...CALL_INVITE, snooze: null },
+        },
+      },
+    ],
+    push: () => [
+      liveMessage({
+        content: "Shall we do the weekly review now?",
+        role: "assistant",
+        actions: [CALL_INVITE.answer, CALL_INVITE.snooze!, CALL_INVITE.decline],
+        callInvite: CALL_INVITE,
+      }),
     ],
   },
 

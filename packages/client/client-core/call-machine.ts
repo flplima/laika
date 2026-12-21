@@ -12,6 +12,7 @@ import { transition } from "xstate";
 import type { AppHost } from "./app-machine";
 import type { TaggedMessage } from "./app/app.events";
 import { connectionOf } from "./app/app.selectors";
+import { invitationAnsweredBy } from "./call-invite";
 import { actions, guards, initialContext, inputs } from "./call/call.actions";
 import { actors, effects } from "./call/call.effects";
 import { messageToCallEvent, toCallModel } from "./call/call.events";
@@ -104,6 +105,31 @@ export function refreshModesOnConnect(app: AppHost, call: CallHost): () => void 
   const subscription = app.subscribe(check);
   check();
   return () => subscription.unsubscribe();
+}
+
+/**
+ * The app host, with the answer of a call invitation also starting the call.
+ * The tap goes to the app actor as any answer does (the label is the reply
+ * the server records), and to the call actor as `AnsweredCallInvite`, in the
+ * same tap so audio can be unlocked. The two actors stay apart: only this
+ * seam sees both. Which invitation, if any, is read from the chat before the
+ * tap lands; a replayed invitation is no tap, so it never starts a call.
+ */
+export function linkCallInvites(app: AppHost, call: CallHost): AppHost {
+  return {
+    ...app,
+    send: (message, options) => {
+      const invite = invitationAnsweredBy(app.model().messages, message);
+      app.send(message, options);
+      if (invite) {
+        call.send({
+          _tag: "AnsweredCallInvite",
+          modeId: invite.mode,
+          title: invite.title,
+        });
+      }
+    },
+  };
 }
 
 export { callLayer, type CallServices } from "./services/call.layer";

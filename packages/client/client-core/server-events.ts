@@ -504,6 +504,10 @@ export class ServerEventsConnection {
         if (hasAttachments) {
           metaObj = { ...(metaObj ?? {}), attachments: data.attachments };
         }
+        // An invitation to a call rides beside its buttons (call-invite.ts).
+        if (hasActions && data.callInvite && typeof data.callInvite === "object") {
+          metaObj = { ...(metaObj ?? {}), callInvite: data.callInvite };
+        }
         const metadata = metaObj ? JSON.stringify(metaObj) : undefined;
         // The event id IS the message id (per shared/events.ts).
         const message = {

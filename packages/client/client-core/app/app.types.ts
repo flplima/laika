@@ -161,6 +161,11 @@ export interface Events {
     "QUESTION_OPTION_TAPPED",
     { readonly messageId: string; readonly option: string }
   >;
+  /** Answer on a call invitation, where this device cannot make calls. */
+  CALL_INVITE_UNAVAILABLE: AppEventOf<
+    "CALL_INVITE_UNAVAILABLE",
+    { readonly messageId: string }
+  >;
   /** The options bar's "×": answer the question with nothing. */
   CANCEL_PENDING_QUESTION: AppEventOf<
     "CANCEL_PENDING_QUESTION",

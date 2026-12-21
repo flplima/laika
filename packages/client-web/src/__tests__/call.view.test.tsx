@@ -207,3 +207,91 @@ test("unmounting the app ends the call", async () => {
   unmount();
   await waitFor(() => expect(audio.log.at(-1)).toBe("released"));
 });
+
+// ── An invitation to a call, in the chat ──────────────────────────────────
+
+const mountInvite = async (
+  modes: ReadonlyArray<CallModeView>,
+): Promise<FakeCallAudio> => {
+  const audio = makeFakeCallAudio();
+  handle = await mountScenario(SCENARIOS_BY_ID["call-invite"]!, {
+    call: { modes, audio: audio.service },
+  });
+  mountWebApp();
+  await waitFor(() => expect(handle!.isStreamOpen()).toBe(true));
+  return audio;
+};
+
+const card = (text: string) =>
+  screen.findByText(text).then((el) => el.closest(".bubble") ?? el.parentElement!);
+
+test("an invitation is a card with 📞 and its title, and its buttons in the bar", async () => {
+  const audio = await mountInvite([REVIEW_MODE]);
+  const live = await card("Shall we do the weekly review now?");
+  expect(live).toHaveTextContent("📞 Weekly review");
+  // The one from history settled with nobody there, and started nothing.
+  const old = await card("Time for the weekly review?");
+  expect(old).toHaveTextContent("Missed: no answer");
+  for (const name of ["Answer", "In 10 min", "Not now"]) {
+    expect(await screen.findByRole("button", { name })).toBeInTheDocument();
+  }
+  expect(
+    screen.getByRole("group", {
+      name: "📞 Weekly review: Shall we do the weekly review now?",
+    }),
+  ).toBeInTheDocument();
+  expect(audio.log).toEqual([]);
+  expect(screen.queryByRole("region", { name: "Voice call" })).toBeNull();
+});
+
+test("Answer sends the reply and starts the call in the invitation's mode", async () => {
+  // The mode is not among this server's: it starts anyway, by id.
+  const audio = await mountInvite([QUICK_MODE]);
+  await userEvent.click(await screen.findByRole("button", { name: "Answer" }));
+  await waitFor(() => expect(bar()).toHaveTextContent("Weekly review · connecting…"));
+  expect(audio.log).toEqual([
+    "unlock",
+    "start https://scenario.laika.test/api demo__review",
+  ]);
+  await waitFor(() =>
+    expect(
+      handle!.posted.some(
+        (e) => (e.data as { content?: string }).content === "Answer",
+      ),
+    ).toBe(true),
+  );
+  // Answered: the card says so and the buttons are gone.
+  expect(await card("Shall we do the weekly review now?")).toHaveTextContent(
+    "📞 Answer",
+  );
+  expect(screen.queryByRole("button", { name: "In 10 min" })).toBeNull();
+  audio.push(startedFrame(REVIEW_MODE));
+  await within(bar()).findByRole("button", { name: "Mute" });
+});
+
+test("Answer while a call is live starts no second call", async () => {
+  const audio = await mountInvite([REVIEW_MODE, QUICK_MODE]);
+  await userEvent.click(await callButton());
+  await waitFor(() => expect(bar()).toHaveTextContent("Which call?"));
+  await press(QUICK_MODE.title);
+  await waitFor(() => expect(audio.log).toHaveLength(2));
+  audio.push(startedFrame(QUICK_MODE));
+  await within(bar()).findByRole("button", { name: "Mute" });
+
+  await userEvent.click(screen.getByRole("button", { name: "Answer" }));
+  await new Promise((r) => setTimeout(r, 30));
+  expect(audio.log.filter((l) => l.startsWith("start"))).toEqual([
+    `start https://scenario.laika.test/api ${QUICK_MODE.id}`,
+  ]);
+  expect(bar()).toHaveTextContent(QUICK_MODE.title);
+});
+
+test("Not now declines: the reply goes, no call starts", async () => {
+  const audio = await mountInvite([REVIEW_MODE]);
+  await userEvent.click(await screen.findByRole("button", { name: "Not now" }));
+  expect(await card("Shall we do the weekly review now?")).toHaveTextContent(
+    "✕ Not now",
+  );
+  expect(audio.log).toEqual([]);
+  expect(screen.queryByRole("region", { name: "Voice call" })).toBeNull();
+});

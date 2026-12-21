@@ -6,6 +6,7 @@ import {
   type AppHost,
 } from "@laika/client/client-core/app-machine";
 import {
+  linkCallInvites,
   refreshModesOnConnect,
   startCallHost,
   type CallHost,
@@ -162,7 +163,9 @@ export function mountWebApp(targetContainer?: HTMLElement): {
   const root = createRoot(wrapper);
   // The first frame is drawn before this returns, as it was before React.
   flushSync(() => {
-    root.render(createElement(WebApp, { host: app, call }));
+    root.render(
+      createElement(WebApp, { host: linkCallInvites(app, call), call }),
+    );
   });
 
   const stopScroll = listenForScrollToOlder(app);

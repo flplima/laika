@@ -81,6 +81,11 @@ export interface Events {
   // What the user pressed
   PICKER_TOGGLED: CallEventOf<"PICKER_TOGGLED">;
   MODE_SELECTED: CallEventOf<"MODE_SELECTED", { readonly modeId: string }>;
+  /** The answer of a call invitation was tapped: start a call in its mode. */
+  INVITE_ANSWERED: CallEventOf<
+    "INVITE_ANSWERED",
+    { readonly modeId: string; readonly title: string }
+  >;
   MUTE_TOGGLED: CallEventOf<"MUTE_TOGGLED">;
   EXTEND_REQUESTED: CallEventOf<"EXTEND_REQUESTED">;
   END_REQUESTED: CallEventOf<"END_REQUESTED">;

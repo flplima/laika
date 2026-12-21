@@ -356,6 +356,30 @@ describe('full-app iOS Native scenarios', () => {
     );
   });
 
+  test('call-invite: no calls here, so Answer says why, posts nothing, and the invitation stays open', async () => {
+    const app = await boot('call-invite');
+    await vi.waitFor(() => {
+      expect(app.getScreenText()).toContain('📞 Weekly review');
+      expect(app.getScreenText()).toContain('Shall we do the weekly review now?');
+      expect(app.getScreenText()).toContain('Missed: no answer');
+    });
+    await vi.waitFor(() => expect(app.tapByLabel('Answer')).toBe(true));
+    await vi.waitFor(() =>
+      expect(app.getScreenText()).toContain(
+        "Calls aren't available on this device yet.",
+      ),
+    );
+    expect(handle!.posted).toHaveLength(0);
+    // Snooze still works: the reply goes, and the card says so.
+    expect(app.tapByLabel('In 10 min')).toBe(true);
+    await vi.waitFor(() => expect(handle!.posted).toHaveLength(1));
+    expect(handle!.posted[0]!.data).toMatchObject({ content: 'In 10 min' });
+    await vi.waitFor(() => {
+      expect(app.getScreenText()).toContain('⏰ In 10 min');
+      expect(app.getScreenText()).not.toContain('available on this device');
+    });
+  });
+
   test('round-trip: sending POSTs the wire event, then the reply lands over SSE', async () => {
     const app = await boot('round-trip');
 

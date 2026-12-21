@@ -22,6 +22,7 @@ client-core/
   order-messages.ts, message.ts, markdown.ts, classify.ts
   thread-cards.ts, thread-followups.ts, thread-hashtags.ts
   call-card.ts              the call_ended event → its card in the chat
+  call-invite.ts            an invitation to a call: its state, the tap that answers it
   scenarios.ts              a fake server as data, shared by the web and iOS tests
   journey/                  journey.machine.ts: a test model both clients walk
 view/
@@ -106,6 +107,23 @@ idle → inCall { connecting → live ⇄ reconnecting, live → ending } → id
   unusual reason and the bookmarks, and a link chip for the transcript. So it
   belongs to the app machine, is stored and replayed like any message, and iOS
   and macOS draw it as a bubble with no Swift change.
+- **An invitation is a question that can start a call.** An assistant message
+  with `callInvite` (`@laika/shared/call`) carries it in its metadata beside
+  its `actions` (answer, snooze when there is one, decline). `call-invite.ts`
+  reads it; `viewChat` draws it as a bubble (📞, the mode's title, the text,
+  then how it ended: answered, snoozed, declined or missed) and titles the
+  options bar with it. The server handles snooze, decline and expiry.
+- **Answer starts the call at the host seam.** `linkCallInvites(app, call)`
+  wraps the app host: a tap on the answer of an open invitation goes to the
+  app actor as any answer (the server records the reply) and, in the same
+  tap, to the call actor as `AnsweredCallInvite` (`INVITE_ANSWERED`). That
+  starts a call in the invitation's mode by id, even one the modes list
+  lacks (a failure is the usual `failed`); in a call it does nothing. Only
+  a tap does this: a replayed invitation never starts a call.
+- **Where there are no calls** (iOS and macOS: no call host), `viewChat` has
+  no `call` chrome, so Answer sends `TappedUnavailableCall` instead: nothing
+  goes to the server, the invitation stays open (snooze and decline work),
+  and the card says `Calls aren't available on this device yet.`
 
 ## several servers
 
@@ -161,7 +179,10 @@ The voice call: `call/call.actions.test.ts` (pure logic) and
 `call/call.statechart.test.ts` (the machine on its real host, every way in and
 out, over `makeFakeCallAudio`). The reconnect itself is tested in
 `client-web/src/__tests__/web-call-audio.layer.test.ts`, the card in
-`call-card.test.ts` and the `call-ended` scenario.
+`call-card.test.ts` and the `call-ended` scenario. Invitations:
+`call-invite.test.ts` (the outcome, the tap, the seam), the `call-invite`
+scenario, `client-web/src/__tests__/call.view.test.tsx` and the mobile
+`scenarios.test.tsx` (no calls on the device).
 
 Several servers: `app/__tests__/server-directory.service.test.ts` (the
 directory's choice, on a fake fetch and a TestClock),

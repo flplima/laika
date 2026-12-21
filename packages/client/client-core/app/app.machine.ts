@@ -176,6 +176,9 @@ export const appMachineSpec: StatechartSpec<
       actions: ["queueDraftOffline"],
     },
     QUESTION_OPTION_TAPPED: { actions: ["queueAnswerOffline"] },
+    // Answer, on a device that cannot make calls: nothing goes to the
+    // server (the invitation stays open), the card says why.
+    CALL_INVITE_UNAVAILABLE: { actions: ["markCallUnavailable"] },
     CANCEL_PENDING_QUESTION: {
       actions: ["markQuestionAnswered"],
       effects: ["saveTouchedMessage", "postCancellation"],
@@ -457,6 +460,7 @@ export type AppActions = {
   readonly applyThreadEvent: On<"THREAD_EVENT_RECEIVED">;
   readonly markConfirmSelected: On<"CONFIRM_OPTION_SELECTED">;
   readonly markConfirmTimedOut: On<"CONFIRM_TIMEOUT">;
+  readonly markCallUnavailable: On<"CALL_INVITE_UNAVAILABLE">;
   readonly markQuestionAnswered: (
     args: Args<
       Events["MESSAGE_ACTION_SELECTED"] | Events["CANCEL_PENDING_QUESTION"]

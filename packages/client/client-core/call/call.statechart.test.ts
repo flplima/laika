@@ -334,3 +334,59 @@ test("a platform without calls never asks for modes", async () => {
   assert.deepEqual(host.model().modes, []);
   host.stop();
 });
+
+test("an answered invitation starts a call in its mode, even one not listed", async () => {
+  const { audio, host, send } = await setup();
+  const known = await send("AnsweredCallInvite", {
+    modeId: REVIEW_MODE.id,
+    title: "ignored: the mode is known",
+  });
+  assert.equal(known.status, "connecting");
+  assert.equal(known.mode?.title, REVIEW_MODE.title);
+  assert.deepEqual(audio.log.slice(0, 2), [
+    "unlock",
+    `start https://a.test/api ${REVIEW_MODE.id}`,
+  ]);
+  await send("ClickedEndCall");
+  assert.equal(host.model().status, "idle");
+
+  const other = await send("AnsweredCallInvite", {
+    modeId: "elsewhere__standup",
+    title: "Stand-up",
+  });
+  assert.equal(other.status, "connecting");
+  assert.equal(other.mode?.id, "elsewhere__standup");
+  assert.equal(other.mode?.title, "Stand-up");
+  assert.ok(audio.log.includes("start https://a.test/api elsewhere__standup"));
+});
+
+test("an invitation answered in a call starts nothing new", async () => {
+  const { audio, host, send, startLive } = await setup();
+  await startLive();
+  const starts = audio.log.filter((l) => l.startsWith("start")).length;
+  const model = await send("AnsweredCallInvite", {
+    modeId: QUICK_MODE.id,
+    title: QUICK_MODE.title,
+  });
+  assert.equal(model.status, "live");
+  assert.equal(model.mode?.id, REVIEW_MODE.id);
+  assert.equal(audio.log.filter((l) => l.startsWith("start")).length, starts);
+  assert.equal(host.model().callId !== null, true);
+});
+
+test("an invitation answered where calls are unavailable fails with the reason", async () => {
+  const host = startCallHost(
+    Layer.mergeAll(
+      CallAudio.layer(unavailableCallAudio),
+      Layer.succeed(CallServer, {
+        apiBaseUrl: () => "https://a.test/api",
+        modes: Effect.succeed([]),
+      }),
+    ),
+  );
+  host.send({ _tag: "AnsweredCallInvite", modeId: "demo__review", title: "Review" });
+  await settle();
+  assert.equal(host.model().status, "failed");
+  assert.equal(host.model().failure, "Calls aren't available on this device yet.");
+  host.stop();
+});

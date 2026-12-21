@@ -77,6 +77,20 @@ export const actions: CallActions = {
     endReason: null,
     mode: context.modes.find((m) => m.id === event.data.modeId) ?? null,
   }),
+  // The server's `started` frame brings the full mode; until then the
+  // invitation's title stands in for one this server did not list.
+  beginInvitedCall: ({ context, event }) => ({
+    ...NO_CALL,
+    endReason: null,
+    mode: context.modes.find((m) => m.id === event.data.modeId) ?? {
+      id: event.data.modeId,
+      plugin: event.data.modeId.split("__")[0] ?? "",
+      title: event.data.title,
+      language: "",
+      durationSec: 0,
+      maxExtendSec: 0,
+    },
+  }),
   storeStarted: ({ event }) => ({
     callId: event.data.callId,
     mode: event.data.mode,

@@ -18,5 +18,5 @@ test('the mobile call layer is unavailable and fails start', async () => {
     ).pipe(Effect.provide(createMobileCallLayer(platform))),
   );
   expect(available).toBe(false);
-  expect(error).toBe('calls are not available on this device yet');
+  expect(error).toBe("Calls aren't available on this device yet.");
 });

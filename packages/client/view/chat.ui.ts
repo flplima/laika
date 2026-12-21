@@ -24,6 +24,12 @@ import {
   type DraftSegment,
 } from "../client-core/classify";
 import { isCallCard } from "../client-core/call-card";
+import {
+  CALLS_UNAVAILABLE,
+  callInviteOf,
+  callInviteStatus,
+  type CallInviteState,
+} from "../client-core/call-invite";
 import { orderMessagesForDisplay } from "../client-core/order-messages";
 import {
   interleaveThreadCards,
@@ -442,6 +448,30 @@ const parseBubbleAttachments = (
   }
 };
 
+// ── A call invitation ─────────────────────────────────────────────────────
+
+/** One line of markdown: an invitation's text cannot break its card. */
+const inline = (text: string): string => text.replace(/\s+/g, " ").trim();
+
+/**
+ * The card of a call invitation: a bubble (every client draws one in the
+ * transcript) with 📞, the mode's title, the message, and where it stands.
+ * Its buttons are the options bar's, as for any question.
+ */
+const inviteContent = (state: CallInviteState, text: string): string => {
+  const status = callInviteStatus(state);
+  return [
+    `📞 **${inline(state.invite.title)}**`,
+    text.trim(),
+    status ? `*${inline(status)}*` : null,
+    state.outcome === "open" && state.unavailableHere
+      ? `⚠️ ${CALLS_UNAVAILABLE}`
+      : null,
+  ]
+    .filter((part): part is string => Boolean(part))
+    .join("\n\n");
+};
+
 // ── A thread's conversation, in its sheet ─────────────────────────────────
 
 const toolCallDetail = (call: {
@@ -676,17 +706,34 @@ export const viewChat = <Node>(
       ? []
       : threadSuggestions(model.draft, threads);
 
+  // A call invitation's bar says what it is. Its answer starts a call where
+  // this client makes calls (the host seam sees the tap); elsewhere it only
+  // says why not, and the invitation stays open.
+  const questionMessage = activeQuestion
+    ? ordered.find((m) => m.id === activeQuestion.messageId)
+    : undefined;
+  const questionInvite = questionMessage ? callInviteOf(questionMessage) : null;
+
   // Footer: either the active Question Options Bar or the Composer
   const footerNode = activeQuestion
     ? ui.questionOptionsBar({
         messageId: activeQuestion.messageId,
-        prompt: activeQuestion.prompt,
+        prompt: questionInvite
+          ? `📞 ${questionInvite.invite.title}: ${activeQuestion.prompt}`
+          : activeQuestion.prompt,
         options: activeQuestion.actions.map((option) => ({
           label: option,
-          onSelect: Message.TappedQuestionOption({
-            messageId: activeQuestion.messageId,
-            option,
-          }),
+          onSelect:
+            questionInvite &&
+            !call &&
+            option === questionInvite.invite.answer
+              ? Message.TappedUnavailableCall({
+                  messageId: activeQuestion.messageId,
+                })
+              : Message.TappedQuestionOption({
+                  messageId: activeQuestion.messageId,
+                  option,
+                }),
         })),
         onDismiss: Message.DismissedQuestion({
           messageId: activeQuestion.messageId,
@@ -743,11 +790,14 @@ export const viewChat = <Node>(
     // Bubbles group only with an adjacent bubble: a card between two breaks
     // the run, a thread's or a call's.
     const m = entry.message;
+    const invite = callInviteOf(m);
+    const standsAlone = (message: ChatMessage): boolean =>
+      isCallCard(message) || callInviteOf(message) !== null;
     const groupsWith = (other: (typeof entries)[number] | undefined): boolean =>
       other?.kind === "message" &&
       other.message.role === m.role &&
-      !isCallCard(m) &&
-      !isCallCard(other.message);
+      !standsAlone(m) &&
+      !standsAlone(other.message);
     const prev = entries[idx - 1];
     const next = entries[idx + 1];
     const attachments = parseBubbleAttachments(m.metadata);
@@ -763,7 +813,7 @@ export const viewChat = <Node>(
     return ui.bubble({
       id: m.id,
       role: m.role,
-      content: m.content,
+      content: invite ? inviteContent(invite, m.content) : m.content,
       isPending: Boolean(m.pending),
       isSecret: m.type === "secret",
       groupedWithPrev: groupsWith(prev),

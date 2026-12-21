@@ -13,6 +13,7 @@
 
 import { Context, Data, Effect, Layer, Stream } from "effect";
 import type { CallServerFrame } from "@laika/shared/call";
+import { CALLS_UNAVAILABLE } from "../call-invite";
 
 /** Why a call could not start or went on no longer; `reason` is shown as is. */
 export class CallAudioError extends Data.TaggedError("CallAudioError")<{
@@ -60,16 +61,12 @@ export class CallAudio extends Context.Service<
   }
 }
 
+
 /** For a platform with no call audio yet. */
 export const unavailableCallAudio: CallAudio["Service"] = {
   available: false,
   unlock: () => {},
-  start: () =>
-    Stream.fail(
-      new CallAudioError({
-        reason: "calls are not available on this device yet",
-      }),
-    ),
+  start: () => Stream.fail(new CallAudioError({ reason: CALLS_UNAVAILABLE })),
   mute: () => Effect.void,
   extend: Effect.void,
   end: Effect.void,

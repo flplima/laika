@@ -281,6 +281,10 @@ export const Message = taggedUnion({
   DismissedQuestion: {
     messageId: Schema.String,
   },
+  /** Answer on a call invitation, where this device cannot make calls. */
+  TappedUnavailableCall: {
+    messageId: Schema.String,
+  },
   ClickedCancelThread: {
     threadId: Schema.String,
   },

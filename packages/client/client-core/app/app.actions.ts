@@ -606,6 +606,13 @@ export const actions: AppActions = {
       }),
     }),
 
+  markCallUnavailable: ({ context, event }) =>
+    synced(context, {
+      messages: updateMetadata(context.messages, event.data.messageId, (meta) => {
+        meta.callUnavailable = true;
+      }),
+    }),
+
   markConfirmTimedOut: ({ context, event }) =>
     synced(context, {
       messages: updateMetadata(context.messages, event.data.confirmId, (meta) => {

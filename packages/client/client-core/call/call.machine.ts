@@ -80,6 +80,10 @@ export const callMachineSpec: StatechartSpec<
           target: "inCall",
           actions: ["beginCall"],
         },
+        // Answering an invitation: its mode may be one this server does not
+        // list (it came from another), so it starts by id. In a call, the
+        // answer starts nothing.
+        INVITE_ANSWERED: { target: "inCall", actions: ["beginInvitedCall"] },
       },
     },
     inCall: {
@@ -152,7 +156,10 @@ export const callMachineSpec: StatechartSpec<
       },
     },
     failed: {
-      on: { FAILURE_DISMISSED: hangUp },
+      on: {
+        FAILURE_DISMISSED: hangUp,
+        INVITE_ANSWERED: { target: "inCall", actions: ["beginInvitedCall"] },
+      },
     },
   },
 };
@@ -203,6 +210,7 @@ export type CallActions = {
   readonly storeModes: On<"MODES_LOADED">;
   readonly togglePicker: On<"PICKER_TOGGLED">;
   readonly beginCall: On<"MODE_SELECTED">;
+  readonly beginInvitedCall: On<"INVITE_ANSWERED">;
   readonly storeStarted: On<"CALL_STARTED">;
   readonly storeTimer: On<"TIMER_TICKED" | "CALL_RESUMED">;
   readonly storeDrop: On<"CALL_DROPPED">;

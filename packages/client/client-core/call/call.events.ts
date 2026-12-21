@@ -12,6 +12,7 @@ import type { CallModel, CallStatus, Context } from "./call.types";
 export const CALL_MESSAGE_EVENT_TYPES = {
   ToggledCallPicker: "PICKER_TOGGLED",
   SelectedCallMode: "MODE_SELECTED",
+  AnsweredCallInvite: "INVITE_ANSWERED",
   ToggledCallMute: "MUTE_TOGGLED",
   ClickedExtendCall: "EXTEND_REQUESTED",
   ClickedEndCall: "END_REQUESTED",

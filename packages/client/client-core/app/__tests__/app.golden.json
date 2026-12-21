@@ -2449,6 +2449,130 @@
     "thinking": null
    }
   },
+  "scenario call-invite": {
+   "steps": [
+    "open",
+    "frame replay {\"total\":0}",
+    "frame live {\"at\":1782909999000}",
+    "frame event {\"causationId\":null,\"data\":{\"actions\":[\"Answer\",\"In 10 min\",\"Not now\"],\"callInvite\":{\"answer\":\"Answe",
+    "msg {\"_tag\":\"ChangedDraft\",\"value\":\"h\"}",
+    "msg {\"_tag\":\"ChangedDraft\",\"value\":\"he\"}",
+    "msg {\"_tag\":\"ChangedDraft\",\"value\":\"hel\"}",
+    "msg {\"_tag\":\"ChangedDraft\",\"value\":\"hell\"}",
+    "msg {\"_tag\":\"ChangedDraft\",\"value\":\"hello\"}",
+    "msg {\"_tag\":\"ChangedDraft\",\"value\":\"hello \"}",
+    "msg {\"_tag\":\"ChangedDraft\",\"value\":\"hello l\"}",
+    "msg {\"_tag\":\"ChangedDraft\",\"value\":\"hello la\"}",
+    "msg {\"_tag\":\"ChangedDraft\",\"value\":\"hello lai\"}",
+    "msg {\"_tag\":\"ChangedDraft\",\"value\":\"hello laik\"}",
+    "msg {\"_tag\":\"ChangedDraft\",\"value\":\"hello laika\"}",
+    "msg {\"_tag\":\"SubmittedDraft\"}",
+    "replies",
+    "drop",
+    "tick 3000ms",
+    "open",
+    "frame replay {\"total\":0}",
+    "frame live {\"at\":1782909999000}"
+   ],
+   "hashes": [
+    "7922d5d37d8b85e8",
+    "62a053425ec21fae",
+    "62a053425ec21fae",
+    "8010a0ac525e5e91",
+    "36f1da1c9fff5bca",
+    "a82a4e00dd04159e",
+    "1986a97f5dc938ae",
+    "dc684f6e105f2fef",
+    "5049d1c8707172bf",
+    "d575da04e885b56b",
+    "d97015a607ce0b64",
+    "69cb03c07aeefa93",
+    "efa989e6a1307f15",
+    "fdeaa7f2866e1173",
+    "c312ca1e7512de3f",
+    "d146477f80014366",
+    "604595394a12cf44",
+    "afc3605efeb1a219",
+    "d71850325e4eaa9d",
+    "abf054635f474b64",
+    "64836990be26b46f",
+    "64836990be26b46f",
+    "f227d822f1b2e1be"
+   ],
+   "final": {
+    "classifyResult": {
+     "available": false,
+     "candidates": [],
+     "text": "",
+     "threshold": 1
+    },
+    "composerMode": {
+     "_tag": "AnsweringQuestion",
+     "actions": [
+      "Answer",
+      "In 10 min",
+      "Not now"
+     ],
+     "messageId": "#2",
+     "prompt": "Shall we do the weekly review now?"
+    },
+    "connection": {
+     "_tag": "Connected"
+    },
+    "connectionPhase": {
+     "_tag": "Live",
+     "initializedAt": 1782993600000
+    },
+    "draft": "",
+    "draftIntent": {
+     "_tag": "Untyped"
+    },
+    "intentOverride": null,
+    "lastMessageId": "#3",
+    "messages": [
+     {
+      "content": "hello laika",
+      "createdAt": "2026-07-02T12:00:00.000Z",
+      "id": "#3",
+      "role": "user",
+      "type": "text"
+     },
+     {
+      "content": "Shall we do the weekly review now?",
+      "createdAt": "2026-07-02T12:00:00.000Z",
+      "id": "#2",
+      "metadata": "{\"actions\":[\"Answer\",\"In 10 min\",\"Not now\"],\"answered\":false,\"selected\":null,\"callInvite\":{\"mode\":\"demo__review\",\"title\":\"Weekly review\",\"answer\":\"Answer\",\"snooze\":\"In 10 min\",\"decline\":\"Not now\"}}",
+      "role": "assistant",
+      "type": "text"
+     },
+     {
+      "content": "Time for the weekly review?",
+      "createdAt": "2026-07-01T10:00:02.000Z",
+      "id": "#0",
+      "metadata": "{\"actions\":[\"Answer\",\"Not now\"],\"answered\":true,\"selected\":null,\"callInvite\":{\"mode\":\"demo__review\",\"title\":\"Weekly review\",\"answer\":\"Answer\",\"snooze\":null,\"decline\":\"Not now\"}}",
+      "role": "assistant",
+      "type": "text"
+     },
+     {
+      "content": "remind me to do the weekly review",
+      "createdAt": "2026-07-01T10:00:01.000Z",
+      "id": "#1",
+      "role": "user",
+      "type": "text"
+     }
+    ],
+    "nextDraftId": null,
+    "outbox": {
+     "_tag": "Idle"
+    },
+    "pendingMessages": [],
+    "queuedMessage": null,
+    "railOpen": false,
+    "replay": null,
+    "serverInitializedAt": 1782993600000,
+    "thinking": null
+   }
+  },
   "scenario stream-down": {
    "steps": [
     "tick 3000ms",

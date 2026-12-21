@@ -48,6 +48,7 @@ export const MESSAGE_EVENT_TYPES = {
   ToggledIntentRail: "INTENT_RAIL_TOGGLED",
   SubmittedDraft: "DRAFT_SUBMITTED",
   TappedQuestionOption: "QUESTION_OPTION_TAPPED",
+  TappedUnavailableCall: "CALL_INVITE_UNAVAILABLE",
   DismissedQuestion: "CANCEL_PENDING_QUESTION",
   ClickedCancelThread: "CANCEL_THREAD",
   ClickedCancelFollowup: "CANCEL_FOLLOWUP",

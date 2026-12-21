@@ -14,6 +14,8 @@ export const CallMessage = taggedUnion({
   ToggledCallPicker: {},
   /** Start a call. */
   SelectedCallMode: { modeId: Schema.String },
+  /** The answer of a call invitation in the chat (sent by the host seam). */
+  AnsweredCallInvite: { modeId: Schema.String, title: Schema.String },
   ToggledCallMute: {},
   ClickedExtendCall: {},
   ClickedEndCall: {},
