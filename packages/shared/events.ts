@@ -1,7 +1,7 @@
 import { BaseEvent, globalEventRegistry } from "./base-event.class";
 import type { EventClass } from "./base-event.class";
 import type { Attachment } from "./attachment";
-import type { CallEndReason } from "./call";
+import type { CallEndReason, CallInvite } from "./call";
 
 export {
   BaseEvent,
@@ -64,6 +64,11 @@ export interface MessageCreatedData {
    * → classify as usual.
    */
   intent?: { skill: string; handler: string } | null;
+  /**
+   * Set when this assistant message invites the user to a voice call: its
+   * `actions` are the invitation's labels. See {@link CallInvite}.
+   */
+  callInvite?: CallInvite;
 }
 
 /**

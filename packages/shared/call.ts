@@ -33,6 +33,24 @@ export interface CallModesResponse {
 }
 
 /**
+ * An invitation to a call, carried by the assistant message that makes it
+ * (`MessageCreatedData.callInvite`). The message's `actions` are these labels,
+ * in this order: `answer`, `snooze` when there is one, `decline`. A client
+ * that can make calls starts one in `mode` when the user picks `answer`; the
+ * server brings the invitation back later when they pick `snooze`.
+ */
+export interface CallInvite {
+  /** `<plugin>__<mode>`: what the call's `start` names. */
+  readonly mode: string;
+  /** The mode's title, to draw the invitation without asking for the modes. */
+  readonly title: string;
+  readonly answer: string;
+  /** Null when the invitation cannot be put off (any more). */
+  readonly snooze: string | null;
+  readonly decline: string;
+}
+
+/**
  * How long the server keeps a call whose socket went away, waiting for a
  * `resume`. The clock keeps running meanwhile. A client gives up after it too.
  */
