@@ -16,6 +16,8 @@ export const MOUNT = {
    */
   web: "/",
   api: "/api",
+  /** The live voice call: a WebSocket (http/routes/call.ts). */
+  call: "/api/call",
   /**
    * @laika/robot — the robot body: the URDF model, the docs, and the 3D physics
    * sandbox. Served as plain static files from the package directory in dev and

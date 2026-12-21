@@ -36,6 +36,7 @@ import {
   getVizIndexHandler,
   getVizStreamHandler,
 } from "./routes/viz";
+import { callSocketHandler, getCallModesHandler } from "./routes/call";
 import { observed, pluginRouteHandler } from "./routes/plugins";
 import { makeStaticHandler } from "./http.static";
 import { ROBOT_PREFIX, makeRobotHandler } from "./http.robot";
@@ -100,6 +101,8 @@ export const HttpServerLive = Layer.unwrap(
       HttpRouter.route("*", `${ROBOT_PREFIX}/*`, observed(robotHandler)),
       HttpRouter.route("GET", "/api/viz/graph", observed(getVizGraphHandler)),
       HttpRouter.route("GET", "/api/viz/stream", observed(getVizStreamHandler)),
+      HttpRouter.route("GET", MOUNT.call, observed(callSocketHandler)),
+      HttpRouter.route("GET", `${MOUNT.call}/modes`, observed(getCallModesHandler)),
       // Whatever /api and /public paths are left belong to plugin routes.
       HttpRouter.route("*", "/api/*", observed(pluginRouteHandler)),
       HttpRouter.route("*", "/public/*", observed(pluginRouteHandler)),

@@ -148,6 +148,12 @@ export type SkillTool<A = any> = PluginTool<A>;
  */
 export interface SharedPluginTool<A = any> extends Omit<PluginTool<A>, "execute"> {
   execute: (args: A, ctx: HandlerContextBase) => Promise<unknown>;
+  /**
+   * True when the tool only reads: it changes nothing, here or in any service
+   * it talks to. A promise the plugin's author makes. Live voice calls
+   * (`registerPlugin(..., { calls })`) are given read-only tools and no others.
+   */
+  readOnly?: boolean;
 }
 
 /** Read access to the event log, for walking a causation chain. */

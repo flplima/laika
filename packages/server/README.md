@@ -18,7 +18,7 @@ A long-running Node process that:
 
 The event log is the single source of truth. There is no other database for app state: projections (`projections/`) fold the log into in-memory snapshots, and the conversation gate (`gate/`) is a statechart rebuilt at boot by folding the log.
 
-The wire protocol is two endpoints and a health probe. The other files in `http/routes/` serve features (classification, assets, transcription, push, schedules, plugin routes):
+The wire protocol is two endpoints and a health probe. The other files in `http/routes/` serve features (classification, assets, transcription, push, schedules, live calls, plugin routes):
 
 ```
 POST /api/events              # ingest a batch
@@ -42,6 +42,8 @@ packages/server/
 │   ├── language-model.<vendor>.ts  # adapters: anthropic, gemini, openai, fake (+ shared http helpers)
 │   ├── decision-model.service.ts   # DecisionModel: typed questions, calibrated answers
 │   ├── decision-model.<vendor>.ts  # adapters: jev (TypeSafe), gemini (Gemini Decision)
+│   ├── realtime-voice.service.ts   # RealtimeVoice: a live speech-to-speech session
+│   ├── realtime-voice.<vendor>.ts  # adapters: gemini (Gemini Live), fake (offline)
 │   ├── transcriber.service.ts      # speech to text (Whisper / Gemini)
 │   ├── agent.service.ts            # tool-using agent loop (the routing-miss fallback)
 │   ├── agent.written-call.ts       # spots a tool call written as text instead of made; Agent.run nudges once, then fails the run
@@ -78,6 +80,7 @@ packages/server/
 │   ├── plugins.context.ts          # the handler context (reply, ai, bash, emit, logger, …)
 │   ├── plugin-docs.ts              # SKILL.md instruction skills
 │   ├── plugin-tools.ts             # tools plugins share with the main agent and threads
+│   ├── plugins.call.ts             # call modes: the live voice calls plugins define
 │   ├── plugins.toolbox.ts          # the main agent's toolbox, so what a thread may get
 │   ├── make-plugin.ts              # the `registerPlugin` factory exposed to plugin authors
 │   ├── *-subscriber.ts             # classifier, memory, push
@@ -90,6 +93,12 @@ packages/server/
 │   ├── threads.tools.ts            # list_threads / spawn_thread / send_to_thread / thread_status / cancel_thread, the follow-up tools, a run's notify_user / stop_followup and its own follow-up tools
 │   ├── threads.followups.ts        # follow-ups: fold, next-fire rule, time parsing, a fired run's header
 │   └── threads.hashtags.ts         # a chat message's #names: to those threads, or the main agent spawns them
+├── calls/                          # live voice calls (see "live voice calls" in §7)
+│   ├── calls.service.ts            # one call at a time; a socket connects here
+│   ├── calls.session.ts            # one call: client ⇄ voice model, from start to onEnded
+│   ├── calls.timer.ts              # pure: phases, warnings, extensions, when time is up
+│   ├── calls.transcript.ts         # pure: speech fragments merged into turns
+│   └── calls.tools.ts              # what the voice model may call (read-only)
 ├── projections/                    # event fold → in-memory snapshots
 │   ├── messages.projection.ts
 │   └── messages.read.ts
@@ -117,6 +126,7 @@ The stack, pinned in `package.json`:
 | Event log and memory (SQLite)                    | `libsql@^0.5.29`                                                                          |
 | MiniLM embeddings, run locally                   | `@huggingface/transformers@^4.3.2`                                                        |
 | Time expressions                                 | `compromise@^14.16.0`, `compromise-dates@^3.8.1`                                          |
+| Live voice calls (Gemini Live)                   | `@google/genai@^2.32.0`                                                                   |
 | Schedules                                        | `cron@^4.3.3`                                                                             |
 | MCP, browser, push                               | `@modelcontextprotocol/sdk@^1.29.0`, `@browserbasehq/stagehand@^3.4.0`, `web-push@^3.6.7` |
 | Run and build                                    | `tsx@^4.22.3`, `typescript@^5.9.3`                                                        |
@@ -633,6 +643,7 @@ export default registerPlugin("units", handlers, {
 - `execute(args, ctx)` gets the plugin's capabilities. Return a value for the agent; a throw becomes the tool's error result, which the agent sees and can act on.
 - A thread spawned without a `tools` list gets every shared tool; `spawn_thread` accepts their names in `tools`.
 - With `requires`, a server that lacks them doesn't offer the tools.
+- `readOnly: true` says the tool changes nothing, here or anywhere else. It is your promise; live voice calls take only tools that make it.
 - Past 12 shared tools in a run, they are found (`find_skills`) and called through one `use_tool`, rather than sent with every message. See `plugins/plugin-tools.ts` and `docs/agent-threads.md` §8.
 
 A plugin that needs its own npm packages ships a `package.json` in its folder (no `main` needed: the plugin is still `<name>.plugin.ts`). The root `npm install` installs it (`scripts/install-plugins.sh`, for `plugins/` and `~/.config/laika/`), and Node resolves the plugin's imports from its own folder first, then `NODE_PATH`, then the root tree.
@@ -663,6 +674,50 @@ export default registerPlugin("myservice", handlers, {
 - `handler` gets a web-standard `Request` and the usual handler context (`emit`, `reply`, `ai`, `storage`, `logger`, …) and returns a `Response`. Events it emits start a new causation chain. A throw becomes a 500.
 - `/public/*` is the carve-out the auth proxy leaves open, so a route there must authenticate its caller itself (a signature, a shared secret) before acting.
 - `onRequest` must be fast and must not throw; it runs before every handler (`http/routes/plugins.ts`).
+
+#### live voice calls
+
+A plugin can define a kind of live voice call, a **call mode**. The user talks to a realtime voice model; the server owns the clock, the transcript and the tools (`calls/`). The mode says what the call is about:
+
+```typescript
+export default registerPlugin("standup", handlers, {
+  calls: [
+    {
+      id: "daily", // clients see "standup__daily"
+      title: "Daily standup",
+      language: "en-US",
+      durationSec: 8 * 60,
+      maxExtendSec: 240, // the user may add time, 2 minutes at a go
+      phases: [
+        { id: "done", at: 0, nudge: "Ask what got done." },
+        { id: "next", at: 0.6, nudge: "Move on to what is next." },
+      ],
+      tools: ["issues__list"], // full names, readOnly tools only
+      briefing: async ({ storage }) => ({
+        system: "You run a short standup. One question at a time.",
+        context: storage.get<string>("yesterday") ?? undefined,
+      }),
+      onEnded: async (call, { reply }) => {
+        await reply(call.bookmarks.map((b) => `- ${b.summary}`).join("\n"));
+      },
+    },
+  ],
+});
+```
+
+- **A call only reads.** Speech gets misheard and nothing is confirmed on a call. A mode that lists a tool not marked `readOnly` is refused when plugins load (its own tool: `registerPlugin` throws; another plugin's: the mode is left out, with an error in the boot log). When a call starts, its tools are filtered again, and a name no plugin offers is logged and skipped.
+- **Every call also has** `get_call_timer` and `bookmark_insight(category, summary)`, which keeps a line for `onEnded`.
+- **`briefing`** runs before each call (30 s at most) with a handler's usual context, minus `reply`. **`onEnded`** runs after it however it ended, with `reply` too; check `call.reason`. A throw there is logged.
+- **Phases**: `at` is a fraction of the limit. The model is told each `nudge` silently as its phase begins; the opening one goes with the greeting. It is also told to wrap up at 90 s left and to say goodbye at 30 s.
+- **The end**: at the limit the call ends once the model stops talking, or 35 s later at most.
+
+The rest, for working on core:
+
+- **Protocol.** `packages/shared/call.ts`: one WebSocket at `/api/call`, binary frames for audio, JSON for the rest. `GET /api/call/modes` lists the modes. Browsers don't apply CORS to WebSockets, so the route checks `Origin` itself: its own host, `PUBLIC_URL`, `LAIKA_SERVERS`, loopback, or none (a native app).
+- **One call at a time per server.** A second `start` gets an `error` frame and is closed. A client that drops ends the call (`dropped`); `resume` is in the protocol but refused for now.
+- **One queue, one fiber.** Everything that happens to a call is an input on its queue (`calls.session.ts`), so its state needs no locks. The fiber belongs to `Calls`, not to the request, and so outlives the socket.
+- **The model.** `RealtimeVoice` has two adapters: Gemini Live (`CALL_VOICE_MODEL`, `CALL_VOICE_NAME`, the `GOOGLE_GENERATIVE_AI_API_KEY`, whatever `AI_PROVIDER` is) and an offline one with `AI_PROVIDER=fake`. Reconnecting when Google ends a connection happens inside the Gemini adapter.
+- **Events.** `call_started` and `call_ended`, emitted by the server holding the socket. The transcript is not in the log: `call_ended.transcriptAssetId` names a JSON asset with the whole call.
 
 ### your own plugins: `~/.config/laika`
 

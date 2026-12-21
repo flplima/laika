@@ -44,6 +44,7 @@ import type {
 } from "./triggers";
 import { discoverAll } from "./plugins.loader";
 import { collectPluginTools } from "./plugin-tools";
+import { collectCallModes } from "./plugins.call";
 import type { SkillDoc } from "./plugin-docs";
 import { splitPluginDirs } from "./plugins.watcher";
 import { Classifier, cosine } from "../core/classifier.service";
@@ -214,9 +215,20 @@ const makeSkillRegistry = Effect.gen(function* () {
       }
       const pluginTools = shared.tools;
 
+      // Kinds of live voice call; see ./plugins.call. One that lists a tool
+      // able to write is refused here, now that every plugin has loaded.
+      const calls = collectCallModes(skills, capabilities);
+      for (const error of calls.errors) {
+        yield* Effect.logError(`SkillRegistry: ${error}`);
+      }
+      for (const note of calls.notes) {
+        yield* Effect.log(`SkillRegistry: ${note}`);
+      }
+      const callModes = calls.modes;
+
       yield* Effect.log(
         `SkillRegistry: loaded ${skills.length} skills, ${entries.length} handlers, ` +
-          `${pluginTools.length} shared tools, ` +
+          `${pluginTools.length} shared tools, ${callModes.length} call modes, ` +
           `${docs.length} SKILL.md (${docs.filter((d) => !d.available).length} unavailable)`,
       );
 
@@ -522,6 +534,8 @@ const makeSkillRegistry = Effect.gen(function* () {
         searchDocs,
         /** Tools plugins share with the main agent and threads (./plugin-tools). */
         pluginTools,
+        /** Kinds of live voice call plugins define (./plugins.call). */
+        callModes,
         entries,
         messageEntries,
         commandEntries,

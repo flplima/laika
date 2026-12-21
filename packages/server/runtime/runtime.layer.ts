@@ -15,6 +15,7 @@ import { Router } from "../core/router.service";
 import { Thinking } from "../core/thinking.service";
 import { DecisionModel } from "../core/decision-model.service";
 import { LanguageModel } from "../core/language-model.service";
+import { RealtimeVoice } from "../core/realtime-voice.service";
 import { Transcriber } from "../core/transcriber.service";
 import { EventLog } from "../events/events.log";
 import { Events } from "../events/events.service";
@@ -39,6 +40,7 @@ import { Schedules } from "../plugins/schedules.service";
 import { EventDispatcherLive } from "../plugins/plugins.event-dispatcher";
 import { MemorySubscriberLive } from "../plugins/memory-subscriber";
 import { PushSubscriberLive } from "../plugins/push-subscriber";
+import { Calls } from "../calls/calls.service";
 import { HttpServerLive } from "../http/http.server";
 import { Threads } from "../threads/threads.service";
 import { ThreadsHandle } from "../threads/threads.handle";
@@ -52,6 +54,7 @@ import { ThreadsHandle } from "../threads/threads.handle";
 const InfrastructureLive = Layer.mergeAll(
   EventLog.Default,
   LanguageModel.Default,
+  RealtimeVoice.Default,
   Transcriber.Default,
   Agent.Default,
   Assets.Default,
@@ -128,6 +131,9 @@ const SubscribersLive = Layer.mergeAll(
   // Agent threads fold the log at boot and run on their own fibers; the
   // fallback responder (the main thread) spawns them and hears them end.
   Layer.provideMerge(Threads.Default),
+  // Live voice calls: the modes come from the registry, the sockets from
+  // http/routes/call.ts.
+  Layer.provideMerge(Calls.Default),
   Layer.provideMerge(SkillsRegistryLayer),
   // Runs a handler whose plugin `requires` what this server lacks on a peer
   // that has it (plugins/plugins.remote-dispatch.ts).

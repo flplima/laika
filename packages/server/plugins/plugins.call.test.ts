@@ -1,0 +1,95 @@
+import { Effect } from "effect";
+import { buildCallTools, runCallTool } from "../calls/calls.tools";
+import { registerPlugin } from "./make-plugin";
+import { collectPluginTools } from "./plugin-tools";
+import { collectCallModes, type CallMode } from "./plugins.call";
+import type { HandlerContextBase, SharedPluginTool } from "./plugins.context";
+
+const mode = (extra: Partial<CallMode> = {}): CallMode => ({
+  id: "chat",
+  title: "Chat",
+  language: "en-US",
+  durationSec: 300,
+  briefing: async () => ({ system: "Be brief." }),
+  ...extra,
+});
+const read: SharedPluginTool = { name: "read", description: "Reads.", readOnly: true, execute: async (_a, ctx) => ctx };
+const write: SharedPluginTool = { name: "write", description: "Writes.", execute: async () => "wrote" };
+
+describe("registerPlugin calls", () => {
+  it("keeps valid modes", () => {
+    const m = mode({ tools: ["demo__read", "other__later"] });
+    expect(registerPlugin("demo", {}, { tools: [read], calls: [m] }).calls).toEqual([m]);
+    expect(registerPlugin("demo", {}).calls).toBeUndefined();
+  });
+  it("rejects a mode that lists the plugin's own writing tool", () => {
+    expect(() =>
+      registerPlugin("demo", {}, { tools: [read, write], calls: [mode({ tools: ["demo__read", "demo__write"] })] }),
+    ).toThrow(/call mode "chat" lists demo__write, not marked readOnly/);
+  });
+  it.each([
+    [mode({ id: "Chat" }), /must match/],
+    [mode({ durationSec: 0 }), /durationSec/],
+    [mode({ maxExtendSec: -1 }), /maxExtendSec/],
+    [mode({ title: " " }), /title/],
+    [mode({ phases: [{ id: "a", at: 0.5, nudge: "" }, { id: "b", at: 0.2, nudge: "" }] }), /ascending/],
+    [mode({ phases: [{ id: "a", at: 1.2, nudge: "" }] }), /fraction/],
+  ])("rejects a malformed mode (%#)", (m, message) => {
+    expect(() => registerPlugin("demo", {}, { calls: [m] })).toThrow(message);
+  });
+  it("rejects two modes with one id", () => {
+    expect(() => registerPlugin("demo", {}, { calls: [mode(), mode()] })).toThrow(/twice/);
+  });
+});
+
+describe("collectCallModes", () => {
+  const tooled = registerPlugin("tooled", {}, { tools: [read, write] });
+  it("rejects a mode listing another plugin's writing tool, whatever the load order", () => {
+    const bad = registerPlugin("bad", {}, { calls: [mode({ tools: ["tooled__write"] }), mode({ id: "ok" })] });
+    for (const plugins of [[bad, tooled], [tooled, bad]]) {
+      const { modes, errors } = collectCallModes(plugins, []);
+      expect(modes.map((m) => m.id)).toEqual(["bad__ok"]);
+      expect(errors).toEqual([expect.stringMatching(/bad__chat rejected.*tooled__write.*readOnly/)]);
+    }
+  });
+  it("leaves an unknown tool for the call to check", () => {
+    const early = registerPlugin("early", {}, { calls: [mode({ tools: ["nobody__knows"] })] });
+    expect(collectCallModes([early], [])).toMatchObject({ modes: [{ id: "early__chat" }], errors: [] });
+  });
+  it("does not offer modes whose requires this server lacks", () => {
+    const needy = registerPlugin("needy", {}, { calls: [mode()], requires: ["camera"] });
+    expect(collectCallModes([needy], []).modes).toEqual([]);
+    expect(collectCallModes([needy], ["camera"]).modes).toHaveLength(1);
+  });
+});
+
+describe("buildCallTools", () => {
+  const { tools: pluginTools } = collectPluginTools([registerPlugin("demo", {}, { tools: [read, write] })], []);
+  const saved: string[][] = [];
+  const box = buildCallTools({
+    wanted: ["demo__read", "demo__write", "run_script", "gone__tool"],
+    pluginTools,
+    ctxFor: (plugin) => ({ plugin }) as unknown as HandlerContextBase,
+    timer: Effect.succeed({ elapsedSec: 1, remainingSec: 2, limitSec: 3, phase: null }),
+    bookmark: (c, s) => Effect.sync(() => void saved.push([c, s])),
+  });
+  const run = (name: string, args: unknown) => Effect.runPromise(runCallTool(box.tools, name, args));
+
+  it("hands the model read-only tools and the built-in two, nothing else", () => {
+    expect(box.tools.map((t) => t.name)).toEqual(["demo__read", "get_call_timer", "bookmark_insight"]);
+    expect(box.left).toEqual([
+      "demo__write: not readOnly",
+      "run_script: no such tool on this server",
+      "gone__tool: no such tool on this server",
+    ]);
+  });
+  it("runs them, with the plugin's ctx, and refuses the rest", async () => {
+    expect(await run("demo__read", {})).toEqual({ ok: true, output: { plugin: "demo" } });
+    expect(await run("demo__write", {})).toMatchObject({ ok: false });
+    expect(await run("get_call_timer", {})).toMatchObject({ ok: true, output: { remainingSec: 2 } });
+    expect(await run("bookmark_insight", { category: "idea", summary: " x " })).toMatchObject({ ok: true });
+    expect(await run("bookmark_insight", {})).toMatchObject({ ok: false, error: expect.stringMatching(/invalid args/) });
+    expect(await run("bookmark_insight", { category: "idea", summary: " " })).toMatchObject({ ok: false });
+    expect(saved).toEqual([["idea", "x"]]);
+  });
+});

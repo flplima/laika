@@ -1,6 +1,7 @@
 import type { EventClass } from "@laika/shared/base-event.class";
 import type { Trigger } from "./triggers";
 import type { PluginRoute, RequestObserver, SharedPluginTool } from "./plugins.context";
+import { callModesError, type CallMode } from "./plugins.call";
 
 export interface Plugin {
   readonly name: string;
@@ -43,6 +44,8 @@ export interface Plugin {
   readonly requires?: ReadonlyArray<string>;
   /** Tools shared with the main agent and her threads; see {@link PluginOptions.tools}. */
   readonly tools?: ReadonlyArray<SharedPluginTool>;
+  /** Kinds of live voice call; see {@link PluginOptions.calls}. */
+  readonly calls?: ReadonlyArray<CallMode>;
 }
 
 export type Skill = Plugin;
@@ -87,6 +90,13 @@ export interface PluginOptions {
    * them. See plugins/plugin-tools.ts.
    */
   readonly tools?: ReadonlyArray<SharedPluginTool>;
+  /**
+   * Kinds of live voice call this plugin defines, offered to clients as
+   * `<plugin>__<id>`. A mode may list only `readOnly` tools, its own or
+   * another plugin's. A server without this plugin's `requires` does not
+   * offer them. See plugins/plugins.call.ts.
+   */
+  readonly calls?: ReadonlyArray<CallMode>;
 }
 
 /** A shared tool's own name: what goes after `<plugin>__`. */
@@ -168,9 +178,12 @@ export function registerPlugin(
     }
     toolNames.add(tool.name);
   }
+  const callsError = callModesError(name, options.calls ?? [], options.tools ?? []);
+  if (callsError) throw new Error(callsError);
   return {
     name,
     description: options.description,
+    ...(options.calls && options.calls.length > 0 ? { calls: [...options.calls] } : {}),
     ...(options.tools && options.tools.length > 0 ? { tools: [...options.tools] } : {}),
     emoji: options.emoji,
     handlers,

@@ -1,6 +1,8 @@
 import { Effect, Schema } from "effect";
 import {
   AppStateResetRequestedEvent,
+  CallEndedEvent,
+  CallStartedEvent,
   CronFiredEvent,
   IntentionMatchedEvent,
   IntentionUnknownEvent,
@@ -99,6 +101,28 @@ export const ThreadFollowupCancelRequestedDataSchema = Schema.Struct({
   followupId: Schema.String,
 });
 
+export const CallStartedDataSchema = Schema.Struct({
+  callId: Schema.String,
+  mode: Schema.String,
+  startedAt: Schema.Number,
+  durationSec: Schema.Number,
+});
+
+export const CallEndedDataSchema = Schema.Struct({
+  callId: Schema.String,
+  mode: Schema.String,
+  reason: Schema.Literals(["user", "timer", "cap", "error", "dropped"]),
+  durationSec: Schema.Number,
+  bookmarks: Schema.Array(
+    Schema.Struct({
+      category: Schema.String,
+      summary: Schema.String,
+      atSec: Schema.Number,
+    }),
+  ),
+  transcriptAssetId: Schema.optional(Schema.String),
+});
+
 /**
  * Maps core event type → data schema. Consumed by {@link EventSchemaRegistry}
  * at construction; skill-defined schemas are added at load time via
@@ -115,6 +139,8 @@ export const CORE_DATA_SCHEMAS = new Map<string, Schema.Top>([
   [ThreadCancelRequestedEvent.type, ThreadCancelRequestedDataSchema],
   [ThreadMessageSentEvent.type, ThreadMessageSentDataSchema],
   [ThreadFollowupCancelRequestedEvent.type, ThreadFollowupCancelRequestedDataSchema],
+  [CallStartedEvent.type, CallStartedDataSchema],
+  [CallEndedEvent.type, CallEndedDataSchema],
 ]);
 
 export const BaseEventJSONSchema = Schema.Struct({

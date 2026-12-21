@@ -11,6 +11,7 @@ One folder per plugin, with the code in `<name>/<name>.plugin.ts`.
 | Plugin | What it does | Needs, besides an AI key |
 | --- | --- | --- |
 | `browse` | Opens a page in a headless browser. | `CHROME_URL`, or a local Chromium it launches. |
+| `call` | Live voice calls with Laika: `talk`, five minutes. | `GOOGLE_GENERATIVE_AI_API_KEY`, whatever the AI provider. |
 | `english` | Translates between English and Portuguese. | |
 | `laika` | Answers questions about Laika itself. | |
 | `memory` | Long-term memory: "remember that...", and recalling it later. | |
@@ -35,6 +36,11 @@ laptop's apps) declares it: `registerPlugin(name, handlers, { requires:
 A plugin can also share tools with Laika and her threads:
 `registerPlugin(name, handlers, { tools: [...] })`. Each is offered as
 `<plugin>__<tool>` to the main agent and to every thread it spawns.
+
+And it can define a kind of live voice call:
+`registerPlugin(name, handlers, { calls: [...] })`. It writes the briefing,
+lists the tools the voice model may use (only ones marked `readOnly: true`)
+and decides what to do when the call ends. `call` is the smallest example.
 
 How to write one, every trigger and the whole handler context are in
 [`packages/server/README.md`](../packages/server/README.md#7-authoring-a-plugin).

@@ -62,6 +62,14 @@ export type {
   RequestObserver,
 } from "./plugins.context";
 export type {
+  CallBookmark,
+  CallBriefingCtx,
+  CallEndedCtx,
+  CallMode,
+  EndedCall,
+} from "./plugins.call";
+export type { CallEndReason } from "@laika/shared/call";
+export type {
   Attachment,
   AttachmentKind,
   ImageAttachment,

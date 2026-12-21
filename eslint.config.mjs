@@ -351,6 +351,7 @@ export default [
       "packages/server/plugins/**/*.ts",
       "packages/server/http/**/*.ts",
       "packages/server/threads/**/*.ts",
+      "packages/server/calls/**/*.ts",
       "packages/client/client-core/**/*.ts",
       "packages/client/view/**/*.ts",
       "packages/client/react/**/*.ts",
@@ -390,6 +391,7 @@ export default [
       "packages/server/plugins/**/*.ts",
       "packages/server/http/**/*.ts",
       "packages/server/threads/**/*.ts",
+      "packages/server/calls/**/*.ts",
     ],
     rules: {
       "no-restricted-syntax": ["error", RESTRICT_EFFECT_RUN, RESTRICT_THROW],

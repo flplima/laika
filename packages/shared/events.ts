@@ -1,6 +1,7 @@
 import { BaseEvent, globalEventRegistry } from "./base-event.class";
 import type { EventClass } from "./base-event.class";
 import type { Attachment } from "./attachment";
+import type { CallEndReason } from "./call";
 
 export {
   BaseEvent,
@@ -651,6 +652,43 @@ export const THREAD_EVENT_TYPES: ReadonlySet<string> = new Set([
 ]);
 
 // ---------------------------------------------------------------------------
+// Live voice calls (`./call.ts`). Emitted by the server that holds the call's
+// socket. The transcript is not in the log: it is an asset.
+// ---------------------------------------------------------------------------
+
+export interface CallStartedData {
+  callId: string;
+  /** The call mode, `<plugin>__<mode>`. */
+  mode: string;
+  /** Epoch ms. */
+  startedAt: number;
+  /** The limit it started with. */
+  durationSec: number;
+}
+
+export class CallStartedEvent extends BaseEvent<CallStartedData> {
+  static readonly type = "call_started";
+}
+
+export interface CallEndedData {
+  callId: string;
+  mode: string;
+  reason: CallEndReason;
+  /** How long it lasted. */
+  durationSec: number;
+  bookmarks: Array<{ category: string; summary: string; atSec: number }>;
+  /**
+   * The whole call as JSON, `GET /api/assets/<transcriptAssetId>`. Absent
+   * when nobody said anything, or it could not be stored.
+   */
+  transcriptAssetId?: string;
+}
+
+export class CallEndedEvent extends BaseEvent<CallEndedData> {
+  static readonly type = "call_ended";
+}
+
+// ---------------------------------------------------------------------------
 // Registration + client-emittable whitelist.
 // ---------------------------------------------------------------------------
 
@@ -685,6 +723,8 @@ export const CORE_EVENT_CLASSES: ReadonlyArray<EventClass<any>> = [
   ThreadFollowupFiredEvent,
   ThreadFollowupCancelledEvent,
   ThreadFollowupCancelRequestedEvent,
+  CallStartedEvent,
+  CallEndedEvent,
 ];
 
 for (const cls of CORE_EVENT_CLASSES) {
