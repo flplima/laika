@@ -21,6 +21,7 @@ client-core/
   local-events.ts           app-internal events, never on the wire
   order-messages.ts, message.ts, markdown.ts, classify.ts
   thread-cards.ts, thread-followups.ts, thread-hashtags.ts
+  call-card.ts              the call_ended event → its card in the chat
   scenarios.ts              a fake server as data, shared by the web and iOS tests
   journey/                  journey.machine.ts: a test model both clients walk
 view/
@@ -67,8 +68,8 @@ servers; and the app machine's golden file stays about the chat. These two are
 the clients' only state runtimes.
 
 ```
-idle → inCall { connecting → live → ending } → idle
-          └─ no microphone, no server, dropped → failed → (dismissed) idle
+idle → inCall { connecting → live ⇄ reconnecting, live → ending } → idle
+          └─ no microphone, no server, gave up, gone → failed → (dismissed) idle
 ```
 
 - **`CallAudio` owns the socket and the sound**
@@ -78,8 +79,18 @@ idle → inCall { connecting → live → ending } → idle
   path closes the stream, and that releases the microphone. The stream ends
   only once the last audio has played, which is what `ending` waits for (12 s
   at most).
-- **The server owns the clock.** `remainingSec` is the last `timer` frame's;
-  the client never counts.
+- **A dropped socket is taken back.** `CallAudio` streams `reconnecting`, then
+  opens new sockets whose first frame is `resume`: after 0.5 s, 1 s, 2 s, then
+  every 2 s, and at once when the network returns. `resumed` puts the call back
+  to `live`. An `ended` in answer means the call is gone (`failed`, with the
+  server's `message`), and after `CALL_RESUME_GRACE_SEC` it gives up. The
+  microphone stays on but sends nothing meanwhile. End while reconnecting just
+  leaves: there is no socket to tell the server on.
+- **The resume token stays in `CallAudio`.** `frameToCallEvent` drops it, so it
+  is never in the machine, the view model or a recording.
+- **The server owns the clock.** `remainingSec` is the last `timer` (or
+  `resumed`) frame's; the client never counts, so it stands still while
+  reconnecting. The bar shows the phase by its title in `mode.phases`.
 - **`unlock()` runs inside the tap.** The actor takes its events after the
   tap is over, too late for a browser to allow sound, so `CallHost.send` calls
   it when the Msg is about to start a call.
@@ -90,6 +101,11 @@ idle → inCall { connecting → live → ending } → idle
 - **The view uses the chat's node kinds** (`viewCall` in `view/call.ui.ts`):
   no new one for a binding to learn. `viewChat` takes its result as a third
   argument and places it: the button in the header, the bar above the footer.
+- **A finished call is a chat message.** `call-card.ts` turns the `call_ended`
+  event into a message of type `call`: markdown for the title, the time, an
+  unusual reason and the bookmarks, and a link chip for the transcript. So it
+  belongs to the app machine, is stored and replayed like any message, and iOS
+  and macOS draw it as a bubble with no Swift change.
 
 ## several servers
 
@@ -143,7 +159,9 @@ GOLDEN_UPDATE=1 npx vitest run packages/client/client-core/app/__tests__/app.gol
 
 The voice call: `call/call.actions.test.ts` (pure logic) and
 `call/call.statechart.test.ts` (the machine on its real host, every way in and
-out, over `makeFakeCallAudio`).
+out, over `makeFakeCallAudio`). The reconnect itself is tested in
+`client-web/src/__tests__/web-call-audio.layer.test.ts`, the card in
+`call-card.test.ts` and the `call-ended` scenario.
 
 Several servers: `app/__tests__/server-directory.service.test.ts` (the
 directory's choice, on a fake fetch and a TestClock),

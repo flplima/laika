@@ -5,7 +5,11 @@
 
 import { Cause, Effect, Queue, Stream } from "effect";
 import type { CallModeView, CallServerFrame } from "@laika/shared/call";
-import { CallAudioError, type CallAudio } from "../services/call-audio.service";
+import {
+  CallAudioError,
+  type CallAudio,
+  type CallSessionFrame,
+} from "../services/call-audio.service";
 
 export const REVIEW_MODE: CallModeView = {
   id: "demo__review",
@@ -14,6 +18,10 @@ export const REVIEW_MODE: CallModeView = {
   language: "en-US",
   durationSec: 600,
   maxExtendSec: 300,
+  phases: [
+    { id: "opening", title: "Warm-up" },
+    { id: "wins", title: "What went well" },
+  ],
 };
 
 export const QUICK_MODE: CallModeView = {
@@ -38,8 +46,8 @@ export interface FakeCallAudio {
   readonly service: CallAudio["Service"];
   /** Everything asked of it, in order: `unlock`, `start <base> <mode>`, … */
   readonly log: string[];
-  /** Play a server frame to the call in progress. */
-  readonly push: (frame: CallServerFrame) => void;
+  /** Play a frame to the call in progress (`reconnecting`: its socket dropped). */
+  readonly push: (frame: CallSessionFrame) => void;
   /** The socket closed and the last audio played. */
   readonly close: () => void;
   readonly fail: (reason: string) => void;
@@ -47,7 +55,7 @@ export interface FakeCallAudio {
 
 export const makeFakeCallAudio = (): FakeCallAudio => {
   const log: string[] = [];
-  let queue: Queue.Queue<CallServerFrame, CallAudioError | Cause.Done> | null =
+  let queue: Queue.Queue<CallSessionFrame, CallAudioError | Cause.Done> | null =
     null;
   const open = () => {
     if (!queue) throw new Error("no call in progress");
@@ -67,7 +75,7 @@ export const makeFakeCallAudio = (): FakeCallAudio => {
       available: true,
       unlock: () => void log.push("unlock"),
       start: (baseUrl, modeId) =>
-        Stream.callback<CallServerFrame, CallAudioError>((q) =>
+        Stream.callback<CallSessionFrame, CallAudioError>((q) =>
           Effect.acquireRelease(
             Effect.sync(() => {
               log.push(`start ${baseUrl} ${modeId}`);

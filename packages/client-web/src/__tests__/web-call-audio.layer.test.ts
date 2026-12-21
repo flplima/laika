@@ -121,7 +121,10 @@ beforeEach(() => {
     value: { request: vi.fn(async () => lock) },
   });
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 const run = (audio: CallAudio["Service"]) => {
   const frames: string[] = [];
@@ -252,6 +255,142 @@ test("leaving the call or the page tells the server and releases everything", as
   expect(await hidden.result).toBe("closed");
   expect(text(hidden.socket).at(-1)).toEqual({ type: "end" });
   expectReleased();
+});
+
+// ── A dropped socket ──────────────────────────────────────────────────────
+
+const resumedFrame = (muted = false): CallServerFrame => ({
+  type: "resumed",
+  callId: "call-1",
+  elapsedSec: 10,
+  remainingSec: 590,
+  limitSec: 600,
+  phase: null,
+  muted,
+});
+const RESUME = { type: "resume", callId: "call-1", token: "resume-token" };
+const speak = () =>
+  worklets[0]!.port.onmessage!({ data: new ArrayBuffer(3200) });
+
+test("a dropped socket: a new one resumes, sound stops, the microphone stays on and quiet until then", async () => {
+  const { audio, socket, playback, fiber, frames } = await live();
+  vi.useFakeTimers();
+  socket.onmessage!({ data: new ArrayBuffer(4800) });
+  Effect.runSync(audio.mute(true));
+  socket.drop();
+  expect(playback.sources[0]!.stopped).toBe(true);
+  expect(track.stop).not.toHaveBeenCalled();
+  expect(contexts.map((c) => c.state)).toEqual(["running", "running"]);
+
+  vi.advanceTimersByTime(499);
+  expect(sockets).toHaveLength(1);
+  vi.advanceTimersByTime(1);
+  const next = sockets[1]!;
+  next.open();
+  speak();
+  expect(next.sent).toEqual([JSON.stringify(RESUME)]);
+  next.frame(resumedFrame(false));
+  // The server lost track of the mute: it is told again.
+  expect(text(next).slice(1)).toEqual([{ type: "mute", muted: true }]);
+  Effect.runSync(audio.mute(false));
+  speak();
+  expect(next.sent.at(-1)).toBeInstanceOf(ArrayBuffer);
+  next.onmessage!({ data: new ArrayBuffer(4800) });
+  expect(playback.sources).toHaveLength(2);
+
+  // It gave up nothing for later, and a second drop starts over.
+  vi.advanceTimersByTime(60_000);
+  expect(sockets).toHaveLength(2);
+  next.drop();
+  vi.advanceTimersByTime(500);
+  expect(sockets).toHaveLength(3);
+  await vi.waitFor(() =>
+    expect(frames).toEqual([
+      "started",
+      "reconnecting",
+      "resumed",
+      "reconnecting",
+    ]),
+  );
+  vi.useRealTimers();
+  await Effect.runPromise(Fiber.interrupt(fiber));
+  expectReleased();
+});
+
+test("it tries after 0.5 s, 1 s, 2 s and every 2 s, for 30 s, then fails", async () => {
+  const { socket, result } = await live();
+  vi.useFakeTimers();
+  const tries: number[] = [];
+  const from = Date.now();
+  socket.drop();
+  for (let ms = 0; ms < 40_000; ms += 100) {
+    const before = sockets.length;
+    vi.advanceTimersByTime(100);
+    if (sockets.length > before) {
+      tries.push(Date.now() - from);
+      sockets.at(-1)!.drop();
+    }
+  }
+  vi.useRealTimers();
+  expect(tries.slice(0, 5)).toEqual([500, 1500, 3500, 5500, 7500]);
+  expect(tries.at(-1)).toBeLessThan(30_000);
+  expect(tries.at(-1)).toBeGreaterThan(27_000);
+  expect(await result).toBe("failed: The connection dropped.");
+  expectReleased();
+});
+
+test("a try that hangs is replaced, and `online` tries at once", async () => {
+  const { socket, fiber } = await live();
+  vi.useFakeTimers();
+  // Nothing to do while the call is up.
+  window.dispatchEvent(new Event("online"));
+  expect(sockets).toHaveLength(1);
+  socket.drop();
+  window.dispatchEvent(new Event("online"));
+  expect(sockets).toHaveLength(2);
+  vi.advanceTimersByTime(6000);
+  expect(sockets).toHaveLength(3);
+  expect(sockets[1]!.readyState).toBe(3);
+  // One that got through is left alone.
+  sockets[2]!.open();
+  window.dispatchEvent(new Event("online"));
+  expect(sockets).toHaveLength(3);
+  // The abandoned one has no say any more.
+  sockets[1]!.frame({ type: "ended", reason: "error", durationSec: 1 });
+  sockets[1]!.drop();
+  sockets[2]!.frame(resumedFrame());
+  vi.advanceTimersByTime(60_000);
+  expect(sockets).toHaveLength(3);
+  vi.useRealTimers();
+  await Effect.runPromise(Fiber.interrupt(fiber));
+});
+
+test("`ended` answers a resume: no more tries, everything released", async () => {
+  const { socket, result, frames } = await live();
+  socket.drop();
+  window.dispatchEvent(new Event("online"));
+  sockets[1]!.open();
+  sockets[1]!.frame({ type: "ended", reason: "dropped", durationSec: 3 });
+  expect(await result).toBe("closed");
+  expect(frames).toEqual(["started", "reconnecting", "ended"]);
+  expectReleased();
+});
+
+test("after End a closed socket is the end, and End while it is gone closes at once", async () => {
+  const first = await live();
+  Effect.runSync(first.audio.end);
+  first.socket.drop();
+  expect(await first.result).toBe("closed");
+  expect(sockets).toHaveLength(1);
+
+  contexts = [];
+  sockets = [];
+  const second = await live();
+  second.socket.drop();
+  Effect.runSync(second.audio.end);
+  expect(await second.result).toBe("closed");
+  expectReleased();
+  expect(sockets).toHaveLength(1);
 });
 
 test("no server, or no permission, fails with the reason and releases everything", async () => {

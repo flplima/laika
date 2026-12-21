@@ -144,6 +144,9 @@ this package adds the browser's audio, in `src/call/web-call-audio.layer.ts`.
   change the device's rate.
 - **Playback is scheduled on the audio clock**, each chunk where the last one
   ends. `interrupted` stops every scheduled chunk at once.
+- **A dropped socket is replaced** without touching the microphone or the
+  AudioContexts; scheduled playback is flushed. Each try has 5 s to get an
+  answer, because a socket on a dead network can hang without closing.
 - **Everything is released** on End, on failure, on unmount and on `pagehide`:
   microphone, contexts, socket, screen wake lock.
 

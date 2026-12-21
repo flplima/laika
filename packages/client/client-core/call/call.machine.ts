@@ -5,7 +5,8 @@
  *
  * `inCall` invokes the audio session (`CallAudio.start`) for as long as the
  * call lasts, so leaving it by any path closes the socket and frees the
- * microphone.
+ * microphone. A socket that drops mid-call is the session's to take back:
+ * the machine only shows `reconnecting` until it says how that went.
  */
 import type { AnyActorLogic, InputFrom } from "xstate";
 import type { EffectActionArgs } from "@xstate/effect";
@@ -107,7 +108,26 @@ export const callMachineSpec: StatechartSpec<
             MUTE_TOGGLED: { actions: ["toggleMuted"], effects: ["sendMute"] },
             EXTEND_REQUESTED: { effects: ["sendExtend"] },
             CALL_ENDED: onEnded,
+            CALL_DROPPED: { target: "reconnecting", actions: ["storeDrop"] },
             END_REQUESTED: { target: "ending", effects: ["sendEnd"] },
+          },
+        },
+        reconnecting: {
+          on: {
+            CALL_RESUMED: { target: "live", actions: ["storeTimer"] },
+            // The answer to a resume that came too late: the call is gone,
+            // however it ended.
+            CALL_ENDED: {
+              target: "failed",
+              actions: ["storeEnd", "storeEndFailure"],
+            },
+            // The session gave up.
+            SESSION_FAILED: {
+              target: "failed",
+              actions: ["storeDropped", "storeFailure"],
+            },
+            // There is nobody to tell: leave, and the server lets it go.
+            END_REQUESTED: hangUp,
           },
         },
         ending: {
@@ -149,6 +169,7 @@ export type CallStateId =
   | "inCall"
   | "connecting"
   | "live"
+  | "reconnecting"
   | "ending"
   | "failed";
 
@@ -183,7 +204,8 @@ export type CallActions = {
   readonly togglePicker: On<"PICKER_TOGGLED">;
   readonly beginCall: On<"MODE_SELECTED">;
   readonly storeStarted: On<"CALL_STARTED">;
-  readonly storeTimer: On<"TIMER_TICKED">;
+  readonly storeTimer: On<"TIMER_TICKED" | "CALL_RESUMED">;
+  readonly storeDrop: On<"CALL_DROPPED">;
   readonly storeTurn: On<"TRANSCRIPT_RECEIVED">;
   readonly closeAssistantTurn: On<"INTERRUPTED">;
   readonly storeTool: On<"TOOL_CHANGED">;
@@ -193,7 +215,7 @@ export type CallActions = {
   readonly storeEnd: On<"CALL_ENDED">;
   readonly storeEndFailure: On<"CALL_ENDED">;
   readonly storeFailure: On<"SESSION_FAILED">;
-  readonly storeDropped: On<"SESSION_CLOSED">;
+  readonly storeDropped: On<"SESSION_CLOSED" | "SESSION_FAILED">;
   readonly clearCall: OnAny;
 };
 

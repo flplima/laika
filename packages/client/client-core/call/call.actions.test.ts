@@ -105,12 +105,45 @@ test("a dropped call says what the server last complained about", () => {
   );
 });
 
+test("a bad end says the server's words, else its own for the reason", () => {
+  const failure = (
+    reason: "error" | "dropped" | "timer",
+    message: string | null = null,
+  ) =>
+    actions.storeEndFailure({
+      context: context({ notice: "a tool is slow" }),
+      event: { type: "CALL_ENDED", data: { reason, message } },
+    })!.failure;
+  assert.equal(failure("dropped", "This call is over."), "This call is over.");
+  assert.equal(failure("error"), "a tool is slow");
+  assert.equal(failure("dropped"), "The connection dropped.");
+  assert.match(failure("timer")!, /while the connection was down/);
+});
+
+test("a drop stops the tools and closes the turns; the clock stays", () => {
+  const before = context({
+    turns: [turn("user", "so"), turn("assistant", "I th")],
+    tools: [{ id: "a", name: "find_tasks" }],
+    remainingSec: 300,
+  });
+  const after = {
+    ...before,
+    ...actions.storeDrop({
+      context: before,
+      event: { type: "CALL_DROPPED", data: {} },
+    }),
+  };
+  assert.deepEqual(after.tools, []);
+  assert.ok(after.turns.every((t) => t.final));
+  assert.equal(after.remainingSec, 300);
+});
+
 test("only an error or a drop is a bad end", () => {
   const bad = (["user", "timer", "cap", "error", "dropped"] as const).filter(
     (reason) =>
       guards.endedBadly({
         context: context(),
-        event: { type: "CALL_ENDED", data: { reason } },
+        event: { type: "CALL_ENDED", data: { reason, message: null } },
       }),
   );
   assert.deepEqual(bad, ["error", "dropped"]);

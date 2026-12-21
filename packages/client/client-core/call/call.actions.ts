@@ -3,6 +3,7 @@
  * that return a context patch. ./call.machine.ts decides when each one runs.
  */
 
+import type { CallEndReason } from "@laika/shared/call";
 import type { CallActions, CallGuards, CallInputs } from "./call.machine";
 import type { actors } from "./call.effects";
 import type { CallTurn, Context } from "./call.types";
@@ -46,6 +47,24 @@ export const upsertTurn = (
   return next.slice(-MAX_TURNS);
 };
 
+/** What a call that ended badly says when the server gave no words for it. */
+const endedInWords = (reason: CallEndReason): string => {
+  switch (reason) {
+    case "error":
+      return "The call ended with an error.";
+    case "dropped":
+      return "The connection dropped.";
+    default:
+      return "The call ended while the connection was down.";
+  }
+};
+
+/** Every turn as final: what was being said stops there. */
+const closeTurns = (
+  turns: ReadonlyArray<CallTurn>,
+): ReadonlyArray<CallTurn> =>
+  turns.map((t) => (t.final ? t : { ...t, final: true }));
+
 export const actions: CallActions = {
   // A picker left open closes when there is nothing left to pick between.
   storeModes: ({ context, event }) => ({
@@ -68,6 +87,9 @@ export const actions: CallActions = {
     limitSec: event.data.limitSec,
     phase: event.data.phase,
   }),
+  // The frames that would close these may be lost with the socket. The clock
+  // stays at the last known time.
+  storeDrop: ({ context }) => ({ tools: [], turns: closeTurns(context.turns) }),
   storeTurn: ({ context, event }) => ({
     turns: upsertTurn(context.turns, event.data),
   }),
@@ -85,14 +107,20 @@ export const actions: CallActions = {
   countBookmark: ({ context }) => ({ bookmarks: context.bookmarks + 1 }),
   storeNotice: ({ event }) => ({ notice: event.data.message }),
   toggleMuted: ({ context }) => ({ muted: !context.muted }),
-  storeEnd: ({ event }) => ({ endReason: event.data.reason }),
-  storeEndFailure: ({ context }) => ({
-    failure: context.notice ?? "The call ended with an error.",
+  storeEnd: ({ event }) => ({
+    endReason: event.data.reason,
+    ...(event.data.message ? { notice: event.data.message } : {}),
+  }),
+  storeEndFailure: ({ context, event }) => ({
+    failure:
+      event.data.message ??
+      (event.data.reason === "error" ? context.notice : null) ??
+      endedInWords(event.data.reason),
   }),
   storeFailure: ({ event }) => ({ failure: event.data.reason }),
   storeDropped: ({ context }) => ({
     endReason: "dropped",
-    failure: context.notice ?? "The connection to the call was lost.",
+    failure: context.notice ?? "The connection dropped.",
   }),
   clearCall: () => NO_CALL,
 };

@@ -3,8 +3,8 @@
  * (`messageToCallEvent`) and the server's frames (`frameToCallEvent`). Pure.
  */
 
-import type { CallServerFrame } from "@laika/shared/call";
 import type { TaggedMessage } from "../app/app.events";
+import type { CallSessionFrame } from "../services/call-audio.service";
 import type { CallEvent, CallEventType } from "./call.machine";
 import type { CallModel, CallStatus, Context } from "./call.types";
 
@@ -32,11 +32,12 @@ export const messageToCallEvent = (
 };
 
 /**
- * A server frame as a machine event, or null for one this client does not
- * know. `started` also carries a resume token, for a reconnect that does not
- * exist yet: it is a credential, so it stays out of the machine.
+ * A frame of the session as a machine event, or null for one this client does
+ * not know. `started` also carries the resume token: it is a credential only
+ * the audio service needs, so it stays out of the machine (and with it out of
+ * the view model and any recording).
  */
-export const frameToCallEvent = (frame: CallServerFrame): CallEvent | null => {
+export const frameToCallEvent = (frame: CallSessionFrame): CallEvent | null => {
   switch (frame.type) {
     case "started":
       return {
@@ -50,6 +51,17 @@ export const frameToCallEvent = (frame: CallServerFrame): CallEvent | null => {
     case "timer":
       return {
         type: "TIMER_TICKED",
+        data: {
+          remainingSec: frame.remainingSec,
+          limitSec: frame.limitSec,
+          phase: frame.phase,
+        },
+      };
+    case "reconnecting":
+      return { type: "CALL_DROPPED", data: {} };
+    case "resumed":
+      return {
+        type: "CALL_RESUMED",
         data: {
           remainingSec: frame.remainingSec,
           limitSec: frame.limitSec,
@@ -76,7 +88,10 @@ export const frameToCallEvent = (frame: CallServerFrame): CallEvent | null => {
     case "bookmark":
       return { type: "BOOKMARK_ADDED", data: {} };
     case "ended":
-      return { type: "CALL_ENDED", data: { reason: frame.reason } };
+      return {
+        type: "CALL_ENDED",
+        data: { reason: frame.reason, message: frame.message || null },
+      };
     case "error":
       return { type: "NOTICE_RECEIVED", data: { message: frame.message } };
     default:
@@ -93,6 +108,7 @@ const statusOf = (value: unknown): CallStatus => {
     case "idle":
     case "connecting":
     case "live":
+    case "reconnecting":
     case "ending":
     case "failed":
       return leaf;

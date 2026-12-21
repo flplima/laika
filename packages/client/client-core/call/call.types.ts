@@ -43,7 +43,10 @@ export interface Context {
   /** Tools running now. */
   readonly tools: ReadonlyArray<CallTool>;
   readonly bookmarks: number;
-  /** The last `error` frame: something went wrong, the call goes on. */
+  /**
+   * Something to say while the call lasts: the last `error` frame, or the
+   * `message` it ended with.
+   */
   readonly notice: string | null;
   /** Why the last call ended. */
   readonly endReason: CallEndReason | null;
@@ -51,7 +54,13 @@ export interface Context {
   readonly failure: string | null;
 }
 
-export type CallStatus = "idle" | "connecting" | "live" | "ending" | "failed";
+export type CallStatus =
+  | "idle"
+  | "connecting"
+  | "live"
+  | "reconnecting"
+  | "ending"
+  | "failed";
 
 export type CallModel = Context & { readonly status: CallStatus };
 
@@ -94,6 +103,15 @@ export interface Events {
       readonly phase: string | null;
     }
   >;
+  /** Back on a new socket after `CALL_DROPPED`, with the clock as it is now. */
+  CALL_RESUMED: CallEventOf<
+    "CALL_RESUMED",
+    {
+      readonly remainingSec: number;
+      readonly limitSec: number;
+      readonly phase: string | null;
+    }
+  >;
   TRANSCRIPT_RECEIVED: CallEventOf<"TRANSCRIPT_RECEIVED", CallTurn>;
   INTERRUPTED: CallEventOf<"INTERRUPTED">;
   TOOL_CHANGED: CallEventOf<
@@ -109,12 +127,17 @@ export interface Events {
     "NOTICE_RECEIVED",
     { readonly message: string }
   >;
-  CALL_ENDED: CallEventOf<"CALL_ENDED", { readonly reason: CallEndReason }>;
+  CALL_ENDED: CallEventOf<
+    "CALL_ENDED",
+    { readonly reason: CallEndReason; readonly message: string | null }
+  >;
 
   // The audio session itself
+  /** The socket went away mid-call; the audio service is taking it back. */
+  CALL_DROPPED: CallEventOf<"CALL_DROPPED">;
   /** Its stream ended: the socket is closed and the last audio played. */
   SESSION_CLOSED: CallEventOf<"SESSION_CLOSED">;
-  /** No microphone, no server, no calls on this device. */
+  /** No microphone, no server, no calls here, or a drop it gave up on. */
   SESSION_FAILED: CallEventOf<"SESSION_FAILED", { readonly reason: string }>;
 }
 

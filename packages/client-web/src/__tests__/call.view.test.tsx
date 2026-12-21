@@ -81,7 +81,7 @@ test("one mode: tapping Call starts it, frames update the bar, End returns to id
   });
   audio.push({ type: "tool", id: "1", name: "find_tasks", status: "started" });
   await waitFor(() =>
-    expect(bar()).toHaveTextContent("Weekly review · 8:32 · opening"),
+    expect(bar()).toHaveTextContent("Weekly review · 8:32 · Warm-up"),
   );
   expect(bar()).toHaveTextContent("Laika: How was your week?");
   expect(bar()).toHaveTextContent("using find_tasks…");
@@ -145,6 +145,56 @@ test("a call that fails says why until it is dismissed", async () => {
   );
   await press("Dismiss");
   await callButton();
+});
+
+test("a phase shows by its title, and not at all in a mode without phases", async () => {
+  const audio = await mount([QUICK_MODE]);
+  await goLive(audio, QUICK_MODE);
+  audio.push(timer(100));
+  await waitFor(() => expect(bar()).toHaveTextContent("Quick chat · 1:40"));
+  expect(bar()).not.toHaveTextContent("opening");
+});
+
+test("a dropped call says Reconnecting… with the last time and only End, then goes on", async () => {
+  const audio = await mount([REVIEW_MODE]);
+  await goLive(audio, REVIEW_MODE);
+  audio.push(timer(512));
+  await waitFor(() => expect(bar()).toHaveTextContent("8:32"));
+  audio.push({ type: "reconnecting" });
+  await waitFor(() =>
+    expect(bar()).toHaveTextContent("Weekly review · Reconnecting… · 8:32"),
+  );
+  expect(within(bar()).queryByRole("button", { name: "Mute" })).toBeNull();
+  audio.push({
+    type: "resumed",
+    callId: "call-1",
+    elapsedSec: 100,
+    remainingSec: 500,
+    limitSec: 600,
+    phase: "wins",
+    muted: false,
+  });
+  await within(bar()).findByRole("button", { name: "Mute" });
+  expect(bar()).toHaveTextContent("Weekly review · 8:20 · What went well");
+
+  audio.push({ type: "reconnecting" });
+  await waitFor(() => expect(bar()).toHaveTextContent("Reconnecting…"));
+  await press("End");
+  await callButton();
+  expect(audio.log).not.toContain("end");
+});
+
+test("a call that is gone says so in the server's words", async () => {
+  const audio = await mount([REVIEW_MODE]);
+  await goLive(audio, REVIEW_MODE);
+  audio.push({ type: "reconnecting" });
+  audio.push({
+    type: "ended",
+    reason: "dropped",
+    durationSec: 40,
+    message: "This call is over.",
+  });
+  await waitFor(() => expect(bar()).toHaveTextContent("This call is over."));
 });
 
 test("unmounting the app ends the call", async () => {

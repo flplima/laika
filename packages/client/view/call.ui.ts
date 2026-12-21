@@ -11,6 +11,7 @@
  * `viewCall` returns the pieces; `viewChat` places them on its screen.
  */
 
+import { formatCallTime } from "../client-core/call-card";
 import { CallMessage, type CallModel, type CallTurn } from "./call.model";
 import type { CallChrome, UiBuilder } from "./chat.ui";
 
@@ -19,12 +20,6 @@ export const TIME_WARNING_SEC = 90;
 /** A long turn shows its end: that is the part being said. */
 const MAX_LINE_CHARS = 160;
 
-/** `95` → `1:35`. */
-export const formatTimeLeft = (sec: number): string => {
-  const whole = Math.max(0, Math.floor(sec));
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
-};
-
 const turnLine = (turn: CallTurn): string => {
   const text = turn.text.trim();
   const shown =
@@ -32,7 +27,11 @@ const turnLine = (turn: CallTurn): string => {
   return `${turn.speaker === "user" ? "You" : "Laika"}: ${shown}`;
 };
 
-/** `Weekly review · 8:32 · opening · 🔖 2`. */
+/** The title of the phase the call is in; null for a mode without phases. */
+const phaseTitle = (model: CallModel): string | null =>
+  model.mode?.phases?.find((p) => p.id === model.phase)?.title ?? null;
+
+/** `Weekly review · 8:32 · Opening · 🔖 2`. */
 const headline = (model: CallModel): string =>
   [
     model.mode?.title ?? "Call",
@@ -41,10 +40,11 @@ const headline = (model: CallModel): string =>
       : model.status === "ending"
         ? ["ending…"]
         : [
+            model.status === "reconnecting" ? "Reconnecting…" : null,
             model.remainingSec === null
               ? null
-              : formatTimeLeft(model.remainingSec),
-            model.phase?.replace(/[_-]+/g, " ") ?? null,
+              : formatCallTime(model.remainingSec),
+            phaseTitle(model),
             model.muted ? "muted" : null,
           ]),
     model.bookmarks > 0 ? `🔖 ${model.bookmarks}` : null,
@@ -117,6 +117,7 @@ const viewBar = <Node>(
 
   const live = model.status === "live";
   const lastTurn = model.turns.at(-1);
+  const reconnecting = model.status === "reconnecting";
   const runningOut =
     live &&
     model.remainingSec !== null &&
@@ -125,7 +126,7 @@ const viewBar = <Node>(
     ui.threadNote({
       text: headline(model),
       role: "system",
-      ...(runningOut ? { tone: "warning" as const } : {}),
+      ...(runningOut || reconnecting ? { tone: "warning" as const } : {}),
     }),
     ...(model.notice
       ? [

@@ -9,12 +9,14 @@ import { Cause, Effect, Queue, Stream } from "effect";
 import {
   CALL_INPUT_SAMPLE_RATE,
   CALL_OUTPUT_SAMPLE_RATE,
+  CALL_RESUME_GRACE_SEC,
   type CallClientFrame,
   type CallServerFrame,
 } from "@laika/shared/call";
 import {
   CallAudioError,
   type CallAudio,
+  type CallSessionFrame,
 } from "@laika/client/client-core/services/call-audio.service";
 // `no-inline`: small assets become data: URLs, which a CSP may refuse here.
 import workletUrl from "./pcm-capture.worklet.js?url&no-inline";
@@ -23,9 +25,13 @@ import workletUrl from "./pcm-capture.worklet.js?url&no-inline";
 const PLAYBACK_LEAD_SEC = 0.03;
 /** After `ended`, let what the assistant already said play for this long. */
 const DRAIN_LIMIT_MS = 10_000;
+/** How long after each failed try to take a dropped call back comes the next. */
+const RESUME_BACKOFF_MS = [500, 1000, 2000] as const;
+/** A try with no answer by then is given up: a dead network can hang it. */
+const RESUME_ATTEMPT_MS = 5000;
 
 interface SessionHandlers {
-  readonly onFrame: (frame: CallServerFrame) => void;
+  readonly onFrame: (frame: CallSessionFrame) => void;
   readonly onDone: () => void;
   readonly onFail: (reason: string) => void;
 }
@@ -113,7 +119,14 @@ const openSession = (
   let socket: WebSocket | null = null;
   let wakeLock: WakeLockSentinel | null = null;
   let drainTimer: ReturnType<typeof setTimeout> | null = null;
-  let started = false;
+  /** From `started`: what takes the call back. A credential; it stays here. */
+  let ticket: { readonly callId: string; readonly token: string } | null = null;
+  /** Set from the drop until the server answers `resumed` or `ended`. */
+  let reconnect: {
+    failures: number;
+    retry: ReturnType<typeof setTimeout> | null;
+    readonly giveUp: ReturnType<typeof setTimeout>;
+  } | null = null;
   let muted = false;
   let ended = false;
   let hungUp = false;
@@ -155,6 +168,8 @@ const openSession = (
     released = true;
     document.removeEventListener("visibilitychange", onVisibilityChange);
     window.removeEventListener("pagehide", onPageHide);
+    window.removeEventListener("online", onOnline);
+    stopReconnecting();
     if (drainTimer !== null) clearTimeout(drainTimer);
     if (!ended && !hungUp) send({ type: "end" });
     socket?.close();
@@ -180,6 +195,55 @@ const openSession = (
     finish();
   }
 
+  const stopReconnecting = () => {
+    if (!reconnect) return;
+    clearTimeout(reconnect.giveUp);
+    if (reconnect.retry !== null) clearTimeout(reconnect.retry);
+    reconnect = null;
+  };
+
+  /** Try now; `retry` then waits for the answer, or for the next try. */
+  const resume = () => {
+    if (!reconnect) return;
+    if (reconnect.retry !== null) clearTimeout(reconnect.retry);
+    reconnect.retry = setTimeout(onResumeFailed, RESUME_ATTEMPT_MS);
+    openSocket();
+  };
+
+  const onResumeFailed = () => {
+    if (!reconnect) return;
+    dropSocket();
+    if (reconnect.retry !== null) clearTimeout(reconnect.retry);
+    const last = RESUME_BACKOFF_MS.length - 1;
+    reconnect.retry = setTimeout(
+      resume,
+      RESUME_BACKOFF_MS[Math.min(++reconnect.failures, last)],
+    );
+  };
+
+  /** The socket went away mid-call: keep the microphone, take the call back. */
+  const onDropped = () => {
+    dropSocket();
+    player.clear();
+    reconnect = {
+      failures: 0,
+      retry: setTimeout(resume, RESUME_BACKOFF_MS[0]),
+      giveUp: setTimeout(
+        () => fail("The connection dropped."),
+        CALL_RESUME_GRACE_SEC * 1000,
+      ),
+    };
+    handlers.onFrame({ type: "reconnecting" });
+  };
+
+  // The network is back: no reason to wait, unless a try already got through.
+  function onOnline() {
+    if (reconnect && socket?.readyState !== WebSocket.OPEN) {
+      reconnect.failures = 0;
+      resume();
+    }
+  }
+
   const onText = (raw: string) => {
     let frame: CallServerFrame;
     try {
@@ -188,10 +252,16 @@ const openSession = (
       return;
     }
     if (typeof frame?.type !== "string") return;
-    if (frame.type === "started") started = true;
+    if (frame.type === "started")
+      ticket = { callId: frame.callId, token: frame.resumeToken };
+    if (frame.type === "resumed") {
+      stopReconnecting();
+      if (frame.muted !== muted) send({ type: "mute", muted });
+    }
     if (frame.type === "interrupted") player.clear();
     if (frame.type === "ended") {
       ended = true;
+      stopReconnecting();
       releaseMicrophone();
     }
     handlers.onFrame(frame);
@@ -201,24 +271,40 @@ const openSession = (
     }
   };
 
+  /** Let go of the socket: whatever it still says is about the past. */
+  const dropSocket = () => {
+    const ws = socket;
+    socket = null;
+    ws?.close();
+  };
+
+  /** The call's socket: a new call's, or the next try to take it back. */
   const openSocket = () => {
+    dropSocket();
     const ws = new WebSocket(callSocketUrl(baseUrl, window.location.href));
     socket = ws;
     ws.binaryType = "arraybuffer";
     let opened = false;
     ws.onopen = () => {
+      if (socket !== ws) return;
       opened = true;
-      send({ type: "start", mode: modeId });
+      send(
+        ticket
+          ? { type: "resume", ...ticket }
+          : { type: "start", mode: modeId },
+      );
     };
     ws.onmessage = (event: MessageEvent<string | ArrayBuffer>) => {
-      if (released) return;
+      if (released || socket !== ws) return;
       if (typeof event.data === "string") onText(event.data);
-      else if (!hungUp) player.play(event.data);
+      else if (!hungUp && !reconnect) player.play(event.data);
     };
     ws.onclose = () => {
       // After `ended` the drain above finishes the call.
-      if (ended) return;
-      if (opened) finish();
+      if (ended || released || socket !== ws) return;
+      if (reconnect) onResumeFailed();
+      else if (ticket && !hungUp) onDropped();
+      else if (opened) finish();
       else fail("The call could not reach the server.");
     };
   };
@@ -227,6 +313,7 @@ const openSession = (
     connect: async () => {
       document.addEventListener("visibilitychange", onVisibilityChange);
       window.addEventListener("pagehide", onPageHide);
+      window.addEventListener("online", onOnline);
       void keepAwake();
       let stream: MediaStream;
       try {
@@ -260,7 +347,7 @@ const openSession = (
           processorOptions: { targetSampleRate: CALL_INPUT_SAMPLE_RATE },
         });
         worklet.port.onmessage = (event: MessageEvent<ArrayBuffer>) => {
-          if (!started || muted || ended || hungUp) return;
+          if (!ticket || reconnect || muted || ended || hungUp) return;
           if (socket?.readyState === WebSocket.OPEN) socket.send(event.data);
         };
         context.createMediaStreamSource(stream).connect(worklet);
@@ -280,6 +367,8 @@ const openSession = (
       if (hungUp) return;
       send({ type: "end" });
       hungUp = true;
+      // The socket is gone and nobody will answer: that is the end of it.
+      if (reconnect) return finish();
       releaseMicrophone();
       player.clear();
     },
@@ -305,7 +394,7 @@ export const makeWebCallAudio = (): CallAudio["Service"] => {
       typeof navigator.mediaDevices?.getUserMedia === "function",
     unlock,
     start: (baseUrl, modeId) =>
-      Stream.callback<CallServerFrame, CallAudioError>((queue) =>
+      Stream.callback<CallSessionFrame, CallAudioError>((queue) =>
         Effect.acquireRelease(
           Effect.sync(() => {
             unlock();

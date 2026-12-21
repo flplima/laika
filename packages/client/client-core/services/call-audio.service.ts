@@ -4,7 +4,9 @@
  *
  * Samples never leave it. The call machine and the view only see the text
  * frames (`CallServerFrame`) that `start` streams, and tell it what the user
- * pressed (`mute`, `extend`, `end`). Each platform supplies its own layer
+ * pressed (`mute`, `extend`, `end`). A socket that drops mid-call is its job
+ * too: it says `reconnecting`, then takes the call back with the resume token,
+ * which never leaves it. Each platform supplies its own layer
  * through its platform seam; one without calls yet uses
  * {@link unavailableCallAudio}.
  */
@@ -16,6 +18,16 @@ import type { CallServerFrame } from "@laika/shared/call";
 export class CallAudioError extends Data.TaggedError("CallAudioError")<{
   readonly reason: string;
 }> {}
+
+/** What `start` streams: the server's frames, and the drops between them. */
+export type CallSessionFrame =
+  | CallServerFrame
+  /**
+   * The socket went away and the session is taking the call back. Next comes
+   * `resumed`, or `ended` when the call is gone, or the stream fails once
+   * `CALL_RESUME_GRACE_SEC` is over.
+   */
+  | { readonly type: "reconnecting" };
 
 export class CallAudio extends Context.Service<
   CallAudio,
@@ -35,7 +47,7 @@ export class CallAudio extends Context.Service<
     readonly start: (
       baseUrl: string,
       modeId: string,
-    ) => Stream.Stream<CallServerFrame, CallAudioError>;
+    ) => Stream.Stream<CallSessionFrame, CallAudioError>;
     readonly mute: (muted: boolean) => Effect.Effect<void>;
     /** Ask for more time; the next `timer` frame has the answer. */
     readonly extend: Effect.Effect<void>;

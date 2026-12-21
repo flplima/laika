@@ -6,11 +6,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Effect, Layer, Scope } from "effect";
 import { TestClock } from "effect/testing";
-import type { CallModeView, CallServerFrame } from "@laika/shared/call";
+import type { CallModeView } from "@laika/shared/call";
 import { compileJsonMachine } from "@laika/shared/statecharts/statechart.schema";
 
 import { startCallHost } from "../call-machine";
-import { CallAudio, unavailableCallAudio } from "../services/call-audio.service";
+import {
+  CallAudio,
+  unavailableCallAudio,
+  type CallSessionFrame,
+} from "../services/call-audio.service";
 import { CallServer } from "../services/call-server.service";
 import {
   makeFakeCallAudio,
@@ -52,7 +56,7 @@ const setup = async (
     audio,
     host,
     send,
-    play: async (...frames: CallServerFrame[]) => {
+    play: async (...frames: CallSessionFrame[]) => {
       for (const frame of frames) audio.push(frame);
       await settle();
       return host.model();
@@ -193,6 +197,86 @@ test("a socket that closes without `ended`, or an `ended` with an error, fails",
   assert.equal(model.failure, "model unavailable");
   assert.equal(broken.audio.log.at(-1), "released");
   broken.host.stop();
+});
+
+const drop: CallSessionFrame = { type: "reconnecting" };
+const resumed: CallSessionFrame = {
+  type: "resumed",
+  callId: "call-1",
+  elapsedSec: 20,
+  remainingSec: 580,
+  limitSec: 600,
+  phase: "wins",
+  muted: false,
+};
+
+test("a drop: reconnecting with the last known time, resumed, live again on the same session", async () => {
+  const { audio, host, send, play, startLive } = await setup();
+  await startLive();
+  await play({ type: "timer", elapsedSec: 10, remainingSec: 590, limitSec: 600, phase: "opening" });
+  const down = await play(drop);
+  assert.equal(down.status, "reconnecting");
+  assert.equal(down.remainingSec, 590);
+  assert.equal((await send("ToggledCallMute")).muted, false);
+
+  const back = await play(resumed);
+  assert.equal(back.status, "live");
+  assert.equal(back.remainingSec, 580);
+  assert.equal(back.phase, "wins");
+  assert.equal((await play(drop)).status, "reconnecting");
+  assert.equal((await play(resumed)).status, "live");
+  assert.equal(audio.log.filter((l) => l.startsWith("start")).length, 1);
+  assert.ok(!audio.log.includes("released"));
+  assert.ok(!JSON.stringify(host.model()).includes("resume-token"));
+  host.stop();
+});
+
+test("a drop the session gives up on fails, whatever the server complained about before", async () => {
+  const { audio, host, play, startLive } = await setup();
+  await startLive();
+  await play({ type: "error", message: "a tool is slow" }, drop);
+  audio.fail("The connection dropped.");
+  await settle();
+  assert.equal(host.model().status, "failed");
+  assert.equal(host.model().failure, "The connection dropped.");
+  assert.equal(host.model().endReason, "dropped");
+  host.stop();
+});
+
+test("End while reconnecting gives up locally, without asking the server", async () => {
+  const { audio, host, send, play, startLive } = await setup();
+  await startLive();
+  await play(drop);
+  assert.equal((await send("ClickedEndCall")).status, "idle");
+  assert.equal(audio.log.at(-1), "released");
+  assert.ok(!audio.log.includes("end"));
+  host.stop();
+});
+
+test("a resume answered with `ended` fails with its message, whatever the reason", async () => {
+  for (const reason of ["dropped", "user", "timer"] as const) {
+    const { host, play, startLive } = await setup();
+    await startLive();
+    const model = await play(drop, {
+      type: "ended",
+      reason,
+      durationSec: 40,
+      message: "This call is over.",
+    });
+    assert.equal(model.status, "failed");
+    assert.equal(model.failure, "This call is over.");
+    assert.equal(model.endReason, reason);
+    host.stop();
+  }
+});
+
+test("a message on a normal end shows while the last audio plays", async () => {
+  const { host, play, startLive } = await setup();
+  await startLive();
+  const model = await play({ type: "ended", reason: "cap", durationSec: 700, message: "Out of time." });
+  assert.equal(model.status, "ending");
+  assert.equal(model.notice, "Out of time.");
+  host.stop();
 });
 
 test("End while connecting hangs up at once and releases the audio", async () => {
