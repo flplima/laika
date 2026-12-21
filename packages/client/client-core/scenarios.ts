@@ -120,6 +120,21 @@ export const scenarioId = (n: number): string => {
 
 export const scenarioTimestamp = (n: number): number => BASE_MS + n * 1000;
 
+/**
+ * A UUIDv7 for the millisecond `ms`, the same every time: `n` tells apart
+ * ids of one millisecond. For a frame dated relative to now. `uuidv7()`
+ * would mint it at the time of the call instead, and ids minted in one
+ * millisecond (a test's frozen clock) are ordered by a counter that starts
+ * at random and wraps, so the order of such a frame and a message the user
+ * sends would change from run to run.
+ */
+export const idAt = (ms: number, n: number): string => {
+  const hex = Math.floor(ms).toString(16).padStart(12, "0");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-7000-8000-${n
+    .toString(16)
+    .padStart(12, "0")}`;
+};
+
 /** Build a wire MessageCreatedEvent the way the server would emit one. */
 export const wireMessage = (
   n: number,
@@ -239,12 +254,18 @@ export const replayFrames = (scenario: Scenario): WireEvent[] =>
     : (scenario.replay ?? []);
 
 /** An invitation replayed from `agoMs` before now. */
-const replayedInvite = (
+/**
+ * An invitation from `agoMs` before now, with an id of that time: it sorts
+ * before anything the user sends now, on every run.
+ */
+const pastInvite = (
   agoMs: number,
+  n: number,
   content: string,
   extra: Record<string, unknown> = {},
 ): WireEvent => {
-  const frame = liveMessage({
+  const at = Date.now() - agoMs;
+  const frame = wireMessage(0, {
     content,
     role: "assistant",
     actions: [CALL_INVITE.answer, CALL_INVITE.snooze!, CALL_INVITE.decline],
@@ -252,7 +273,8 @@ const replayedInvite = (
   });
   return {
     ...frame,
-    timestamp: Date.now() - agoMs,
+    id: idAt(at, n),
+    timestamp: at,
     data: { ...frame.data, ...extra },
   };
 };
@@ -716,13 +738,9 @@ export const SCENARIOS: Scenario[] = [
         },
       },
     ],
+    // A second old: it sorts before what the user sends next, every run.
     push: () => [
-      liveMessage({
-        content: "Shall we do the weekly review now?",
-        role: "assistant",
-        actions: [CALL_INVITE.answer, CALL_INVITE.snooze!, CALL_INVITE.decline],
-        callInvite: CALL_INVITE,
-      }),
+      pastInvite(1000, 1, "Shall we do the weekly review now?"),
     ],
   },
 
@@ -732,17 +750,18 @@ export const SCENARIOS: Scenario[] = [
     description:
       "Three invitations replayed on opening the app: one answered (it says so), one past its time (missed) and one still open, which owns the options bar and can be answered as if it had just arrived. Replaying them starts no call.",
     replay: () => {
-      const answered = replayedInvite(3 * 3600_000, "Review before lunch?");
+      const answered = pastInvite(3 * 3600_000, 1, "Review before lunch?");
       return [
         answered,
         {
           ...answered,
-          id: uuidv7(),
+          id: idAt(answered.timestamp + 1000, 2),
+          timestamp: answered.timestamp + 1000,
           type: "MessageActionSelectedEvent",
           data: { messageId: answered.id, selected: CALL_INVITE.answer },
         },
-        replayedInvite(2 * 3600_000, "Review this morning?"),
-        replayedInvite(5 * 60_000, "Shall we do the weekly review now?", {
+        pastInvite(2 * 3600_000, 3, "Review this morning?"),
+        pastInvite(5 * 60_000, 4, "Shall we do the weekly review now?", {
           answerTimeoutMs: 30 * 60_000,
         }),
       ];

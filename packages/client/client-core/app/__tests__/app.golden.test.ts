@@ -26,6 +26,34 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import * as fc from "fast-check";
 
+/**
+ * Ids strictly in the order they are minted. The clock is frozen here, so
+ * most ids share one millisecond, and the real `uuidv7` orders those by a
+ * 12-bit counter that starts at random and wraps: about one run in a few
+ * hundred, a message minted later sorted first and the Model changed. The
+ * recordings are of the unwrapped order, which this keeps.
+ */
+vi.mock("@laika/shared/uuid-v7", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@laika/shared/uuid-v7")>();
+  let lastMs = 0;
+  let seq = 0;
+  return {
+    ...real,
+    uuidv7: (): string => {
+      const now = Date.now();
+      if (now > lastMs) {
+        lastMs = now;
+        seq = 0;
+      } else {
+        seq++;
+      }
+      const ms = lastMs.toString(16).padStart(12, "0");
+      const s = seq.toString(16).padStart(18, "0");
+      return `${ms.slice(0, 8)}-${ms.slice(8, 12)}-7${s.slice(0, 3)}-8${s.slice(3, 6)}-${s.slice(6, 18)}`;
+    },
+  };
+});
+
 import { Message } from "../../../view/chat.model";
 import {
   SCENARIOS,
