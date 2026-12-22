@@ -65,13 +65,18 @@ LAIKA_AUTH_DOMAIN =                  // optional, see below
 `LAIKA_API_HOSTS` is an ordered, comma-separated list of `host[:port]` (at
 most three, priority first; an xcconfig cannot hold `//`, so no scheme). Each
 becomes `https://<host>/api`, or `http://` for `localhost` and `127.0.0.1`.
-With one server the apps behave as they always did. With more, they use the
+The apps start from this list and, like the web client, ask those servers
+for the others (`GET /api/servers`), keeping the list as the fallback. With
+one server that names no others, the apps behave as they always did. With
+more, they use the
 highest-priority one that answers `/api/health`, look for a better one every
 30 seconds while on a lower one, and choose again when the connection drops
 or the app comes back to the foreground; the chat shows the server's node
 name. The iPhone and macOS apps decide in JS (the server directory in
 `@laika/client`) and share the choice with Swift through the KV store
-(`laika.currentApiBase`, read by `LaikaConfig.apiBase`); the Watch
+(`laika.currentApiBase`, read by `LaikaConfig.apiBase`, which accepts it
+when it is in the build-time list or in `laika.knownApiBases`, the list
+the JS side knows now); the Watch
 sends its calls through the iPhone (`WatchBridge.swift`), which makes them
 against the server in use, so the Watch works on a private network only the
 iPhone has joined. With the iPhone out of reach it tries the servers itself,

@@ -41,6 +41,12 @@ const SEQ_CURSOR_KEY = 'laika.serverSeqs';
  * server-relative links.
  */
 export const CURRENT_API_BASE_KEY = 'laika.currentApiBase';
+/**
+ * The servers the directory knows now, the build-time list and what
+ * `GET /api/servers` added, as JSON: Swift accepts the current choice only
+ * when it is one of them (`LaikaConfig.apiBase`).
+ */
+export const KNOWN_API_BASES_KEY = 'laika.knownApiBases';
 
 /**
  * The ordered server list the native shell hands over beside
@@ -84,7 +90,7 @@ export interface MobilePlatform {
   kv: KvStore;
   database: KvDatabaseAdapter;
   serverEventsDeps: ServerEventsDeps;
-  /** Two or more servers: which one is in use. Absent with one. */
+  /** Which server is in use, from the build-time list and discovery. */
   directory?: ServerDirectory['Service'];
   /** Extra Effect services for the app actor (tests: a TestClock). */
   services?: Layer.Layer<never>;
@@ -137,29 +143,35 @@ export async function initPlatform(
   // The per-server seq cursor, also read synchronously.
   const seqCache = parseSeqs(await kv.getItem(SEQ_CURSOR_KEY));
 
-  // Two or more servers: the directory picks one. One: today's behaviour,
-  // nothing probes.
-  const bases = merged.apiBaseUrls ?? getApiBaseUrls();
-  const directory =
-    bases.length > 1
-      ? makeServerDirectory({
-          servers: bases,
-          ...(merged.fetch ? { fetch: merged.fetch } : {}),
-          onChange: (choice) => {
-            void kv.setItem(CURRENT_API_BASE_KEY, choice.baseUrl);
-          },
-        })
-      : undefined;
-  if (directory) await kv.setItem(CURRENT_API_BASE_KEY, directory.snapshot().baseUrl);
+  // The directory picks the server. It starts from the build-time list
+  // (or the one server the shell set) and, like the web client, asks the
+  // servers for the others (`GET /api/servers`), keeping the build-time
+  // list after them as the fallback. With one server and no answer, nothing
+  // probes: today's behaviour.
+  const given = merged.apiBaseUrls ?? getApiBaseUrls();
+  const start =
+    (globalThis as { __LAIKA_API_BASE__?: string }).__LAIKA_API_BASE__ ||
+    merged.apiBaseUrl ||
+    getApiBaseUrl();
+  const bases = given.length > 1 ? given : [start];
+  const directory = makeServerDirectory({
+    servers: bases,
+    discover: true,
+    keepGiven: true,
+    ...(merged.fetch ? { fetch: merged.fetch } : {}),
+    onChange: (choice) => {
+      void kv.setItem(CURRENT_API_BASE_KEY, choice.baseUrl);
+    },
+    onServers: (servers) => {
+      void kv.setItem(KNOWN_API_BASES_KEY, JSON.stringify(servers));
+    },
+  });
+  await kv.setItem(CURRENT_API_BASE_KEY, directory.snapshot().baseUrl);
+  await kv.setItem(KNOWN_API_BASES_KEY, JSON.stringify(directory.servers()));
 
   const serverEventsDeps: ServerEventsDeps = {
     get apiBaseUrl() {
-      if (directory) return directory.snapshot().baseUrl;
-      return (
-        (globalThis as { __LAIKA_API_BASE__?: string }).__LAIKA_API_BASE__ ||
-        merged.apiBaseUrl ||
-        getApiBaseUrl()
-      );
+      return directory.snapshot().baseUrl;
     },
     getClientId: () => clientId,
     cursor: {
@@ -169,7 +181,7 @@ export async function initPlatform(
         void kv.setItem(CURSOR_KEY, id);
       },
     },
-    currentNode: () => directory?.snapshot().node ?? null,
+    currentNode: () => directory.snapshot().node,
     seqCursor: {
       get: (node) => seqCache[node] ?? null,
       set: (node, seq) => {
@@ -184,7 +196,7 @@ export async function initPlatform(
     kv,
     database,
     serverEventsDeps,
-    ...(directory ? { directory } : {}),
+    directory,
     services: merged.services,
     callAudio: merged.callAudio ?? makeNativeCallAudio(),
   };

@@ -160,8 +160,11 @@ with `makeServerDirectory`) holds it and the current choice:
 - while on a lower-priority server it probes the better ones every 30 s and
   moves back; the app machine also asks it to choose again when the
   connection drops (entering `disconnected`) and on `APP_FOREGROUNDED`;
-- it remembers each server's `node` name; with `discover` (the web client) it
-  first adopts `GET <base>/servers` when that names two or more.
+- it remembers each server's `node` name; with `discover` it first adopts
+  `GET <base>/servers` when that names two or more. The web client asks the
+  server it was served by; the native apps (`keepGiven`) ask their
+  build-time servers in turn and keep them after the discovered ones, as
+  the fallback.
 
 The machine invokes it at the root (`serverDirectory`) and gets each change
 as `SERVER_CHANGED`. A move to another server drops the stream and goes

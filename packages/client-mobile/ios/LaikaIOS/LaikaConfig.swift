@@ -75,13 +75,24 @@ enum LaikaConfig {
     private static let sharedDefaults = UserDefaults(suiteName: "app.laika.kv") ?? .standard
     private static let currentAPIBaseKey = "laika.currentApiBase"
 
-    /// The server in use now: the remembered choice while it is still in the
-    /// list (and there is more than one), else the first.
+    /// The servers the JS directory knows now (`laika.knownApiBases`, JSON):
+    /// the build-time list plus what `GET /api/servers` added.
+    private static let knownAPIBasesKey = "laika.knownApiBases"
+    static var knownAPIBases: [String] {
+        guard
+            let raw = sharedDefaults.string(forKey: knownAPIBasesKey),
+            let data = raw.data(using: .utf8),
+            let list = try? JSONSerialization.jsonObject(with: data) as? [String]
+        else { return [] }
+        return list
+    }
+
+    /// The server in use now: the remembered choice while it is one the app
+    /// knows (the build-time list or a discovered one), else the first.
     static var apiBase: String {
         let bases = apiBases
-        if bases.count > 1,
-           let chosen = sharedDefaults.string(forKey: currentAPIBaseKey),
-           bases.contains(chosen) {
+        if let chosen = sharedDefaults.string(forKey: currentAPIBaseKey),
+           bases.contains(chosen) || knownAPIBases.contains(chosen) {
             return chosen
         }
         return bases[0]

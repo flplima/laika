@@ -70,7 +70,15 @@ export interface ServerDirectoryOptions {
    * does: it is served by one of them.
    */
   readonly discover?: boolean;
+  /**
+   * With `discover`: ask the given servers in turn until one answers (not
+   * only the first), and keep them after the discovered ones as the
+   * fallback. The native apps do: their build-time list is where they start.
+   */
+  readonly keepGiven?: boolean;
   readonly fetch?: DirectoryFetch;
+  /** Told of every change of the list (iOS shares it with Swift). */
+  readonly onServers?: (servers: ReadonlyArray<string>) => void;
   /**
    * Told of every change of choice, for a platform that shares it with code
    * outside the app machine (iOS: the Swift side reads it from the KV store).
@@ -226,7 +234,9 @@ export const makeServerDirectory = (
         .filter((s) => s.length > 0)
         .slice(0, MAX_SERVERS);
       if (list.length === 0) return;
+      const same = list.join() === servers.join();
       servers = list;
+      if (!same) options.onServers?.(list);
       const index = list.indexOf(current.baseUrl);
       update(
         { ...current, multiple: list.length > 1 },
@@ -234,30 +244,59 @@ export const makeServerDirectory = (
       );
     });
 
-  /** `GET <first>/servers`: adopt the list when it names two or more. */
-  const discover: Effect.Effect<void> = Effect.tryPromise({
-    try: async (signal) => {
-      const res = await doFetch(`${servers[0]}/servers`, { signal });
-      if (!res.ok) throw new Error(`servers ${res.status}`);
-      return (await res.json()) as { node?: unknown; servers?: unknown };
-    },
-    catch: (e) => e,
-  }).pipe(
-    Effect.timeoutOption(PROBE_TIMEOUT),
-    Effect.flatMap((answer) => {
-      if (Option.isNone(answer)) return Effect.void;
-      const { node, servers: list } = answer.value;
-      if (!Array.isArray(list)) return Effect.void;
-      const origins = list.filter((s): s is string => typeof s === "string");
-      if (origins.length < 2) return Effect.void;
-      if (typeof node === "string" && node.length > 0) {
+  /** The servers given, as the start and (with `keepGiven`) the fallback. */
+  const given = servers;
+
+  /** `GET <base>/servers`: the other servers, when it names two or more. */
+  const askServers = (
+    base: string,
+  ): Effect.Effect<Option.Option<{ node: string | null; origins: string[] }>> =>
+    Effect.tryPromise({
+      try: async (signal) => {
+        const res = await doFetch(`${base}/servers`, { signal });
+        if (!res.ok) throw new Error(`servers ${res.status}`);
+        return (await res.json()) as { node?: unknown; servers?: unknown };
+      },
+      catch: (e) => e,
+    }).pipe(
+      Effect.timeoutOption(PROBE_TIMEOUT),
+      Effect.map((answer) => {
+        if (Option.isNone(answer)) return Option.none();
+        const { node, servers: list } = answer.value;
+        if (!Array.isArray(list)) return Option.none();
+        const origins = list.filter((s): s is string => typeof s === "string");
+        if (origins.length < 2) return Option.none();
+        return Option.some({
+          node: typeof node === "string" && node.length > 0 ? node : null,
+          origins,
+        });
+      }),
+      Effect.orElseSucceed(() => Option.none()),
+    );
+
+  /**
+   * Ask the first server (with `keepGiven`, each given one in turn) for the
+   * others, and adopt the answer when it names two or more.
+   */
+  const discover: Effect.Effect<void> = Effect.gen(function* () {
+    const asked = options.keepGiven ? given : given.slice(0, 1);
+    for (let i = 0; i < asked.length; i++) {
+      const answer = yield* askServers(asked[i]!);
+      if (Option.isNone(answer)) continue;
+      const { node, origins } = answer.value;
+      // Only the first given server is home: its node keeps its own base.
+      if (i === 0 && node !== null) {
         home.node = node;
         current = { ...current, node };
       }
-      return setServers(origins.map(originToApiBase));
-    }),
-    Effect.orElseSucceed(() => undefined),
-  );
+      const found = origins.map(originToApiBase).map(trimSlash);
+      const kept = options.keepGiven
+        ? given.filter((b) => !found.includes(b))
+        : [];
+      yield* setServers([...found, ...kept]);
+      return;
+    }
+  });
 
   const loop: Effect.Effect<void> = (
     options.discover ? discover : Effect.void
