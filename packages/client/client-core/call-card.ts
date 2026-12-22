@@ -55,11 +55,19 @@ const cardText = (data: WireCallEnded): string => {
   return [head.filter(Boolean).join(" · "), ...bookmarks].join("\n");
 };
 
+/**
+ * The transcript link shows while the transcript is still there: always for a
+ * call without `transcriptKeptUntil`, and until that moment otherwise. Worked
+ * out when the message is built, not live.
+ */
 export const callCardMessage = (
   event: Pick<BaseEventJSON<unknown>, "id" | "timestamp" | "data">,
+  now: number = Date.now(),
 ): Message => {
   const data = (event.data ?? {}) as WireCallEnded;
-  const transcript = data.transcriptAssetId;
+  const until = data.transcriptKeptUntil;
+  const gone = typeof until === "number" && now >= until;
+  const transcript = gone ? undefined : data.transcriptAssetId;
   return {
     id: event.id,
     type: CALL_MESSAGE_TYPE,

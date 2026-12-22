@@ -3,6 +3,8 @@ import { uuidv7 } from "@laika/shared/uuid-v7";
 import { Context, Effect, Layer, Queue } from "effect";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { Assets } from "../core/assets.service";
+import { AppConfig } from "../runtime/runtime.config";
+import { parseRetentionDays } from "./calls.retention";
 import { RealtimeVoice } from "../core/realtime-voice.service";
 import { Thinking } from "../core/thinking.service";
 import { Events } from "../events/events.service";
@@ -47,7 +49,8 @@ const makeCalls = Effect.gen(function* () {
   const assets = yield* Assets;
   const thinking = yield* Thinking;
   const scope = yield* Effect.scope;
-  const deps = { registry, voice, events, assets, thinking };
+  const transcriptDays = parseRetentionDays(yield* AppConfig.callTranscriptDays);
+  const deps = { registry, voice, events, assets, thinking, transcriptDays };
 
   /** The call on the line, if any. */
   let live: LiveCall | null = null;

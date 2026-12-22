@@ -89,3 +89,19 @@ test("a card after a request for a secret leaves the composer asking for it", ()
   const card = callCardMessage(wireCallEnded(2)) as ChatMessage;
   assert.equal(computeComposerMode([card, secret], [], 0, null)._tag, "AwaitingSecret");
 });
+
+test("the transcript link is shown until the transcript is deleted", () => {
+  const ended = (until?: number) =>
+    wireCallEnded(1, {
+      transcriptAssetId: "t.json",
+      ...(until === undefined ? {} : { transcriptKeptUntil: until }),
+    });
+  const link = (card: { metadata?: string }) => card.metadata !== undefined;
+  // No deadline (an older event, or retention off): always there.
+  assert.equal(link(callCardMessage(ended(), 9e15)), true);
+  assert.equal(link(callCardMessage(ended(2000), 1999)), true);
+  assert.equal(link(callCardMessage(ended(2000), 2000)), false);
+  assert.equal(link(callCardMessage(ended(2000), 5000)), false);
+  // The rest of the card stays.
+  assert.match(callCardMessage(ended(2000), 5000).content, /📞/);
+});

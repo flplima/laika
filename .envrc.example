@@ -48,6 +48,9 @@ export ANTHROPIC_API_KEY=              # anthropic
 # answers offline). The voice is one of Gemini's prebuilt ones, e.g. Puck.
 # export CALL_VOICE_MODEL=gemini-3.8-live
 # export CALL_VOICE_NAME=
+# Days to keep a call's transcript; each server deletes its own copy after that.
+# Unset (or 0): keep forever.
+# export CALL_TRANSCRIPT_DAYS=30
 
 # ── Routing ──────────────────────────────────────────────────────────────────
 # The local MiniLM classifier routes a message to a plugin on its own when it is

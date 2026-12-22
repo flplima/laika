@@ -124,6 +124,7 @@ export const CallEndedDataSchema = Schema.Struct({
     }),
   ),
   transcriptAssetId: Schema.optional(Schema.String),
+  transcriptKeptUntil: Schema.optional(Schema.Number),
 });
 
 /**

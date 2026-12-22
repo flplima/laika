@@ -180,6 +180,11 @@ export const AppConfig = {
   // ── Live voice calls (see core/realtime-voice.service.ts) ────────────────
   // Gemini Live, with GOOGLE_GENERATIVE_AI_API_KEY; AI_PROVIDER=fake is offline.
   callVoiceModel: Config.withDefault(Config.String("CALL_VOICE_MODEL"), "gemini-3.8-live"),
+  /**
+   * Days a finished call's transcript is kept (see calls/calls.retention.ts).
+   * Raw text: unset, empty, 0 or garbage keeps it forever.
+   */
+  callTranscriptDays: Config.withDefault(Config.String("CALL_TRANSCRIPT_DAYS"), ""),
   /** One of Gemini's prebuilt voices. Unset: the model's own default. */
   callVoiceName: Config.option(Config.String("CALL_VOICE_NAME")),
   // ── DecisionModel (see core/decision-model.service.ts) ───────────────────

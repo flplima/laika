@@ -35,6 +35,7 @@ import {
   type CallTranscript,
   type TranscriptStep,
 } from "./calls.transcript";
+import { keptUntil } from "./calls.retention";
 
 /**
  * One live call, from `start` to its `onEnded` hook.
@@ -84,6 +85,8 @@ export interface CallDeps {
   readonly events: Pick<Events["Service"], "emit">;
   readonly assets: Pick<Assets["Service"], "store">;
   readonly thinking: Pick<Thinking["Service"], "clear">;
+  /** `CALL_TRANSCRIPT_DAYS`: null/absent keeps transcripts forever. */
+  readonly transcriptDays?: number | null;
 }
 
 const BRIEFING_TIMEOUT = "30 seconds";
@@ -532,6 +535,7 @@ export const runCall = (
                   ),
                 ),
               );
+      const keptUntilMs = keptUntil(yield* Clock.currentTimeMillis, deps.transcriptDays ?? null);
       const event = yield* emitLogged(CallEndedEvent.type, {
         callId,
         mode: entry.id,
@@ -540,6 +544,7 @@ export const runCall = (
         durationSec,
         bookmarks,
         ...(stored ? { transcriptAssetId: stored } : {}),
+        ...(stored && keptUntilMs !== null ? { transcriptKeptUntil: keptUntilMs } : {}),
       });
       return { ended, eventId: (event?.id as string | undefined) ?? null };
     });

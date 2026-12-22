@@ -69,6 +69,12 @@ another one to the same mode is still open or snoozed; the result says so
 (`{ sent: false, reason }`). There are no quiet hours: the schedule decides
 when.
 
+A plugin can keep its own copy of a call's transcript: import `CallEndedEvent`
+from `"laika/plugins"`, listen with `onEvent(CallEndedEvent, ...)`, and read the
+JSON with `ctx.assets.read(event.data.transcriptAssetId)` (bytes, or `null` when
+it is gone). With `CALL_TRANSCRIPT_DAYS` set, the server deletes its own copy
+after that many days, so copy it at the end of the call.
+
 How to write one, every trigger and the whole handler context are in
 [`packages/server/README.md`](../packages/server/README.md#7-authoring-a-plugin).
 

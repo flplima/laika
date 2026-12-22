@@ -111,6 +111,9 @@ const makeAssets = Effect.gen(function* () {
     const root = path.resolve(process.cwd(), assetsDir);
     const peers = yield* AppConfig.peers;
 
+    /** Names removed by {@link expire} since boot (the sweep re-runs after a restart). */
+    const expired = new Set<string>();
+
     /** Ask one peer for the bytes (disk only on its side), or null. */
     const fetchFromPeer = (peer: string, filename: string) =>
       Effect.tryPromise({
@@ -149,6 +152,9 @@ const makeAssets = Effect.gen(function* () {
         if (!target) return null;
         if (isFile(target)) return target;
         if (opts?.fromPeers === false) return null;
+        // Deleted here on purpose: a peer that has not swept yet must not
+        // bring it back.
+        if (expired.has(path.basename(target))) return null;
         const filename = path.basename(target);
         for (const peer of peers) {
           const buf = yield* fetchFromPeer(peer, filename);
@@ -219,12 +225,43 @@ const makeAssets = Effect.gen(function* () {
         filename: filename.endsWith(".md") ? filename : `${filename}.md`,
       });
 
+    /** The bytes of an asset (from a peer if need be), or null. */
+    const read = (rawName: string): Effect.Effect<Buffer | null> =>
+      Effect.gen(function* () {
+        const file = yield* locate(rawName);
+        if (!file) return null;
+        return yield* Effect.try({
+          try: () => fs.readFileSync(file),
+          catch: (cause) => cause,
+        }).pipe(Effect.catch(() => Effect.succeed(null)));
+      });
+
+    /**
+     * Delete this server's copy of an asset and keep it from being fetched
+     * back from a peer until restart. Local housekeeping: no event, no
+     * network. True when a file was removed; false for a missing file or an
+     * unsafe name.
+     */
+    const expire = (rawName: string): Effect.Effect<boolean> =>
+      Effect.sync(() => {
+        const target = safeAssetPath(root, rawName);
+        if (!target) return false;
+        expired.add(path.basename(target));
+        if (!isFile(target)) return false;
+        try {
+          fs.unlinkSync(target);
+          return true;
+        } catch {
+          return false;
+        }
+      });
+
     const description =
       "On-disk store for message attachments (images, audio, markdown) under " +
       "storage/assets, served by GET /api/assets/:filename; a file another " +
       "server stored is fetched from it on first read.";
 
-    return { store, storeMarkdown, locate, description };
+    return { store, storeMarkdown, locate, read, expire, description };
   });
 
 export class Assets extends Context.Service<

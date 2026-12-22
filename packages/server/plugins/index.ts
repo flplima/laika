@@ -1,6 +1,8 @@
 export { registerPlugin, makePlugin, makeSkill } from "./make-plugin";
 export type { Plugin, PluginOptions, Skill, SkillOptions } from "./make-plugin";
 export { onMessage, onCommand, onEvent, onSchedule } from "./triggers";
+// Event classes a plugin hands to `onEvent`.
+export { CallEndedEvent } from "@laika/shared/events";
 /**
  * Time parsing, shared so a plugin does not hand-roll its own.
  *

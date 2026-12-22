@@ -406,6 +406,7 @@ const makeSkillRegistry = Effect.gen(function* () {
             store: (bytes, opts) => run(assets.store(bytes, opts)),
             storeMarkdown: (content, filename) =>
               run(assets.storeMarkdown(content, filename)),
+            read: (name) => run(assets.read(name)),
           },
           reply: (content, opts = {}) =>
             run(

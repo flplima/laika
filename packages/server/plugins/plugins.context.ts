@@ -233,6 +233,13 @@ export interface AssetsCapability {
   ): Promise<Attachment>;
   /** Convenience: store a markdown document and get its attachment descriptor. */
   storeMarkdown(content: string, filename: string): Promise<Attachment>;
+  /**
+   * The bytes of a stored asset, by its stored filename (the last segment of
+   * an attachment's url; a call's `transcriptAssetId` is one). Fetched from a
+   * peer when this server does not have it. Null when nobody has it, it was
+   * deleted by a retention rule, or the name is unsafe.
+   */
+  read(name: string): Promise<Buffer | null>;
 }
 
 export interface MemoryCapability {

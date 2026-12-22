@@ -691,6 +691,12 @@ export interface CallEndedData {
    * when nobody said anything, or it could not be stored.
    */
   transcriptAssetId?: string;
+  /**
+   * Epoch ms after which the transcript is deleted from every server
+   * (`CALL_TRANSCRIPT_DAYS`). Absent: it is kept. The call card hides its
+   * link from then on.
+   */
+  transcriptKeptUntil?: number;
 }
 
 export class CallEndedEvent extends BaseEvent<CallEndedData> {

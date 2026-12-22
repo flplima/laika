@@ -97,4 +97,49 @@ describe("Assets from peers", () => {
     expect(safeAssetPath(root, "../../etc/passwd")).toBe("/srv/assets/passwd");
     expect(safeAssetPath(root, "a.png")).toBe("/srv/assets/a.png");
   });
+
+  it("read returns the bytes, from a peer if need be, or null", async () => {
+    const peer = await fakePeer();
+    const dir = tmpDir("assets");
+    try {
+      const out = await runAssets(
+        { ASSETS_DIR: dir, LAIKA_PEERS: peer.url },
+        Effect.gen(function* () {
+          const assets = yield* Assets;
+          return {
+            fromPeer: yield* assets.read("known.png"),
+            missing: yield* assets.read("nobody.png"),
+            unsafe: yield* assets.read(".."),
+          };
+        }),
+      );
+      expect(out.fromPeer).toEqual(BYTES);
+      expect(out.missing).toBeNull();
+      expect(out.unsafe).toBeNull();
+    } finally {
+      await peer.close();
+    }
+  });
+
+  it("an expired asset is deleted and not fetched back from a peer", async () => {
+    const peer = await fakePeer();
+    const dir = tmpDir("assets");
+    try {
+      const out = await runAssets(
+        { ASSETS_DIR: dir, LAIKA_PEERS: peer.url },
+        Effect.gen(function* () {
+          const assets = yield* Assets;
+          yield* assets.read("known.png");
+          const removed = yield* assets.expire("known.png");
+          const removedTwice = yield* assets.expire("known.png");
+          const after = yield* assets.read("known.png");
+          return { removed, removedTwice, after };
+        }),
+      );
+      expect(out).toEqual({ removed: true, removedTwice: false, after: null });
+      expect(peer.requests).toEqual(["/api/assets/known.png?peer=1"]);
+    } finally {
+      await peer.close();
+    }
+  });
 });

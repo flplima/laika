@@ -42,6 +42,7 @@ import { MemorySubscriberLive } from "../plugins/memory-subscriber";
 import { PushSubscriberLive } from "../plugins/push-subscriber";
 import { Calls } from "../calls/calls.service";
 import { CallInvites } from "../calls/calls.invites.service";
+import { CallRetention } from "../calls/calls.retention.service";
 import { HttpServerLive } from "../http/http.server";
 import { Threads } from "../threads/threads.service";
 import { ThreadsHandle } from "../threads/threads.handle";
@@ -128,6 +129,8 @@ const SubscribersLive = Layer.mergeAll(
   PushSubscriberLive,
   CronLive,
   EventDispatcherLive,
+  // Deletes old call transcripts from this server's disk (CALL_TRANSCRIPT_DAYS).
+  CallRetention.Default,
 ).pipe(
   // The conversation gate (statecharts/conversation-gate.machine.json) folds the log at boot and then
   // follows the bus; the classifier and dispatcher read it.
