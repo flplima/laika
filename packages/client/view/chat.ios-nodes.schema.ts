@@ -418,6 +418,18 @@ const ThreadCard = Schema.Struct({
       "`3 steps · find_skills`, `stopping…` after ✕, or how it ended.",
   }),
   isStopping: Schema.Boolean.annotate(swiftOr("false")),
+  status: Schema.Literals([
+    "waiting",
+    "running",
+    "cancelling",
+    "completed",
+    "failed",
+    "cancelled",
+    "interrupted",
+  ]).annotate({
+    ...swiftOr('"running"'),
+    description: "How the thread stands; `failed` colours the meta line.",
+  }),
   onCancelHandlerId: Schema.NullOr(Schema.Int).annotate({
     description: "Only while running: no ✕ once pressed or ended.",
   }),

@@ -2714,7 +2714,7 @@ public struct NativeChatView: View {
         switch node {
         case let .bubble(id, _, _, _, _, _, _, _, _, _, _):
             return id
-        case let .threadCard(id, _, _, _, _, _, _):
+        case let .threadCard(id, _, _, _, _, _, _, _):
             return "thread-\(id)"
         default:
             return "idx-\(fallbackIndex)"
@@ -2926,7 +2926,7 @@ public struct NativeChatView: View {
                 .font(Gruvbox.font(size: 11).italic())
                 .foregroundColor(Gruvbox.muted)
 
-        case let .threadCard(_, name, title, meta, isStopping, onCancelId, onOpenId):
+        case let .threadCard(_, name, title, meta, isStopping, status, onCancelId, onOpenId):
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
                     // The text opens the thread's conversation in a sheet.
@@ -2950,7 +2950,7 @@ public struct NativeChatView: View {
                             }
                             Text(meta)
                                 .font(Gruvbox.font(size: 11))
-                                .foregroundColor(Gruvbox.muted)
+                                .foregroundColor(status == "failed" ? Gruvbox.negative : Gruvbox.muted)
                                 .lineLimit(1)
                                 .truncationMode(.tail)
                         }

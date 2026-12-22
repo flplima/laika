@@ -404,6 +404,7 @@ const makeIosUiBuilder = <Msg>(
       title,
       meta,
       isStopping: status === "cancelling",
+      status,
       onCancelHandlerId: onCancel ? registerTap(onCancel) : null,
       onOpenHandlerId: registerTap(onOpen),
     }),

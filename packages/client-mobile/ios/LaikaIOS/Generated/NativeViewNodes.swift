@@ -216,6 +216,7 @@ public indirect enum IosNativeNode: Decodable, Equatable {
     case thinkingIndicator(text: String)
     /// An agent thread, running or ended (packages/server/docs/agent-threads.md).
     /// - `meta`: `3 steps · find_skills`, `stopping…` after ✕, or how it ended.
+    /// - `status`: How the thread stands; `failed` colours the meta line.
     /// - `onCancelHandlerId`: Only while running: no ✕ once pressed or ended.
     /// - `onOpenHandlerId`: Tapping the card opens its conversation (`ThreadSheet`).
     case threadCard(
@@ -224,6 +225,7 @@ public indirect enum IosNativeNode: Decodable, Equatable {
         title: String,
         meta: String,
         isStopping: Bool,
+        status: String,
         onCancelHandlerId: Int?,
         onOpenHandlerId: Int
     )
@@ -414,6 +416,7 @@ public indirect enum IosNativeNode: Decodable, Equatable {
             let title = try c.decode(String.self, forKey: .title)
             let meta = (try? c.decode(String.self, forKey: .meta)) ?? ""
             let isStopping = (try? c.decode(Bool.self, forKey: .isStopping)) ?? false
+            let status = (try? c.decode(String.self, forKey: .status)) ?? "running"
             let onCancelHandlerId = try c.decodeIfPresent(Int.self, forKey: .onCancelHandlerId)
             let onOpenHandlerId = try c.decode(Int.self, forKey: .onOpenHandlerId)
             self = .threadCard(
@@ -422,6 +425,7 @@ public indirect enum IosNativeNode: Decodable, Equatable {
                 title: title,
                 meta: meta,
                 isStopping: isStopping,
+                status: status,
                 onCancelHandlerId: onCancelHandlerId,
                 onOpenHandlerId: onOpenHandlerId
             )
