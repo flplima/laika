@@ -160,6 +160,12 @@ const makeEventLog = Effect.gen(function* () {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     const getStmt = db.prepare(`SELECT * FROM events WHERE id = ?`);
+    const answerStmt = db.prepare(
+      `SELECT 1 AS found FROM events
+        WHERE type = 'MessageActionSelectedEvent'
+          AND json_extract(data, '$.messageId') = ?
+        LIMIT 1`,
+    );
     const childrenStmt = db.prepare(
       `SELECT * FROM events WHERE causation_id = ? ORDER BY id ASC`,
     );
@@ -254,6 +260,15 @@ const makeEventLog = Effect.gen(function* () {
       Effect.try({
         try: () => getStmt.get(id) !== undefined,
         catch: (cause) => fail(cause, `Failed to look up event ${id}`),
+      });
+
+    /** Whether the log holds an answer (`MessageActionSelectedEvent`) to `messageId`. */
+    const hasAnswer = (
+      messageId: string,
+    ): Effect.Effect<boolean, EventLogError> =>
+      Effect.try({
+        try: () => answerStmt.get(messageId) !== undefined,
+        catch: (cause) => fail(cause, `Failed to look up an answer to ${messageId}`),
       });
 
     /** The highest `seq` written so far (0 for an empty log). */
@@ -435,6 +450,7 @@ const makeEventLog = Effect.gen(function* () {
       append,
       appendReplicated,
       has,
+      hasAnswer,
       maxSeq,
       maxIdForOrigin,
       streamAfterSeq,

@@ -9,7 +9,11 @@ import { EventSchemaRegistry } from "./events.schema.registry";
 import { SecretInbox } from "../core/secret-inbox.service";
 import { PeerDirectory } from "./peers.directory";
 import { PeerLookup } from "./peers.lookup";
-import { MessageCreatedEvent, IntentionMatchedEvent } from "@laika/shared/events";
+import {
+  IntentionMatchedEvent,
+  MessageActionSelectedEvent,
+  MessageCreatedEvent,
+} from "@laika/shared/events";
 
 import { TestConfigLayer } from "../tests/test-runtime";
 
@@ -171,5 +175,80 @@ describe("EventIngest", () => {
     expect(result.rejected[0]).toMatchObject({
       reason: "event_type_not_allowed",
     });
+  });
+
+  it("takes an invitation's first answer only; other questions are unchanged", async () => {
+    const id = (n: number) => `0192e3f4-aaaa-7234-8000-0000000001${String(n).padStart(2, "0")}`;
+    const answer = (n: number, messageId: string, selected: string | null) => ({
+      id: id(n),
+      type: MessageActionSelectedEvent.type,
+      data: { messageId, selected },
+    });
+    const result = await run(
+      Effect.gen(function* () {
+        const ingest = yield* EventIngest;
+        const log = yield* EventLog;
+        yield* log.append({
+          id: id(1),
+          type: MessageCreatedEvent.type,
+          causationId: null,
+          timestamp: Date.now(),
+          source: "server",
+          data: {
+            content: "Weekly review: ready when you are.",
+            role: "assistant",
+            type: "text",
+            actions: ["Answer", "Later", "Not now"],
+            callInvite: { mode: "p__review", title: "Weekly review", answer: "Answer", snooze: "Later", decline: "Not now" },
+          },
+        });
+        yield* log.append({
+          id: id(2),
+          type: MessageCreatedEvent.type,
+          causationId: null,
+          timestamp: 2,
+          source: "server",
+          data: { content: "Pick one", role: "assistant", type: "text", actions: ["A", "B"] },
+        });
+        const first = yield* ingest.ingest(answer(10, id(1), "Answer"));
+        // The notification's "Not now", pressed after the card was answered.
+        const late = yield* ingest.ingest(answer(11, id(1), "Not now"));
+        // An invitation past its deadline takes no answer at all.
+        yield* log.append({
+          id: id(3),
+          type: MessageCreatedEvent.type,
+          causationId: null,
+          timestamp: Date.now() - 2 * 60_000,
+          source: "server",
+          data: {
+            content: "Earlier: ready when you are.",
+            role: "assistant",
+            type: "text",
+            actions: ["Answer", "Later", "Not now"],
+            answerTimeoutMs: 60_000,
+            callInvite: { mode: "p__review", title: "Weekly review", answer: "Answer", snooze: "Later", decline: "Not now" },
+          },
+        });
+        const expired = yield* ingest.ingest(answer(14, id(3), "Later"));
+        const other1 = yield* ingest.ingest(answer(12, id(2), "A"));
+        const other2 = yield* ingest.ingest(answer(13, id(2), "B"));
+        return {
+          first,
+          late,
+          expired,
+          other1,
+          other2,
+          lateStored: yield* log.has(id(11)),
+          other2Stored: yield* log.has(id(13)),
+        };
+      }),
+    );
+    expect(result.first.accepted).toEqual([{ id: id(10), isNew: true }]);
+    expect(result.late.accepted).toEqual([{ id: id(11), isNew: false }]);
+    expect(result.lateStored).toBe(false);
+    expect(result.expired.accepted).toEqual([{ id: id(14), isNew: false }]);
+    expect(result.other1.accepted).toEqual([{ id: id(12), isNew: true }]);
+    expect(result.other2.accepted).toEqual([{ id: id(13), isNew: true }]);
+    expect(result.other2Stored).toBe(true);
   });
 });

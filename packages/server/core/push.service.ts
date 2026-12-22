@@ -38,6 +38,8 @@ export type PushSubscriptionRecord =
 export interface PushPayload {
   title: string;
   body: string;
+  /** APNs `aps.category`: the buttons the iPhone shows (an invitation's). */
+  category?: string;
   data?: Record<string, unknown>;
 }
 

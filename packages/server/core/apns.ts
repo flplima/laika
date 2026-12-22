@@ -70,19 +70,31 @@ const providerToken = (cfg: ApnsConfig): string => {
  * POST one alert notification to `/3/device/<token>`. Resolves with Apple's
  * status (200 = delivered to APNs); rejects only on transport-level failures.
  */
+export interface ApnsPayload {
+  title: string;
+  body: string;
+  /** `aps.category`: the notification's buttons, registered by the app. */
+  category?: string;
+  data?: Record<string, unknown>;
+}
+
+/** The JSON body APNs gets: an ordinary alert, with a category when given. */
+export const apnsBody = (payload: ApnsPayload): Record<string, unknown> => ({
+  aps: {
+    alert: { title: payload.title, body: payload.body },
+    sound: "default",
+    ...(payload.category ? { category: payload.category } : {}),
+  },
+  ...(payload.data ? { data: payload.data } : {}),
+});
+
 export const sendApnsNotification = (
   cfg: ApnsConfig,
   deviceToken: string,
-  payload: { title: string; body: string; data?: Record<string, unknown> },
+  payload: ApnsPayload,
 ): Promise<ApnsSendResult> =>
   new Promise((resolve, reject) => {
-    const body = JSON.stringify({
-      aps: {
-        alert: { title: payload.title, body: payload.body },
-        sound: "default",
-      },
-      ...(payload.data ? { data: payload.data } : {}),
-    });
+    const body = JSON.stringify(apnsBody(payload));
 
     const session = http2.connect(`https://${cfg.host}`);
     session.on("error", (err) => {
