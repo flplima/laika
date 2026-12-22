@@ -1340,6 +1340,9 @@ public struct NativeChatView: View {
                             .padding(.horizontal, 14)
                             .frame(minHeight: 36)
                             .background(Gruvbox.primary.opacity(call.isOpen ? 0.3 : 0.16))
+                            // Opaque: it floats over the transcript, and
+                            // text scrolling under it must not show through.
+                            .background(Gruvbox.surface)
                             .clipShape(Capsule())
                             .overlay(Capsule().stroke(Gruvbox.primary, lineWidth: 1))
                             .contentShape(Capsule())
