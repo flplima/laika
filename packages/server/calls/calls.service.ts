@@ -1,6 +1,7 @@
 import { parseCallClientFrame, type CallModesResponse } from "@laika/shared/call";
 import { uuidv7 } from "@laika/shared/uuid-v7";
-import { Context, Effect, Layer, Queue } from "effect";
+import { ThreadCancelRequestedEvent } from "@laika/shared/events";
+import { Context, Deferred, Effect, Layer, Queue, Stream } from "effect";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { Assets } from "../core/assets.service";
 import { AppConfig } from "../runtime/runtime.config";
@@ -10,7 +11,14 @@ import { Thinking } from "../core/thinking.service";
 import { Events } from "../events/events.service";
 import { viewCallMode } from "../plugins/plugins.call";
 import { SkillRegistry } from "../plugins/plugins.registry";
-import { refuseResume, runCall, type CallClient, type CallInput } from "./calls.session";
+import { ThreadsHandle } from "../threads/threads.handle";
+import {
+  refuseResume,
+  runCall,
+  type CallClient,
+  type CallInput,
+  type CallThreads,
+} from "./calls.session";
 
 /**
  * Live voice calls. A client's socket (`http/routes/call.ts`) connects here;
@@ -50,10 +58,56 @@ const makeCalls = Effect.gen(function* () {
   const thinking = yield* Thinking;
   const scope = yield* Effect.scope;
   const transcriptDays = parseRetentionDays(yield* AppConfig.callTranscriptDays);
-  const deps = { registry, voice, events, assets, thinking, transcriptDays };
+  const threadsHandle = yield* ThreadsHandle;
+
+  /**
+   * Each call is a thread while it lasts (`threads/`, `kind: "call"`).
+   * Threads boots after Calls (it is late-bound, see threads.handle.ts), and
+   * is always up by the time a call goes live. A call goes on without its
+   * thread rather than not at all.
+   */
+  const threadsApi = Deferred.await(threadsHandle.ready).pipe(
+    Effect.timeoutOption("5 seconds"),
+    Effect.map((o) => (o._tag === "Some" ? o.value : null)),
+  );
+  const threads: CallThreads = {
+    start: (opts) =>
+      Effect.gen(function* () {
+        const api = yield* threadsApi;
+        if (!api) {
+          yield* Effect.logWarning(`Calls: ${opts.callId} goes without a thread`);
+          return null;
+        }
+        return (yield* api.startCall(opts)).threadId;
+      }).pipe(
+        Effect.catch((e) =>
+          Effect.logError(`Calls: no thread for ${opts.callId}: ${e.message}`).pipe(Effect.as(null)),
+        ),
+      ),
+    end: (threadId, outcome) =>
+      Effect.gen(function* () {
+        const api = yield* threadsApi;
+        if (api) yield* api.endCall(threadId, outcome);
+      }).pipe(
+        Effect.catch((e) => Effect.logError(`Calls: thread ${threadId} not ended: ${e.message}`)),
+      ),
+  };
+  const deps = { registry, voice, events, assets, thinking, transcriptDays, threads };
 
   /** The call on the line, if any. */
   let live: LiveCall | null = null;
+
+  // Stopping a call's thread hangs up, from any device: the call checks the
+  // thread is its own. Local events only: a peer's copy ends nothing here.
+  const cancels = yield* events.subscribeQueue;
+  yield* Effect.forkScoped(
+    Stream.runForEach(Stream.fromSubscription(cancels), (event) => {
+      if (event.type !== ThreadCancelRequestedEvent.type || !live) return Effect.void;
+      const threadId = (event.data as { threadId?: unknown } | null)?.threadId;
+      if (typeof threadId !== "string") return Effect.void;
+      return Effect.asVoid(Queue.offer(live.inbox, { type: "thread_cancel", threadId }));
+    }),
+  );
 
   const modes: CallModesResponse = { modes: registry.callModes.map(viewCallMode) };
 

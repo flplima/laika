@@ -138,6 +138,13 @@ export interface ThreadCard {
   readonly derivedName?: boolean;
   /** One line on what the thread is about; absent in old logs (the title). */
   readonly description?: string;
+  /**
+   * `"call"`: the thread is a voice call (`callId`) while it lasts. Its card
+   * is not in the transcript: the call bar shows it live and the call's card
+   * afterwards. Absent = an agent thread.
+   */
+  readonly kind?: "call";
+  readonly callId?: string;
   /** When the `ThreadDescribedEvent` that set `description` was sent. */
   readonly describedAt?: number;
   readonly state: ThreadCardState;
@@ -311,6 +318,8 @@ export const applyThreadEvent = (
         ...(description
           ? { description: clip(description, MAX_TEXT_CHARS) }
           : {}),
+        ...(d?.kind === "call" ? { kind: "call" as const } : {}),
+        ...(d?.kind === "call" && typeof d.callId === "string" ? { callId: d.callId } : {}),
         state: d?.deferred === true ? "waiting" : "running",
         steps: 0,
         progress: null,
@@ -724,7 +733,8 @@ export type TranscriptEntry<M> =
  * before the first message newer than its thread's start, so after the
  * message that set it off. With `hasOlder`, `messages` is only the newest
  * part of the history, and a card older than all of it waits until the user
- * scrolls up to its time rather than piling up at the top.
+ * scrolls up to its time rather than piling up at the top. A call's thread
+ * has no card here: the call bar and the call's own card show it.
  */
 export const interleaveThreadCards = <M extends { readonly createdAt: string }>(
   messages: ReadonlyArray<M>,
@@ -734,7 +744,7 @@ export const interleaveThreadCards = <M extends { readonly createdAt: string }>(
   const first = messages[0];
   const from = hasOlder && first ? Date.parse(first.createdAt) : -Infinity;
   const queue = cards
-    .filter((card) => card.startedAt >= from)
+    .filter((card) => card.kind !== "call" && card.startedAt >= from)
     .sort((a, b) => a.startedAt - b.startedAt);
   const entries: TranscriptEntry<M>[] = [];
   let next = 0;

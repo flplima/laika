@@ -3,7 +3,7 @@
  * The whole thing over a real socket is in calls.socket.test.ts.
  */
 import { CALL_RESUME_GRACE_SEC, type CallServerFrame } from "@laika/shared/call";
-import { Effect, Layer, Queue, Stream } from "effect";
+import { Deferred, Effect, Layer, PubSub, Queue, Stream } from "effect";
 import * as TestClock from "effect/testing/TestClock";
 import { Assets } from "../core/assets.service";
 import { RealtimeVoice, type RealtimeVoiceEvent } from "../core/realtime-voice.service";
@@ -12,6 +12,7 @@ import { Events } from "../events/events.service";
 import type { CallMode, EndedCall } from "../plugins/plugins.call";
 import { SkillRegistry } from "../plugins/plugins.registry";
 import { RealtimeVoiceError } from "../runtime/runtime.errors";
+import { ThreadsHandle, type ThreadsApi } from "../threads/threads.handle";
 import { Calls, type CallConnection } from "./calls.service";
 
 const settle = Effect.gen(function* () {
@@ -26,6 +27,10 @@ interface Desk {
   readonly toModel: string[];
   readonly log: Array<{ type: string; data: any }>;
   readonly ended: EndedCall[];
+  /** What the call asked of Threads: `start <mode> <title>`, `end <id> <outcome>`. */
+  readonly threadLog: string[];
+  /** An event on the local bus, as another part of the server would emit it. */
+  readonly publish: (event: { type: string; data: unknown }) => Effect.Effect<void>;
 }
 
 const withCalls = (
@@ -36,6 +41,14 @@ const withCalls = (
   const toModel: string[] = [];
   const log: Desk["log"] = [];
   const ended: EndedCall[] = [];
+  const threadLog: string[] = [];
+  const bus = Effect.runSync(PubSub.unbounded<any>());
+  const fakeThreads = {
+    startCall: (o: { mode: string; title: string }) =>
+      Effect.sync(() => (threadLog.push(`start ${o.mode} ${o.title}`), { threadId: "th1" })),
+    endCall: (id: string, outcome: { ok: boolean; answer?: string; error?: string }) =>
+      Effect.sync(() => void threadLog.push(`end ${id} ${outcome.ok ? outcome.answer : `failed: ${outcome.error}`}`)),
+  } as unknown as ThreadsApi;
   const speech = Effect.runSync(Queue.unbounded<RealtimeVoiceEvent>());
   const note = (kind: string) => (x: any) =>
     Effect.sync(() => void toModel.push(`${kind}:${typeof x === "string" ? x : (x.name ?? x.length)}`));
@@ -73,8 +86,19 @@ const withCalls = (
                 }),
         }),
         Layer.succeed(Events)({
-          emit: (e: any) => Effect.sync(() => (log.push(e), { id: `e${log.length}`, ...e })),
+          emit: (e: any) =>
+            Effect.sync(() => (log.push(e), { id: `e${log.length}`, ...e })).pipe(
+              Effect.tap((ev) => PubSub.publish(bus, ev)),
+            ),
+          subscribeQueue: PubSub.subscribe(bus),
         } as any),
+        Layer.effect(ThreadsHandle)(
+          Effect.gen(function* () {
+            const ready = yield* Deferred.make<ThreadsApi>();
+            yield* Deferred.succeed(ready, fakeThreads);
+            return { ready };
+          }),
+        ),
         Layer.succeed(Assets)({
           store: () => Effect.succeed({ url: "/api/assets/abc.json" }),
         } as any),
@@ -108,6 +132,8 @@ const withCalls = (
         toModel,
         log,
         ended,
+        threadLog,
+        publish: (e) => Effect.asVoid(PubSub.publish(bus, { id: "x", ...e })).pipe(Effect.andThen(settle)),
       });
     }).pipe(Effect.provide(layer), Effect.provide(TestClock.layer())) as Effect.Effect<void>,
   );
@@ -487,6 +513,41 @@ describe("Calls", () => {
         yield* settle;
         expect(c.frames.some((f) => f.type === "error")).toBe(false);
         yield* begin(desk);
+      }),
+    ));
+  it("is a thread while it lasts: started live, ended with one line", () =>
+    withCalls({}, (desk) =>
+      Effect.gen(function* () {
+        const c = yield* begin(desk);
+        expect(desk.threadLog).toEqual(["start p__t T"]);
+        expect(desk.log[0]).toMatchObject({ type: "call_started", data: { threadId: "th1" } });
+        yield* desk.pass(5);
+        yield* c.on.text('{"type":"end"}');
+        yield* settle;
+        expect(desk.log.at(-1)).toMatchObject({ type: "call_ended", data: { threadId: "th1" } });
+        expect(desk.threadLog).toEqual(["start p__t T", "end th1 Call ended after 0:05"]);
+      }),
+    ));
+
+  it("fails its thread when the call ends by an error", () =>
+    withCalls({}, (desk) =>
+      Effect.gen(function* () {
+        yield* begin(desk);
+        yield* desk.model({ type: "closed", reason: "gone" });
+        expect(desk.threadLog.at(-1)).toBe("end th1 failed: The voice model hung up.");
+      }),
+    ));
+
+  it("hangs up when its thread is asked to stop, and only its own", () =>
+    withCalls({}, (desk) =>
+      Effect.gen(function* () {
+        const c = yield* begin(desk);
+        yield* desk.pass(3);
+        yield* desk.publish({ type: "ThreadCancelRequestedEvent", data: { threadId: "other" } });
+        expect(c.closed()).toBe(false);
+        yield* desk.publish({ type: "ThreadCancelRequestedEvent", data: { threadId: "th1" } });
+        expect(last(c.frames)).toEqual({ type: "ended", reason: "user", durationSec: 3 });
+        expect(desk.threadLog).toEqual(["start p__t T", "end th1 Call ended after 0:03"]);
       }),
     ));
 });

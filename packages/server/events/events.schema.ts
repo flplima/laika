@@ -108,6 +108,7 @@ export const CallStartedDataSchema = Schema.Struct({
   title: Schema.optional(Schema.String),
   startedAt: Schema.Number,
   durationSec: Schema.Number,
+  threadId: Schema.optional(Schema.String),
 });
 
 export const CallEndedDataSchema = Schema.Struct({
@@ -125,6 +126,7 @@ export const CallEndedDataSchema = Schema.Struct({
   ),
   transcriptAssetId: Schema.optional(Schema.String),
   transcriptKeptUntil: Schema.optional(Schema.Number),
+  threadId: Schema.optional(Schema.String),
 });
 
 /**

@@ -3,6 +3,7 @@
  * (`registerPlugin(..., { tools })`, ./plugin-tools.ts).
  */
 import { Effect, Layer, Schema } from "effect";
+import { Assets } from "../core/assets.service";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -209,7 +210,7 @@ describe("a thread uses a plugin's tool", () => {
   it("gets all of them by default, a subset when asked, and refuses unknown names", async () => {
     const db = path.join(os.tmpdir(), `laika-plugin-tools-${Date.now()}-${Math.random()}.sqlite`);
     const agent = toolCallingAgent();
-    const Base = Layer.mergeAll(agent.layer, Registry, ThreadsHandle.Default).pipe(
+    const Base = Layer.mergeAll(agent.layer, Registry, ThreadsHandle.Default, Assets.Default).pipe(
       Layer.provideMerge(LanguageModel.Default),
     );
     const TestLayer = Threads.Default.pipe(

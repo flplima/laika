@@ -3,9 +3,11 @@ import type { ThreadError } from "../runtime/runtime.errors";
 import type { ThreadFollowupBy } from "@laika/shared/events";
 import type { FollowupView } from "./threads.followups";
 import type {
+  CallThreadOutcome,
   ScheduleFollowupOptions,
   SendOptions,
   SpawnOptions,
+  StartCallOptions,
   ThreadView,
 } from "./threads.service";
 
@@ -20,6 +22,18 @@ export interface ThreadsApi {
   readonly spawn: (
     opts: SpawnOptions,
   ) => Effect.Effect<{ threadId: string }, ThreadError>;
+  /**
+   * A live voice call's thread (`kind: "call"`), as the call goes live. No
+   * agent runs for it and it takes no slot; {@link endCall} ends it.
+   */
+  readonly startCall: (
+    opts: StartCallOptions,
+  ) => Effect.Effect<{ threadId: string }, ThreadError>;
+  /** The call ended: its thread completes (or fails) with `outcome`. */
+  readonly endCall: (
+    threadId: string,
+    outcome: CallThreadOutcome,
+  ) => Effect.Effect<void, ThreadError>;
   /** Ask a running thread to stop. Resolves false for one that already ended. */
   readonly cancel: (threadId: string) => Effect.Effect<boolean, ThreadError>;
   /**

@@ -1,9 +1,12 @@
 import { Deferred, Effect, Layer } from "effect";
+import { Assets } from "../core/assets.service";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import {
+  CallEndedEvent,
   ThreadCancelledEvent,
+  ThreadCancelRequestedEvent,
   ThreadCompletedEvent,
   ThreadDescribedEvent,
   ThreadFailedEvent,
@@ -23,7 +26,10 @@ import { Events, type ServerEvent } from "../events/events.service";
 import { SkillRegistry } from "../plugins/plugins.registry";
 import { TestConfigLayer } from "../tests/test-runtime";
 import {
+  callTranscriptText,
+  endReportsToMain,
   foldThreads,
+  withCallTranscript,
   reportsToMain,
   threadConversation,
   Threads,
@@ -518,10 +524,11 @@ const until = (cond: () => boolean): Effect.Effect<void> =>
 
 const withThreads = <A, E>(
   dbPath: string,
-  body: Effect.Effect<A, E, Threads | Events | EventLog>,
+  body: Effect.Effect<A, E, Threads | Events | EventLog | Assets>,
   agent: Layer.Layer<Agent, never, never> | typeof Agent.Default = Agent.Default,
+  config: Record<string, string> = {},
 ): Promise<A> => {
-  const Base = Layer.mergeAll(agent, NoSkills, ThreadsHandle.Default).pipe(
+  const Base = Layer.mergeAll(agent, NoSkills, ThreadsHandle.Default, Assets.Default).pipe(
     Layer.provideMerge(LanguageModel.Default),
   );
   const TestLayer = Threads.Default.pipe(
@@ -533,6 +540,7 @@ const withThreads = <A, E>(
         EVENTS_DB_PATH: dbPath,
         AI_PROVIDER: "fake",
         FAKE_AI_RESPONSE: "the answer",
+        ...config,
       }),
     ),
   );
@@ -1121,5 +1129,220 @@ describe("Threads", () => {
     } finally {
       cleanup(db);
     }
+  });
+});
+
+describe("a voice call's thread", () => {
+  const tmp = () =>
+    path.join(os.tmpdir(), `laika-call-threads-${Date.now()}-${Math.random()}.sqlite`);
+  const cleanup = (p: string) => {
+    for (const f of [p, `${p}-wal`, `${p}-shm`]) fs.rmSync(f, { force: true });
+  };
+  const ofThread = (all: ReadonlyArray<ServerEvent>, threadId: string) =>
+    all
+      .filter((e) => (e.data as { threadId?: string })?.threadId === threadId)
+      .map((e) => e.type);
+
+  it("runs no agent, takes no slot, and ends with the call's one line", async () => {
+    const db = tmp();
+    const agent = recordingAgent();
+    try {
+      const out = await withThreads(
+        db,
+        Effect.gen(function* () {
+          const threads = yield* Threads;
+          const log = yield* EventLog;
+          const a = yield* threads.startCall({ callId: "c1", mode: "p__talk", title: "English talk" });
+          const b = yield* threads.startCall({ callId: "c2", mode: "p__talk", title: "English talk" });
+          // THREADS_MAX is 1: the live calls take none of it.
+          const spawned = yield* threads.spawn({ title: "Other", goal: "Do it" });
+          yield* threads.wait(spawned.threadId);
+          const live = threads.get(a.threadId)!;
+          yield* threads.endCall(a.threadId, { ok: true, answer: "Call ended after 12:04 · 2 bookmarks" });
+          yield* threads.endCall(b.threadId, { ok: false, error: "The voice model hung up." });
+          const all = yield* log.all();
+          return {
+            live,
+            names: [threads.get(a.threadId)!.name, threads.get(b.threadId)!.name],
+            ended: threads.get(a.threadId)!,
+            failed: threads.get(b.threadId)!,
+            start: all.find((e) => e.id === a.threadId)!.data,
+            completed: all.find(
+              (e) => e.type === ThreadCompletedEvent.type && (e.data as any).threadId === a.threadId,
+            )!.data,
+          };
+        }),
+        agent.layer,
+        { THREADS_MAX: "1" },
+      );
+      expect(agent.calls.map((c) => c.goal)).toEqual(["Do it"]);
+      expect(out.live).toMatchObject({ kind: "call", callId: "c1", state: "running", mainRuns: [] });
+      expect(out.names).toEqual(["english-talk", "english-talk-2"]);
+      expect(out.start).toMatchObject({
+        kind: "call",
+        callId: "c1",
+        parentId: "call:p__talk",
+        title: "English talk",
+        model: "default",
+      });
+      expect(out.ended).toMatchObject({ state: "completed", answer: "Call ended after 12:04 · 2 bookmarks" });
+      expect(out.completed).toMatchObject({ run: 0, notified: true });
+      expect(endReportsToMain(out.ended, out.completed as any)).toBe(false);
+      expect(out.failed).toMatchObject({ state: "failed", error: "The voice model hung up." });
+    } finally {
+      cleanup(db);
+    }
+  });
+
+  it("leaves a cancel to the call: no second terminal event", async () => {
+    const db = tmp();
+    try {
+      const out = await withThreads(
+        db,
+        Effect.gen(function* () {
+          const threads = yield* Threads;
+          const log = yield* EventLog;
+          const { threadId } = yield* threads.startCall({ callId: "c1", mode: "p__t", title: "T" });
+          const asked = yield* threads.cancel(threadId);
+          const after = threads.get(threadId)!.state;
+          // What Calls does when it hears the request: the call ends.
+          yield* threads.endCall(threadId, { ok: true, answer: "Call ended after 0:10" });
+          return { asked, after, types: ofThread(yield* log.all(), threadId) };
+        }),
+      );
+      expect(out.asked).toBe(true);
+      expect(out.after).toBe("running");
+      expect(out.types).toEqual([ThreadCancelRequestedEvent.type, ThreadCompletedEvent.type]);
+    } finally {
+      cleanup(db);
+    }
+  });
+
+  it("is interrupted at boot when the server stopped during the call", async () => {
+    const db = tmp();
+    try {
+      await withThreads(
+        db,
+        Effect.gen(function* () {
+          yield* (yield* Threads).startCall({ callId: "c1", mode: "p__t", title: "T" });
+        }),
+      );
+      const out = await withThreads(
+        db,
+        Effect.gen(function* () {
+          const threads = yield* Threads;
+          return {
+            interrupted: threads.interruptedAtBoot.map((t) => [t.kind, t.state]),
+            states: threads.list().map((t) => t.state),
+            toMain: threads.interruptedAtBoot.filter((t) => reportsToMain(t, t.run)).length,
+          };
+        }),
+      );
+      expect(out.interrupted).toEqual([["call", "running"]]);
+      expect(out.states).toEqual(["interrupted"]);
+      expect(out.toMain).toBe(0);
+    } finally {
+      cleanup(db);
+    }
+  });
+
+  const afterCall = async (withAsset: boolean) => {
+    const db = tmp();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "laika-call-assets-"));
+    const agent = recordingAgent();
+    try {
+      const out = await withThreads(
+        db,
+        Effect.gen(function* () {
+          const threads = yield* Threads;
+          const events = yield* Events;
+          const assets = yield* Assets;
+          const log = yield* EventLog;
+          const { threadId } = yield* threads.startCall({ callId: "c1", mode: "p__t", title: "Talk" });
+          yield* threads.send(threadId, "what did I say about the trip?");
+          const queued = threads.get(threadId)!.queued.length;
+          const ranWhileLive = agent.calls.length;
+          const stored = withAsset
+            ? yield* assets.store(
+                Buffer.from(
+                  JSON.stringify({
+                    transcript: [
+                      { speaker: "assistant", text: "Hi!", atSec: 0 },
+                      { speaker: "user", text: "The trip is in May.", atSec: 3 },
+                    ],
+                  }),
+                ),
+                { mimeType: "application/json", filename: "call-c1.json" },
+              )
+            : null;
+          yield* events.emit({
+            type: CallEndedEvent.type,
+            data: {
+              callId: "c1",
+              mode: "p__t",
+              title: "Talk",
+              reason: "user",
+              durationSec: 12,
+              bookmarks: [],
+              threadId,
+              ...(stored ? { transcriptAssetId: stored.url.split("/").pop()! } : {}),
+            },
+          });
+          yield* threads.endCall(threadId, { ok: true, answer: "Call ended after 0:12" });
+          yield* until(() => agent.calls.length === 1);
+          const view = yield* threads.wait(threadId);
+          return { queued, ranWhileLive, view, log: JSON.stringify(yield* log.all()) };
+        }),
+        agent.layer,
+        { ASSETS_DIR: dir },
+      );
+      return { ...out, call: agent.calls[0]! };
+    } finally {
+      cleanup(db);
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  it("queues a message while live, then runs it with the call's transcript", async () => {
+    const out = await afterCall(true);
+    expect(out.queued).toBe(1);
+    expect(out.ranWhileLive).toBe(0);
+    expect(out.view).toMatchObject({ state: "completed", run: 1 });
+    expect(out.call.goal).toBe("what did I say about the trip?");
+    expect(out.call.history).toEqual([
+      {
+        role: "user",
+        content: expect.stringContaining("[0:03] User: The trip is in May."),
+      },
+      { role: "assistant", content: "Call ended after 0:12" },
+    ]);
+    // The transcript is read for the run, never written to the log.
+    expect(out.log).not.toContain("The trip is in May.");
+  });
+
+  it("runs on the one-line result alone when the transcript is gone", async () => {
+    const out = await afterCall(false);
+    expect(out.call.history).toEqual([
+      { role: "user", content: 'A voice call in the "Talk" mode.' },
+      { role: "assistant", content: "Call ended after 0:12" },
+    ]);
+  });
+
+  it("formats a transcript, and puts it in the call's own turn", () => {
+    expect(callTranscriptText({ transcript: [] })).toBeNull();
+    expect(callTranscriptText(null)).toBeNull();
+    const text = callTranscriptText({
+      transcript: [
+        { speaker: "assistant", text: "Hello", atSec: 0 },
+        { speaker: "user", text: " Hi ", atSec: 65 },
+      ],
+    });
+    expect(text).toBe("[0:00] You: Hello\n[1:05] User: Hi");
+    const turns = [
+      { role: "user" as const, content: "goal" },
+      { role: "assistant" as const, content: "done" },
+    ];
+    expect(withCallTranscript(turns, null)).toBe(turns);
+    expect(withCallTranscript(turns, "t")[0]!.content).toMatch(/^goal\n\n.*transcript.*\nt$/s);
   });
 });

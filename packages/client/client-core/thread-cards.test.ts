@@ -820,3 +820,45 @@ test("a cancelled waiting thread says it never ran", () => {
     ["cancelled before it ran"],
   );
 });
+
+// ── A voice call's thread ──────────────────────────────────────────────────
+
+test("a call's thread folds its kind and call, and stays out of the transcript", () => {
+  const cards = fold([
+    wire("c1", "ThreadStartedEvent", {
+      title: "English talk",
+      name: "english-talk",
+      kind: "call",
+      callId: "call-1",
+    }),
+    wire("t2", "ThreadStartedEvent", { title: "Other" }),
+  ]);
+  assert.deepEqual(
+    cards.map((c) => [c.id, c.name, c.kind, c.callId]),
+    [
+      ["c1", "english-talk", "call", "call-1"],
+      ["t2", "other", undefined, undefined],
+    ],
+  );
+  const placed = [{ ...cards[0]!, startedAt: 5 }, { ...cards[1]!, startedAt: 15 }];
+  assert.deepEqual(shape([at(10), at(20)], placed), [10, "t2", 20]);
+});
+
+test("a stored call card round-trips, and one from before calls still decodes", () => {
+  const [call] = fold([
+    wire("c1", "ThreadStartedEvent", { title: "Talk", kind: "call", callId: "call-1" }),
+  ]);
+  const codec = Schema.fromJsonString(Schema.Array(ThreadCardSchema));
+  const back = Schema.decodeUnknownSync(codec)(Schema.encodeSync(codec)([call!]));
+  assert.equal(back[0]!.kind, "call");
+  assert.equal(back[0]!.callId, "call-1");
+  const old = Schema.decodeUnknownSync(ThreadCardSchema)({
+    id: "t1",
+    title: "Old",
+    state: "completed",
+    steps: 2,
+    progress: null,
+    startedAt: 1,
+  });
+  assert.equal(old.kind, undefined);
+});

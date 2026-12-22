@@ -387,6 +387,14 @@ export interface ThreadStartedData {
    * comes; that first run is run 0. Absent = false (older logs).
    */
   deferred?: boolean;
+  /**
+   * `"call"`: the thread IS a live voice call (`callId`) for as long as it
+   * lasts. No agent runs for its start; the call ends it, and a message
+   * after that runs it as a text thread. Absent = an agent thread.
+   */
+  kind?: "call";
+  /** For `kind: "call"`: the call's id (`call_started`, `call_ended`). */
+  callId?: string;
 }
 
 export class ThreadStartedEvent extends BaseEvent<ThreadStartedData> {
@@ -671,6 +679,8 @@ export interface CallStartedData {
   startedAt: number;
   /** The limit it started with. */
   durationSec: number;
+  /** The call's thread (ThreadStartedData.kind "call"). Absent in older logs. */
+  threadId?: string;
 }
 
 export class CallStartedEvent extends BaseEvent<CallStartedData> {
@@ -697,6 +707,8 @@ export interface CallEndedData {
    * link from then on.
    */
   transcriptKeptUntil?: number;
+  /** As in {@link CallStartedData}. */
+  threadId?: string;
 }
 
 export class CallEndedEvent extends BaseEvent<CallEndedData> {

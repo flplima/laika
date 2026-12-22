@@ -1,4 +1,5 @@
 import { Deferred, Effect, Layer } from "effect";
+import { Assets } from "../core/assets.service";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -339,7 +340,7 @@ const withThreads = <A, E>(
   agent: Layer.Layer<Agent, never, never>,
   tz = "UTC",
 ): Promise<A> => {
-  const Base = Layer.mergeAll(agent, NoSkills, ThreadsHandle.Default).pipe(
+  const Base = Layer.mergeAll(agent, NoSkills, ThreadsHandle.Default, Assets.Default).pipe(
     Layer.provideMerge(LanguageModel.Default),
   );
   const TestLayer = Threads.Default.pipe(

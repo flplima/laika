@@ -70,6 +70,8 @@ export type CallInput =
   | { readonly type: "voice"; readonly event: RealtimeVoiceEvent }
   | { readonly type: "bookmark"; readonly category: string; readonly summary: string }
   | { readonly type: "tool_done"; readonly call: ToolCall; readonly outcome: CallToolOutcome }
+  /** Someone asked a thread to stop: this call's, if it is its thread. */
+  | { readonly type: "thread_cancel"; readonly threadId: string }
   | { readonly type: "tick" };
 
 interface ToolCall {
@@ -79,6 +81,28 @@ interface ToolCall {
   ok: boolean;
 }
 
+/**
+ * The call's thread (`threads/`, `kind: "call"`): started as the call goes
+ * live, ended with it. Null when there are no threads (some tests).
+ */
+export interface CallThreads {
+  /** The thread's id, or null when it could not be logged. */
+  readonly start: (opts: {
+    readonly callId: string;
+    readonly mode: string;
+    readonly title: string;
+  }) => Effect.Effect<string | null>;
+  readonly end: (
+    threadId: string,
+    outcome: { readonly ok: true; readonly answer: string } | { readonly ok: false; readonly error: string },
+  ) => Effect.Effect<void>;
+}
+
+/** What a call's thread ends with: `Call ended after 12:04 · 2 bookmarks`. */
+export const callEndLine = (durationSec: number, bookmarks: number): string =>
+  `Call ended after ${formatClock(durationSec)}` +
+  (bookmarks > 0 ? ` · ${bookmarks} bookmark${bookmarks === 1 ? "" : "s"}` : "");
+
 export interface CallDeps {
   readonly voice: RealtimeVoiceAdapter;
   readonly registry: Pick<SkillRegistry["Service"], "pluginTools" | "buildBaseContext">;
@@ -87,6 +111,7 @@ export interface CallDeps {
   readonly thinking: Pick<Thinking["Service"], "clear">;
   /** `CALL_TRANSCRIPT_DAYS`: null/absent keeps transcripts forever. */
   readonly transcriptDays?: number | null;
+  readonly threads?: CallThreads | null;
 }
 
 const BRIEFING_TIMEOUT = "30 seconds";
@@ -153,6 +178,8 @@ export const runCall = (
   let tools: ReadonlyArray<AgentTool> = [];
   let startedAt = 0;
   let startedEventId: string | null = null;
+  /** The call's thread, once it is live. */
+  let threadId: string | null = null;
   let endedAt = 0;
   let timer: CallTimerState = startTimer(mode);
   let transcript: CallTranscript = EMPTY_TRANSCRIPT;
@@ -233,6 +260,9 @@ export const runCall = (
       startedAt = yield* Clock.currentTimeMillis;
       voice = session;
       timer = startTimer(mode);
+      threadId = deps.threads
+        ? yield* deps.threads.start({ callId, mode: entry.id, title: mode.title })
+        : null;
       yield* send({
         type: "started",
         callId,
@@ -247,6 +277,7 @@ export const runCall = (
         title: mode.title,
         startedAt,
         durationSec: mode.durationSec,
+        ...(threadId ? { threadId } : {}),
       });
       startedEventId = (event?.id as string | undefined) ?? null;
       yield* send({ type: "timer", ...viewTimer(timer, 0) });
@@ -424,6 +455,9 @@ export const runCall = (
         return left ? "abandoned" : null;
       }
       switch (input.type) {
+        case "thread_cancel":
+          // As the client's End: any device can hang up through the thread.
+          return threadId !== null && input.threadId === threadId ? "user" : null;
         case "client_audio":
           if (input.from === client && !muted) yield* voice.sendAudio(input.pcm);
           return null;
@@ -545,7 +579,16 @@ export const runCall = (
         bookmarks,
         ...(stored ? { transcriptAssetId: stored } : {}),
         ...(stored && keptUntilMs !== null ? { transcriptKeptUntil: keptUntilMs } : {}),
+        ...(threadId ? { threadId } : {}),
       });
+      if (threadId && deps.threads) {
+        yield* deps.threads.end(
+          threadId,
+          reason === "error"
+            ? { ok: false, error: failure }
+            : { ok: true, answer: callEndLine(durationSec, bookmarks.length) },
+        );
+      }
       return { ended, eventId: (event?.id as string | undefined) ?? null };
     });
 

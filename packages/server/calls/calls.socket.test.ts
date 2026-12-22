@@ -223,10 +223,25 @@ describe("GET /api/call", () => {
     const { callId } = (await call.see("started", (f) => f.type === "started")) as any;
     call.send({ type: "end" });
     const ofCall = (events: any[]) =>
-      events.filter((e) => e.data?.callId === callId).map((e) => [e.type, e.data.title]);
+      events
+        .filter((e) => e.data?.callId === callId && e.type.startsWith("call_"))
+        .map((e) => [e.type, e.data.title]);
     const both = [["call_started", "Try"], ["call_ended", "Try"]];
     await until("both events, live", () => ofCall(watching.live()).length === 2);
     expect(ofCall(watching.live())).toEqual(both);
+    // The call is a thread while it lasts: started with it, ended by it.
+    const live = watching.live();
+    const thread = live.find((e) => e.type === "ThreadStartedEvent" && e.data?.callId === callId);
+    expect(thread?.data).toMatchObject({ kind: "call", parentId: "call:probe__try", title: "Try" });
+    expect(live.filter((e) => e.type.startsWith("call_")).map((e) => e.data.threadId)).toEqual([
+      thread.id,
+      thread.id,
+    ]);
+    await until("the thread's end", () =>
+      watching.live().some((e) => e.type === "ThreadCompletedEvent" && e.data.threadId === thread.id),
+    );
+    const end = watching.live().find((e) => e.type === "ThreadCompletedEvent" && e.data.threadId === thread.id);
+    expect(end.data).toMatchObject({ answer: expect.stringMatching(/^Call ended after 0:0\d$/), notified: true });
     watching.stop();
     const reloaded = await listen();
     expect(ofCall(reloaded.replayed())).toEqual(both);

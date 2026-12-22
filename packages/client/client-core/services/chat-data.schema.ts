@@ -177,6 +177,9 @@ export const ThreadCardSchema = Schema.Struct({
   derivedName: Schema.optional(Schema.Boolean),
   description: Schema.optional(Schema.String),
   describedAt: Schema.optional(Schema.Number),
+  // A voice call's thread (ThreadStartedData.kind); absent on older cards.
+  kind: Schema.optional(Schema.Literal("call")),
+  callId: Schema.optional(Schema.String),
   run: Schema.optional(Schema.Number),
   replies: Schema.optional(Schema.Number),
   conversation: Schema.optional(ThreadConversationSchema),

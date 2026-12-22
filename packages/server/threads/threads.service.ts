@@ -9,6 +9,8 @@ import {
   Stream,
 } from "effect";
 import {
+  CallEndedEvent,
+  type CallEndedData,
   MessageCreatedEvent,
   ThreadFollowupCancelledEvent,
   ThreadFollowupCancelRequestedEvent,
@@ -48,6 +50,7 @@ import {
   uniqueThreadName,
 } from "@laika/shared/thread-names";
 import { Agent, type AgentStep } from "../core/agent.service";
+import { Assets } from "../core/assets.service";
 import { writtenToolCall } from "../core/agent.written-call";
 import type { AgentTool } from "../core/agent.tool";
 import { LanguageModels } from "../core/language-model.service";
@@ -120,6 +123,12 @@ export type ThreadState =
 export interface ThreadView {
   readonly id: string;
   readonly parentId: string;
+  /**
+   * `"call"`: the thread is a voice call (`callId`) while it lasts, then a
+   * text thread a message can run. Absent = an agent thread.
+   */
+  readonly kind?: "call";
+  readonly callId?: string;
   /** `#name`, unique over every thread (`@laika/shared/thread-names`). */
   readonly name: string;
   /** One line on what it is about; the title in older logs. */
@@ -249,6 +258,8 @@ export const applyThreadEvent = (
     threads.set(event.id, {
       id: event.id,
       parentId: d.parentId,
+      ...(d.kind === "call" ? { kind: "call" as const } : {}),
+      ...(d.kind === "call" && d.callId ? { callId: d.callId } : {}),
       name:
         names?.get(event.id) ??
         (d.name && isThreadName(d.name)
@@ -421,6 +432,57 @@ export const endReportsToMain = (
 
 /** One turn of a thread's conversation, as its model sees it. */
 export type ThreadTurn = { readonly role: "user" | "assistant"; readonly content: string };
+
+/**
+ * A call's thread while the call is on: its run 0 is the call itself, so no
+ * agent fiber, no slot under THREADS_MAX, and a cancel is the call's to end.
+ */
+export const isLiveCall = (view: ThreadView): boolean =>
+  view.kind === "call" && view.run === 0 && view.state === "running";
+
+/** How much of a call's transcript a later run reads: the end of it. */
+const MAX_CALL_TRANSCRIPT_CHARS = 40_000;
+
+/**
+ * A call's transcript asset (`EndedCall` as JSON) as lines a thread's model
+ * reads, `[m:ss] User: …`. Null when it holds no turns. The end is kept
+ * when it is too long.
+ */
+export const callTranscriptText = (raw: unknown): string | null => {
+  const turns = (raw as { transcript?: unknown } | null)?.transcript;
+  if (!Array.isArray(turns)) return null;
+  const lines: string[] = [];
+  for (const t of turns as Array<{ speaker?: unknown; text?: unknown; atSec?: unknown }>) {
+    if (typeof t?.text !== "string" || !t.text.trim()) continue;
+    const sec = typeof t.atSec === "number" ? Math.max(0, Math.floor(t.atSec)) : 0;
+    const at = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+    lines.push(`[${at}] ${t.speaker === "assistant" ? "You" : "User"}: ${t.text.trim()}`);
+  }
+  if (lines.length === 0) return null;
+  const text = lines.join("\n");
+  return text.length <= MAX_CALL_TRANSCRIPT_CHARS
+    ? text
+    : `[the start of the call is cut]\n${text.slice(-MAX_CALL_TRANSCRIPT_CHARS)}`;
+};
+
+/**
+ * A call thread's conversation with the call's transcript in its first turn
+ * (the call's own), for one run. The turns as they are without one.
+ */
+export const withCallTranscript = (
+  turns: ThreadTurn[],
+  transcript: string | null,
+): ThreadTurn[] => {
+  const first = turns[0];
+  if (!transcript || first?.role !== "user") return turns;
+  return [
+    {
+      role: "user",
+      content: `${first.content}\n\nThe call's transcript (\"You\" is you, on the call):\n${transcript}`,
+    },
+    ...turns.slice(1),
+  ];
+};
 
 /**
  * A thread's whole conversation, rebuilt from its events: one user turn per
@@ -804,6 +866,19 @@ export const runModel = (model: ThreadModel, scheduledRun: boolean): ThreadModel
   scheduledRun && model === "default" ? "fast" : model;
 
 /** Options for writing to a thread (`ThreadsApi.send`). */
+export interface StartCallOptions {
+  readonly callId: string;
+  /** The call mode's id, `<plugin>__<mode>`: the thread's parent is `call:<it>`. */
+  readonly mode: string;
+  /** The mode's title: the thread's title and, made into one, its `#name`. */
+  readonly title: string;
+}
+
+/** How a call ended, for its thread: one plain line, or why it failed. */
+export type CallThreadOutcome =
+  | { readonly ok: true; readonly answer: string }
+  | { readonly ok: false; readonly error: string };
+
 export interface SendOptions {
   /**
    * `main`: the main conversation hands it over, and the run reports back.
@@ -834,13 +909,21 @@ const SKILL_INDEX_SIZE = 5;
 const makeThreads: Effect.Effect<
   ThreadsApi,
   Config.ConfigError,
-  Events | EventLog | Agent | LanguageModels | SkillRegistry | ThreadsHandle | import("effect/Scope").Scope
+  | Events
+  | EventLog
+  | Agent
+  | LanguageModels
+  | SkillRegistry
+  | ThreadsHandle
+  | Assets
+  | import("effect/Scope").Scope
 > = Effect.gen(function* () {
   const events = yield* Events;
   const log = yield* EventLog;
   const agent = yield* Agent;
   const models = yield* LanguageModels;
   const registry = yield* SkillRegistry;
+  const assets = yield* Assets;
   const maxThreads = yield* AppConfig.threadsMax;
   const defaultMaxSteps = yield* AppConfig.threadMaxSteps;
   const defaultTimeoutMs = yield* AppConfig.threadTimeoutMs;
@@ -930,7 +1013,12 @@ const makeThreads: Effect.Effect<
    */
   const conversationOf = (
     started: ServerEvent<ThreadStartedData>,
-  ): Effect.Effect<{ turns: ThreadTurn[]; messages: Map<string, ServerEvent> }> =>
+  ): Effect.Effect<{
+    turns: ThreadTurn[];
+    messages: Map<string, ServerEvent>;
+    /** A call thread's `call_ended`, when logged. */
+    callEnded?: CallEndedData;
+  }> =>
     Effect.gen(function* () {
       const threadId = started.id;
       const later = yield* Stream.runCollect(log.streamFrom(threadId)).pipe(
@@ -938,7 +1026,14 @@ const makeThreads: Effect.Effect<
       );
       const own: ServerEvent[] = [started];
       const sent = new Map<string, ServerEvent>();
+      const callId = started.data.kind === "call" ? started.data.callId : undefined;
+      let callEnded: CallEndedData | undefined;
       for (const e of later as Iterable<ServerEvent>) {
+        if (callId && e.type === CallEndedEvent.type) {
+          const d = e.data as CallEndedData;
+          if (d.callId === callId) callEnded = d;
+          continue;
+        }
         if (!THREAD_EVENT_TYPES.has(e.type)) continue;
         if ((e.data as { threadId?: string } | null)?.threadId !== threadId) continue;
         if (e.type === ThreadMessageSentEvent.type) {
@@ -966,7 +1061,29 @@ const makeThreads: Effect.Effect<
           rounds: { scheduled, keep: FOLLOWUP_ROUNDS_KEPT, timeZone },
         }),
         messages: sent,
+        ...(callEnded ? { callEnded } : {}),
       };
+    });
+
+  /**
+   * A call's transcript as text, from its asset, for a run of the call's
+   * thread after the call. Read now and never logged: transcripts are
+   * assets so they can expire (`CALL_TRANSCRIPT_DAYS`). Null when there is
+   * none, it expired, or it can't be read.
+   */
+  const callTranscript = (ended: CallEndedData | undefined): Effect.Effect<string | null> =>
+    Effect.gen(function* () {
+      if (!ended?.transcriptAssetId) return null;
+      if (ended.transcriptKeptUntil !== undefined && ended.transcriptKeptUntil <= Date.now()) {
+        return null;
+      }
+      const bytes = yield* assets.read(ended.transcriptAssetId);
+      if (!bytes) return null;
+      try {
+        return callTranscriptText(JSON.parse(bytes.toString("utf-8")));
+      } catch {
+        return null;
+      }
     });
 
   /**
@@ -1027,7 +1144,11 @@ const makeThreads: Effect.Effect<
       // Run 0's user turn is the goal; a resumed run's is the last user turn
       // of the rebuilt conversation, and everything before it is history.
       const rebuilt = resumed ? yield* conversationOf(started) : null;
-      const turns = rebuilt?.turns ?? [];
+      // A call's thread, run after the call: the call's transcript, while
+      // its asset lasts, goes with the call's own turn (never into the log).
+      const transcript =
+        rebuilt && d.kind === "call" ? yield* callTranscript(rebuilt.callEnded) : null;
+      const turns = withCallTranscript(rebuilt?.turns ?? [], transcript);
       // A run woken only by follow-ups: its own preamble, the fast model
       // unless the thread asked for one, and the follow-up for its tools.
       const taken = (resumed?.data.messageIds ?? [])
@@ -1154,8 +1275,9 @@ const makeThreads: Effect.Effect<
     );
   };
 
+  // A live call's thread runs no agent: it takes no slot.
   const running = (): number =>
-    [...threads.values()].filter((t) => t.state === "running").length;
+    [...threads.values()].filter((t) => t.state === "running" && !isLiveCall(t)).length;
 
   /**
    * Start a run for every ended thread with queued messages, oldest message
@@ -1231,6 +1353,8 @@ const makeThreads: Effect.Effect<
         if (!done.has(event.id)) done.set(event.id, yield* Deferred.make<ThreadView>());
         // Started for later: it waits for a follow-up's fire or a message.
         if (started.data.deferred === true) return;
+        // A call's thread: the call is its run 0, and the call ends it.
+        if (started.data.kind === "call") return;
         const fiber = yield* Effect.forkIn(run(started), scope);
         fibers.set(event.id, { run: 0, fiber });
         return;
@@ -1275,6 +1399,10 @@ const makeThreads: Effect.Effect<
         return;
       }
       if (event.type === ThreadCancelRequestedEvent.type) {
+        // A live call's thread: Calls hears the same request and hangs up,
+        // and the call's end ends the thread (endCall), once.
+        const current = threads.get(threadId);
+        if (current && isLiveCall(current)) return;
         const fiber = fibers.get(threadId)?.fiber;
         if (fiber) yield* Fiber.interrupt(fiber);
         const state = threads.get(threadId)?.state;
@@ -1429,6 +1557,77 @@ const makeThreads: Effect.Effect<
         );
       yield* onEvent(event);
       return { threadId: event.id };
+    });
+
+  /**
+   * A live call's thread (`kind: "call"`): logged as the call goes live. No
+   * agent runs for it; {@link endCall} ends it when the call ends.
+   */
+  const startCall = (opts: StartCallOptions): Effect.Effect<{ threadId: string }, ThreadError> =>
+    Effect.gen(function* () {
+      const title = opts.title.trim() || "Voice call";
+      const line = `A voice call in the "${title}" mode.`;
+      const event = yield* events
+        .emit({
+          type: ThreadStartedEvent.type,
+          data: {
+            parentId: `call:${opts.mode}`,
+            title,
+            name: uniqueThreadName(slugifyThreadName(title), takenNames()),
+            description: line,
+            goal: line,
+            tools: [...toolNames],
+            model: "default",
+            budget: { maxSteps: defaultMaxSteps, timeoutMs: defaultTimeoutMs },
+            kind: "call",
+            callId: opts.callId,
+          } satisfies ThreadStartedData,
+        })
+        .pipe(
+          Effect.mapError(
+            (cause) => new ThreadError({ message: "Could not log the call's thread", cause }),
+          ),
+        );
+      yield* onEvent(event);
+      return { threadId: event.id };
+    });
+
+  /**
+   * The call ended: its thread's terminal event, never a main-conversation
+   * turn (`notified`). A no-op for a thread that already ended.
+   */
+  const endCall = (
+    threadId: string,
+    outcome: CallThreadOutcome,
+  ): Effect.Effect<void, ThreadError> =>
+    Effect.gen(function* () {
+      const view = threads.get(threadId);
+      if (!view || view.kind !== "call") {
+        return yield* Effect.fail(new ThreadError({ message: `No call thread ${threadId}` }));
+      }
+      if (!isLiveCall(view)) return;
+      yield* emitTerminal(
+        outcome.ok
+          ? {
+              type: ThreadCompletedEvent.type,
+              data: {
+                threadId,
+                answer: outcome.answer,
+                stopReason: "completed",
+                run: 0,
+                notified: true,
+              } satisfies ThreadCompletedData,
+            }
+          : {
+              type: ThreadFailedEvent.type,
+              data: {
+                threadId,
+                error: outcome.error,
+                run: 0,
+                notified: true,
+              } satisfies ThreadFailedData,
+            },
+      );
     });
 
   /**
@@ -1826,6 +2025,8 @@ const makeThreads: Effect.Effect<
 
   const service: ThreadsApi = {
     spawn,
+    startCall,
+    endCall,
     cancel,
     send,
     describe,

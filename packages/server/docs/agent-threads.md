@@ -16,6 +16,7 @@ Status: v1 core built, 2026-11-12.
 | thread names, re-use, `#hashtags` (§4, §7) | built 2026-11-28 (server) | `@laika/shared/thread-names`, `threads/threads.tools.ts` (`list_threads`, `send_to_thread`), `threads/threads.hashtags.ts` |
 | plugin tools in the toolbox (§8) | built 2026-11-28 | `registerPlugin(..., { tools })`, `plugins/plugin-tools.ts`, `plugins/plugins.toolbox.ts` |
 | threads started for later (`waiting`), a thread's own follow-ups (§5, §13) | built 2026-11-28 | `ThreadStartedData.deferred`, `threads/threads.service.ts`, `threads/threads.tools.ts` (`makeThreadRunTools`), `client-core/thread-cards.ts` |
+| a voice call is a thread while it lasts (§14) | built 2026-12-22 (server, client-core) | `threads/threads.service.ts` (`startCall`, `endCall`), `calls/calls.session.ts`, `calls/calls.service.ts`, `client-core/thread-cards.ts` |
 | follow-ups: wake a thread at a time, once or every N (§13) | built 2026-11-28 (server) | `threads/threads.followups.ts` (fold, next fire, time parsing), `threads/threads.service.ts` (timer, firing), `threads/threads.tools.ts` (`schedule_followup`, `list_followups`, `cancel_followup`, `notify_user`, `stop_followup`) |
 
 ## 1. The idea
@@ -870,3 +871,42 @@ rounds (`FOLLOWUP_ROUNDS_KEPT`) stay whole; each older round becomes one line,
 `- <time in the user's TZ>: <the round's answer, 160 chars>`, gathered under
 `[Earlier follow-up rounds, one line each …]` onto the turn just before
 them. The run being answered is never cut.
+
+## 14. Voice calls
+
+Every live voice call (`calls/`) is a thread for as long as it lasts, and
+stays in the thread list afterwards.
+
+- **Start.** As the call goes live, `Threads.startCall` logs a
+  `ThreadStartedEvent` with `kind: "call"`, `callId`, `parentId:
+  "call:<mode id>"`, the mode's title, a unique `#name` made from it (over
+  every thread, peers' included, as `spawn` does), a one-line goal saying it
+  is a voice call in that mode, the main thread's tools and `model:
+  "default"`. `call_started` and `call_ended` carry its id as `threadId`.
+  Calls reaches Threads through `ThreadsHandle`: Threads is built after
+  Calls.
+- **Run 0 is the call.** No agent runs for the start, and a live call takes
+  no slot under `THREADS_MAX` (`isLiveCall`).
+- **End.** The call ends its thread (`Threads.endCall`):
+  `ThreadCompletedEvent` with one line (`Call ended after 12:04 · 2
+  bookmarks`) for a hang-up, the timer, the cap or a drop;
+  `ThreadFailedEvent` for `reason: "error"`. Both carry `notified: true` and
+  the parent is not `main`, so there is no main-conversation turn.
+- **Stop.** A `ThreadCancelRequestedEvent` for a live call's thread is left
+  to Calls, which hangs up as the client's End does; the thread then ends
+  through the call, with no `ThreadCancelledEvent`.
+- **Restart.** A server that stops during a call finds the thread running at
+  boot and marks it `interrupted`, like any other.
+- **Messages.** While the call is on, a `ThreadMessageSentEvent` queues. After
+  it, the drain runs it as a text run of the same thread. That run reads the
+  call's transcript in the call's own turn, when the asset named by
+  `call_ended.transcriptAssetId` is still there (`Assets.read`); without it,
+  only the one-line result. The transcript is read for the run and never
+  logged: it is an asset so it can expire (`CALL_TRANSCRIPT_DAYS`).
+- **Several servers.** Only the server holding the call emits these, with
+  `Events.emit`. Threads and Calls follow local events only, so nothing a
+  peer absorbs starts, runs or ends anything.
+- **Clients.** A call thread's card has `kind: "call"` and `callId`. It stays
+  in `model.threads` (`#name` links, `#` suggestions, its sheet) but is not
+  placed in the transcript (`interleaveThreadCards`): the call bar shows it
+  live and the call's card afterwards.
