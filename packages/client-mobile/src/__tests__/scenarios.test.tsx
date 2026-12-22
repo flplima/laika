@@ -581,9 +581,13 @@ describe('full-app iOS Native scenarios', () => {
       groupedWithPrev: false,
       groupedWithNext: false,
       attachments: [
-        { kind: 'url', url: '/api/assets/transcript-3.json', onOpenHandlerId: null },
+        { kind: 'url', url: '/api/assets/transcript-3.json' },
       ],
     });
+    // A link to the app's own server opens in the app's sheet.
+    expect(
+      card?._tag === 'Bubble' ? card.attachments[0]?.onOpenHandlerId : null,
+    ).toEqual(expect.any(Number));
     expect(app.getScreenText()).toContain('shipped the release');
   });
 

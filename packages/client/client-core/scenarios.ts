@@ -78,6 +78,25 @@ export interface Scenario {
   documents?: Record<string, string>;
 }
 
+/** The stored call behind the `call-ended` scenario's transcript link. */
+export const CALL_TRANSCRIPT_DOCUMENT = JSON.stringify(
+  {
+    callId: "call-3",
+    mode: "demo__review",
+    reason: "hangup",
+    startedAt: Date.UTC(2026, 0, 5, 18, 0),
+    durationSec: 512,
+    transcript: [
+      { speaker: "assistant", text: "How did the week go?", atSec: 2 },
+      { speaker: "user", text: "Shipped the release.", atSec: 6 },
+    ],
+    bookmarks: [],
+    toolCalls: [],
+  },
+  null,
+  2,
+);
+
 /** Body served for the `attachments` scenario's markdown attachment. */
 const REVIEW_DOCUMENT = `# Review — tmuxy
 
@@ -718,6 +737,9 @@ export const SCENARIOS: Scenario[] = [
       wireMessage(4, { content: "Good talk.", role: "assistant" }),
       wireCallEnded(5, { reason: "dropped", durationSec: 65 }),
     ],
+    documents: {
+      "/api/assets/transcript-3.json": CALL_TRANSCRIPT_DOCUMENT,
+    },
   },
 
   {

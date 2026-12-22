@@ -24,6 +24,7 @@ import {
   createMobileCallLayer,
   getApiBaseUrl,
   initPlatform,
+  serverBasesOf,
   setPlatformOptionsForTesting,
   type PlatformOptions,
 } from './state/mobile-chat.platform.js';
@@ -118,6 +119,7 @@ export async function mountIosApp(
   const handle = await startIosNativeRuntime({
     layer,
     callLayer: createMobileCallLayer(platform),
+    serverBases: serverBasesOf(platform),
   });
   if (scenarioActive && typeof nativeKvGet === 'function') {
     const autoTapLabel = nativeKvGet('laika.autoTap');

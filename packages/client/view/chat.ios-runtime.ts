@@ -39,12 +39,19 @@ import {
   type IosNativeRenderSnapshot,
 } from "./chat.ios-binding";
 import { Message, type Model } from "./chat.model";
+import { serverLinkTarget } from "../client-core/server-link";
 
 export interface IosNativeRuntimeOptions {
   readonly layer: Layer.Layer<ClientServices>;
   /** The call actor's services; absent or unavailable: no calls here. */
   readonly callLayer?: Layer.Layer<CallServices>;
   readonly onRender?: (snapshot: IosNativeRenderSnapshot, model: Model) => void;
+  /**
+   * The app's servers (`<origin>/api`, the one in use first): a tapped link
+   * to one of them opens in the app's sheet (`openLink`). Absent: every link
+   * opens outside the app.
+   */
+  readonly serverBases?: () => ReadonlyArray<string>;
 }
 
 export interface IosNativeRuntimeHandle {
@@ -66,6 +73,12 @@ export interface IosNativeRuntimeHandle {
   readonly submitText: (text: string) => void;
   readonly loadOlder: () => void;
   readonly foreground: () => void;
+  /**
+   * A tapped link: true when it opened in the app's sheet (a link to the
+   * app's own server that can be shown as text), false when the caller opens
+   * it outside the app. `title`: the label it came with, if any.
+   */
+  readonly openLink: (url: string, title?: string | null) => boolean;
   readonly dispose: () => void;
 }
 
@@ -244,6 +257,18 @@ export const startIosNativeRuntime = async (
     dispatchMessage(Message.ForegroundedApp(), true);
   };
 
+  const openLink = (url: string, title?: string | null): boolean => {
+    if (disposed) return false;
+    const target = serverLinkTarget(
+      String(url),
+      options.serverBases?.() ?? [],
+      typeof title === "string" ? title : null,
+    );
+    if (!target) return false;
+    dispatchMessage(Message.OpenedAttachmentSheet(target), true);
+    return true;
+  };
+
   // Expose JavaScriptCore global callbacks for Swift (`NativeViewBridge.swift`)
   // and `__laikaActor` compatibility hook for existing scenario tests.
   const g = globalThis as Record<string, unknown>;
@@ -251,6 +276,7 @@ export const startIosNativeRuntime = async (
   g.__laikaDispatchInput = dispatchInput;
   g.__laikaLoadOlder = loadOlder;
   g.__laikaAppForeground = foreground;
+  g.__laikaOpenLink = openLink;
   g.__laikaActor = {
     send: (event: unknown) => {
       if (!event || typeof event !== "object") return;
@@ -325,6 +351,7 @@ export const startIosNativeRuntime = async (
     submitText,
     loadOlder,
     foreground,
+    openLink,
     dispose: () => {
       if (disposed) return;
       disposed = true;
@@ -336,6 +363,7 @@ export const startIosNativeRuntime = async (
       delete g.__laikaDispatchInput;
       delete g.__laikaLoadOlder;
       delete g.__laikaAppForeground;
+      delete g.__laikaOpenLink;
       delete g.__laikaActor;
       delete g.__laikaDebug;
       subscription.unsubscribe();

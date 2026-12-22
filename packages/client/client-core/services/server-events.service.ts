@@ -13,6 +13,7 @@ import { Context, Effect, Layer, Queue, Stream } from "effect";
 
 import type { Attachment } from "@laika/shared/events";
 import { classifyDraft as fetchClassifyDraft } from "../classify";
+import { documentForSheet, sheetErrorText } from "../server-link";
 import {
   CancelPendingQuestionEvent,
   CancelThreadEvent,
@@ -197,9 +198,16 @@ export class ServerEvents extends Context.Service<
             try: async () => {
               const res = await fetch(resolveDocumentUrl(url, live.apiBaseUrl));
               if (!res.ok) {
-                throw new Error(`HTTP ${res.status}`);
+                throw new Error(sheetErrorText(res.status));
               }
-              const text = await res.text();
+              // A call transcript reads as turns, other JSON pretty-printed;
+              // an image or a PDF cannot be shown.
+              const shown = documentForSheet(
+                await res.text(),
+                res.headers?.get?.("content-type") ?? null,
+              );
+              if (shown instanceof Error) throw shown;
+              const text = shown;
               return text.length > MAX_DOCUMENT_CHARS
                 ? `${text.slice(0, MAX_DOCUMENT_CHARS)}\n\n---\n\n_Truncated at ${MAX_DOCUMENT_CHARS.toLocaleString()} of ${text.length.toLocaleString()} characters._`
                 : text;

@@ -239,6 +239,16 @@ export const createMobileCallLayer = (
   });
 
 /**
+ * The servers a link may point at to open in the app: the one in use, then
+ * the rest of the directory's list.
+ */
+export const serverBasesOf = (platform: MobilePlatform) => (): string[] => {
+  const current = platform.serverEventsDeps.apiBaseUrl;
+  const rest = platform.directory?.servers() ?? [];
+  return [current, ...rest.filter((b) => b !== current)];
+};
+
+/**
  * Boots the app actor and its iOS Native renderer (`startIosNativeRuntime`)
  * over the mobile platform (`KVStorage`, `SSEModule`, `Signer`).
  */
@@ -250,5 +260,6 @@ export const bootMobileApp = async (
   return startIosNativeRuntime({
     layer,
     callLayer: createMobileCallLayer(platform),
+    serverBases: serverBasesOf(platform),
   });
 };

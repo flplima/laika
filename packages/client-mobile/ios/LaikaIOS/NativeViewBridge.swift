@@ -117,6 +117,9 @@ public final class NativeChatRuntime: ObservableObject {
     private var nextTimerId = 1
     private var timers: [Int: DispatchWorkItem] = [:]
 
+    /// The runtime on screen, for link taps that start in static view code.
+    public private(set) static weak var current: NativeChatRuntime?
+
     public init(bundleJS: String, apiBaseUrl: String? = nil) {
         Gruvbox.registerBundledFontsIfNeeded()
         #if os(macOS)
@@ -293,10 +296,12 @@ public final class NativeChatRuntime: ObservableObject {
                     DispatchQueue.main.async { _ = reject.call(withArguments: [error.localizedDescription]) }
                     return
                 }
-                let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+                let http = response as? HTTPURLResponse
+                let code = http?.statusCode ?? 0
                 let text = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+                let contentType = http?.value(forHTTPHeaderField: "Content-Type") ?? ""
                 DispatchQueue.main.async {
-                    _ = resolve.call(withArguments: [code, text])
+                    _ = resolve.call(withArguments: [code, text, contentType])
                 }
             }.resume()
         }
@@ -394,10 +399,16 @@ public final class NativeChatRuntime: ObservableObject {
             const method = (init && init.method) || "GET";
             const body = (init && typeof init.body === "string") ? init.body : null;
             return new Promise(function(resolve, reject) {
-              __laikaNativeFetch(String(url), method, body, function(status, text) {
+              __laikaNativeFetch(String(url), method, body, function(status, text, contentType) {
+                const type = contentType || "";
                 resolve({
                   ok: status >= 200 && status < 300,
                   status: status,
+                  headers: {
+                    get: function(name) {
+                      return String(name).toLowerCase() === "content-type" && type ? type : null;
+                    }
+                  },
                   text: function() { return Promise.resolve(text); },
                   json: function() {
                     try { return Promise.resolve(JSON.parse(text)); }
@@ -449,6 +460,18 @@ public final class NativeChatRuntime: ObservableObject {
         }
         ctx.setObject(onRender, forKeyedSubscript: "__laikaOnRender" as NSString)
         ctx.evaluateScript(bundleJS)
+        NativeChatRuntime.current = self
+    }
+
+    /// A tapped link, offered to JS first (`openLink` in `chat.ios-runtime.ts`):
+    /// true when it opened in the app's sheet, false when it opens outside.
+    public func openLink(_ url: String, title: String?) -> Bool {
+        guard
+            let fn = jsContext.objectForKeyedSubscript("__laikaOpenLink"),
+            !fn.isUndefined,
+            let result = fn.call(withArguments: [url, title.map { $0 as Any } ?? NSNull()])
+        else { return false }
+        return result.isBoolean && result.toBool()
     }
 
     public func dispatchTap(_ handlerId: Int) {
@@ -1215,6 +1238,17 @@ public struct NativeChatView: View {
         return nil
     }
 
+    /// Every link tap: a link to the app's own server opens in the app's
+    /// sheet, fetched signed (JS decides); anything else opens outside.
+    @MainActor
+    public static func openLink(_ url: URL, title: String? = nil) {
+        if url.scheme == "http" || url.scheme == "https",
+           NativeChatRuntime.current?.openLink(url.absoluteString, title: title) == true {
+            return
+        }
+        openExternalURL(url)
+    }
+
     @MainActor
     public static func openExternalURL(_ url: URL) {
         let now = Date().timeIntervalSince1970
@@ -1269,7 +1303,7 @@ public struct NativeChatView: View {
         }
         .tint(Gruvbox.primary)
         .environment(\.openURL, OpenURLAction { url in
-            Self.openExternalURL(url)
+            Self.openLink(url)
             return .handled
         })
         .ignoresSafeArea(.keyboard)
@@ -1606,12 +1640,14 @@ public struct NativeChatView: View {
                     .lineSpacing(4)
                     .fixedSize(horizontal: false, vertical: true)
 
-                    // A line with a hashtag leaves taps to each link's own run.
-                    if let firstURL = links.first, !Self.hasThreadLink(lineNodes) {
+                    // One link: the whole line is its target, easier to hit.
+                    // Several links, or a hashtag: each run opens its own
+                    // (`.link`, through the `openURL` environment).
+                    if links.count == 1, let onlyURL = links.first, !Self.hasThreadLink(lineNodes) {
                         textView
                             .contentShape(Rectangle())
                             .onTapGesture {
-                                NativeChatView.openExternalURL(firstURL)
+                                NativeChatView.openLink(onlyURL)
                             }
                             #if canImport(AppKit)
                             .onHover { inside in
@@ -2630,7 +2666,7 @@ public struct NativeChatView: View {
                         NativeMarkdownBlocksView(blocks: markdownBlocks)
                             .environment(\.openURL, OpenURLAction { url in
                                 guard url.scheme == NativeChatView.threadScheme else {
-                                    NativeChatView.openExternalURL(url)
+                                    NativeChatView.openLink(url)
                                     return .handled
                                 }
                                 let name = String(url.absoluteString.dropFirst(NativeChatView.threadScheme.count + 1))
@@ -2654,7 +2690,7 @@ public struct NativeChatView: View {
                                     if let handlerId = att.onOpenHandlerId {
                                         onTapAttachment(handlerId)
                                     } else if let url = NativeChatView.resolveURL(att.url) {
-                                        NativeChatView.openExternalURL(url)
+                                        NativeChatView.openLink(url, title: att.filename)
                                     }
                                 } label: {
                                     HStack(spacing: 6) {

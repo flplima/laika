@@ -38,6 +38,7 @@ import type {
 import { CallMessage, type CallModel } from "./call.model";
 import { viewCall } from "./call.ui";
 import { Message, type Model } from "./chat.model";
+import { serverLinkTarget } from "../client-core/server-link";
 import { viewChat, type UiBuilder } from "./chat.ui";
 
 // ── Markdown Plain-Text Extraction for Native Accessibility & Display ─────
@@ -179,6 +180,17 @@ export const renderIosNativeTree = (
     (msg) => registerRaw({ target: "app", msg }),
     registerInput,
     () => registerRaw({ target: "app", msg: Message.ToggledIntentRail() }),
+    (url, title) => {
+      // Only a server-relative link is known to be the app's own here; an
+      // absolute one is decided when tapped (`openLink` in the runtime).
+      const target = serverLinkTarget(url, [], title);
+      return target
+        ? registerRaw({
+            target: "app",
+            msg: Message.OpenedAttachmentSheet(target),
+          })
+        : null;
+    },
   );
   const callUi = makeIosUiBuilder<CallMessage>(
     (msg) => registerRaw({ target: "call", msg }),
@@ -219,6 +231,12 @@ const makeIosUiBuilder = <Msg>(
   registerTap: (msg: Msg) => number,
   registerInput: (fn: (text: string) => Msg) => number,
   registerRailClose: () => number,
+  /**
+   * A link chip with no handler of its own: the tap that opens it in the
+   * sheet when it is a server-relative link (a call's transcript), or null.
+   */
+  registerServerLink: (url: string, title: string) => number | null = () =>
+    null,
 ): UiBuilder<IosNativeNode, Msg> => {
   const ui: UiBuilder<IosNativeNode, Msg> = {
     screen: ({
@@ -300,7 +318,9 @@ const makeIosUiBuilder = <Msg>(
         url: att.url,
         filename: att.filename,
         label: att.label,
-        onOpenHandlerId: att.onOpen ? registerTap(att.onOpen) : null,
+        onOpenHandlerId: att.onOpen
+          ? registerTap(att.onOpen)
+          : registerServerLink(att.url, att.filename),
       }));
       const prevGrouped = Boolean(groupedWithPrev);
       const nextGrouped = Boolean(groupedWithNext);
