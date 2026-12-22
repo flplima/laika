@@ -28,6 +28,7 @@ import { detectKvStore, type KvStore } from '../platform/ios.kv.js';
 import { KvDatabaseAdapter } from '../platform/ios.storage.js';
 import { openEventStream } from '../platform/ios.sse.js';
 import { makeNativeCallAudio } from '../platform/ios.call-audio.js';
+import type { ServerContext } from '../platform/ios.notification-actions.js';
 import { uuidv7 } from '@laika/shared/uuid-v7';
 import { Layer } from 'effect';
 
@@ -47,6 +48,12 @@ export const CURRENT_API_BASE_KEY = 'laika.currentApiBase';
  * when it is one of them (`LaikaConfig.apiBase`).
  */
 export const KNOWN_API_BASES_KEY = 'laika.knownApiBases';
+/**
+ * `{ node → API base }`, as JSON: which server each node answered as, so an
+ * invitation's notification (which names its node) is answered on the server
+ * it came from, by JS here or by Swift when the app is not running.
+ */
+export const SERVER_NODES_KEY = 'laika.serverNodes';
 
 /**
  * The ordered server list the native shell hands over beside
@@ -96,6 +103,8 @@ export interface MobilePlatform {
   services?: Layer.Layer<never>;
   /** The voice call's audio and socket (the native module's, or a test's). */
   callAudio: CallAudio['Service'];
+  /** The servers as an invitation's notification needs them. */
+  serverContext: () => ServerContext;
 }
 
 export interface PlatformOptions {
@@ -148,6 +157,9 @@ export async function initPlatform(
   // servers for the others (`GET /api/servers`), keeping the build-time
   // list after them as the fallback. With one server and no answer, nothing
   // probes: today's behaviour.
+  const nodeBases: Record<string, string> = parseNodeBases(
+    await kv.getItem(SERVER_NODES_KEY),
+  );
   const given = merged.apiBaseUrls ?? getApiBaseUrls();
   const start =
     (globalThis as { __LAIKA_API_BASE__?: string }).__LAIKA_API_BASE__ ||
@@ -161,6 +173,10 @@ export async function initPlatform(
     ...(merged.fetch ? { fetch: merged.fetch } : {}),
     onChange: (choice) => {
       void kv.setItem(CURRENT_API_BASE_KEY, choice.baseUrl);
+      if (choice.node && nodeBases[choice.node] !== choice.baseUrl) {
+        nodeBases[choice.node] = choice.baseUrl;
+        void kv.setItem(SERVER_NODES_KEY, JSON.stringify(nodeBases));
+      }
     },
     onServers: (servers) => {
       void kv.setItem(KNOWN_API_BASES_KEY, JSON.stringify(servers));
@@ -196,11 +212,31 @@ export async function initPlatform(
     kv,
     database,
     serverEventsDeps,
+    serverContext: () => ({
+      current: directory.snapshot().baseUrl,
+      servers: directory.servers(),
+      nodeBases: { ...nodeBases },
+    }),
     directory,
     services: merged.services,
     callAudio: merged.callAudio ?? makeNativeCallAudio(),
   };
 }
+
+const parseNodeBases = (raw: string | null): Record<string, string> => {
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object') return {};
+    return Object.fromEntries(
+      Object.entries(parsed).filter(
+        (e): e is [string, string] => typeof e[1] === 'string',
+      ),
+    );
+  } catch {
+    return {};
+  }
+};
 
 const parseSeqs = (raw: string | null): Record<string, number> => {
   if (!raw) return {};

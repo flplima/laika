@@ -459,8 +459,36 @@ public final class NativeChatRuntime: ObservableObject {
             }
         }
         ctx.setObject(onRender, forKeyedSubscript: "__laikaOnRender" as NSString)
+        // An invitation's notification button waiting for the app to mount.
+        let takeNotificationAction: @convention(block) () -> String = {
+            NotificationActionInbox.shared.take()
+        }
+        ctx.setObject(takeNotificationAction, forKeyedSubscript: "__laikaTakeNotificationAction" as NSString)
         ctx.evaluateScript(bundleJS)
         NativeChatRuntime.current = self
+    }
+
+    /// A button pressed on an invitation's notification, handed to JS
+    /// (`ios.notification-actions.ts`). False while the app has not mounted
+    /// yet; `done` gets JS's outcome otherwise.
+    public func notificationAction(
+        userInfoJSON: String,
+        actionId: String,
+        done: @escaping (String) -> Void
+    ) -> Bool {
+        guard
+            let fn = jsContext.objectForKeyedSubscript("__laikaNotificationAction"),
+            !fn.isUndefined
+        else { return false }
+        let callback: @convention(block) (JSValue) -> Void = { outcome in
+            done(outcome.toString() ?? "")
+        }
+        fn.call(withArguments: [
+            userInfoJSON,
+            actionId,
+            JSValue(object: callback, in: jsContext) as Any,
+        ])
+        return true
     }
 
     /// A tapped link, offered to JS first (`openLink` in `chat.ios-runtime.ts`):

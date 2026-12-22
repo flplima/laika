@@ -65,3 +65,28 @@ final class PushTokenBox {
         #endif
     }
 }
+
+/// A button pressed on an invitation's notification that waits for the JS
+/// app to mount (Answer on a cold start): `ios.notification-actions.ts` takes
+/// it once mounted (`__laikaTakeNotificationAction`). Only the newest waits.
+final class NotificationActionInbox {
+    static let shared = NotificationActionInbox()
+    private let lock = NSLock()
+    private var pending: String?
+
+    /// `{"userInfo": "<the notification's userInfo as JSON>", "actionId": "…"}`.
+    func put(_ handover: String) {
+        lock.lock()
+        pending = handover
+        lock.unlock()
+    }
+
+    /// The waiting action, once; "" when there is none.
+    func take() -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        let taken = pending ?? ""
+        pending = nil
+        return taken
+    }
+}

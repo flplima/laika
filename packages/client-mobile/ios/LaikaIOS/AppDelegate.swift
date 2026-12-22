@@ -30,6 +30,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
         WatchBridge.shared.activate()
 
         UNUserNotificationCenter.current().delegate = self
+        // Answer / Later / Not now on an invitation's notification.
+        NotificationActions.registerCategories()
 
         // Local-notification fallback: background refresh polls for assistant
         // messages when APNs isn't available (free-account builds).
@@ -110,7 +112,17 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
-        completionHandler()
+        // The notification's body opens the app on the chat, as always; a
+        // button on an invitation's is handled by NotificationActions.
+        let actionId = response.actionIdentifier
+        guard NotificationActions.isInviteAction(actionId) else {
+            completionHandler()
+            return
+        }
+        let userInfo = response.notification.request.content.userInfo
+        Task { @MainActor in
+            NotificationActions.handle(userInfo: userInfo, actionId: actionId, completion: completionHandler)
+        }
     }
 
     // MARK: Home Screen Quick Actions (Long Press Menu)

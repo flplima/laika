@@ -87,6 +87,17 @@ enum LaikaConfig {
         return list
     }
 
+    /// Each node's server as the JS side has seen it (`laika.serverNodes`):
+    /// where to answer an invitation from its notification.
+    static var serverNodes: [String: String] {
+        guard
+            let raw = sharedDefaults.string(forKey: "laika.serverNodes"),
+            let data = raw.data(using: .utf8),
+            let map = try? JSONSerialization.jsonObject(with: data) as? [String: String]
+        else { return [:] }
+        return map
+    }
+
     /// The server in use now: the remembered choice while it is one the app
     /// knows (the build-time list or a discovered one), else the first.
     static var apiBase: String {

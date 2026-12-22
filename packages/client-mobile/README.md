@@ -135,6 +135,41 @@ Where the module is missing (the tests, unless they pass a scripted
 `CallAudio`), calls are unavailable: no Call button, and Answer on an
 invitation says why.
 
+### an invitation's notification
+
+On the iPhone, the push for an invitation to a call has three buttons:
+**Answer**, **Later** (while a snooze is left) and **Not now**. The server
+sends it with an APNs category and the invitation's id, labels and node;
+`NotificationActions.swift` registers the two categories (fixed English
+titles) and hands each press to JS, where
+`src/platform/ios.notification-actions.ts` decides:
+
+- **Answer** opens the app and, once the invitation is in the chat, answers
+  it as a tap on the card does: the answer goes to the server and the call
+  starts. On a cold start the press waits in Swift until the app has mounted.
+  Already answered or missed: the app just opens on the chat.
+- **Later** and **Not now** answer without opening the app: a
+  `MessageActionSelectedEvent` naming the invitation, posted to the server
+  it came from (the node in the push, when the app has seen that node; else
+  the server in use). With the app not running, Swift evaluates the bundle
+  headless (`__LAIKA_HEADLESS__`), asks `__laikaNotificationRequest` for the
+  request and sends it signed. If the post fails the invitation is still open
+  in the chat; the server keeps an invitation's first answer only.
+
+Tapping the notification's body opens the app on the chat. macOS has no push.
+
+## links to the server
+
+A link to one of the app's servers (the call card's "🔗 Transcript", a url
+chip, a markdown link) opens inside the app, in the sheet a markdown
+attachment uses, fetched with the signed native `fetch`: behind an auth proxy
+the system browser would only get its login page. A call transcript reads as
+turns, under its mode, date and length; markdown and text as they are; other
+JSON pretty-printed. Links to other sites, and files that are not text (an
+image, a PDF), open outside the app. Swift hands every tap to JS
+(`openLink` in `chat.ios-runtime.ts`); the decision and the formatting are in
+`@laika/client/client-core/server-link.ts`.
+
 ## tests
 
 `src/__tests__/scenarios.test.tsx` runs the full iOS runtime against the shared `@laika/client/client-core/scenarios` fixtures (in-memory KV, scripted SSE, stubbed fetch). The suite also fails while a generated Swift file is stale.

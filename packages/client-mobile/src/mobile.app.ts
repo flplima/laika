@@ -20,6 +20,11 @@ import {
 import { InMemoryKv } from './platform/ios.kv.js';
 import { pushRegistrationLayer } from './platform/ios.push.js';
 import {
+  handleNotificationAction,
+  type NotificationActionOutcome,
+  type ServerContext,
+} from './platform/ios.notification-actions.js';
+import {
   createMobileAppLayer,
   createMobileCallLayer,
   getApiBaseUrl,
@@ -121,6 +126,7 @@ export async function mountIosApp(
     callLayer: createMobileCallLayer(platform),
     serverBases: serverBasesOf(platform),
   });
+  installNotificationActions(handle, platform.serverContext);
   if (scenarioActive && typeof nativeKvGet === 'function') {
     const autoTapLabel = nativeKvGet('laika.autoTap');
     if (autoTapLabel) {
@@ -130,4 +136,69 @@ export async function mountIosApp(
     }
   }
   return handle;
+}
+
+type Globals = {
+  __laikaNotificationAction?: (
+    userInfo: string,
+    actionId: string,
+    done?: (outcome: NotificationActionOutcome) => void,
+  ) => void;
+  __laikaTakeNotificationAction?: () => string | null;
+};
+
+/**
+ * A button pressed on an invitation's notification, handed over by Swift:
+ * at once while the app runs (`__laikaNotificationAction`), or, for Answer
+ * on a cold start, taken here once the app has mounted
+ * (`__laikaTakeNotificationAction`). See `ios.notification-actions.ts`.
+ */
+export function installNotificationActions(
+  handle: IosNativeRuntimeHandle,
+  servers: () => ServerContext,
+): void {
+  const g = globalThis as Globals;
+  const deps = {
+    app: handle,
+    servers,
+    send: async (request: { url: string; body: string }) => {
+      const res = await fetch(request.url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: request.body,
+      });
+      return res.ok;
+    },
+  };
+  const run = (
+    userInfo: string,
+    actionId: string,
+    done?: (outcome: NotificationActionOutcome) => void,
+  ) => {
+    void handleNotificationAction(deps, userInfo, actionId).then(
+      (outcome) => {
+        console.log(`notification action ${actionId}: ${outcome}`);
+        done?.(outcome);
+      },
+      () => done?.('ignored'),
+    );
+  };
+  g.__laikaNotificationAction = run;
+  const pending = g.__laikaTakeNotificationAction?.();
+  if (pending) {
+    try {
+      const { userInfo, actionId } = JSON.parse(pending) as {
+        userInfo?: unknown;
+        actionId?: unknown;
+      };
+      if (typeof actionId === 'string') {
+        run(
+          typeof userInfo === 'string' ? userInfo : JSON.stringify(userInfo),
+          actionId,
+        );
+      }
+    } catch {
+      /* a malformed hand-over: nothing to do */
+    }
+  }
 }
