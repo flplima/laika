@@ -90,7 +90,6 @@ const makePlayer = (context: AudioContext) => {
   };
 };
 
-
 /**
  * The browser's half of one call: the playback context it was handed (opened
  * in the tap), its own capture context and worklet, the call's WebSockets and
@@ -155,7 +154,8 @@ const webDriver = (
             autoGainControl: true,
           },
         }),
-      catch: (error) => new CallAudioError({ reason: microphoneProblem(error) }),
+      catch: (error) =>
+        new CallAudioError({ reason: microphoneProblem(error) }),
     }).pipe(
       Effect.flatMap((stream) => {
         microphone = stream;
