@@ -306,9 +306,50 @@ public final class NativeChatRuntime: ObservableObject {
         ctx.setObject(pushRegister, forKeyedSubscript: "__laikaPushRegister" as NSString)
         ctx.setObject(nativeFetch, forKeyedSubscript: "__laikaNativeFetch" as NSString)
 
+        // Live voice calls (`CallManager`, CallModule.swift): sockets, microphone
+        // and speaker stay in Swift; JS sees text frames (`ios.call-audio.ts`).
+        let callOpen: @convention(block) (String, String) -> Void = { id, url in
+            CallManager.shared.open(id, url)
+        }
+        let callSend: @convention(block) (String, String) -> Void = { id, text in
+            CallManager.shared.send(id, text)
+        }
+        let callClose: @convention(block) (String) -> Void = { id in
+            CallManager.shared.close(id)
+        }
+        let callStartAudio: @convention(block) (JSValue) -> Void = { done in
+            CallManager.shared.startAudio { problem in
+                _ = done.call(withArguments: [problem.map { $0 as Any } ?? NSNull()])
+            }
+        }
+        let callStopAudio: @convention(block) () -> Void = { CallManager.shared.stopAudio() }
+        let callSetSending: @convention(block) (Bool) -> Void = { CallManager.shared.setSending($0) }
+        let callSetPlaying: @convention(block) (Bool) -> Void = { CallManager.shared.setPlaying($0) }
+        let callFlush: @convention(block) () -> Void = { CallManager.shared.flush() }
+        let callWhenIdle: @convention(block) (JSValue) -> Void = { then in
+            CallManager.shared.whenIdle { _ = then.call(withArguments: []) }
+        }
+        let callRelease: @convention(block) () -> Void = { CallManager.shared.release() }
+        ctx.setObject(callOpen, forKeyedSubscript: "__laikaCallOpen" as NSString)
+        ctx.setObject(callSend, forKeyedSubscript: "__laikaCallSend" as NSString)
+        ctx.setObject(callClose, forKeyedSubscript: "__laikaCallClose" as NSString)
+        ctx.setObject(callStartAudio, forKeyedSubscript: "__laikaCallStartAudio" as NSString)
+        ctx.setObject(callStopAudio, forKeyedSubscript: "__laikaCallStopAudio" as NSString)
+        ctx.setObject(callSetSending, forKeyedSubscript: "__laikaCallSetSending" as NSString)
+        ctx.setObject(callSetPlaying, forKeyedSubscript: "__laikaCallSetPlaying" as NSString)
+        ctx.setObject(callFlush, forKeyedSubscript: "__laikaCallFlush" as NSString)
+        ctx.setObject(callWhenIdle, forKeyedSubscript: "__laikaCallWhenIdle" as NSString)
+        ctx.setObject(callRelease, forKeyedSubscript: "__laikaCallRelease" as NSString)
+
         ctx.evaluateScript("""
         (function() {
           const sseListeners = new Set();
+          const callListeners = new Set();
+          globalThis.__laikaEmitCall = function(id, kind, payload) {
+            for (const fn of Array.from(callListeners)) {
+              try { fn(id, kind, payload); } catch (e) { console.error(e); }
+            }
+          };
           globalThis.__laikaEmitSse = function(sid, kind, payload, isB64) {
             for (const fn of Array.from(sseListeners)) {
               try { fn(sid, kind, payload, isB64); } catch (e) { console.error(e); }
@@ -330,6 +371,20 @@ public final class NativeChatRuntime: ObservableObject {
             },
             Push: {
               registerForPush: function(cb) { __laikaPushRegister(cb || function(){}); }
+            },
+            Call: {
+              open: function(id, url) { __laikaCallOpen(String(id), String(url)); },
+              send: function(id, text) { __laikaCallSend(String(id), String(text)); },
+              close: function(id) { __laikaCallClose(String(id)); },
+              startAudio: function(done) { __laikaCallStartAudio(done); },
+              stopAudio: function() { __laikaCallStopAudio(); },
+              setSending: function(on) { __laikaCallSetSending(!!on); },
+              setPlaying: function(on) { __laikaCallSetPlaying(!!on); },
+              flush: function() { __laikaCallFlush(); },
+              whenIdle: function(then) { __laikaCallWhenIdle(then); },
+              release: function() { __laikaCallRelease(); },
+              addListener: function(fn) { if (typeof fn === 'function') callListeners.add(fn); },
+              removeListener: function(fn) { callListeners.delete(fn); }
             },
             Device: {
               copyToClipboard: function(_t, cb) { if (cb) cb(); }
@@ -363,6 +418,12 @@ public final class NativeChatRuntime: ObservableObject {
                     .objectForKeyedSubscript("__laikaEmitSse")?
                     .call(withArguments: [sid, kind, payload, isB64])
             }
+        }
+
+        CallManager.shared.jsEventHandler = { [weak self] id, kind, payload in
+            _ = self?.jsContext
+                .objectForKeyedSubscript("__laikaEmitCall")?
+                .call(withArguments: [id, kind, payload])
         }
 
         // 5. Register `__laikaOnRender(jsonString)` callback invoked by the JS runtime
@@ -1126,6 +1187,8 @@ extension EnvironmentValues {
 
 public struct NativeChatView: View {
     @ObservedObject public var runtime: NativeChatRuntime
+    /// The call bar's height, so the newest messages stay above it.
+    @State private var callBarHeight: CGFloat = 0
     private static var lastOpenedURLString: String?
     private static var lastOpenedTimestamp: TimeInterval = 0
 
@@ -1219,7 +1282,7 @@ public struct NativeChatView: View {
         bottomInset: CGFloat,
         viewportHeight: CGFloat
     ) -> some View {
-        if case let .screen(_, isReplaying, transcript, footer, modalSheet, threadSheet, serverLabel) = node {
+        if case let .screen(_, isReplaying, transcript, footer, modalSheet, threadSheet, serverLabel, callButton, callBar) = node {
             let kbHeight = runtime.keyboardHeight
             let activeIntentSheet: (candidates: [NativeIntentChip], onCloseId: Int)? = {
                 if case let .attributedComposer(
@@ -1239,16 +1302,55 @@ public struct NativeChatView: View {
                 renderTranscript(
                     transcript,
                     topInset: topInset,
-                    bottomInset: bottomInset,
+                    bottomInset: bottomInset + (callBar.isEmpty ? 0 : callBarHeight),
                     viewportHeight: viewportHeight
                 )
 
                 if !isReplaying {
-                    renderFooter(footer, bottomInset: kbHeight > 0 ? 0 : bottomInset)
-                        .offset(y: -kbHeight)
+                    VStack(spacing: 0) {
+                        if !callBar.isEmpty {
+                            CallBarView(nodes: callBar, tap: { runtime.dispatchTap($0) })
+                                .background(
+                                    GeometryReader { geo in
+                                        Color.clear.preference(
+                                            key: CallBarHeightKey.self, value: geo.size.height)
+                                    }
+                                )
+                        }
+                        renderFooter(footer, bottomInset: kbHeight > 0 ? 0 : bottomInset)
+                    }
+                    .offset(y: -kbHeight)
+                    .onPreferenceChange(CallBarHeightKey.self) { callBarHeight = $0 }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .topLeading) {
+                // The Call button, where calls work and none is on.
+                if !isReplaying, let callButton,
+                   case let .threadStep(_, _, _, toolCalls) = callButton,
+                   let call = toolCalls.first
+                {
+                    Button {
+                        runtime.composerTextView?.dismissKeyboardByGesture()
+                        runtime.dispatchTap(call.onToggleHandlerId)
+                    } label: {
+                        Text(call.label)
+                            .font(Gruvbox.font(size: 13, weight: .medium))
+                            .foregroundColor(Gruvbox.primary)
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 36)
+                            .background(Gruvbox.primary.opacity(call.isOpen ? 0.3 : 0.16))
+                            .clipShape(Capsule())
+                            .overlay(Capsule().stroke(Gruvbox.primary, lineWidth: 1))
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, topInset + 2)
+                    .padding(.leading, 12)
+                    .accessibilityLabel(call.label)
+                    .accessibilityHint(toolCalls.count > 0 && call.isOpen ? "Hide the calls" : "Start a voice call")
+                }
+            }
             .overlay(alignment: .topTrailing) {
                 // The server in use, only with two or more servers.
                 if let serverLabel {
@@ -1632,6 +1734,82 @@ public struct NativeChatView: View {
         }
     }
 
+    private struct CallBarHeightKey: PreferenceKey {
+        static var defaultValue: CGFloat = 0
+        static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+            value = nextValue()
+        }
+    }
+
+    /// The voice call's bar, above the footer: the headline (mode, time left,
+    /// phase), a warning, the last turn, a running tool, and the buttons.
+    /// The buttons are large: on the phone they are hit with a thumb.
+    private struct CallBarView: View {
+        let nodes: [IosNativeNode]
+        let tap: (Int) -> Void
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(Array(nodes.enumerated()), id: \.offset) { _, node in
+                    row(node)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .modifier(LaikaComposerGlassModifier())
+            .padding(.top, 4)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Voice call")
+        }
+
+        @ViewBuilder
+        private func row(_ node: IosNativeNode) -> some View {
+            switch node {
+            case let .threadNote(text, role, tone):
+                Text(text)
+                    .font(Gruvbox.font(size: role == "system" ? 13 : 12, weight: role == "system" ? .medium : .regular))
+                    .foregroundColor(
+                        tone == "warning" ? Gruvbox.primary
+                            : role == "system" ? Gruvbox.foreground : Gruvbox.muted
+                    )
+                    .lineLimit(role == "system" ? 2 : 3)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            case let .thinkingIndicator(text):
+                Text(text)
+                    .font(Gruvbox.font(size: 11).italic())
+                    .foregroundColor(Gruvbox.muted)
+            case let .questionOptionsBar(_, _, options, dismissText, onDismissId):
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(options) { opt in
+                            button(opt.label, color: Gruvbox.primary) { tap(opt.onSelectHandlerId) }
+                        }
+                        button(dismissText ?? "×", color: Gruvbox.negative) { tap(onDismissId) }
+                    }
+                }
+            default:
+                EmptyView()
+            }
+        }
+
+        private func button(_ label: String, color: Color, action: @escaping () -> Void) -> some View {
+            Button(action: action) {
+                Text(label)
+                    .font(Gruvbox.font(size: 14, weight: .medium))
+                    .foregroundColor(color)
+                    .padding(.horizontal, 18)
+                    .frame(minWidth: 64, minHeight: 44)
+                    .background(color.opacity(0.16))
+                    .clipShape(Capsule())
+                    .overlay(Capsule().stroke(color, lineWidth: 1))
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(label)
+        }
+    }
+
     private struct ModalSheetView: View {
         let title: String
         let status: String
@@ -1852,7 +2030,7 @@ public struct NativeChatView: View {
                 }
                 .padding(.top, 12)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            case let .threadNote(text, role):
+            case let .threadNote(text, role, _):
                 Text(text)
                     .font(Gruvbox.font(size: 11).italic())
                     .foregroundColor(Gruvbox.muted)
@@ -2669,7 +2847,7 @@ public struct NativeChatView: View {
     @ViewBuilder
     private func renderNodeContent(_ node: IosNativeNode) -> some View {
         switch node {
-        case let .screen(_, isReplaying, transcript, footer, _, _, _):
+        case let .screen(_, isReplaying, transcript, footer, _, _, _, _, _):
             VStack(spacing: 0) {
                 renderNode(transcript)
                 if !isReplaying {
@@ -2806,7 +2984,7 @@ public struct NativeChatView: View {
             // Drawn by ThreadSheetView, over the screen.
             EmptyView()
 
-        case let .questionOptionsBar(_, _, options, onDismissId):
+        case let .questionOptionsBar(_, _, options, dismissText, onDismissId):
             HStack(spacing: 8) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
@@ -2832,12 +3010,13 @@ public struct NativeChatView: View {
                 Button {
                     runtime.dispatchTap(onDismissId)
                 } label: {
-                    Text("×")
-                        .font(Gruvbox.font(size: 16))
+                    Text(dismissText ?? "×")
+                        .font(Gruvbox.font(size: dismissText == nil ? 16 : 12))
                         .foregroundColor(Gruvbox.muted)
                         .padding(.horizontal, 4)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(dismissText ?? "Dismiss question")
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)

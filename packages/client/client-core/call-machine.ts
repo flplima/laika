@@ -36,6 +36,8 @@ export type CallActor = EffectActor<typeof callMachine>;
 /** The call actor as a renderer hosts it: UI Msgs in, call Models out. */
 export interface CallHost {
   readonly actor: CallActor;
+  /** False where this platform cannot make calls (`CallAudio.available`). */
+  readonly available: boolean;
   readonly model: () => CallModel;
   /** Send a call Msg (`{ _tag, ...fields }`) to the actor as its event. */
   readonly send: (message: TaggedMessage) => void;
@@ -59,6 +61,7 @@ export function startCallHost(layer: Layer.Layer<CallServices>): CallHost {
   );
   return {
     actor,
+    available: audio.available,
     model: () => toCallModel(actor.getSnapshot()),
     send: (message) => {
       const event = messageToCallEvent(message);

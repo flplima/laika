@@ -35,6 +35,8 @@ import type {
   IosNativeNode,
   NativeAttachmentChip,
 } from "./chat.ios-nodes.schema";
+import { CallMessage, type CallModel } from "./call.model";
+import { viewCall } from "./call.ui";
 import { Message, type Model } from "./chat.model";
 import { viewChat, type UiBuilder } from "./chat.ui";
 
@@ -129,6 +131,11 @@ export interface IosNativeRenderSnapshot {
   readonly root: IosNativeNode;
   /** Invoked by Swift when a button/pill with `handlerId` is tapped. */
   readonly dispatchTap: (handlerId: number) => Option.Option<Message>;
+  /**
+   * The same tap, when it is on the call's chrome (the Call button, the call
+   * bar): the Msg goes to the call actor. Handler ids are unique across both.
+   */
+  readonly dispatchCallTap: (handlerId: number) => Option.Option<CallMessage>;
   /** Invoked by Swift `UITextViewDelegate.textViewDidChange` for `onInputHandlerId`. */
   readonly dispatchInput: (
     handlerId: number,
@@ -139,14 +146,26 @@ export interface IosNativeRenderSnapshot {
 }
 
 
-export const renderIosNativeTree = (model: Model): IosNativeRenderSnapshot => {
+/** What a handler id stands for: a chat Msg or a call Msg. */
+type IosTap =
+  | { readonly target: "app"; readonly msg: Message }
+  | { readonly target: "call"; readonly msg: CallMessage };
+
+/**
+ * Draws the chat Model, and the call Model where the client makes calls
+ * (`call` absent: no Call button, and Answer on an invitation says why).
+ */
+export const renderIosNativeTree = (
+  model: Model,
+  call?: CallModel,
+): IosNativeRenderSnapshot => {
   let nextHandlerId = 1;
-  const tapHandlers = new Map<number, Message>();
+  const tapHandlers = new Map<number, IosTap>();
   const inputHandlers = new Map<number, (text: string) => Message>();
 
-  const registerTap = (msg: Message): number => {
+  const registerRaw = (tap: IosTap): number => {
     const id = nextHandlerId++;
-    tapHandlers.set(id, msg);
+    tapHandlers.set(id, tap);
     return id;
   };
 
@@ -156,7 +175,52 @@ export const renderIosNativeTree = (model: Model): IosNativeRenderSnapshot => {
     return id;
   };
 
-  const ui: UiBuilder<IosNativeNode, Message> = {
+  const appUi = makeIosUiBuilder<Message>(
+    (msg) => registerRaw({ target: "app", msg }),
+    registerInput,
+    () => registerRaw({ target: "app", msg: Message.ToggledIntentRail() }),
+  );
+  const callUi = makeIosUiBuilder<CallMessage>(
+    (msg) => registerRaw({ target: "call", msg }),
+    () => 0,
+    () => 0,
+  );
+
+  const root = viewChat(
+    model,
+    appUi,
+    call ? viewCall(call, callUi) : undefined,
+  );
+
+  return {
+    root,
+    dispatchTap: (handlerId) => {
+      const tap = tapHandlers.get(handlerId);
+      return tap?.target === "app" ? Option.some(tap.msg) : Option.none();
+    },
+    dispatchCallTap: (handlerId) => {
+      const tap = tapHandlers.get(handlerId);
+      return tap?.target === "call" ? Option.some(tap.msg) : Option.none();
+    },
+    dispatchInput: (handlerId, text) => {
+      const fn = inputHandlers.get(handlerId);
+      return fn ? Option.some(fn(text)) : Option.none();
+    },
+    toJSON: () => JSON.stringify(root),
+  };
+};
+
+/**
+ * The `UiBuilder` that makes `IosNativeNode`s, generic in the Msg: the chat
+ * and the call each get one, registering into the same handler table.
+ * `registerInput` serves the chat only (the call view has no text input).
+ */
+const makeIosUiBuilder = <Msg>(
+  registerTap: (msg: Msg) => number,
+  registerInput: (fn: (text: string) => Msg) => number,
+  registerRailClose: () => number,
+): UiBuilder<IosNativeNode, Msg> => {
+  const ui: UiBuilder<IosNativeNode, Msg> = {
     screen: ({
       connectionStatus,
       transcript,
@@ -164,6 +228,7 @@ export const renderIosNativeTree = (model: Model): IosNativeRenderSnapshot => {
       modalSheet,
       threadSheet,
       serverLabel,
+      call,
     }) => ({
       _tag: "Screen",
       connectionStatus,
@@ -174,6 +239,8 @@ export const renderIosNativeTree = (model: Model): IosNativeRenderSnapshot => {
       modalSheet: modalSheet ?? null,
       threadSheet: threadSheet ?? null,
       serverLabel: serverLabel ?? null,
+      callButton: call?.button ?? null,
+      callBar: call?.bar ?? [],
     }),
 
     transcript: ({
@@ -409,9 +476,20 @@ export const renderIosNativeTree = (model: Model): IosNativeRenderSnapshot => {
       };
     },
 
-    threadNote: ({ text, role }) => ({ _tag: "ThreadNote", text, role }),
+    threadNote: ({ text, role, tone }) => ({
+      _tag: "ThreadNote",
+      text,
+      role,
+      tone: tone ?? null,
+    }),
 
-    questionOptionsBar: ({ messageId, prompt, options, onDismiss }) => ({
+    questionOptionsBar: ({
+      messageId,
+      prompt,
+      options,
+      dismissText,
+      onDismiss,
+    }) => ({
       _tag: "QuestionOptionsBar",
       messageId,
       prompt,
@@ -419,6 +497,7 @@ export const renderIosNativeTree = (model: Model): IosNativeRenderSnapshot => {
         label: opt.label,
         onSelectHandlerId: registerTap(opt.onSelect),
       })),
+      dismissText: dismissText ?? null,
       onDismissHandlerId: registerTap(onDismiss),
     }),
 
@@ -432,7 +511,7 @@ export const renderIosNativeTree = (model: Model): IosNativeRenderSnapshot => {
         isAuto: c.isAuto,
         onSelectHandlerId: registerTap(c.onSelect),
       })),
-      onCloseHandlerId: registerTap(onClose ?? Message.ToggledIntentRail()),
+      onCloseHandlerId: onClose ? registerTap(onClose) : registerRailClose(),
     }),
 
     composer: ({
@@ -493,17 +572,7 @@ export const renderIosNativeTree = (model: Model): IosNativeRenderSnapshot => {
     },
   };
 
-  const root = viewChat(model, ui);
-
-  return {
-    root,
-    dispatchTap: (handlerId) => Option.fromNullishOr(tapHandlers.get(handlerId)),
-    dispatchInput: (handlerId, text) => {
-      const fn = inputHandlers.get(handlerId);
-      return fn ? Option.some(fn(text)) : Option.none();
-    },
-    toJSON: () => JSON.stringify(root),
-  };
+  return ui;
 };
 
 // ── Semantic Inspection Helpers for Tests & Accessibility ─────────────────
@@ -554,12 +623,14 @@ export const extractIosScreenText = (
     }
   }
 
+  parts.push(...callChromeText(root));
+
   if (root.footer._tag === "QuestionOptionsBar") {
     parts.push(root.footer.prompt);
     for (const opt of root.footer.options) {
       parts.push(opt.label);
     }
-    parts.push("✕");
+    parts.push(root.footer.dismissText ?? "✕");
   }
 
   if (root.threadSheet?._tag === "ThreadSheet") {
@@ -574,6 +645,47 @@ export const extractIosScreenText = (
   }
 
   return parts.join("\n");
+};
+
+/** The Call button's label, then the call bar's lines and buttons. */
+const callChromeText = (
+  root: Extract<IosNativeNode, { readonly _tag: "Screen" }>,
+): ReadonlyArray<string> => {
+  const parts: string[] = [];
+  if (root.callButton?._tag === "ThreadStep") {
+    for (const call of root.callButton.toolCalls) parts.push(call.label);
+  }
+  for (const node of root.callBar) {
+    if (node._tag === "ThreadNote") parts.push(node.text);
+    else if (node._tag === "ThinkingIndicator") parts.push(node.text);
+    else if (node._tag === "QuestionOptionsBar") {
+      for (const opt of node.options) parts.push(opt.label);
+      parts.push(node.dismissText ?? "✕");
+    }
+  }
+  return parts;
+};
+
+/** The call chrome's handler for `label`: a button the call bar draws. */
+const findCallChromeHandler = (
+  root: Extract<IosNativeNode, { readonly _tag: "Screen" }>,
+  label: string,
+): number | null => {
+  if (root.callButton?._tag === "ThreadStep") {
+    const call = root.callButton.toolCalls.find(
+      (c) => c.label === label || (label === "Call" && c.key === "call"),
+    );
+    if (call) return call.onToggleHandlerId;
+  }
+  for (const node of root.callBar) {
+    if (node._tag !== "QuestionOptionsBar") continue;
+    const option = node.options.find((o) => o.label === label);
+    if (option) return option.onSelectHandlerId;
+    if (node.dismissText !== null && node.dismissText === label) {
+      return node.onDismissHandlerId;
+    }
+  }
+  return null;
 };
 
 /** A thread sheet's visible text, in order (the header, then its items). */
@@ -682,8 +794,14 @@ export const findIosTapHandlerByLabel = (
       }
     }
   }
+  const callHandler = findCallChromeHandler(root, label);
+  if (callHandler !== null) return callHandler;
   if (root.footer._tag === "QuestionOptionsBar") {
-    if (label === "✕" || label === "Dismiss question") {
+    if (
+      label === "✕" ||
+      label === "Dismiss question" ||
+      (root.footer.dismissText !== null && label === root.footer.dismissText)
+    ) {
       return root.footer.onDismissHandlerId;
     }
     const match = root.footer.options.find((o) => o.label === label);

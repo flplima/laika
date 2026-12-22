@@ -1,0 +1,165 @@
+// A voice call in the native app: the real iOS runtime (app actor, call
+// actor, `IosNativeNode` tree) over a scripted `CallAudio` and
+// `GET /api/call/modes`. What `bin/macos-ctl` and the tests see and tap is
+// what Swift draws: the Call button and the call bar on the `Screen` node.
+import { afterEach, expect, test, vi } from 'vitest';
+
+import {
+  makeFakeCallAudio,
+  QUICK_MODE,
+  REVIEW_MODE,
+  startedFrame,
+  type FakeCallAudio,
+} from '@laika/client/client-core/call/call-audio.fake';
+import { SCENARIOS_BY_ID } from '@laika/client/client-core/scenarios';
+import type { IosNativeRuntimeHandle } from '@laika/client/view/chat.ios-runtime';
+import type { CallModeView } from '@laika/shared/call';
+import { mountIosApp } from '../mobile.app.js';
+import { mountScenario, type ScenarioHandle } from '../testing/mount-scenario.js';
+
+let handle: ScenarioHandle | null = null;
+let app: IosNativeRuntimeHandle | null = null;
+afterEach(() => {
+  app?.dispose();
+  app = null;
+  handle?.restore();
+  handle = null;
+});
+
+const mount = async (
+  scenario: string,
+  modes: ReadonlyArray<CallModeView>,
+): Promise<{ app: IosNativeRuntimeHandle; audio: FakeCallAudio }> => {
+  const audio = makeFakeCallAudio();
+  handle = await mountScenario(SCENARIOS_BY_ID[scenario]!, {
+    call: { modes, audio: audio.service },
+  });
+  app = await mountIosApp();
+  await vi.waitFor(() => expect(handle!.isStreamOpen()).toBe(true));
+  API = handle!.openedUrls[0]!.replace(/\/events.*$/, '');
+  return { app, audio };
+};
+
+/** The API base the app runs on in these tests (the scenario's). */
+let API = '';
+
+const screenOf = (runtime: IosNativeRuntimeHandle) => {
+  const root = runtime.getRoot();
+  if (root._tag !== 'Screen') throw new Error('no screen');
+  return root;
+};
+
+test('the Call button, the live bar with its timer, Mute and End, then back to idle', async () => {
+  const { app, audio } = await mount('empty', [REVIEW_MODE]);
+  await vi.waitFor(() => expect(app.getScreenText()).toContain('📞 Call'));
+  expect(screenOf(app).callButton?._tag).toBe('ThreadStep');
+  expect(screenOf(app).callBar).toEqual([]);
+
+  expect(app.tapByLabel('📞 Call')).toBe(true);
+  await vi.waitFor(() => expect(app.getScreenText()).toContain('Weekly review · connecting…'));
+  expect(audio.log).toEqual(['unlock', `start ${API} demo__review`]);
+  expect(screenOf(app).callButton).toBeNull();
+
+  audio.push(startedFrame(REVIEW_MODE));
+  audio.push({ type: 'timer', elapsedSec: 1, remainingSec: 599, limitSec: 600, phase: 'opening' });
+  audio.push({ type: 'transcript', speaker: 'assistant', text: 'How was your week?', final: false, atSec: 1 });
+  await vi.waitFor(() => {
+    const text = app.getScreenText();
+    expect(text).toContain('Weekly review · 9:59 · Warm-up');
+    expect(text).toContain('Laika: How was your week?');
+    expect(text).toContain('More time');
+  });
+  audio.push({ type: 'timer', elapsedSec: 2, remainingSec: 598, limitSec: 600, phase: 'opening' });
+  await vi.waitFor(() => expect(app.getScreenText()).toContain('9:58'));
+  // The composer stays: a call does not take the chat away.
+  expect(app.isComposerVisible()).toBe(true);
+
+  expect(app.tapByLabel('Mute')).toBe(true);
+  await vi.waitFor(() => expect(audio.log).toContain('mute true'));
+  await vi.waitFor(() => expect(app.getScreenText()).toContain('Unmute'));
+  expect(app.tapByLabel('More time')).toBe(true);
+  await vi.waitFor(() => expect(audio.log).toContain('extend'));
+
+  audio.push({ type: 'reconnecting' });
+  await vi.waitFor(() => expect(app.getScreenText()).toContain('Reconnecting…'));
+  const bar = screenOf(app).callBar;
+  expect(bar[0]).toMatchObject({ _tag: 'ThreadNote', tone: 'warning' });
+  audio.push({
+    type: 'resumed',
+    callId: 'call-1',
+    elapsedSec: 5,
+    remainingSec: 595,
+    limitSec: 600,
+    phase: 'opening',
+    muted: true,
+  });
+  await vi.waitFor(() => expect(app.getScreenText()).not.toContain('Reconnecting…'));
+
+  expect(app.tapByLabel('End')).toBe(true);
+  await vi.waitFor(() => expect(audio.log).toContain('end'));
+  await vi.waitFor(() => expect(app.getScreenText()).toContain('ending…'));
+  audio.push({ type: 'ended', reason: 'user', durationSec: 5 });
+  audio.close();
+  await vi.waitFor(() => expect(screenOf(app).callBar).toEqual([]));
+  expect(app.getScreenText()).toContain('📞 Call');
+  expect(app.getCallModel()?.status).toBe('idle');
+});
+
+test('two modes: the picker, Cancel, and a choice', async () => {
+  const { app, audio } = await mount('empty', [REVIEW_MODE, QUICK_MODE]);
+  await vi.waitFor(() => expect(app.tapByLabel('📞 Call')).toBe(true));
+  await vi.waitFor(() => expect(app.getScreenText()).toContain('Which call?'));
+  const options = screenOf(app).callBar.find((n) => n._tag === 'QuestionOptionsBar');
+  expect(options).toMatchObject({ dismissText: 'Cancel' });
+  expect(app.tapByLabel('Cancel')).toBe(true);
+  await vi.waitFor(() => expect(app.getScreenText()).not.toContain('Which call?'));
+  expect(app.tapByLabel('📞 Call')).toBe(true);
+  await vi.waitFor(() => expect(app.tapByLabel(QUICK_MODE.title)).toBe(true));
+  await vi.waitFor(() => expect(audio.log.at(-1)).toBe(`start ${API} ${QUICK_MODE.id}`));
+});
+
+test('a call that fails says why, and Dismiss clears it', async () => {
+  const { app, audio } = await mount('empty', [REVIEW_MODE]);
+  await vi.waitFor(() => expect(app.tapByLabel('📞 Call')).toBe(true));
+  await vi.waitFor(() => expect(audio.log.at(-1)).toMatch(/^start /));
+  audio.fail('Microphone access is off for Laika.');
+  await vi.waitFor(() =>
+    expect(app.getScreenText()).toContain('Weekly review · Microphone access is off for Laika.'),
+  );
+  expect(app.tapByLabel('Dismiss')).toBe(true);
+  await vi.waitFor(() => expect(screenOf(app).callBar).toEqual([]));
+});
+
+test('no modes, no Call button', async () => {
+  const { app } = await mount('empty', []);
+  await new Promise((r) => setTimeout(r, 50));
+  expect(screenOf(app).callButton).toBeNull();
+  expect(app.tapByLabel('📞 Call')).toBe(false);
+});
+
+test("Answer on an invitation sends the reply and starts the call in the invitation's mode", async () => {
+  const { app, audio } = await mount('call-invite', [QUICK_MODE]);
+  await vi.waitFor(() => expect(app.tapByLabel('Answer')).toBe(true));
+  await vi.waitFor(() => expect(audio.log).toEqual(['unlock', `start ${API} demo__review`]));
+  await vi.waitFor(() =>
+    expect(handle!.posted.some((e) => (e.data as { content?: string }).content === 'Answer')).toBe(true),
+  );
+  await vi.waitFor(() => {
+    const text = app.getScreenText();
+    expect(text).toContain('📞 Answer');
+    expect(text).toContain('Weekly review · connecting…');
+    expect(text).not.toContain("Calls aren't available");
+  });
+  audio.push(startedFrame(REVIEW_MODE));
+  await vi.waitFor(() => expect(app.getScreenText()).toContain('Mute'));
+});
+
+test('disposing the app ends the call', async () => {
+  const { app: runtime, audio } = await mount('empty', [REVIEW_MODE]);
+  await vi.waitFor(() => expect(runtime.tapByLabel('📞 Call')).toBe(true));
+  await vi.waitFor(() => expect(audio.log.at(-1)).toMatch(/^start /));
+  audio.push(startedFrame(REVIEW_MODE));
+  runtime.dispose();
+  app = null;
+  await vi.waitFor(() => expect(audio.log.at(-1)).toBe('released'));
+});

@@ -3,6 +3,8 @@ import { TestClock } from 'effect/testing';
 import type { EventStreamHandlers } from '@laika/client/client-core/server-events';
 import { InMemoryKv } from '../platform/ios.kv.js';
 import { setPlatformOptionsForTesting } from '../state/mobile-chat.platform.js';
+import type { CallAudio } from '@laika/client/client-core/services/call-audio.service';
+import type { CallModeView } from '@laika/shared/call';
 import {
   replayFrames,
   scenarioId,
@@ -61,6 +63,15 @@ export interface MountOptions {
    * reach timers (a reconnect) without waiting for them.
    */
   readonly testClock?: boolean;
+  /**
+   * Voice calls: `GET /api/call/modes` answers with `modes`, and the call
+   * itself is `audio` (`makeFakeCallAudio`). Without it the app has no call
+   * audio, as where the native module is missing.
+   */
+  readonly call?: {
+    readonly modes: ReadonlyArray<CallModeView>;
+    readonly audio: CallAudio['Service'];
+  };
 }
 
 export async function mountScenario(
@@ -108,6 +119,7 @@ export async function mountScenario(
     ...(clock ? { services: Layer.succeedContext(clock) } : {}),
     kv,
     apiBaseUrl: API_BASE,
+    ...(options.call ? { callAudio: options.call.audio } : {}),
     openStream: (url, h) => {
       openedUrls.push(url);
       if (scenario.failStream || offline) {
@@ -187,6 +199,10 @@ export async function mountScenario(
     const url = String(
       typeof input === 'string' ? input : (input as { url?: string })?.url,
     );
+
+    if (options.call && url.endsWith('/call/modes')) {
+      return makeResponse(JSON.stringify({ modes: options.call.modes }));
+    }
 
     if (url.includes('/events') && init?.method === 'POST') {
       if (offline) return makeResponse('offline', 503);

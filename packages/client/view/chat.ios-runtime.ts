@@ -3,7 +3,10 @@
  *
  * Runs the XState app actor (`startAppHost`) as the state runtime and draws
  * its chat Model with `renderIosNativeTree`, without any DOM or React
- * runtime. Every Msg the tree emits (a tap, typing) goes to the actor as the
+ * runtime. Where the platform makes calls (`callLayer` with an available
+ * `CallAudio`), the call actor (`startCallHost`) runs beside it: its Model is
+ * drawn on the same screen, its taps go to it, and Answer on an invitation
+ * starts a call (`linkCallInvites`). Every Msg the tree emits (a tap, typing) goes to the actor as the
  * event it maps to (`messageToAppEvent`); timers are the
  * machine's own delayed sends, and foregrounding is a platform event sent to
  * the actor (`APP_FOREGROUNDED`).
@@ -21,6 +24,13 @@
 import { Option, type Layer } from "effect";
 import { startAppHost, type ClientServices } from "../client-core/app-machine";
 import {
+  linkCallInvites,
+  refreshModesOnConnect,
+  startCallHost,
+  type CallServices,
+} from "../client-core/call-machine";
+import type { CallMessage, CallModel } from "./call.model";
+import {
   extractIosScreenText,
   findIosTapHandlerByLabel,
   isIosComposerVisible,
@@ -32,11 +42,16 @@ import { Message, type Model } from "./chat.model";
 
 export interface IosNativeRuntimeOptions {
   readonly layer: Layer.Layer<ClientServices>;
+  /** The call actor's services; absent or unavailable: no calls here. */
+  readonly callLayer?: Layer.Layer<CallServices>;
   readonly onRender?: (snapshot: IosNativeRenderSnapshot, model: Model) => void;
 }
 
 export interface IosNativeRuntimeHandle {
   readonly getModel: () => Model;
+  /** The call Model, where calls work here; null elsewhere. */
+  readonly getCallModel: () => CallModel | null;
+  readonly dispatchCallMessage: (msg: CallMessage) => void;
   readonly getSnapshot: () => IosNativeRenderSnapshot;
   readonly getRoot: () => IosNativeNode;
   readonly getScreenText: (options?: {
@@ -63,15 +78,28 @@ export const RENDER_FRAME_MS = 16;
 export const startIosNativeRuntime = async (
   options: IosNativeRuntimeOptions,
 ): Promise<IosNativeRuntimeHandle> => {
-  const app = startAppHost(options.layer);
+  const chatHost = startAppHost(options.layer);
+  const callHost = options.callLayer ? startCallHost(options.callLayer) : null;
+  // The call host runs only where calls work: elsewhere it is stopped, the
+  // view offers no Call button and Answer says why.
+  const call = callHost?.available ? callHost : null;
+  if (callHost && !call) callHost.stop();
+  const app = call ? linkCallInvites(chatHost, call) : chatHost;
+  const stopModes = call ? refreshModesOnConnect(chatHost, call) : () => {};
 
   let disposed = false;
   let currentModel: Model = app.model();
-  let currentSnapshot: IosNativeRenderSnapshot =
-    renderIosNativeTree(currentModel);
+  let currentCall: CallModel | null = call ? call.model() : null;
+  let currentSnapshot: IosNativeRenderSnapshot = renderIosNativeTree(
+    currentModel,
+    currentCall ?? undefined,
+  );
 
   const notifyRender = (skipNativeBridge = false) => {
-    currentSnapshot = renderIosNativeTree(currentModel);
+    currentSnapshot = renderIosNativeTree(
+      currentModel,
+      currentCall ?? undefined,
+    );
     options.onRender?.(currentSnapshot, currentModel);
     if (skipNativeBridge) return;
     const g = globalThis as { __laikaOnRender?: (json: string) => void };
@@ -132,6 +160,19 @@ export const startIosNativeRuntime = async (
     scheduleRender(bridgeFor(prevModel, currentModel), false);
   };
   const subscription = app.subscribe(onSnapshot);
+  const callSubscription = call?.subscribe(() => {
+    if (disposed) return;
+    currentCall = call.model();
+    scheduleRender(true, false);
+  });
+
+  /** Send a call Msg to the call actor; it is the user's, so render now. */
+  const dispatchCallMessage = (msg: CallMessage): void => {
+    if (disposed || !call) return;
+    call.send(msg);
+    currentCall = call.model();
+    scheduleRender(true, true);
+  };
 
   /**
    * Send a UI Msg to the actor as its event. `immediate` (input from the
@@ -155,6 +196,11 @@ export const startIosNativeRuntime = async (
     const maybeMsg = currentSnapshot.dispatchTap(handlerId);
     if (Option.isSome(maybeMsg)) {
       dispatchMessage(maybeMsg.value, true);
+      return true;
+    }
+    const maybeCallMsg = currentSnapshot.dispatchCallTap(handlerId);
+    if (Option.isSome(maybeCallMsg)) {
+      dispatchCallMessage(maybeCallMsg.value);
       return true;
     }
     return false;
@@ -247,6 +293,7 @@ export const startIosNativeRuntime = async (
       composerVisible: isIosComposerVisible(latestSnapshot().root),
       screenText: extractIosScreenText(latestSnapshot().root),
       model,
+      call: currentCall,
     });
   };
   g.__laikaDebug = {
@@ -264,6 +311,8 @@ export const startIosNativeRuntime = async (
 
   return {
     getModel: () => currentModel,
+    getCallModel: () => currentCall,
+    dispatchCallMessage,
     getSnapshot: latestSnapshot,
     getRoot: () => latestSnapshot().root,
     getScreenText: (opts) => extractIosScreenText(latestSnapshot().root, opts),
@@ -290,6 +339,9 @@ export const startIosNativeRuntime = async (
       delete g.__laikaActor;
       delete g.__laikaDebug;
       subscription.unsubscribe();
+      callSubscription?.unsubscribe();
+      stopModes();
+      call?.stop();
       app.stop();
     },
   };

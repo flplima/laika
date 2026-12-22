@@ -21,6 +21,7 @@ import { InMemoryKv } from './platform/ios.kv.js';
 import { pushRegistrationLayer } from './platform/ios.push.js';
 import {
   createMobileAppLayer,
+  createMobileCallLayer,
   getApiBaseUrl,
   initPlatform,
   setPlatformOptionsForTesting,
@@ -114,7 +115,10 @@ export async function mountIosApp(
     createMobileAppLayer(platform),
     pushRegistrationLayer(platform.serverEventsDeps),
   );
-  const handle = await startIosNativeRuntime({ layer });
+  const handle = await startIosNativeRuntime({
+    layer,
+    callLayer: createMobileCallLayer(platform),
+  });
   if (scenarioActive && typeof nativeKvGet === 'function') {
     const autoTapLabel = nativeKvGet('laika.autoTap');
     if (autoTapLabel) {

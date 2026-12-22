@@ -644,7 +644,9 @@ export default [
       "packages/client/client-core/services/call-audio.service.ts",
       "packages/client/client-core/services/call-server.service.ts",
       "packages/client/client-core/services/call.layer.ts",
+      "packages/client/client-core/services/call-session.ts",
       "packages/client-web/src/call/web-call-audio.layer.ts",
+      "packages/client-mobile/src/platform/ios.call-audio.ts",
     ],
     rules: {
       "laika/effect-io-requires-effect": "error",

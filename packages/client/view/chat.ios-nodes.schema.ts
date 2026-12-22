@@ -334,6 +334,16 @@ const Screen = Schema.Struct({
   threadSheet: Schema.NullOr(node).annotate(swiftNilIfInvalid),
   /** The server's node name, only with two or more servers. */
   serverLabel: Schema.NullOr(Schema.String),
+  callButton: Schema.NullOr(node).annotate({
+    ...swiftNilIfInvalid,
+    description:
+      "The Call button (a `ThreadStep` with one tool call), where calls work and none is on.",
+  }),
+  callBar: Schema.Array(node).annotate({
+    ...swiftOr("[]"),
+    description:
+      "The call bar above the footer: `ThreadNote`s, a `ThinkingIndicator` while a tool runs, and a `QuestionOptionsBar` with its buttons. Empty with no call.",
+  }),
 });
 
 const Transcript = Schema.Struct({
@@ -484,6 +494,10 @@ const ThreadNote = Schema.Struct({
   role: Schema.Literals(["user", "assistant", "system"]).annotate({
     description: "Which side it sits on; `system` in the middle.",
   }),
+  tone: Schema.NullOr(Schema.Literal("warning")).annotate({
+    ...swiftNilIfInvalid,
+    description: "`warning` stands out: a call running out of time, or what broke it.",
+  }),
 });
 
 const QuestionOptionsBar = Schema.Struct({
@@ -491,6 +505,10 @@ const QuestionOptionsBar = Schema.Struct({
   messageId: Schema.String,
   prompt: Schema.String,
   options: Schema.Array(NativeQuestionOption),
+  dismissText: Schema.NullOr(Schema.String).annotate({
+    ...swiftNilIfInvalid,
+    description: "What the dismiss button says instead of \"×\" (a call's \"End\").",
+  }),
   onDismissHandlerId: Schema.Int,
 });
 

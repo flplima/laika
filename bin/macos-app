@@ -3,7 +3,7 @@
 # Build (and optionally launch) the native Laika macOS app.
 #
 # Shares the exact SwiftUI UI (`NativeChatView`, `NativeChatRuntime`,
-# `IosNativeNode`), native SSE/Signer/LogStore modules, Paper Mono fonts, and
+# `IosNativeNode`), native SSE/Call/Signer/LogStore modules, Paper Mono fonts, and
 # `laika.ios.bundle.js` with `packages/client-mobile/ios/LaikaIOS`.
 #
 # Deliberately NOT an Xcode project: `swiftc` ships with the Command Line Tools,
@@ -91,6 +91,8 @@ swiftc \
   -framework CoreText \
   -framework Security \
   -framework UserNotifications \
+  -framework AVFoundation \
+  -framework Network \
   -o "$APP/Contents/MacOS/Laika" \
   "$PKG"/Sources/*.swift \
   "$IOS_DIR/NativeViewBridge.swift" \
@@ -99,7 +101,8 @@ swiftc \
   "$IOS_DIR/Signer.swift" \
   "$IOS_DIR/LaikaConfig.swift" \
   "$IOS_DIR/LogStore.swift" \
-  "$IOS_DIR/PushModule.swift"
+  "$IOS_DIR/PushModule.swift" \
+  "$IOS_DIR/CallModule.swift"
 
 # ── Resources (JS bundle, Paper Mono fonts, optional signing seed) ──
 cp "$IOS_DIR/laika.ios.bundle.js" "$APP/Contents/Resources/laika.ios.bundle.js"

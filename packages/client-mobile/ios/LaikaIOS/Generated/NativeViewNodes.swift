@@ -162,6 +162,8 @@ public indirect enum NativeMarkdownBlock: Decodable, Equatable {
 }
 
 public indirect enum IosNativeNode: Decodable, Equatable {
+    /// - `callButton`: The Call button (a `ThreadStep` with one tool call), where calls work and none is on.
+    /// - `callBar`: The call bar above the footer: `ThreadNote`s, a `ThinkingIndicator` while a tool runs, and a `QuestionOptionsBar` with its buttons. Empty with no call.
     case screen(
         connectionStatus: String,
         isReplaying: Bool,
@@ -169,7 +171,9 @@ public indirect enum IosNativeNode: Decodable, Equatable {
         footer: IosNativeNode,
         modalSheet: IosNativeNode?,
         threadSheet: IosNativeNode?,
-        serverLabel: String?
+        serverLabel: String?,
+        callButton: IosNativeNode?,
+        callBar: [IosNativeNode]
     )
     /// - `items`: Bubbles and thread cards, oldest first, in time order.
     case transcript(
@@ -262,11 +266,14 @@ public indirect enum IosNativeNode: Decodable, Equatable {
         toolCalls: [NativeThreadToolCall]
     )
     /// - `role`: Which side it sits on; `system` in the middle.
-    case threadNote(text: String, role: String)
+    /// - `tone`: `warning` stands out: a call running out of time, or what broke it.
+    case threadNote(text: String, role: String, tone: String?)
+    /// - `dismissText`: What the dismiss button says instead of "×" (a call's "End").
     case questionOptionsBar(
         messageId: String,
         prompt: String,
         options: [NativeQuestionOption],
+        dismissText: String?,
         onDismissHandlerId: Int
     )
     case intentRail(candidates: [NativeIntentChip], onCloseHandlerId: Int)
@@ -291,16 +298,17 @@ public indirect enum IosNativeNode: Decodable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case _tag, connectionStatus, isReplaying, transcript, footer, modalSheet, threadSheet
-        case serverLabel, replayNotice, emptyNotice, items, thinkingIndicator, loaded, total
-        case remaining, label, fractionCompleted, text, id, role, content, displayText
-        case markdownBlocks, isPending, isSecret, groupedWithPrev, groupedWithNext, attachments
-        case threadLinks, title, status, error, onCloseHandlerId, name, meta, isStopping
-        case onCancelHandlerId, onOpenHandlerId, threadId, description, isFull, followups
-        case followupsEnded, runningIndicator, draft, placeholder, canSubmit, onInputHandlerId
-        case onSubmitHandlerId, onExpandHandlerId, onCollapseHandlerId, toolCalls, messageId, prompt
-        case options, onDismissHandlerId, candidates, highlightSpans, predictedIntentSkill
-        case predictedIntentLabel, predictedIntentScorePercent, predictedIntentIsPicked, intentRail
-        case showRailToggle, onToggleRailHandlerId, threadSuggestions
+        case serverLabel, callButton, callBar, replayNotice, emptyNotice, items, thinkingIndicator
+        case loaded, total, remaining, label, fractionCompleted, text, id, role, content
+        case displayText, markdownBlocks, isPending, isSecret, groupedWithPrev, groupedWithNext
+        case attachments, threadLinks, title, status, error, onCloseHandlerId, name, meta
+        case isStopping, onCancelHandlerId, onOpenHandlerId, threadId, description, isFull
+        case followups, followupsEnded, runningIndicator, draft, placeholder, canSubmit
+        case onInputHandlerId, onSubmitHandlerId, onExpandHandlerId, onCollapseHandlerId, toolCalls
+        case tone, messageId, prompt, options, dismissText, onDismissHandlerId, candidates
+        case highlightSpans, predictedIntentSkill, predictedIntentLabel, predictedIntentScorePercent
+        case predictedIntentIsPicked, intentRail, showRailToggle, onToggleRailHandlerId
+        case threadSuggestions
     }
 
     public init(from decoder: Decoder) throws {
@@ -315,6 +323,8 @@ public indirect enum IosNativeNode: Decodable, Equatable {
             let modalSheet = try c.decodeIfPresent(IosNativeNode.self, forKey: .modalSheet)
             let threadSheet = try? c.decodeIfPresent(IosNativeNode.self, forKey: .threadSheet)
             let serverLabel = try c.decodeIfPresent(String.self, forKey: .serverLabel)
+            let callButton = try? c.decodeIfPresent(IosNativeNode.self, forKey: .callButton)
+            let callBar = (try? c.decode([IosNativeNode].self, forKey: .callBar)) ?? []
             self = .screen(
                 connectionStatus: connectionStatus,
                 isReplaying: isReplaying,
@@ -322,7 +332,9 @@ public indirect enum IosNativeNode: Decodable, Equatable {
                 footer: footer,
                 modalSheet: modalSheet,
                 threadSheet: threadSheet,
-                serverLabel: serverLabel
+                serverLabel: serverLabel,
+                callButton: callButton,
+                callBar: callBar
             )
         case "Transcript":
             let replayNotice = try c.decodeIfPresent(IosNativeNode.self, forKey: .replayNotice)
@@ -468,16 +480,19 @@ public indirect enum IosNativeNode: Decodable, Equatable {
         case "ThreadNote":
             let text = try c.decode(String.self, forKey: .text)
             let role = try c.decode(String.self, forKey: .role)
-            self = .threadNote(text: text, role: role)
+            let tone = try? c.decodeIfPresent(String.self, forKey: .tone)
+            self = .threadNote(text: text, role: role, tone: tone)
         case "QuestionOptionsBar":
             let messageId = try c.decode(String.self, forKey: .messageId)
             let prompt = try c.decode(String.self, forKey: .prompt)
             let options = try c.decode([NativeQuestionOption].self, forKey: .options)
+            let dismissText = try? c.decodeIfPresent(String.self, forKey: .dismissText)
             let onDismissHandlerId = try c.decode(Int.self, forKey: .onDismissHandlerId)
             self = .questionOptionsBar(
                 messageId: messageId,
                 prompt: prompt,
                 options: options,
+                dismissText: dismissText,
                 onDismissHandlerId: onDismissHandlerId
             )
         case "IntentRail":

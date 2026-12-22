@@ -26,6 +26,8 @@
   <true/>
   <key>LSApplicationCategoryType</key>
   <string>public.app-category.productivity</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Laika listens to you during a voice call.</string>
   <key>LaikaAPIHosts</key>
   <string>__API_HOSTS__</string>
   <key>LaikaAPIHost</key>

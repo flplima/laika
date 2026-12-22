@@ -233,6 +233,7 @@ describe('full-app iOS Native scenarios', () => {
       _tag: 'ThreadNote',
       text: `⏰ check 1 · ${at(300)} · late 12 min`,
       role: 'system',
+      tone: null,
     });
     expect(app.getScreenText()).not.toContain('Check the build');
 

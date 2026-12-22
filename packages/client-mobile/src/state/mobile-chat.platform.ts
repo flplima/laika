@@ -14,7 +14,7 @@ import {
   callLayer,
   type CallServices,
 } from '@laika/client/client-core/services/call.layer';
-import { unavailableCallAudio } from '@laika/client/client-core/services/call-audio.service';
+import type { CallAudio } from '@laika/client/client-core/services/call-audio.service';
 import {
   makeServerDirectory,
   MAX_SERVERS,
@@ -27,6 +27,7 @@ import {
 import { detectKvStore, type KvStore } from '../platform/ios.kv.js';
 import { KvDatabaseAdapter } from '../platform/ios.storage.js';
 import { openEventStream } from '../platform/ios.sse.js';
+import { makeNativeCallAudio } from '../platform/ios.call-audio.js';
 import { uuidv7 } from '@laika/shared/uuid-v7';
 import { Layer } from 'effect';
 
@@ -87,6 +88,8 @@ export interface MobilePlatform {
   directory?: ServerDirectory['Service'];
   /** Extra Effect services for the app actor (tests: a TestClock). */
   services?: Layer.Layer<never>;
+  /** The voice call's audio and socket (the native module's, or a test's). */
+  callAudio: CallAudio['Service'];
 }
 
 export interface PlatformOptions {
@@ -99,6 +102,11 @@ export interface PlatformOptions {
   openStream?: OpenEventStream;
   /** Extra Effect services for the app actor — a test's TestClock. */
   services?: Layer.Layer<never>;
+  /**
+   * The voice call's audio: a test passes a scripted one. Default: the
+   * native `CallModule` where the runtime has it, unavailable elsewhere.
+   */
+  callAudio?: CallAudio['Service'];
 }
 
 // Test seam: the app boots through initPlatform() with no props, so tests
@@ -178,6 +186,7 @@ export async function initPlatform(
     serverEventsDeps,
     ...(directory ? { directory } : {}),
     services: merged.services,
+    callAudio: merged.callAudio ?? makeNativeCallAudio(),
   };
 }
 
@@ -216,14 +225,16 @@ export const createMobileAppLayer = (
 };
 
 /**
- * The call services on this platform: calls are not available here yet, so
- * no call host starts and the view offers no Call button.
+ * The call services on this platform: the native `CallModule` through the
+ * shared call session (`ios.call-audio.ts`), on the server the app uses when
+ * a call starts. Where the module is missing, calls are unavailable: no Call
+ * button, and Answer on an invitation says why.
  */
 export const createMobileCallLayer = (
   platform: MobilePlatform,
 ): Layer.Layer<CallServices> =>
   callLayer({
-    audio: unavailableCallAudio,
+    audio: platform.callAudio,
     apiBaseUrl: () => platform.serverEventsDeps.apiBaseUrl,
   });
 
@@ -236,5 +247,8 @@ export const bootMobileApp = async (
 ): Promise<IosNativeRuntimeHandle> => {
   const platform = await initPlatform(options);
   const layer = createMobileAppLayer(platform);
-  return startIosNativeRuntime({ layer });
+  return startIosNativeRuntime({
+    layer,
+    callLayer: createMobileCallLayer(platform),
+  });
 };
