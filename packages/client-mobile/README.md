@@ -12,8 +12,9 @@ src/
   mobile.app.ts             mounts the app in JavaScriptCore
   state/
     mobile-chat.platform.ts the platform seam: KV store, cursor, client id, the Effect Layer
-  platform/                 the bridges to native: ios.kv, ios.sse, ios.push, ios.storage,
-                            ios.schedules, ios.links, ios.runtime, ios.polyfills, ios.build-info
+  platform/                 the bridges to native: ios.kv, ios.sse, ios.push, ios.call-audio,
+                            ios.storage, ios.schedules, ios.links, ios.runtime, ios.polyfills,
+                            ios.build-info
   testing/mount-scenario.ts installs a fake server behind the real runtime
   __tests__/                scenarios, journey model, chat flow, catch-up, the Swift generator
 scripts/
@@ -24,7 +25,7 @@ ios/
   project.yml               the XcodeGen spec
   Laika.xcconfig            bundle id, team and server (override in Laika.local.xcconfig)
   LaikaIOS/                 the Swift app: NativeViewBridge.swift (JavaScriptCore host + SwiftUI view),
-                            SSEModule, PushModule, Signer, LogStore, LaikaConfig, …
+                            SSEModule, PushModule, CallModule, Signer, LogStore, LaikaConfig, …
   LaikaIOS/Generated/       DesignTokens.swift, NativeViewNodes.swift (generated, committed)
   WatchApp/                 the watchOS app, plain Swift (POST + poll through the iPhone, no JS)
 ```
@@ -88,6 +89,46 @@ subdomain carries `X-Signature-Timestamp` and `X-Signature`, an SSHSIG over
 `"<host> <ts>"` in that namespace, signed by a key held in the Keychain
 (`ios/LaikaIOS/Signer.swift`). The app logs the key's public half at launch,
 for you to register with the proxy. Empty, the default: nothing is signed.
+
+## voice calls
+
+The iPhone and the Mac make the same calls as the web: the Call button, the
+call bar (mode, time left, phase, Mute, More time, End, the last turn,
+"Reconnecting…"), the 30-second reconnect, the call card afterwards, and
+Answer on an invitation starting the call. The call machine, the view and the
+session rules are shared ([`@laika/client`](../client/README.md#voice-calls));
+this package adds the driver, `src/platform/ios.call-audio.ts`, over a native
+module.
+
+**`CallModule.swift`** (`CallManager`, compiled into both apps) owns the
+call's WebSockets (`URLSessionWebSocketTask`, signed like native `fetch`), the
+microphone and the speaker. Audio never crosses into JavaScript: microphone
+audio goes up the newest socket as PCM16 mono 16 kHz while sending is on, and
+the 24 kHz frames that come down play there. `AVAudioEngine` runs with voice
+processing (echo cancellation) on; an `AVAudioConverter` resamples the
+microphone, the engine's mixer resamples playback, and a flush drops what is
+queued at once. On iOS the audio session is `playAndRecord` / `voiceChat`,
+speaker by default, Bluetooth allowed; an interruption (a phone call) or a
+route change restarts the engine, and the screen does not dim during a call.
+The `audio` background mode keeps a call going with the screen locked, and the
+call's sockets live on their own `URLSession`, so `SSEModule` closing its
+streams in the background never touches them.
+
+JS sees it as `NativeModules.Call`:
+
+| Method | What it does |
+| --- | --- |
+| `open(socketId, url)` / `send(socketId, text)` / `close(socketId)` | a call socket; text frames only |
+| `startAudio(done)` | asks for the microphone and starts the engine; `done(null)`, or `done(reason)` with a sentence the user can act on |
+| `stopAudio()` | microphone off; what is queued still plays |
+| `setSending(on)` / `setPlaying(on)` | microphone audio up the newest socket; its audio played or dropped |
+| `flush()` / `whenIdle(then)` | drop queued sound; `then()` once nothing is left to play |
+| `release()` | every socket, the engine and the audio session go |
+| `addListener(fn)` / `removeListener(fn)` | `fn(socketId, kind, payload)`: `open`, `text`, `close`, and `audio-failed`, `network-back` with an empty id |
+
+Where the module is missing (the tests, unless they pass a scripted
+`CallAudio`), calls are unavailable: no Call button, and Answer on an
+invitation says why.
 
 ## tests
 

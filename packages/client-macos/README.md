@@ -12,7 +12,7 @@ The desktop app: a native SwiftUI macOS app that compiles the iOS app's Swift st
 | `Sources/DebugControl.swift`            | Development control from a shell (`bin/macos-ctl`), on only with `LAIKA_DEBUG_CONTROL=1`        |
 | `Resources/Info.plist`                  | Template `bin/macos-app` stamps with the version, git commit, bundle id, server and auth domain |
 
-Everything else comes from the iOS app: `NativeChatView`, `NativeChatRuntime`, `IosNativeNode`, `SSEModule`, `Signer`, `LogStore`, the generated `DesignTokens.swift` and `NativeViewNodes.swift`, and the Paper Mono fonts.
+Everything else comes from the iOS app: `NativeChatView`, `NativeChatRuntime`, `IosNativeNode`, `SSEModule`, `CallModule` (voice calls), `Signer`, `LogStore`, the generated `DesignTokens.swift` and `NativeViewNodes.swift`, and the Paper Mono fonts.
 
 ## stack
 
@@ -33,6 +33,10 @@ npm run macos:dev      # build, launch, and reload on every save
 `bin/macos-app` bundles `laika.ios.bundle.js` via `bin/ios-bundle`, compiles `Sources/*.swift` together with the shared Swift files in `packages/client-mobile/ios/LaikaIOS/` using `swiftc`, embeds the Paper Mono fonts, and signs `Laika.app` ad-hoc.
 
 Its bundle id (`<LAIKA_BUNDLE_ID>.macos`), server and auth domain come from the iOS app's `Laika.xcconfig` and your gitignored `Laika.local.xcconfig`, which `bin/macos-app` reads; see the [mobile app's README](../client-mobile/README.md#your-bundle-id-team-and-server). `--local` or `LAIKA_MACOS_URL` (below) point a build somewhere else at launch.
+
+## voice calls
+
+The Mac makes the same voice calls as the iPhone and the web (see the [mobile app's README](../client-mobile/README.md#voice-calls)). `Info.plist` carries `NSMicrophoneUsageDescription`, and the app is ad-hoc signed without the hardened runtime, so no entitlement is needed: the first call shows macOS's microphone prompt, which only the person at the Mac can answer. Refused, the call fails with a sentence pointing at System Settings › Privacy & Security › Microphone. If voice processing (echo cancellation) cannot start on the current devices, the call goes on without it, and the log says so.
 
 ## authentication
 

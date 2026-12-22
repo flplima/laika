@@ -6,7 +6,9 @@
 
 1. **XState (`xstate@6.0.0-beta.3` + `@xstate/effect@1.0.0-beta.2`)**: the state runtime (`@laika/client/client-core/app/app.machine.ts`, zero codegen), timers included. `@laika/client/view/chat.ios-runtime.ts` starts the actor (`startAppHost`), sends it every tap and keystroke, and foregrounding (`APP_FOREGROUNDED`).
 2. **The view (`@laika/client/view/chat.ui.ts` + `chat.ios-binding.ts`)**: rendering only, emitting `IosNativeNode` JSON trees (with UTF-16 `NSRange` spans for native `UITextView` inline intention pills) rendered by SwiftUI in `ios/LaikaIOS/NativeViewBridge.swift`.
-3. **Effect (the services in `@laika/client/client-core/services/`, run by the machine's effects, + `src/state/mobile-chat.platform.ts`)**: all side effects (`KVStorage`, `SSEModule`, and push registration, a scoped Layer in `src/platform/ios.push.ts`).
+3. **Effect (the services in `@laika/client/client-core/services/`, run by the machine's effects, + `src/state/mobile-chat.platform.ts`)**: all side effects (`KVStorage`, `SSEModule`, push registration, a scoped Layer in `src/platform/ios.push.ts`, and voice calls, `src/platform/ios.call-audio.ts` over `CallModule.swift`).
+
+The call actor (`startCallHost`) runs beside the app actor where the native call module exists; see [`README.md`](./README.md#voice-calls).
 
 `ios/LaikaIOS/NativeViewBridge.swift` is the native bridge the app (and `bin/macos-app`) compiles.
 
@@ -47,7 +49,7 @@ only reaches it through one of the commands above.
 
 ## The device's JS engine
 
-The iOS app evaluates `laika.ios.bundle.js` inside Apple's native `JavaScriptCore` (`JSContext`) and bridges `setTimeout`, `clearTimeout`, `fetch` (signed natively, see `Signer.swift`), `KVStorage`, `SSE`, `Push`, and `Device` via `NativeViewBridge.swift`. `src/platform/ios.polyfills.ts` polyfills `TextEncoder`, `TextDecoder`, `Promise.allSettled`, `URLSearchParams`, and `AbortController` and must stay the first import of `src/mobile.main.ts`.
+The iOS app evaluates `laika.ios.bundle.js` inside Apple's native `JavaScriptCore` (`JSContext`) and bridges `setTimeout`, `clearTimeout`, `fetch` (signed natively, see `Signer.swift`), `KVStorage`, `SSE`, `Push`, `Call` (`CallModule.swift`: call sockets, microphone and speaker) and `Device` via `NativeViewBridge.swift`. `src/platform/ios.polyfills.ts` polyfills `TextEncoder`, `TextDecoder`, `Promise.allSettled`, `URLSearchParams`, and `AbortController` and must stay the first import of `src/mobile.main.ts`.
 
 ## Bundle id, team and server
 
@@ -84,4 +86,4 @@ SIMCTL_CHILD_LAIKA_API_BASE=http://localhost:3000/api xcrun simctl launch booted
 
 ## Native Code Guidelines
 
-- **Native Naming Rule:** Keep native module names clean and concise (`SSEModule`, `PushModule`, `NativeModules.SSE`, `NativeModules.Push`).
+- **Native Naming Rule:** Keep native module names clean and concise (`SSEModule`, `PushModule`, `CallModule`, `NativeModules.SSE`, `NativeModules.Push`, `NativeModules.Call`).

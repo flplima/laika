@@ -131,8 +131,9 @@ For the whole stack against a real server and a real browser, see
 
 ## voice calls
 
-The machine and the view are shared ([`@laika/client`](../client/README.md#voice-calls));
-this package adds the browser's audio, in `src/call/web-call-audio.layer.ts`.
+The machine, the view and the session rules (reconnect, resume, drain) are
+shared ([`@laika/client`](../client/README.md#voice-calls)); this package adds
+the browser's driver, its socket and audio, in `src/call/web-call-audio.layer.ts`.
 
 - **HTTPS only.** Browsers hide the microphone from insecure origins
   (`localhost` aside); there the Call button does not show.

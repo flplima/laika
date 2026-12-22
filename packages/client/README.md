@@ -48,7 +48,7 @@ design/
 
 ## xstate decides, effect does the I/O, the view only renders
 
-The app machine (`client-core/app/`) is the state runtime of the chat, and the only one the iOS and macOS apps run; the web also runs the [call machine](#voice-calls). Every side effect is Effect. The view (`viewChat` in `view/chat.ui.ts`) is written once and only renders: React draws it on the web, and the iOS and macOS apps draw the same tree in SwiftUI through `chat.ios-binding.ts`.
+The app machine (`client-core/app/`) is the state runtime of the chat; every client also runs the [call machine](#voice-calls) beside it. Every side effect is Effect. The view (`viewChat` in `view/chat.ui.ts`) is written once and only renders: React draws it on the web, and the iOS and macOS apps draw the same tree in SwiftUI through `chat.ios-binding.ts`.
 
 - `startAppHost(layer)` (`client-core/app-machine.ts`) starts the actor on a client's Layers and gives a renderer the chat `Model` (`toChatModel(snapshot)`, `app/app.selectors.ts`) and a `send` for UI Msgs. The web hosts it in React (`react/app.hooks.ts`, mounted by `client-web/src/web.app.ts`), iOS in `view/chat.ios-runtime.ts`.
 - The machine's states are the `Model`'s `ConnectionState`, and its context holds the rest of it, UI state included (draft, intent rail, sheets, thread cards).
@@ -80,6 +80,15 @@ idle → inCall { connecting → live ⇄ reconnecting, live → ending } → id
   path closes the stream, and that releases the microphone. The stream ends
   only once the last audio has played, which is what `ending` waits for (12 s
   at most).
+- **The session rules are written once** (`services/call-session.ts`):
+  `callAudioOver(platform)` builds the `CallAudio` from a platform's
+  `CallDriver`, its sockets, microphone and speaker. The session decides what
+  goes on the socket and when, takes dropped calls back, and tells the driver
+  whether microphone audio goes up (`setSending`), whether received audio
+  plays (`setPlaying`) and when to drop what is queued (`flushPlayback`).
+  Samples stay in the driver. The browser's driver is
+  `client-web/src/call/web-call-audio.layer.ts`; the native apps' is
+  `client-mobile/src/platform/ios.call-audio.ts`, over Swift's `CallModule`.
 - **A dropped socket is taken back.** `CallAudio` streams `reconnecting`, then
   opens new sockets whose first frame is `resume`: after 0.5 s, 1 s, 2 s, then
   every 2 s, and at once when the network returns. `resumed` puts the call back
@@ -97,11 +106,16 @@ idle → inCall { connecting → live ⇄ reconnecting, live → ending } → id
   it when the Msg is about to start a call.
 - **The modes** (`CallServer`, `GET <base>/call/modes`) load each time the chat
   connects (`refreshModesOnConnect`). No modes, or an `available: false`
-  audio, and there is no Call button. iOS and macOS use
-  `unavailableCallAudio` and start no call host yet.
+  audio, and there is no Call button. A host where the native call module is
+  missing (the mobile tests, unless they pass a fake) uses
+  `unavailableCallAudio`, and the iOS runtime then starts no call host.
 - **The view uses the chat's node kinds** (`viewCall` in `view/call.ui.ts`):
   no new one for a binding to learn. `viewChat` takes its result as a third
   argument and places it: the button in the header, the bar above the footer.
+  The iOS binding puts them on the `Screen` node (`callButton`, `callBar`) and
+  registers their taps in the same handler table, marked for the call actor
+  (`dispatchCallTap`); `extractIosScreenText` and `findIosTapHandlerByLabel`
+  (so `bin/macos-ctl`) read and tap them like the rest.
 - **A finished call is a chat message.** `call-card.ts` turns the `call_ended`
   event into a message of type `call`: markdown for the title, the time, an
   unusual reason and the bookmarks, and a link chip for the transcript. So it
@@ -130,7 +144,7 @@ idle → inCall { connecting → live ⇄ reconnecting, live → ending } → id
   missed. A replay can bring an invitation and its answer back to back,
   the answer arriving before the invitation is stored; `ServerEvents` then
   sends the invitation again, answered, so the answer is not lost.
-- **Where there are no calls** (iOS and macOS: no call host), `viewChat` has
+- **Where there are no calls** (no call module, or an insecure page), `viewChat` has
   no `call` chrome, so Answer sends `TappedUnavailableCall` instead: nothing
   goes to the server, the invitation stays open (snooze and decline work),
   and the card says `Calls aren't available on this device yet.`
@@ -187,12 +201,16 @@ GOLDEN_UPDATE=1 npx vitest run packages/client/client-core/app/__tests__/app.gol
 
 The voice call: `call/call.actions.test.ts` (pure logic) and
 `call/call.statechart.test.ts` (the machine on its real host, every way in and
-out, over `makeFakeCallAudio`). The reconnect itself is tested in
-`client-web/src/__tests__/web-call-audio.layer.test.ts`, the card in
+out, over `makeFakeCallAudio`). The session (reconnect, grace, drain) is
+tested through both drivers: `client-web/src/__tests__/web-call-audio.layer.test.ts`
+on fake Web Audio and sockets, `client-mobile/src/__tests__/call.platform.test.ts`
+on a fake native module; `client-mobile/src/__tests__/call.app.test.tsx` runs
+a call through the iOS runtime and its node tree. The card in
 `call-card.test.ts` and the `call-ended` scenario. Invitations:
 `call-invite.test.ts` (the outcome, the tap, the seam), the `call-invite`
-scenario, `client-web/src/__tests__/call.view.test.tsx` and the mobile
-`scenarios.test.tsx` (no calls on the device).
+scenario, `client-web/src/__tests__/call.view.test.tsx`, the mobile
+`call.app.test.tsx` (Answer starts the call) and `scenarios.test.tsx` (no
+calls on the device: Answer says why).
 
 Several servers: `app/__tests__/server-directory.service.test.ts` (the
 directory's choice, on a fake fetch and a TestClock),
