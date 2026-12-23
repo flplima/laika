@@ -458,10 +458,13 @@ test("replayed: an open invitation is missed once its time is up", async () => {
   );
 });
 
-test("the Call button floats above the composer, and steps aside while it has the focus", async () => {
+test("the Call button sits right of the composer in its row, and steps aside while it has the focus", async () => {
   await mount([REVIEW_MODE]);
   const button = await callButton();
-  expect(button.closest(".chat__fab-row")).not.toBeNull();
+  const row = button.closest(".chat__dock-row");
+  expect(row).not.toBeNull();
+  expect(row!.lastElementChild).toBe(button);
+  expect(row!.querySelector(".composer")).not.toBeNull();
   expect(button).toHaveClass("chat__fab");
   await userEvent.click(screen.getByPlaceholderText("Type a message..."));
   await waitFor(() =>

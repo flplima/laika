@@ -601,9 +601,12 @@ public final class LaikaComposerTextView: UITextView {
 
     override public init(frame: CGRect, textContainer: NSTextContainer?) {
         super.init(frame: frame, textContainer: textContainer)
-        placeholderLabel.font = Gruvbox.uiFont(size: 15)
+        placeholderLabel.font = Gruvbox.uiFont(size: 17)
         placeholderLabel.textColor = Gruvbox.uiMuted
         placeholderLabel.isUserInteractionEnabled = false
+        // One line, cut short, however narrow the field is at rest.
+        placeholderLabel.numberOfLines = 1
+        placeholderLabel.lineBreakMode = .byTruncatingTail
         addSubview(placeholderLabel)
     }
 
@@ -655,9 +658,9 @@ public final class LaikaComposerTextView: UITextView {
         super.layoutSubviews()
         placeholderLabel.frame = CGRect(
             x: 2,
-            y: 6,
+            y: 10,
             width: max(0, bounds.width - 4),
-            height: 20
+            height: 22
         )
     }
 
@@ -685,10 +688,10 @@ public struct AttributedComposerInputView: UIViewRepresentable {
         tv.isScrollEnabled = false
         tv.showsVerticalScrollIndicator = false
         tv.backgroundColor = .clear
-        tv.font = Gruvbox.uiFont(size: 15)
+        tv.font = Gruvbox.uiFont(size: 17)
         tv.textColor = Gruvbox.uiForeground
         tv.tintColor = Gruvbox.uiPrimary
-        tv.textContainerInset = UIEdgeInsets(top: 6, left: 2, bottom: 6, right: 2)
+        tv.textContainerInset = UIEdgeInsets(top: 10, left: 2, bottom: 10, right: 2)
         tv.textContainer.lineFragmentPadding = 0
         tv.keyboardAppearance = .dark
         tv.onFocusChange = { [weak runtime] focused in
@@ -718,8 +721,8 @@ public struct AttributedComposerInputView: UIViewRepresentable {
         context: Context
     ) -> CGSize? {
         let width = max(proposal.width ?? 240, 120)
-        // 1 row height (32pt) when unfocused; 2 row height (52pt) when focused.
-        let minHeight: CGFloat = isFocused ? 52 : 32
+        // 1 row (42pt) when unfocused; 2 rows (64pt) when focused.
+        let minHeight: CGFloat = isFocused ? 64 : 42
         let maxHeight: CGFloat = 116
         let fitting = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
         let targetHeight = min(max(fitting.height, minHeight), maxHeight)
@@ -748,7 +751,7 @@ public struct AttributedComposerInputView: UIViewRepresentable {
         let attributed = NSMutableAttributedString(
             string: draft,
             attributes: [
-                .font: Gruvbox.uiFont(size: 15),
+                .font: Gruvbox.uiFont(size: 17),
                 .foregroundColor: Gruvbox.uiForeground
             ]
         )
@@ -887,7 +890,7 @@ public final class LaikaComposerTextView: NSTextView {
     }
 
     public func refreshTypography() {
-        let nextFont = Gruvbox.uiFont(size: 15)
+        let nextFont = Gruvbox.uiFont(size: 17)
         font = nextFont
         if let storage = textStorage, storage.length > 0 {
             storage.addAttribute(
@@ -962,7 +965,7 @@ public final class LaikaComposerTextView: NSTextView {
         super.draw(dirtyRect)
         if string.isEmpty && !placeholderText.isEmpty {
             let attrs: [NSAttributedString.Key: Any] = [
-                .font: Gruvbox.uiFont(size: 15),
+                .font: Gruvbox.uiFont(size: 17),
                 .foregroundColor: Gruvbox.uiMuted,
             ]
             let rect = NSRect(
@@ -1013,10 +1016,10 @@ public struct AttributedComposerInputView: NSViewRepresentable {
         tv.isRichText = false
         tv.isAutomaticQuoteSubstitutionEnabled = false
         tv.isAutomaticDashSubstitutionEnabled = false
-        tv.font = Gruvbox.uiFont(size: 15)
+        tv.font = Gruvbox.uiFont(size: 17)
         tv.textColor = Gruvbox.uiForeground
         tv.insertionPointColor = Gruvbox.uiPrimary
-        tv.textContainerInset = NSSize(width: 2, height: 6)
+        tv.textContainerInset = NSSize(width: 2, height: 10)
         tv.isVerticallyResizable = true
         tv.isHorizontallyResizable = false
         tv.onFocusChange = { [weak runtime] focused in
@@ -1051,7 +1054,7 @@ public struct AttributedComposerInputView: NSViewRepresentable {
         context: Context
     ) -> CGSize? {
         let width = max(proposal.width ?? 240, 120)
-        let minHeight: CGFloat = isFocused ? 52 : 32
+        let minHeight: CGFloat = isFocused ? 64 : 42
         let maxHeight: CGFloat = 116
         if let tc = nsView.textContainer, let lm = nsView.layoutManager {
             tc.containerSize = NSSize(
@@ -1087,7 +1090,7 @@ public struct AttributedComposerInputView: NSViewRepresentable {
         let attributed = NSMutableAttributedString(
             string: draft,
             attributes: [
-                .font: Gruvbox.uiFont(size: 15),
+                .font: Gruvbox.uiFont(size: 17),
                 .foregroundColor: Gruvbox.uiForeground,
             ]
         )
@@ -1196,7 +1199,7 @@ private struct LaikaPillModifier: ViewModifier {
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
         let pill = Group {
             if #available(iOS 26.0, macOS 26.0, *) {
                 content
@@ -1367,20 +1370,6 @@ public struct NativeChatView: View {
 
                 if !isReplaying {
                     VStack(spacing: 0) {
-                        // The Call button floats over the transcript, above
-                        // the composer at the right.
-                        if let callButton,
-                           case let .fab(_, _, label, isExpanded, onTapId) = callButton
-                        {
-                            FabView(label: label, systemImage: "phone.fill", isExpanded: isExpanded) {
-                                runtime.composerTextView?.dismissKeyboardByGesture()
-                                runtime.dispatchTap(onTapId)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .trailing)
-                            .padding(.trailing, 14)
-                            .padding(.bottom, 10)
-                            .transition(.scale.combined(with: .opacity))
-                        }
                         if hasCallChrome {
                             VStack(spacing: 0) {
                                 if let callPill {
@@ -1400,6 +1389,7 @@ public struct NativeChatView: View {
                         renderDockRow(
                             menuButton: menuButton,
                             footer: footer,
+                            callButton: callButton,
                             bottomInset: kbHeight > 0 ? 0 : bottomInset
                         )
                     }
@@ -1909,7 +1899,7 @@ public struct NativeChatView: View {
         }
     }
 
-    /// A round floating button over the transcript (the Call button).
+    /// The round Call button, at the right of the composer in the dock row.
     private struct FabView: View {
         let label: String
         let systemImage: String
@@ -1919,16 +1909,15 @@ public struct NativeChatView: View {
         var body: some View {
             Button(action: action) {
                 Image(systemName: systemImage)
-                    .font(.system(size: 19, weight: .semibold))
+                    .font(.system(size: 22, weight: .semibold))
                     .foregroundColor(Gruvbox.background)
-                    .frame(width: 52, height: 52)
+                    .frame(width: 56, height: 56)
                     .background(Circle().fill(Gruvbox.primary))
                     .overlay(
                         Circle()
                             .stroke(Gruvbox.foreground, lineWidth: isExpanded ? 2 : 0)
                             .padding(-3)
                     )
-                    .shadow(color: .black.opacity(0.45), radius: 8, y: 3)
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
@@ -1947,17 +1936,17 @@ public struct NativeChatView: View {
             Button(action: action) {
                 ZStack(alignment: .topTrailing) {
                     Image(systemName: "line.3.horizontal")
-                        .font(.system(size: 16, weight: .medium))
+                        .font(.system(size: 21, weight: .medium))
                         .foregroundColor(Gruvbox.foreground)
-                        .frame(width: 44, height: 44)
+                        .frame(width: 56, height: 56)
                         .background(Circle().fill(Gruvbox.surface))
                         .overlay(Circle().stroke(Gruvbox.line, lineWidth: 1))
                     if badge {
                         Circle()
                             .fill(Gruvbox.primary)
-                            .frame(width: 8, height: 8)
+                            .frame(width: 9, height: 9)
                             .overlay(Circle().stroke(Gruvbox.surface, lineWidth: 2))
-                            .offset(x: -7, y: 7)
+                            .offset(x: -10, y: 10)
                     }
                 }
                 .contentShape(Circle())
@@ -2873,13 +2862,13 @@ public struct NativeChatView: View {
             ZStack {
                 Circle()
                     .fill(recording ? Gruvbox.primary : Color.clear)
-                    .frame(width: recording ? 52 : 32, height: recording ? 52 : 32)
+                    .frame(width: recording ? 58 : 40, height: recording ? 58 : 40)
                     .shadow(color: recording ? Gruvbox.primary.opacity(0.35) : .clear, radius: 6)
                 Image(systemName: "mic")
-                    .font(.system(size: recording ? 20 : 16, weight: recording ? .semibold : .regular))
+                    .font(.system(size: recording ? 22 : 20, weight: recording ? .semibold : .regular))
                     .foregroundColor(recording ? Gruvbox.background : Gruvbox.muted)
             }
-            .frame(width: 32, height: 32)
+            .frame(width: 40, height: 40)
             .contentShape(Circle().inset(by: -8))
             .gesture(
                 DragGesture(minimumDistance: 0, coordinateSpace: .global)
@@ -3193,8 +3182,8 @@ public struct NativeChatView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 16)
                 .padding(.top, runtime.keyboardHeight > 0
-                    ? runtime.keyboardHeight + (runtime.isComposerFocused ? 108 : 90)
-                    : bottomInset + (runtime.isComposerFocused ? 108 : 90))
+                    ? runtime.keyboardHeight + (runtime.isComposerFocused ? 120 : 102)
+                    : bottomInset + (runtime.isComposerFocused ? 120 : 102))
                 .padding(.bottom, topInset + 20)
             }
             .scaleEffect(x: 1, y: -1)
@@ -3211,10 +3200,16 @@ public struct NativeChatView: View {
             .frame(maxWidth: .infinity)
     }
 
-    /// The dock's last row: the menu button, then the composer (or a
-    /// question's options), bottoms aligned.
+    /// The dock's last row: the menu button, the composer (or a question's
+    /// options), then the Call button, bottoms aligned (like the Gemini
+    /// app's input row).
     @ViewBuilder
-    private func renderDockRow(menuButton: IosNativeNode?, footer: IosNativeNode, bottomInset: CGFloat) -> some View {
+    private func renderDockRow(
+        menuButton: IosNativeNode?,
+        footer: IosNativeNode,
+        callButton: IosNativeNode?,
+        bottomInset: CGFloat
+    ) -> some View {
         HStack(alignment: .bottom, spacing: 0) {
             if let menuButton, case let .menuButton(label, badge, onTapId) = menuButton {
                 MenuButtonView(label: label, badge: badge) {
@@ -3226,9 +3221,20 @@ public struct NativeChatView: View {
             }
             renderNode(footer)
                 .frame(maxWidth: .infinity)
+            if let callButton,
+               case let .fab(_, _, label, isExpanded, onTapId) = callButton
+            {
+                FabView(label: label, systemImage: "phone.fill", isExpanded: isExpanded) {
+                    runtime.composerTextView?.dismissKeyboardByGesture()
+                    runtime.dispatchTap(onTapId)
+                }
+                .modifier(LaikaDockMarginsModifier(leading: 0, trailing: 10))
+                .transition(.opacity)
+            }
         }
         .environment(\.composerBottomInset, max(bottomInset - 10, 0))
         .animation(.easeOut(duration: 0.18), value: menuButton == nil)
+        .animation(.easeOut(duration: 0.18), value: callButton == nil)
     }
 
     /// The transcript's own edges fade out (like CSS `mask-image`) instead
@@ -3571,9 +3577,9 @@ public struct NativeChatView: View {
                                 ZStack {
                                     Circle()
                                         .fill(Gruvbox.primary)
-                                        .frame(width: 32, height: 32)
+                                        .frame(width: 40, height: 40)
                                     Image(systemName: "arrow.up")
-                                        .font(.system(size: 14, weight: .bold))
+                                        .font(.system(size: 17, weight: .bold))
                                         .foregroundColor(Gruvbox.background)
                                 }
                             }
@@ -3585,9 +3591,9 @@ public struct NativeChatView: View {
                             VoiceMicButton(voice: voice, runtime: runtime)
                         }
                     }
-                    .padding(.leading, 14)
-                    .padding(.trailing, 5)
-                    .padding(.vertical, 5)
+                    .padding(.leading, 18)
+                    .padding(.trailing, 7)
+                    .padding(.vertical, 7)
                     .background(
                         Color.clear
                             .contentShape(Rectangle())

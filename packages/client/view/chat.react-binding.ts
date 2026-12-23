@@ -354,9 +354,6 @@ export const makeReactUiBuilder = <Msg = Message>(
         el(
           "div",
           { className: "chat__dock" },
-          call?.button
-            ? el("div", { className: "chat__fab-row" }, call.button)
-            : null,
           call && call.bar.length > 0
             ? el(
                 "section",
@@ -365,7 +362,13 @@ export const makeReactUiBuilder = <Msg = Message>(
               )
             : null,
           call?.pill ?? null,
-          el("div", { className: "chat__dock-row" }, menuButton ?? null, footer),
+          el(
+            "div",
+            { className: "chat__dock-row" },
+            menuButton ?? null,
+            footer,
+            call?.button ?? null,
+          ),
         ),
         sidebar ?? null,
         modalSheet ?? null,

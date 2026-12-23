@@ -862,24 +862,15 @@ p {
 }
 
 /* ── Voice call ────────────────────────────────────────────────────────── */
-/* The Call button: round, floating over the transcript above the composer,
-   at the right of the chat column. */
-.chat__fab-row {
-  display: flex;
-  box-sizing: border-box;
-  width: 100%;
-  max-width: calc(var(--chat-width) + 1.5rem);
-  margin: 0 auto 0.75rem;
-  justify-content: flex-end;
-  padding: 0 0.875rem;
-}
-
+/* The Call button: round, at the right of the composer in the dock's last
+   row (like the Gemini app's input row). */
 .chat__fab {
   pointer-events: auto;
   display: grid;
+  flex-shrink: 0;
   place-items: center;
-  width: 52px;
-  height: 52px;
+  width: 56px;
+  height: 56px;
   padding: 0;
   border: 0;
   border-radius: 9999px;
@@ -891,8 +882,8 @@ p {
 }
 
 .chat__fab .icon {
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
 }
 
 .chat__fab[aria-expanded="true"] {
@@ -964,8 +955,8 @@ p {
   position: relative;
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 56px;
+  height: 56px;
   flex-shrink: 0;
   padding: 0;
   border: 1px solid var(--laika-line);
@@ -976,16 +967,16 @@ p {
 }
 
 .chat__menu .icon {
-  width: 18px;
-  height: 18px;
+  width: 24px;
+  height: 24px;
 }
 
 .chat__menu-badge {
   position: absolute;
-  top: 7px;
-  right: 7px;
-  width: 8px;
-  height: 8px;
+  top: 10px;
+  right: 10px;
+  width: 9px;
+  height: 9px;
   border-radius: 9999px;
   background-color: var(--laika-primary);
   box-shadow: 0 0 0 2px var(--laika-surface);
@@ -1202,7 +1193,7 @@ p {
   margin: 0 auto;
   align-items: flex-end;
   gap: 0.5rem;
-  padding: 0 0.75rem calc(0.75rem + env(safe-area-inset-bottom));
+  padding: 0 0.75rem calc(0.875rem + env(safe-area-inset-bottom));
 }
 
 .chat__dock-row > .composer {
@@ -1224,12 +1215,12 @@ p {
   flex: 1;
   box-sizing: border-box;
   min-width: 0;
-  min-height: 44px;
+  min-height: 56px;
   align-items: flex-end;
   gap: 0.375rem;
-  padding: 5px 5px 5px 14px;
+  padding: 7px 7px 7px 18px;
   border: 1px solid var(--laika-line);
-  border-radius: 22px;
+  border-radius: 28px;
   background-color: var(--laika-composer);
   backdrop-filter: blur(20px) saturate(160%);
   -webkit-backdrop-filter: blur(20px) saturate(160%);
@@ -1270,11 +1261,11 @@ p {
 .composer__typography {
   box-sizing: border-box;
   width: 100%;
-  padding: 0.375rem 0.125rem;
+  padding: 0.5625rem 0.125rem;
   border: 0;
   font: inherit;
-  font-size: 0.9375rem;
-  line-height: 20px;
+  font-size: 1rem;
+  line-height: 22px;
   letter-spacing: normal;
   tab-size: 4;
   white-space: pre-wrap;
@@ -1282,11 +1273,11 @@ p {
   word-break: normal;
 }
 
-/* 1 row height (32px) when unfocused; 2 row height (52px) when focused. */
+/* 1 row (40px) when unfocused; 2 rows (62px) when focused. */
 .composer__input {
   position: relative;
   z-index: 1;
-  min-height: 32px;
+  min-height: 40px;
   max-height: 7rem;
   background-color: transparent;
   color: var(--laika-foreground);
@@ -1295,11 +1286,20 @@ p {
 }
 
 .composer__input:focus {
-  min-height: 52px;
+  min-height: 62px;
 }
 
 .composer__input::placeholder {
   color: var(--laika-muted);
+  /* One line, cut short, however narrow the field is at rest. */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.composer__voice .icon {
+  width: 20px;
+  height: 20px;
 }
 
 /* The highlight layer. Transparent text: the characters you read are still the
@@ -1407,8 +1407,8 @@ p {
 .composer__voice {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 40px;
+  height: 40px;
   flex-shrink: 0;
   padding: 0;
   border: 0;
@@ -1423,8 +1423,8 @@ p {
 }
 
 .composer__send .icon {
-  width: 15px;
-  height: 15px;
+  width: 18px;
+  height: 18px;
   stroke-width: 2.6;
 }
 
@@ -1462,7 +1462,7 @@ p {
   display: flex;
   flex: 1;
   min-width: 0;
-  min-height: 32px;
+  min-height: 40px;
   align-items: center;
   gap: 0.625rem;
   font-size: 0.875rem;
