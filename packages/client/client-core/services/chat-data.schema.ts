@@ -326,5 +326,10 @@ export const ChatModelSchema = Schema.Struct({
    * two or more servers (the chat shows it); absent with one.
    */
   serverNode: Schema.optional(Schema.String),
+  /**
+   * The main composer has the focus: it takes the whole width and the
+   * buttons around it hide. Absent: not focused.
+   */
+  composerFocused: Schema.optional(Schema.Boolean),
 });
 export type ChatModel = typeof ChatModelSchema.Type;

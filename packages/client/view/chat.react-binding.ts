@@ -44,6 +44,31 @@ const el = (
   ...children: ReadonlyArray<ReactNode>
 ): ReactNode => createElement(tag, props, ...children);
 
+/** The line icons the chrome draws (24×24, stroked). */
+const ICON_PATHS = {
+  send: "M12 19V5M5 12l7-7 7 7",
+  mic: "M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3zM19 10v2a7 7 0 0 1-14 0v-2M12 19v3",
+  phone:
+    "M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z",
+  menu: "M4 7h16M4 12h16M4 17h16",
+} as const;
+
+const icon = (name: keyof typeof ICON_PATHS): ReactNode =>
+  el(
+    "svg",
+    {
+      className: `icon icon--${name}`,
+      viewBox: "0 0 24 24",
+      "aria-hidden": true,
+      focusable: "false",
+    },
+    el("path", { d: ICON_PATHS[name] }),
+  );
+
+/** A press that must not take the focus from the composer. */
+const keepFocus = (event: { preventDefault: () => void }) =>
+  event.preventDefault();
+
 /** Opens the sheet of the thread a tapped `#name` points at. */
 type OpenThread = (name: string) => void;
 
@@ -874,12 +899,17 @@ export const makeReactUiBuilder = <Msg = Message>(
       onInput,
       onSubmit,
       canSubmit,
+      showSend,
       threadSuggestions,
+      focused,
+      onFocus,
+      onBlur,
+      voice,
     }) =>
       el(
         "form",
         {
-          className: "composer",
+          className: focused ? "composer composer--focused" : "composer",
           "aria-label": "Message composer",
           onSubmit: (event: FormEvent) => {
             event.preventDefault();
@@ -904,8 +934,7 @@ export const makeReactUiBuilder = <Msg = Message>(
                     className: "chip composer__thread",
                     title: item.title,
                     // The composer keeps the focus.
-                    onMouseDown: (event: { preventDefault: () => void }) =>
-                      event.preventDefault(),
+                    onMouseDown: keepFocus,
                     onClick: on(item.onSelect),
                   },
                   `#${item.name}`,
@@ -915,90 +944,116 @@ export const makeReactUiBuilder = <Msg = Message>(
           : null,
         el(
           "div",
-          { className: "composer__box" },
+          { className: "composer__row" },
           el(
             "div",
-            {
-              className: segments
-                ? "composer__field composer__field--highlighted"
-                : "composer__field",
-            },
-            // Web-specific mirror div for inline intention pill (`weather 🌦️`)
-            segments
+            { className: "composer__box" },
+            el(
+              "div",
+              {
+                className: segments
+                  ? "composer__field composer__field--highlighted"
+                  : "composer__field",
+              },
+              // Web-specific mirror div for inline intention pill (`weather 🌦️`)
+              segments
+                ? el(
+                    "div",
+                    {
+                      className: "composer__mirror composer__typography",
+                      "aria-hidden": true,
+                      "data-testid": "composer-mirror",
+                    },
+                    ...segments.map((seg) =>
+                      seg.matched
+                        ? el(
+                            "mark",
+                            {
+                              className: "composer__match",
+                              onClick: on(onToggleRail),
+                              title: "Matched intention — click to change",
+                            },
+                            seg.text,
+                            matchedEmoji
+                              ? el(
+                                  "span",
+                                  { className: "composer__match-emoji" },
+                                  matchedEmoji,
+                                )
+                              : null,
+                          )
+                        : el("span", null, seg.text),
+                    ),
+                    "\n",
+                  )
+                : null,
+              el("textarea", {
+                id: "composer-input",
+                className: "composer__input composer__typography",
+                rows: 1,
+                // Never on open; only when the model says it had the focus
+                // (the composer coming back after an options bar).
+                autoFocus: focused,
+                placeholder,
+                "aria-label": "Message",
+                value: draft,
+                onFocus: on(onFocus),
+                onBlur: on(onBlur),
+                onChange: (event: FormEvent<HTMLTextAreaElement>) =>
+                  dispatch(onInput(event.currentTarget.value)),
+                onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => {
+                  if (event.key === "Enter" && !event.shiftKey) {
+                    event.preventDefault();
+                    dispatch(onSubmit);
+                  }
+                },
+              }),
+            ),
+            predictedIntent || showRailToggle
               ? el(
-                  "div",
+                  "button",
                   {
-                    className: "composer__mirror composer__typography",
-                    "aria-hidden": true,
-                    "data-testid": "composer-mirror",
+                    type: "button",
+                    className: predictedIntent?.isPicked
+                      ? "composer__intent-btn composer__intent-btn--picked"
+                      : "composer__intent-btn",
+                    "aria-label": "Change intention",
+                    title: predictedIntent
+                      ? `${predictedIntent.label} (${predictedIntent.scorePercent}%) — press and hold to change`
+                      : "Press and hold to change intention",
+                    "data-intent-skill": predictedIntent?.skill ?? "",
+                    onClick: on(onToggleRail),
                   },
-                  ...segments.map((seg) =>
-                    seg.matched
-                      ? el(
-                          "mark",
-                          {
-                            className: "composer__match",
-                            onClick: on(onToggleRail),
-                            title: "Matched intention — click to change",
-                          },
-                          seg.text,
-                          matchedEmoji
-                            ? el(
-                                "span",
-                                { className: "composer__match-emoji" },
-                                matchedEmoji,
-                              )
-                            : null,
-                        )
-                      : el("span", null, seg.text),
-                  ),
-                  "\n",
+                  predictedIntent?.skill ?? "⋯",
                 )
               : null,
-            el("textarea", {
-              id: "composer-input",
-              className: "composer__input composer__typography",
-              rows: 1,
-              autoFocus: true,
-              placeholder,
-              value: draft,
-              onChange: (event: FormEvent<HTMLTextAreaElement>) =>
-                dispatch(onInput(event.currentTarget.value)),
-              onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => {
-                if (event.key === "Enter" && !event.shiftKey) {
-                  event.preventDefault();
-                  dispatch(onSubmit);
-                }
-              },
-            }),
-          ),
-          predictedIntent || showRailToggle
-            ? el(
-                "button",
-                {
-                  type: "button",
-                  className: predictedIntent?.isPicked
-                    ? "composer__intent-btn composer__intent-btn--picked"
-                    : "composer__intent-btn",
-                  "aria-label": "Change intention",
-                  title: predictedIntent
-                    ? `${predictedIntent.label} (${predictedIntent.scorePercent}%) — press and hold to change`
-                    : "Press and hold to change intention",
-                  "data-intent-skill": predictedIntent?.skill ?? "",
-                  onClick: on(onToggleRail),
-                },
-                predictedIntent?.skill ?? "⋯",
-              )
-            : null,
-          el(
-            "button",
-            {
-              type: "submit",
-              className: "composer__send",
-              disabled: !canSubmit,
-              "aria-label": "Send",
-            },
-            "➤",
+            showSend
+              ? el(
+                  "button",
+                  {
+                    type: "submit",
+                    className: "composer__send",
+                    disabled: !canSubmit,
+                    "aria-label": "Send",
+                    // A click on it must not blur the field first: the
+                    // layout would change under the pointer.
+                    onMouseDown: keepFocus,
+                  },
+                  icon("send"),
+                )
+              : voice
+                ? el(
+                    "button",
+                    {
+                      type: "button",
+                      className: "composer__voice",
+                      "aria-label": voice.label,
+                      onMouseDown: keepFocus,
+                      onClick: on(voice.onPress),
+                    },
+                    icon("mic"),
+                  )
+                : null,
           ),
         ),
       ),

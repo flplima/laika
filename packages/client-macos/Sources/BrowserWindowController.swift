@@ -159,12 +159,11 @@ final class BrowserWindowController: NSObject, NSWindowDelegate {
 
     // MARK: - Window
 
-    /// Show and focus, whether the window was hidden, minimised, or never open.
+    /// Show and bring forward (the composer keeps its own focus), whether the window was hidden, minimised, or never open.
     func reveal() {
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
-        chatViewController.chatRuntime.composerTextView?.focusComposer()
     }
 
     /// Hide instead of close so the JS runtime and its `/api/events` SSE

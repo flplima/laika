@@ -309,6 +309,7 @@ test("every view Message has an event the machine handles, and the context has e
         "threads",
         "threadSheet",
         "serverNode",
+        "composerFocused",
       ])
       .sort(),
   );
@@ -813,6 +814,26 @@ test("flow: thinking comes and goes (scenarios: thinking)", async () => {
       { kind: "drop" },
     ],
   );
+});
+
+test("flow: the composer's focus is the model's, and a send keeps it", async () => {
+  const model = await run(
+    "flow: the composer's focus is the model's, and a send keeps it",
+    EMPTY,
+    [
+      { kind: "open" },
+      goneLive,
+      msg(Message.FocusedComposer()),
+      msg(Message.FocusedComposer()),
+      ...send("hi"),
+      { kind: "replies" },
+      msg(Message.BlurredComposer()),
+      msg(Message.BlurredComposer()),
+      msg(Message.FocusedComposer()),
+    ],
+  );
+  assert.equal(model.composerFocused, true);
+  assert.equal(model.draft, "");
 });
 
 // ── Random sequences ─────────────────────────────────────────────────────

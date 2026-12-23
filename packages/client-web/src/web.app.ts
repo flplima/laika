@@ -132,6 +132,23 @@ const listenForLongPress = (wrapper: HTMLElement): (() => void) => {
   };
 };
 
+/**
+ * Escape lets go of the main composer: its blur tells the actor, and the
+ * buttons around it come back.
+ */
+const listenForEscape = (_host: AppHost, wrapper: HTMLElement): (() => void) => {
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key !== "Escape" || e.defaultPrevented) return;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active.id === "composer-input") {
+      e.preventDefault();
+      active.blur();
+    }
+  };
+  wrapper.addEventListener("keydown", onKeyDown);
+  return () => wrapper.removeEventListener("keydown", onKeyDown);
+};
+
 // ---------------------------------------------------------------------------
 // Mount & cleanup
 // ---------------------------------------------------------------------------
@@ -171,13 +188,11 @@ export function mountWebApp(targetContainer?: HTMLElement): {
   const stopScroll = listenForScrollToOlder(app);
   const stopLongPress = listenForLongPress(wrapper);
 
-  queueMicrotask(() => {
-    const input = wrapper.querySelector<HTMLTextAreaElement>("#composer-input");
-    if (input && typeof input.focus === "function") {
-      input.focus();
-    }
-  });
+  // The composer does not take the focus on open: no keyboard on a phone
+  // until the field is tapped.
+  const stopEscape = listenForEscape(app, wrapper);
   const unmount = () => {
+    stopEscape();
     stopLongPress();
     stopScroll();
     activeAppCleanups.delete(unmount);

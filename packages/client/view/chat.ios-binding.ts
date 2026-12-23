@@ -553,7 +553,12 @@ const makeIosUiBuilder = <Msg>(
       onInput,
       onSubmit,
       canSubmit,
+      showSend,
       threadSuggestions,
+      focused,
+      onFocus,
+      onBlur,
+      voice,
     }) => {
       const toggleHandlerId = registerTap(onToggleRail);
       const highlightSpans: AttributedHighlightSpan[] = [];
@@ -595,6 +600,13 @@ const makeIosUiBuilder = <Msg>(
           title: s.title,
           onSelectHandlerId: registerTap(s.onSelect),
         })),
+        showSend,
+        focused,
+        onFocusHandlerId: registerTap(onFocus),
+        onBlurHandlerId: registerTap(onBlur),
+        voice: voice
+          ? { label: voice.label, onPressHandlerId: registerTap(voice.onPress) }
+          : null,
       };
     },
   };

@@ -7014,6 +7014,79 @@
     "serverInitializedAt": 1782993600000,
     "thinking": null
    }
+  },
+  "flow: the composer's focus is the model's, and a send keeps it": {
+   "steps": [
+    "open",
+    "frame live {\"at\":1782909999000}",
+    "msg {\"_tag\":\"FocusedComposer\"}",
+    "msg {\"_tag\":\"FocusedComposer\"}",
+    "msg {\"_tag\":\"ChangedDraft\",\"value\":\"h\"}",
+    "msg {\"_tag\":\"ChangedDraft\",\"value\":\"hi\"}",
+    "msg {\"_tag\":\"SubmittedDraft\"}",
+    "replies",
+    "msg {\"_tag\":\"BlurredComposer\"}",
+    "msg {\"_tag\":\"BlurredComposer\"}",
+    "msg {\"_tag\":\"FocusedComposer\"}"
+   ],
+   "hashes": [
+    "0673fc0bb4f53b05",
+    "d4620a2fce146e81",
+    "0c8ec6bb025db026",
+    "aceda89c6b07e6e3",
+    "aceda89c6b07e6e3",
+    "97d6e6a76b8e6ab9",
+    "acffd5b3c54145a7",
+    "df56abae03b504ae",
+    "bbea531ff6715c4e",
+    "9f9d071c448e019c",
+    "9f9d071c448e019c",
+    "bbea531ff6715c4e"
+   ],
+   "final": {
+    "classifyResult": {
+     "available": false,
+     "candidates": [],
+     "text": "",
+     "threshold": 1
+    },
+    "composerFocused": true,
+    "composerMode": {
+     "_tag": "ComposingText"
+    },
+    "connection": {
+     "_tag": "Connected"
+    },
+    "connectionPhase": {
+     "_tag": "Live",
+     "initializedAt": 1782993600000
+    },
+    "draft": "",
+    "draftIntent": {
+     "_tag": "Untyped"
+    },
+    "intentOverride": null,
+    "lastMessageId": "#0",
+    "messages": [
+     {
+      "content": "hi",
+      "createdAt": "2026-07-02T12:00:00.000Z",
+      "id": "#0",
+      "role": "user",
+      "type": "text"
+     }
+    ],
+    "nextDraftId": null,
+    "outbox": {
+     "_tag": "Idle"
+    },
+    "pendingMessages": [],
+    "queuedMessage": null,
+    "railOpen": false,
+    "replay": null,
+    "serverInitializedAt": 1782993600000,
+    "thinking": null
+   }
   }
  },
  "property": {

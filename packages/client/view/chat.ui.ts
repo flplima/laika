@@ -291,6 +291,16 @@ export interface PredictedIntentBadge {
   readonly isAuto: boolean;
 }
 
+/**
+ * The microphone in the empty composer, where the client can send a voice
+ * message. Drawn inside the field, at the right, while there is no text.
+ */
+export interface ComposerVoiceProps<Msg> {
+  /** What a screen reader calls it. */
+  readonly label: string;
+  readonly onPress: Msg;
+}
+
 export interface ComposerProps<Node, Msg> {
   readonly draft: string;
   readonly placeholder: string;
@@ -305,8 +315,25 @@ export interface ComposerProps<Node, Msg> {
   readonly onInput: (value: string) => Msg;
   readonly onSubmit: Msg;
   readonly canSubmit: boolean;
+  /**
+   * The send button, inside the field at the right: only while there is
+   * text (disabled while it is only spaces). Without it, the microphone.
+   */
+  readonly showSend: boolean;
   /** Only while a `#…` that matches a thread is being typed. */
   readonly threadSuggestions?: ReadonlyArray<ThreadSuggestionItem<Msg>>;
+  /**
+   * It has the focus: the field takes the whole width and at least two
+   * lines. The binding reports focus changes with `onFocus` / `onBlur`.
+   */
+  readonly focused: boolean;
+  readonly onFocus: Msg;
+  readonly onBlur: Msg;
+  /**
+   * The microphone slot, drawn where the send button is while `showSend` is
+   * false. Absent: no microphone (no client sets it yet).
+   */
+  readonly voice?: ComposerVoiceProps<Msg> | null;
 }
 
 // ── The UI-Agnostic Builder Contract (Tagless Final) ──────────────────────
@@ -718,6 +745,10 @@ export const viewChat = <Node>(
     : undefined;
   const questionInvite = questionMessage ? callInviteOf(questionMessage) : null;
 
+  // Focus counts only while the composer is drawn: the options bar takes
+  // its place, and its focus with it.
+  const composerFocused = !activeQuestion && model.composerFocused === true;
+
   // Footer: either the active Question Options Bar or the Composer
   const footerNode = activeQuestion
     ? ui.questionOptionsBar({
@@ -758,6 +789,10 @@ export const viewChat = <Node>(
         onInput: (value) => Message.ChangedDraft({ value }),
         onSubmit: Message.SubmittedDraft(),
         canSubmit: model.draft.trim().length > 0,
+        showSend: model.draft.length > 0,
+        focused: composerFocused,
+        onFocus: Message.FocusedComposer(),
+        onBlur: Message.BlurredComposer(),
         ...(suggestions.length > 0
           ? {
               threadSuggestions: suggestions.map((s) => ({
@@ -870,6 +905,9 @@ export const viewChat = <Node>(
     modalSheet: modalSheetNode,
     threadSheet: threadSheetNode,
     serverLabel: model.serverNode ?? null,
-    ...(call ? { call } : {}),
+    // The buttons around the composer step aside while it has the focus.
+    ...(call
+      ? { call: composerFocused ? { ...call, button: null } : call }
+      : {}),
   });
 };

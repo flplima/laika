@@ -567,6 +567,13 @@ export const actions: AppActions = {
 
   closeThreadSheet: () => ({ threadSheet: null }),
 
+  // Focus is the platform's to report; the view hides the buttons around
+  // the composer while it has it.
+  focusComposer: ({ context }) =>
+    context.composerFocused ? undefined : { composerFocused: true },
+  blurComposer: ({ context }) =>
+    context.composerFocused ? { composerFocused: false } : undefined,
+
   resizeThreadSheet: ({ context, event }) =>
     context.threadSheet
       ? { threadSheet: { ...context.threadSheet, detent: event.data.detent } }

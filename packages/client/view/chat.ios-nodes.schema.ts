@@ -117,6 +117,15 @@ export const NativeThreadSuggestion = Schema.Struct({
 }).annotate({ identifier: "NativeThreadSuggestion" });
 export type NativeThreadSuggestion = typeof NativeThreadSuggestion.Type;
 
+export const NativeComposerVoice = Schema.Struct({
+  label: Schema.String.annotate({ description: "What VoiceOver calls it." }),
+  onPressHandlerId: Schema.Int,
+}).annotate({
+  identifier: "NativeComposerVoice",
+  description: "The microphone in the empty composer.",
+});
+export type NativeComposerVoice = typeof NativeComposerVoice.Type;
+
 export const NativeThreadToolCall = Schema.Struct({
   key: Schema.String,
   label: Schema.String.annotate({ description: "`find_skills ✓`" }),
@@ -616,6 +625,25 @@ const AttributedComposer = Schema.Struct({
     ...swiftOr("[]"),
     description: "Names offered while a `#…` is typed.",
   }),
+  showSend: Schema.Boolean.annotate({
+    ...swiftOr("true"),
+    description:
+      "The send button inside the field: only while there is text. Without it, the microphone when `voice` is set.",
+  }),
+  focused: Schema.Boolean.annotate({
+    ...swiftOr("false"),
+    description:
+      "The model's focus: the field takes the whole width and two lines.",
+  }),
+  onFocusHandlerId: Schema.Int.annotate({
+    ...swiftOr("0"),
+    description: "Tapped when the field takes the focus (0: none).",
+  }),
+  onBlurHandlerId: Schema.Int.annotate({
+    ...swiftOr("0"),
+    description: "Tapped when it loses it (0: none).",
+  }),
+  voice: Schema.NullOr(NativeComposerVoice).annotate(swiftNilIfInvalid),
 });
 
 export interface IosNativeScreen extends Schema.Struct.Type<
@@ -712,6 +740,7 @@ export const SWIFT_NODE_TYPES: ReadonlyArray<Schema.Top> = [
   NativeAttachmentChip,
   NativeThreadLink,
   NativeThreadSuggestion,
+  NativeComposerVoice,
   NativeThreadToolCall,
   NativeThreadFollowup,
   NativeCallLine,

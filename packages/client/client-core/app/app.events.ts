@@ -54,6 +54,8 @@ export const MESSAGE_EVENT_TYPES = {
   ClickedCancelFollowup: "CANCEL_FOLLOWUP",
   OpenedThreadSheet: "THREAD_SHEET_OPENED",
   ClosedThreadSheet: "THREAD_SHEET_CLOSED",
+  FocusedComposer: "COMPOSER_FOCUSED",
+  BlurredComposer: "COMPOSER_BLURRED",
   ResizedThreadSheet: "THREAD_SHEET_RESIZED",
   ChangedThreadDraft: "THREAD_DRAFT_CHANGED",
   SubmittedThreadDraft: "THREAD_DRAFT_SUBMITTED",

@@ -52,6 +52,13 @@ public struct NativeThreadSuggestion: Decodable, Equatable {
     public let onSelectHandlerId: Int
 }
 
+/// The microphone in the empty composer.
+public struct NativeComposerVoice: Decodable, Equatable {
+    /// What VoiceOver calls it.
+    public let label: String
+    public let onPressHandlerId: Int
+}
+
 public struct NativeThreadToolCall: Decodable, Equatable {
     public let key: String
     /// `find_skills ✓`
@@ -295,6 +302,10 @@ public indirect enum IosNativeNode: Decodable, Equatable {
     case intentRail(candidates: [NativeIntentChip], onCloseHandlerId: Int)
     /// - `highlightSpans`: Native `NSRange` highlight spans for `UITextView.attributedText`.
     /// - `threadSuggestions`: Names offered while a `#…` is typed.
+    /// - `showSend`: The send button inside the field: only while there is text. Without it, the microphone when `voice` is set.
+    /// - `focused`: The model's focus: the field takes the whole width and two lines.
+    /// - `onFocusHandlerId`: Tapped when the field takes the focus (0: none).
+    /// - `onBlurHandlerId`: Tapped when it loses it (0: none).
     case attributedComposer(
         draft: String,
         placeholder: String,
@@ -309,7 +320,12 @@ public indirect enum IosNativeNode: Decodable, Equatable {
         onInputHandlerId: Int,
         onSubmitHandlerId: Int,
         canSubmit: Bool,
-        threadSuggestions: [NativeThreadSuggestion]
+        threadSuggestions: [NativeThreadSuggestion],
+        showSend: Bool,
+        focused: Bool,
+        onFocusHandlerId: Int,
+        onBlurHandlerId: Int,
+        voice: NativeComposerVoice?
     )
     /// A call in progress, over the whole chat.
     /// - `time`: The time left, `4:12`.
@@ -347,8 +363,9 @@ public indirect enum IosNativeNode: Decodable, Equatable {
         case tone, messageId, prompt, options, dismissText, onDismissHandlerId, candidates
         case highlightSpans, predictedIntentSkill, predictedIntentLabel, predictedIntentScorePercent
         case predictedIntentIsPicked, intentRail, showRailToggle, onToggleRailHandlerId
-        case threadSuggestions, time, timeWarning, details, detailsWarning, figure, notice, failure
-        case lines, controls, onMinimizeHandlerId, warning
+        case threadSuggestions, showSend, focused, onFocusHandlerId, onBlurHandlerId, voice, time
+        case timeWarning, details, detailsWarning, figure, notice, failure, lines, controls
+        case onMinimizeHandlerId, warning
     }
 
     public init(from decoder: Decoder) throws {
@@ -556,6 +573,11 @@ public indirect enum IosNativeNode: Decodable, Equatable {
             let onSubmitHandlerId = try c.decode(Int.self, forKey: .onSubmitHandlerId)
             let canSubmit = try c.decode(Bool.self, forKey: .canSubmit)
             let threadSuggestions = (try? c.decode([NativeThreadSuggestion].self, forKey: .threadSuggestions)) ?? []
+            let showSend = (try? c.decode(Bool.self, forKey: .showSend)) ?? true
+            let focused = (try? c.decode(Bool.self, forKey: .focused)) ?? false
+            let onFocusHandlerId = (try? c.decode(Int.self, forKey: .onFocusHandlerId)) ?? 0
+            let onBlurHandlerId = (try? c.decode(Int.self, forKey: .onBlurHandlerId)) ?? 0
+            let voice = try? c.decodeIfPresent(NativeComposerVoice.self, forKey: .voice)
             self = .attributedComposer(
                 draft: draft,
                 placeholder: placeholder,
@@ -570,7 +592,12 @@ public indirect enum IosNativeNode: Decodable, Equatable {
                 onInputHandlerId: onInputHandlerId,
                 onSubmitHandlerId: onSubmitHandlerId,
                 canSubmit: canSubmit,
-                threadSuggestions: threadSuggestions
+                threadSuggestions: threadSuggestions,
+                showSend: showSend,
+                focused: focused,
+                onFocusHandlerId: onFocusHandlerId,
+                onBlurHandlerId: onBlurHandlerId,
+                voice: voice
             )
         case "CallScreen":
             let title = try c.decode(String.self, forKey: .title)

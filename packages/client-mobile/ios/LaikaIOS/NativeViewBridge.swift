@@ -629,25 +629,8 @@ public final class LaikaComposerTextView: UITextView {
         )
     }
 
-    override public func didMoveToWindow() {
-        super.didMoveToWindow()
-        guard window != nil, !allowResignFocus else { return }
-        DispatchQueue.main.async { [weak self] in
-            guard let self = self,
-                  self.window != nil,
-                  !self.allowResignFocus
-            else { return }
-            self.focusComposer()
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
-            guard let self = self,
-                  self.window != nil,
-                  !self.allowResignFocus,
-                  !self.isFirstResponder
-            else { return }
-            self.focusComposer()
-        }
-    }
+    // It never takes the focus by itself: the chat opens with no keyboard,
+    // and the field is focused only by a tap in it.
 }
 
 public struct AttributedComposerInputView: UIViewRepresentable {
@@ -850,42 +833,6 @@ public struct NativeGlassBackground: UIViewRepresentable {
     public func updateUIView(_ uiView: UIVisualEffectView, context: Context) {}
 }
 
-/// The composer's bar: flat, edge to edge, touching the bottom of the
-/// screen. The bottom safe area goes inside it, so the glass reaches the
-/// edge while the field stays above the home indicator.
-private struct LaikaComposerGlassModifier: ViewModifier {
-    @Environment(\.composerBottomInset) private var bottomInset
-
-    func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content
-                .padding(.bottom, bottomInset)
-                .glassEffect(
-                    .regular.tint(Gruvbox.composer),
-                    in: .rect
-                )
-                .environment(\.colorScheme, .dark)
-        } else {
-            content
-                .padding(.bottom, bottomInset)
-                .background(
-                    NativeGlassBackground(
-                        tint: Gruvbox.uiComposer,
-                        useNativeGlass: true
-                    )
-                    .background(Gruvbox.composer)
-                    .allowsHitTesting(false)
-                )
-                .clipShape(Rectangle())
-                .overlay(alignment: .top) {
-                    Rectangle()
-                        .fill(Color.white.opacity(0.14))
-                        .frame(height: 1)
-                        .allowsHitTesting(false)
-                }
-        }
-    }
-}
 
 #elseif canImport(AppKit)
 
@@ -996,13 +943,7 @@ public final class LaikaComposerTextView: NSTextView {
         }
     }
 
-    override public func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        guard window != nil, !allowResignFocus else { return }
-        DispatchQueue.main.async { [weak self] in
-            self?.focusComposer()
-        }
-    }
+    // It never takes the focus by itself: only a click in it does.
 }
 
 public struct AttributedComposerInputView: NSViewRepresentable {
@@ -1183,46 +1124,10 @@ public struct NativeGlassBackground: NSViewRepresentable {
     public func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
 }
 
-/// The composer's bar: flat, edge to edge, touching the bottom of the
-/// screen. The bottom safe area goes inside it, so the glass reaches the
-/// edge while the field stays above the home indicator.
-private struct LaikaComposerGlassModifier: ViewModifier {
-    @Environment(\.composerBottomInset) private var bottomInset
-
-    func body(content: Content) -> some View {
-        if #available(macOS 26.0, *) {
-            content
-                .padding(.bottom, bottomInset)
-                .glassEffect(
-                    .regular.tint(Gruvbox.composer),
-                    in: .rect
-                )
-                .environment(\.colorScheme, .dark)
-        } else {
-            content
-                .padding(.bottom, bottomInset)
-                .background(
-                    NativeGlassBackground(
-                        tint: Gruvbox.uiComposer,
-                        useNativeGlass: true
-                    )
-                    .background(Gruvbox.composer)
-                    .allowsHitTesting(false)
-                )
-                .clipShape(Rectangle())
-                .overlay(alignment: .top) {
-                    Rectangle()
-                        .fill(Color.white.opacity(0.14))
-                        .frame(height: 1)
-                        .allowsHitTesting(false)
-                }
-        }
-    }
-}
 
 #endif
 
-/// The bottom safe area the footer's composer bar draws inside itself.
+/// The bottom safe area the footer keeps under itself.
 private struct ComposerBottomInsetKey: EnvironmentKey {
     static let defaultValue: CGFloat = 0
 }
@@ -1231,6 +1136,57 @@ extension EnvironmentValues {
     fileprivate var composerBottomInset: CGFloat {
         get { self[ComposerBottomInsetKey.self] }
         set { self[ComposerBottomInsetKey.self] = newValue }
+    }
+}
+
+/// The dock's margins: at the sides, and under it (the home indicator, or
+/// a little over the keyboard).
+private struct LaikaDockMarginsModifier: ViewModifier {
+    @Environment(\.composerBottomInset) private var bottomInset
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 10)
+            .padding(.bottom, bottomInset + 8)
+    }
+}
+
+/// The composer's shape, like iOS Messages: a glass rounded rectangle,
+/// fully rounded at the ends while it is one line high. The options bar
+/// and the call bar take the same shape. With `margins`, it keeps the
+/// dock's margins around itself.
+private struct LaikaPillModifier: ViewModifier {
+    var margins: Bool = true
+    var highlighted: Bool = false
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        let pill = Group {
+            if #available(iOS 26.0, macOS 26.0, *) {
+                content
+                    .glassEffect(.regular.tint(Gruvbox.composer), in: shape)
+                    .environment(\.colorScheme, .dark)
+            } else {
+                content
+                    .background(
+                        NativeGlassBackground(tint: Gruvbox.uiComposer, useNativeGlass: true)
+                            .background(Gruvbox.composer)
+                            .allowsHitTesting(false)
+                    )
+                    .clipShape(shape)
+            }
+        }
+        .overlay(
+            shape
+                .stroke(highlighted ? Gruvbox.muted : Gruvbox.line, lineWidth: 1)
+                .allowsHitTesting(false)
+        )
+        if margins {
+            pill.modifier(LaikaDockMarginsModifier())
+        } else {
+            pill
+        }
     }
 }
 
@@ -1348,7 +1304,7 @@ public struct NativeChatView: View {
             let kbHeight = runtime.keyboardHeight
             let activeIntentSheet: (candidates: [NativeIntentChip], onCloseId: Int)? = {
                 if case let .attributedComposer(
-                    _, _, _, _, _, _, _, intentRailNode, _, onToggleId, _, _, _, _
+                    _, _, _, _, _, _, _, intentRailNode, _, onToggleId, _, _, _, _, _, _, _, _, _
                 ) = footer,
                    let rail = intentRailNode,
                    case let .intentRail(candidates, onCloseId) = rail
@@ -1840,7 +1796,7 @@ public struct NativeChatView: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .modifier(LaikaComposerGlassModifier())
+            .modifier(LaikaPillModifier())
             .padding(.top, 4)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Voice call")
@@ -3108,7 +3064,7 @@ public struct NativeChatView: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity)
-            .modifier(LaikaComposerGlassModifier())
+            .modifier(LaikaPillModifier())
             .padding(.top, 4)
 
         case let .intentRail(candidates, onCloseId):
@@ -3138,7 +3094,12 @@ public struct NativeChatView: View {
             onInputId,
             onSubmitId,
             canSubmit,
-            threadSuggestions
+            threadSuggestions,
+            showSend,
+            focused,
+            onFocusId,
+            onBlurId,
+            voice
         ):
             VStack(alignment: .leading, spacing: 0) {
                 if !threadSuggestions.isEmpty {
@@ -3165,70 +3126,98 @@ public struct NativeChatView: View {
                     .padding(.bottom, 6)
                 }
                 HStack(alignment: .bottom, spacing: 8) {
-                    AttributedComposerInputView(
-                        runtime: runtime,
-                        draft: draft,
-                        placeholder: placeholder,
-                        highlightSpans: spans,
-                        isFocused: runtime.isComposerFocused,
-                        onInput: { runtime.dispatchInput(onInputId, text: $0) },
-                        onTapSpan: { runtime.dispatchTap($0) },
-                        onSubmit: { if canSubmit { runtime.dispatchTap(onSubmitId) } }
+                    HStack(alignment: .bottom, spacing: 6) {
+                        AttributedComposerInputView(
+                            runtime: runtime,
+                            draft: draft,
+                            placeholder: placeholder,
+                            highlightSpans: spans,
+                            isFocused: runtime.isComposerFocused,
+                            onInput: { runtime.dispatchInput(onInputId, text: $0) },
+                            onTapSpan: { runtime.dispatchTap($0) },
+                            onSubmit: { if canSubmit { runtime.dispatchTap(onSubmitId) } }
+                        )
+                        .frame(maxWidth: .infinity)
+
+                        if let skill = predictedIntentSkill, !skill.isEmpty {
+                            PredictedIntentBadgeView(
+                                skill: skill,
+                                isPicked: predictedIntentIsPicked,
+                                onTrigger: {
+                                    runtime.composerTextView?.dismissKeyboardByGesture()
+                                    runtime.dispatchTap(onToggleId)
+                                }
+                            )
+                            .padding(.bottom, 1)
+                        } else if showRailToggle {
+                            PredictedIntentBadgeView(
+                                skill: "⋯",
+                                isPicked: false,
+                                onTrigger: {
+                                    runtime.composerTextView?.dismissKeyboardByGesture()
+                                    runtime.dispatchTap(onToggleId)
+                                }
+                            )
+                            .padding(.bottom, 1)
+                        }
+
+                        if showSend {
+                            Button {
+                                runtime.dispatchTap(onSubmitId)
+                            } label: {
+                                ZStack {
+                                    Circle()
+                                        .fill(Gruvbox.primary)
+                                        .frame(width: 32, height: 32)
+                                    Image(systemName: "arrow.up")
+                                        .font(.system(size: 14, weight: .bold))
+                                        .foregroundColor(Gruvbox.background)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(!canSubmit)
+                            .opacity(canSubmit ? 1.0 : 0.3)
+                            .accessibilityLabel("Send")
+                        } else if let voice {
+                            Button {
+                                runtime.dispatchTap(voice.onPressHandlerId)
+                            } label: {
+                                Image(systemName: "mic")
+                                    .font(.system(size: 16, weight: .regular))
+                                    .foregroundColor(Gruvbox.muted)
+                                    .frame(width: 32, height: 32)
+                                    .contentShape(Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(voice.label)
+                        }
+                    }
+                    .padding(.leading, 14)
+                    .padding(.trailing, 5)
+                    .padding(.vertical, 5)
+                    .background(
+                        Color.clear
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                runtime.composerTextView?.focusComposer()
+                            }
                     )
-                    .frame(maxWidth: .infinity)
-
-                    if let skill = predictedIntentSkill, !skill.isEmpty {
-                        PredictedIntentBadgeView(
-                            skill: skill,
-                            isPicked: predictedIntentIsPicked,
-                            onTrigger: {
-                                runtime.composerTextView?.dismissKeyboardByGesture()
-                                runtime.dispatchTap(onToggleId)
-                            }
-                        )
-                        .padding(.bottom, 1)
-                    } else if showRailToggle {
-                        PredictedIntentBadgeView(
-                            skill: "⋯",
-                            isPicked: false,
-                            onTrigger: {
-                                runtime.composerTextView?.dismissKeyboardByGesture()
-                                runtime.dispatchTap(onToggleId)
-                            }
-                        )
-                        .padding(.bottom, 1)
-                    }
-
-                    Button {
-                        runtime.dispatchTap(onSubmitId)
-                    } label: {
-                        ZStack {
-                            Circle()
-                                .fill(Gruvbox.surface)
-                                .frame(width: 32, height: 32)
-                            Text("➤")
-                                .font(Gruvbox.font(size: 14))
-                                .foregroundColor(Gruvbox.primary)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!canSubmit)
-                    .opacity(canSubmit ? 1.0 : 0.3)
+                    .modifier(LaikaPillModifier(margins: false, highlighted: focused))
                 }
-                .padding(.leading, 18)
-                .padding(.trailing, 11)
-                .padding(.vertical, 11)
-                .background(
-                    Color.clear
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            runtime.composerTextView?.focusComposer()
-                        }
-                )
-                .modifier(LaikaComposerGlassModifier())
+                .modifier(LaikaDockMarginsModifier())
             }
             .frame(maxWidth: .infinity)
             .padding(.top, 4)
+            // The field's focus is the platform's; the model hears of every
+            // change, and hides or shows the buttons around the field.
+            .onAppear {
+                let id = runtime.isComposerFocused ? onFocusId : onBlurId
+                if focused != runtime.isComposerFocused, id > 0 { runtime.dispatchTap(id) }
+            }
+            .onChange(of: runtime.isComposerFocused) { now in
+                let id = now ? onFocusId : onBlurId
+                if id > 0 { runtime.dispatchTap(id) }
+            }
         }
     }
 }
@@ -3269,7 +3258,10 @@ public final class NativeChatViewController: UIHostingController<NativeChatView>
         ) { [weak self] _ in
             Task { @MainActor in
                 self?.chatRuntime.appForeground()
-                self?.chatRuntime.composerTextView?.focusComposer()
+                // Back with the keyboard only if it was up when the app left.
+                if self?.chatRuntime.isComposerFocused == true {
+                    self?.chatRuntime.composerTextView?.focusComposer()
+                }
             }
         }
 
@@ -3307,7 +3299,26 @@ public final class NativeChatViewController: UIHostingController<NativeChatView>
     override public func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         configureScrollViews(in: view)
-        chatRuntime.composerTextView?.focusComposer()
+        installTapOutside()
+    }
+
+    private var tapOutsideInstalled = false
+
+    /// A tap above the composer lets go of it: the keyboard goes down and
+    /// the buttons around the field come back.
+    private func installTapOutside() {
+        guard !tapOutsideInstalled else { return }
+        tapOutsideInstalled = true
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tappedOutside(_:)))
+        tap.cancelsTouchesInView = false
+        view.addGestureRecognizer(tap)
+    }
+
+    @objc private func tappedOutside(_ tap: UITapGestureRecognizer) {
+        guard let tv = chatRuntime.composerTextView, tv.isFirstResponder else { return }
+        if tap.location(in: view).y < composerTop() {
+            tv.dismissKeyboardByGesture()
+        }
     }
 
     override public func viewDidLayoutSubviews() {
@@ -3327,7 +3338,9 @@ public final class NativeChatViewController: UIHostingController<NativeChatView>
         // high initial velocity that snaps immediately with the keyboard instead of lagging behind.
         withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: min(duration, 0.22))) {
             chatRuntime.keyboardHeight = target
-            chatRuntime.isComposerFocused = target > 0
+            // The main composer's keyboard, not the thread sheet's.
+            chatRuntime.isComposerFocused =
+                target > 0 && chatRuntime.composerTextView?.isFirstResponder == true
         }
 
         guard let sv = transcriptScrollView else { return }
@@ -3451,19 +3464,16 @@ public final class NativeChatViewController: NSHostingController<NativeChatView>
         ) { [weak self] _ in
             Task { @MainActor in
                 self?.chatRuntime.appForeground()
-                self?.chatRuntime.composerTextView?.focusComposer()
+                // Back with the keyboard only if it was up when the app left.
+                if self?.chatRuntime.isComposerFocused == true {
+                    self?.chatRuntime.composerTextView?.focusComposer()
+                }
             }
         }
     }
 
-    override public func viewDidAppear() {
-        super.viewDidAppear()
-        chatRuntime.composerTextView?.focusComposer()
-    }
-
     public func reload() {
         chatRuntime.appForeground()
-        chatRuntime.composerTextView?.focusComposer()
     }
 
     public func zoomIn() {

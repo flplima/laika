@@ -154,6 +154,11 @@ export const Model = Schema.Struct({
    * two or more servers (the chat shows it); absent with one.
    */
   serverNode: Schema.optional(Schema.String),
+  /**
+   * The main composer has the focus: it takes the whole width and the
+   * buttons around it hide. Absent: not focused.
+   */
+  composerFocused: Schema.optional(Schema.Boolean),
 });
 export type Model = typeof Model.Type;
 
@@ -295,6 +300,10 @@ export const Message = taggedUnion({
     followupId: Schema.String,
   },
   ClosedThreadSheet: {},
+  /** The main composer took the focus (a tap or a click in it). */
+  FocusedComposer: {},
+  /** It lost it: a tap outside, the keyboard down, Escape. */
+  BlurredComposer: {},
   ResizedThreadSheet: {
     detent: Schema.Literals(["half", "full"]),
   },

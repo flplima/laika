@@ -531,10 +531,13 @@ describe("full-app scenarios", () => {
     await boot("empty");
     await waitFor(() => expect(handle!.isStreamOpen()).toBe(true));
 
-    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    // Empty: no send button at all; spaces: there, but disabled.
+    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
 
     await user.click(composer());
-    await user.keyboard("   {Enter}");
+    await user.keyboard("   ");
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    await user.keyboard("{Enter}");
 
     expect(handle!.posted).toHaveLength(0);
   });

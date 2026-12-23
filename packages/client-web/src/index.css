@@ -901,7 +901,11 @@ p {
 }
 
 /* The buttons are a question's options, without the composer's glass bar. */
-.call-bar .composer__box {
+.chat__dock .call-bar .composer__box {
+  width: auto;
+  min-height: 0;
+  margin: 0;
+  border-radius: 0;
   padding: 0;
   border: 0;
   background: none;
@@ -993,26 +997,61 @@ p {
   color: var(--laika-primary);
 }
 
-.composer__box {
-  /* A flat bar touching the left, right and bottom edges. Its contents stay
-     in the chat column: the side padding grows to centre them. */
-  --composer-gutter: max(0px, calc((100% - var(--chat-width)) / 2));
+/* The composer's row: the menu button, then the field, inside the chat
+   column with a margin at the sides and the bottom (like iOS Messages). */
+.composer__row {
   pointer-events: auto;
   display: flex;
   box-sizing: border-box;
   width: 100%;
-  margin: 0;
+  max-width: calc(var(--chat-width) + 1.5rem);
+  margin: 0 auto;
   align-items: flex-end;
-  gap: 0.625rem;
-  padding: 0.6875rem calc(0.6875rem + var(--composer-gutter))
-    calc(0.6875rem + env(safe-area-inset-bottom))
-    calc(1.125rem + var(--composer-gutter));
-  border: 0;
-  border-top: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 0;
+  gap: 0.5rem;
+  padding: 0 0.75rem calc(0.75rem + env(safe-area-inset-bottom));
+}
+
+/* The field: a rounded rectangle, fully rounded at the ends while it is one
+   line. The send button (or the microphone) sits inside it, at the right. */
+.composer__box {
+  pointer-events: auto;
+  display: flex;
+  flex: 1;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 44px;
+  align-items: flex-end;
+  gap: 0.375rem;
+  padding: 5px 5px 5px 14px;
+  border: 1px solid var(--laika-line);
+  border-radius: 22px;
   background-color: var(--laika-composer);
   backdrop-filter: blur(20px) saturate(160%);
   -webkit-backdrop-filter: blur(20px) saturate(160%);
+  transition: border-color 150ms ease;
+}
+
+.composer--focused .composer__box {
+  border-color: var(--laika-muted);
+}
+
+/* A question's options take the composer's place, in the same shape. */
+.question-options > .composer__box {
+  width: calc(100% - 1.5rem);
+  max-width: var(--chat-width);
+  margin: 0 auto calc(0.75rem + env(safe-area-inset-bottom));
+  align-items: center;
+  padding: 5px 8px 5px 12px;
+}
+
+.icon {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .composer__field {
@@ -1162,23 +1201,43 @@ p {
   font-weight: 600;
 }
 
-.composer__send {
+.composer__send,
+.composer__voice {
   display: grid;
   place-items: center;
-  width: 2rem;
-  height: 2rem;
+  width: 32px;
+  height: 32px;
   flex-shrink: 0;
+  padding: 0;
   border: 0;
   border-radius: 9999px;
-  background-color: var(--laika-surface);
-  color: var(--laika-primary);
   cursor: pointer;
   transition: opacity 150ms ease;
+}
+
+.composer__send {
+  background-color: var(--laika-primary);
+  color: var(--laika-background);
+}
+
+.composer__send .icon {
+  width: 15px;
+  height: 15px;
+  stroke-width: 2.6;
 }
 
 .composer__send:disabled {
   opacity: 0.3;
   cursor: default;
+}
+
+.composer__voice {
+  background: none;
+  color: var(--laika-muted);
+}
+
+.composer__voice:hover {
+  color: var(--laika-foreground);
 }
 
 /* ── Markdown (chat/Markdown.tsx) ──────────────────────────────────────────
