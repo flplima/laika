@@ -11,6 +11,11 @@
  * The browser's driver is `client-web/src/call/web-call-audio.layer.ts`; the
  * native apps' is `client-mobile/src/platform/ios.call-audio.ts`.
  *
+ * The driver also says when Laika's audio starts and stops playing
+ * (`signals.playback`), which the session passes on as a `playback` frame,
+ * and may give the levels of both sides (`levels`), read by the call
+ * screen's figure at its own pace and never sent as frames.
+ *
  * `callAudioOver` wraps sessions into the shared `CallAudio` service.
  */
 
@@ -22,7 +27,9 @@ import {
 } from "@laika/shared/call";
 import {
   CallAudioError,
+  SILENT,
   type CallAudio,
+  type CallLevels,
   type CallSessionFrame,
 } from "./call-audio.service";
 
@@ -32,6 +39,11 @@ export const DRAIN_LIMIT_MS = 10_000;
 export const RESUME_BACKOFF_MS = [500, 1000, 2000] as const;
 /** A try with no answer by then is given up: a dead network can hang it. */
 export const RESUME_ATTEMPT_MS = 5000;
+/**
+ * Playback that stops for less than this is still Laika speaking: a gap
+ * between two chunks must not flip the figure to listening and back.
+ */
+export const PLAYBACK_OFF_DELAY_MS = 300;
 
 /** What a socket tells the session. Text frames only: audio is the driver's. */
 export interface CallSocketHandlers {
@@ -71,6 +83,11 @@ export interface CallDriver {
   readonly whenPlaybackIdle: (then: () => void) => void;
   /** Free everything. The session calls it once, last. */
   readonly release: () => void;
+  /**
+   * How loud the microphone and Laika's audio are now, 0..1, read at a
+   * figure's frame rate. Absent: the platform shows its levels itself.
+   */
+  readonly levels?: () => CallLevels;
 }
 
 /** What the platform may tell the session while a call lasts. */
@@ -81,6 +98,11 @@ export interface CallDriverSignals {
   readonly networkBack: () => void;
   /** The audio broke and cannot go on (`reason` is shown as is). */
   readonly fail: (reason: string) => void;
+  /**
+   * Laika's audio started (`true`: the first sound after a silence) or
+   * stopped (`false`: nothing left queued, or a flush).
+   */
+  readonly playback: (playing: boolean) => void;
 }
 
 interface SessionHandlers {
@@ -95,6 +117,7 @@ export interface CallSession {
   readonly extend: () => void;
   readonly end: () => void;
   readonly release: () => void;
+  readonly levels: () => CallLevels;
 }
 
 export const openCallSession = (
@@ -116,11 +139,34 @@ export const openCallSession = (
   let ended = false;
   let hungUp = false;
   let released = false;
+  /** What the call was last told about playback, and the stop on its way. */
+  let playbackShown = false;
+  let playbackOff: ReturnType<typeof setTimeout> | null = null;
+
+  const onPlayback = (playing: boolean) => {
+    if (released) return;
+    if (playing) {
+      if (playbackOff !== null) clearTimeout(playbackOff);
+      playbackOff = null;
+      if (playbackShown) return;
+      playbackShown = true;
+      handlers.onFrame({ type: "playback", playing: true });
+      return;
+    }
+    if (!playbackShown || playbackOff !== null) return;
+    playbackOff = setTimeout(() => {
+      playbackOff = null;
+      if (released || !playbackShown) return;
+      playbackShown = false;
+      handlers.onFrame({ type: "playback", playing: false });
+    }, PLAYBACK_OFF_DELAY_MS);
+  };
 
   const driver = makeDriver({
     leave: () => finish(),
     networkBack: () => onNetworkBack(),
     fail: (reason) => fail(reason),
+    playback: (playing) => onPlayback(playing),
   });
 
   let sending: boolean | null = null;
@@ -143,6 +189,7 @@ export const openCallSession = (
     if (released) return;
     stopReconnecting();
     if (drainTimer !== null) clearTimeout(drainTimer);
+    if (playbackOff !== null) clearTimeout(playbackOff);
     if (!ended && !hungUp) send({ type: "end" });
     released = true;
     const last = socket;
@@ -327,6 +374,7 @@ export const openCallSession = (
       driver.flushPlayback();
     },
     release,
+    levels: () => (released ? SILENT : (driver.levels?.() ?? SILENT)),
   };
 };
 
@@ -378,5 +426,6 @@ export const callAudioOver = (platform: {
     mute: (muted) => Effect.sync(() => session?.mute(muted)),
     extend: Effect.sync(() => session?.extend()),
     end: Effect.sync(() => session?.end()),
+    levels: () => session?.levels() ?? SILENT,
   };
 };

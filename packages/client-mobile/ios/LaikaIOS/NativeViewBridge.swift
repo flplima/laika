@@ -1361,23 +1361,36 @@ public struct NativeChatView: View {
             ZStack(alignment: .bottom) {
                 screenBackground
 
+                // The call screen covers the chat (CallScreenView.swift); a
+                // minimized call's pill sits above the footer.
+                let barNodes = callBar.callBarRows
+                let callPill = callBar.callPill
+                let hasCallChrome = !barNodes.isEmpty || callPill != nil
+
                 renderTranscript(
                     transcript,
                     topInset: topInset,
-                    bottomInset: bottomInset + (callBar.isEmpty ? 0 : callBarHeight),
+                    bottomInset: bottomInset + (hasCallChrome ? callBarHeight : 0),
                     viewportHeight: viewportHeight
                 )
 
                 if !isReplaying {
                     VStack(spacing: 0) {
-                        if !callBar.isEmpty {
-                            CallBarView(nodes: callBar, tap: { runtime.dispatchTap($0) })
-                                .background(
-                                    GeometryReader { geo in
-                                        Color.clear.preference(
-                                            key: CallBarHeightKey.self, value: geo.size.height)
-                                    }
-                                )
+                        if hasCallChrome {
+                            VStack(spacing: 0) {
+                                if let callPill {
+                                    CallPillView(node: callPill, tap: { runtime.dispatchTap($0) })
+                                }
+                                if !barNodes.isEmpty {
+                                    CallBarView(nodes: barNodes, tap: { runtime.dispatchTap($0) })
+                                }
+                            }
+                            .background(
+                                GeometryReader { geo in
+                                    Color.clear.preference(
+                                        key: CallBarHeightKey.self, value: geo.size.height)
+                                }
+                            )
                         }
                         renderFooter(footer, bottomInset: kbHeight > 0 ? 0 : bottomInset)
                     }
@@ -1386,6 +1399,9 @@ public struct NativeChatView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .callScreenCover(runtime: runtime, topInset: topInset) {
+                runtime.composerTextView?.dismissKeyboardByGesture()
+            }
             .overlay(alignment: .topLeading) {
                 // The Call button, where calls work and none is on.
                 if !isReplaying, let callButton,
@@ -3049,6 +3065,10 @@ public struct NativeChatView: View {
 
         case .threadSheet, .threadStep, .threadNote:
             // Drawn by ThreadSheetView, over the screen.
+            EmptyView()
+
+        case .callScreen, .callPill:
+            // Drawn from the screen's call nodes (CallScreenView.swift).
             EmptyView()
 
         case let .questionOptionsBar(_, _, options, dismissText, onDismissId):

@@ -522,7 +522,9 @@ export default [
     files: [
       "packages/client/view/chat.ui.ts",
       "packages/client/view/call.ui.ts",
+      "packages/client/view/call-figure.shapes.ts",
       "packages/client/view/chat.ios-binding.ts",
+      "packages/client/view/call.ios-binding.ts",
       "packages/client-mobile/src/mobile.app.ts",
     ],
     rules: {
@@ -561,6 +563,7 @@ export default [
   {
     files: [
       "packages/client/view/chat.react-binding.ts",
+      "packages/client/view/call.react-binding.ts",
       "packages/client/react/**/*.ts",
     ],
     rules: {
@@ -593,6 +596,9 @@ export default [
       "packages/client/view/call.ui.ts",
       "packages/client/view/chat.react-binding.ts",
       "packages/client/view/chat.ios-binding.ts",
+      "packages/client/view/call-figure.shapes.ts",
+      "packages/client/view/call.react-binding.ts",
+      "packages/client/view/call.ios-binding.ts",
     ],
     rules: {
       "no-restricted-syntax": [

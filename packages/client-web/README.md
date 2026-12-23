@@ -150,6 +150,12 @@ the browser's driver, its socket and audio, in `src/call/web-call-audio.layer.ts
   answer, because a socket on a dead network can hang without closing.
 - **Everything is released** on End, on failure, on unmount and on `pagehide`:
   microphone, contexts, socket, screen wake lock.
+- **The driver says when Laika's audio plays** (the first chunk after a
+  silence, and when none is left) and gives the levels on demand: the
+  microphone's from the worklet's chunks, Laika's from an `AnalyserNode` that
+  playback passes through. The call screen's canvas
+  (`@laika/client/react/call-figure.canvas.ts`) reads them each frame. Its
+  styles are in `src/call/call-screen.css`.
 
 ## installable (PWA)
 

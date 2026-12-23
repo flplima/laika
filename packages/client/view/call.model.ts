@@ -7,7 +7,12 @@
 import { Schema } from "effect";
 import { taggedUnion } from "./chat.model";
 
-export type { CallModel, CallTurn } from "../client-core/call/call.types";
+export type {
+  CallLine,
+  CallModel,
+  CallTurn,
+  CallVoice,
+} from "../client-core/call/call.types";
 
 export const CallMessage = taggedUnion({
   /** The Call button with several modes, and the ✕ of the choice it opens. */
@@ -20,5 +25,9 @@ export const CallMessage = taggedUnion({
   ClickedExtendCall: {},
   ClickedEndCall: {},
   DismissedCallFailure: {},
+  /** The call screen's chevron: back to the chat; the call goes on. */
+  MinimizedCall: {},
+  /** The pill above the composer: the call screen again. */
+  RestoredCall: {},
 });
 export type CallMessage = typeof CallMessage.Type;

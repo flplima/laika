@@ -6,10 +6,12 @@
 import type { CallEndReason } from "@laika/shared/call";
 import type { CallActions, CallGuards, CallInputs } from "./call.machine";
 import type { actors } from "./call.effects";
-import type { CallTurn, Context } from "./call.types";
+import type { CallLine, CallTurn, Context } from "./call.types";
 
 /** How many turns the client keeps; the server has the whole transcript. */
 export const MAX_TURNS = 6;
+/** How many lines the call screen keeps; older ones have risen out of sight. */
+export const MAX_LINES = 6;
 
 const NO_CALL = {
   pickerOpen: false,
@@ -22,6 +24,10 @@ const NO_CALL = {
   turns: [],
   tools: [],
   bookmarks: 0,
+  lines: [],
+  lineSeq: 0,
+  assistantSpeaking: false,
+  minimized: false,
   notice: null,
   failure: null,
 } as const satisfies Partial<Context>;
@@ -46,6 +52,69 @@ export const upsertTurn = (
     : [...turns, turn];
   return next.slice(-MAX_TURNS);
 };
+
+/**
+ * Laika's turn on the call screen: the open `said` line grows in place, and a
+ * new turn (after a final one, or after a tool line) gets a line of its own.
+ */
+export const upsertSaidLine = (
+  context: Pick<Context, "lines" | "lineSeq">,
+  turn: CallTurn,
+): Pick<Context, "lines" | "lineSeq"> => {
+  const last = context.lines.at(-1);
+  if (last?.kind === "said" && !last.final) {
+    return {
+      lines: [
+        ...context.lines.slice(0, -1),
+        { ...last, text: turn.text, final: turn.final },
+      ],
+      lineSeq: context.lineSeq,
+    };
+  }
+  const line: CallLine = {
+    kind: "said",
+    key: `said-${context.lineSeq}`,
+    text: turn.text,
+    final: turn.final,
+  };
+  return {
+    lines: [...context.lines, line].slice(-MAX_LINES),
+    lineSeq: context.lineSeq + 1,
+  };
+};
+
+/** A tool on the call screen: a line when it starts, its outcome when it ends. */
+export const upsertToolLine = (
+  lines: ReadonlyArray<CallLine>,
+  tool: {
+    readonly id: string;
+    readonly name: string;
+    readonly status: "started" | "done" | "failed";
+  },
+): ReadonlyArray<CallLine> => {
+  const key = `tool-${tool.id}`;
+  const status: "running" | "done" | "failed" =
+    tool.status === "started" ? "running" : tool.status;
+  if (lines.some((l) => l.key === key)) {
+    return lines.map((l) =>
+      l.key === key && l.kind === "tool" ? { ...l, status } : l,
+    );
+  }
+  return [...lines, { kind: "tool" as const, key, name: tool.name, status }]
+    .slice(-MAX_LINES);
+};
+
+/** Every open line as closed: what was said stops, a running tool is lost. */
+const closeLines = (lines: ReadonlyArray<CallLine>): ReadonlyArray<CallLine> =>
+  lines.map((l) =>
+    l.kind === "said"
+      ? l.final
+        ? l
+        : { ...l, final: true }
+      : l.status === "running"
+        ? { ...l, status: "unknown" as const }
+        : l,
+  );
 
 /** What a call that ended badly says when the server gave no words for it. */
 const endedInWords = (reason: CallEndReason): string => {
@@ -103,21 +172,39 @@ export const actions: CallActions = {
   }),
   // The frames that would close these may be lost with the socket. The clock
   // stays at the last known time.
-  storeDrop: ({ context }) => ({ tools: [], turns: closeTurns(context.turns) }),
+  // Nothing plays while the socket is down.
+  storeDrop: ({ context }) => ({
+    tools: [],
+    turns: closeTurns(context.turns),
+    lines: closeLines(context.lines),
+    assistantSpeaking: false,
+  }),
   storeTurn: ({ context, event }) => ({
     turns: upsertTurn(context.turns, event.data),
+    ...(event.data.speaker === "assistant"
+      ? upsertSaidLine(context, event.data)
+      : {}),
   }),
   // What the assistant had said when the user spoke over it is all it says.
   closeAssistantTurn: ({ context }) => ({
     turns: context.turns.map((t) =>
       t.speaker === "assistant" && !t.final ? { ...t, final: true } : t,
     ),
+    lines: context.lines.map((l) =>
+      l.kind === "said" && !l.final ? { ...l, final: true } : l,
+    ),
   }),
   storeTool: ({ context, event }) => {
     const { id, name, status } = event.data;
     const others = context.tools.filter((t) => t.id !== id);
-    return { tools: status === "started" ? [...others, { id, name }] : others };
+    return {
+      tools: status === "started" ? [...others, { id, name }] : others,
+      lines: upsertToolLine(context.lines, event.data),
+    };
   },
+  storePlayback: ({ event }) => ({ assistantSpeaking: event.data.playing }),
+  minimize: () => ({ minimized: true }),
+  restore: () => ({ minimized: false }),
   countBookmark: ({ context }) => ({ bookmarks: context.bookmarks + 1 }),
   storeNotice: ({ event }) => ({ notice: event.data.message }),
   toggleMuted: ({ context }) => ({ muted: !context.muted }),

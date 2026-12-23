@@ -88,8 +88,12 @@ export interface ScreenProps<Node> {
 export interface CallChrome<Node> {
   /** The Call button, in the header. Null: no call to offer, or in one. */
   readonly button: Node | null;
-  /** The call bar's lines, above the footer. Empty when there is no call. */
+  /** The choice of mode, above the footer. Empty unless it is open. */
   readonly bar: ReadonlyArray<Node>;
+  /** The call screen, over the whole chat. Null: no call, or minimized. */
+  readonly screen?: Node | null;
+  /** A minimized call's pill, above the footer; it opens the screen again. */
+  readonly pill?: Node | null;
 }
 
 export interface TranscriptProps<Node> {

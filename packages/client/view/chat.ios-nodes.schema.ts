@@ -129,6 +129,24 @@ export const NativeThreadToolCall = Schema.Struct({
 }).annotate({ identifier: "NativeThreadToolCall" });
 export type NativeThreadToolCall = typeof NativeThreadToolCall.Type;
 
+export const NativeCallLine = Schema.Struct({
+  key: Schema.String,
+  kind: Schema.Literals(["said", "tool"]).annotate({
+    description: "`said`: Laika's words; `tool`: `todoist · done ✓`, quieter.",
+  }),
+  text: Schema.String,
+}).annotate({ identifier: "NativeCallLine" });
+export type NativeCallLine = typeof NativeCallLine.Type;
+
+export const NativeCallControl = Schema.Struct({
+  kind: Schema.Literals(["mute", "unmute", "extend", "end", "dismiss"]).annotate(
+    { description: "Which button, for its icon; `end` is red." },
+  ),
+  label: Schema.String,
+  onSelectHandlerId: Schema.Int,
+}).annotate({ identifier: "NativeCallControl" });
+export type NativeCallControl = typeof NativeCallControl.Type;
+
 export const NativeThreadFollowup = Schema.Struct({
   id: Schema.String,
   label: Schema.String.annotate({
@@ -342,7 +360,7 @@ const Screen = Schema.Struct({
   callBar: Schema.Array(node).annotate({
     ...swiftOr("[]"),
     description:
-      "The call bar above the footer: `ThreadNote`s, a `ThinkingIndicator` while a tool runs, and a `QuestionOptionsBar` with its buttons. Empty with no call.",
+      "The call's nodes: the choice of mode above the footer (`ThreadNote`s and a `QuestionOptionsBar`), a minimized call's `CallPill` above the footer, and the `CallScreen` that covers the chat. Empty with no call.",
   }),
 });
 
@@ -530,6 +548,46 @@ const IntentRail = Schema.Struct({
   onCloseHandlerId: Schema.Int.annotate(swiftOr("0")),
 });
 
+const CallScreen = Schema.Struct({
+  _tag: Schema.tag("CallScreen"),
+  title: Schema.String,
+  time: Schema.NullOr(Schema.String).annotate({
+    ...swiftNilIfInvalid,
+    description: "The time left, `4:12`.",
+  }),
+  timeWarning: Schema.Boolean.annotate(swiftOr("false")),
+  details: Schema.String.annotate({
+    ...swiftOr('""'),
+    description: "`Reconnecting… · Opening · muted · 🔖 2`.",
+  }),
+  detailsWarning: Schema.Boolean.annotate(swiftOr("false")),
+  figure: Schema.Literals(["listen", "speak", "think", "cloud"]).annotate({
+    ...swiftOr('"cloud"'),
+    description: "What the dot figure shows (`call-figure.shapes.ts`).",
+  }),
+  notice: Schema.NullOr(Schema.String).annotate(swiftNilIfInvalid),
+  failure: Schema.NullOr(Schema.String).annotate({
+    ...swiftNilIfInvalid,
+    description: "Why the call failed; its only control is Dismiss.",
+  }),
+  lines: Schema.Array(NativeCallLine).annotate({
+    ...swiftOr("[]"),
+    description: "Oldest first; the newest sits at the bottom.",
+  }),
+  controls: Schema.Array(NativeCallControl).annotate(swiftOr("[]")),
+  onMinimizeHandlerId: Schema.NullOr(Schema.Int).annotate({
+    ...swiftNilIfInvalid,
+    description: "The chevron; null when the call failed.",
+  }),
+}).annotate({ description: "A call in progress, over the whole chat." });
+
+const CallPill = Schema.Struct({
+  _tag: Schema.tag("CallPill"),
+  text: Schema.String.annotate({ description: "`📞 Weekly review · 4:12`" }),
+  warning: Schema.Boolean.annotate(swiftOr("false")),
+  onOpenHandlerId: Schema.Int,
+}).annotate({ description: "A minimized call, above the footer." });
+
 const AttributedComposer = Schema.Struct({
   _tag: Schema.tag("AttributedComposer"),
   draft: Schema.String,
@@ -599,6 +657,12 @@ export interface IosNativeQuestionOptionsBar extends Schema.Struct.Type<
 export interface IosNativeIntentRail extends Schema.Struct.Type<
   typeof IntentRail.fields
 > {}
+export interface IosNativeCallScreen extends Schema.Struct.Type<
+  typeof CallScreen.fields
+> {}
+export interface IosNativeCallPill extends Schema.Struct.Type<
+  typeof CallPill.fields
+> {}
 export interface IosNativeAttributedComposer extends Schema.Struct.Type<
   typeof AttributedComposer.fields
 > {}
@@ -617,7 +681,9 @@ export type IosNativeNode =
   | IosNativeThreadNote
   | IosNativeQuestionOptionsBar
   | IosNativeIntentRail
-  | IosNativeAttributedComposer;
+  | IosNativeAttributedComposer
+  | IosNativeCallScreen
+  | IosNativeCallPill;
 
 export const IosNativeNode: Schema.Codec<IosNativeNode> = Schema.Union([
   Screen,
@@ -634,6 +700,8 @@ export const IosNativeNode: Schema.Codec<IosNativeNode> = Schema.Union([
   QuestionOptionsBar,
   IntentRail,
   AttributedComposer,
+  CallScreen,
+  CallPill,
 ]).annotate({ identifier: "IosNativeNode" });
 
 /** The named types the Swift generator writes, in file order. */
@@ -646,6 +714,8 @@ export const SWIFT_NODE_TYPES: ReadonlyArray<Schema.Top> = [
   NativeThreadSuggestion,
   NativeThreadToolCall,
   NativeThreadFollowup,
+  NativeCallLine,
+  NativeCallControl,
   NativeMarkdownInline,
   NativeMarkdownBlock,
   IosNativeNode,

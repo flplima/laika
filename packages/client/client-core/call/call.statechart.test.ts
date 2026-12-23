@@ -390,3 +390,90 @@ test("an invitation answered where calls are unavailable fails with the reason",
   assert.equal(host.model().failure, "Calls aren't available on this device yet.");
   host.stop();
 });
+
+test("the voice: listening, speaking while Laika's audio plays, thinking while a tool runs", async () => {
+  const { audio, host, play, startLive } = await setup();
+  await startLive();
+  assert.equal(host.model().voice, "listening");
+
+  audio.playback(true);
+  assert.equal((await play()).voice, "speaking");
+  const thinking = await play({
+    type: "tool",
+    id: "t1",
+    name: "todoist__find_tasks",
+    status: "started",
+  });
+  assert.equal(thinking.voice, "thinking", "a tool wins over audio");
+  assert.equal(
+    (await play({ type: "tool", id: "t1", name: "todoist__find_tasks", status: "done" }))
+      .voice,
+    "speaking",
+  );
+  audio.playback(false);
+  assert.equal((await play()).voice, "listening");
+
+  // A drop stops what was playing.
+  audio.playback(true);
+  await play();
+  const dropped = await play({ type: "reconnecting" });
+  assert.equal(dropped.assistantSpeaking, false);
+  assert.equal(dropped.voice, "listening");
+});
+
+test("the levels are read from the audio, never through the machine", async () => {
+  const { audio, host, startLive } = await setup();
+  assert.deepEqual(host.levels(), { mic: 0, laika: 0 });
+  await startLive();
+  const before = host.actor.getSnapshot();
+  audio.setLevels({ mic: 0.4, laika: 0.7 });
+  assert.deepEqual(host.levels(), { mic: 0.4, laika: 0.7 });
+  assert.equal(host.actor.getSnapshot(), before, "no new snapshot");
+});
+
+test("minimize hides the screen while the call goes on; the pill brings it back", async () => {
+  const { audio, send, play, startLive } = await setup();
+  await startLive();
+  const minimized = await send("MinimizedCall");
+  assert.equal(minimized.status, "live");
+  assert.equal(minimized.minimized, true);
+  assert.equal((await play({ type: "interrupted" })).minimized, true);
+  assert.equal((await send("RestoredCall")).minimized, false);
+
+  // A call that fails while minimized says so on the screen.
+  await send("MinimizedCall");
+  audio.fail("The call lost its audio.");
+  const failed = await play();
+  assert.equal(failed.status, "failed");
+  assert.equal(failed.minimized, false);
+
+  // The next call opens on its screen, whatever the last one was.
+  await send("DismissedCallFailure");
+  await startLive();
+  await send("MinimizedCall");
+  await send("ClickedEndCall");
+  await play({ type: "ended", reason: "user", durationSec: 3 });
+  audio.close();
+  await settle();
+  const again = await send("SelectedCallMode", { modeId: REVIEW_MODE.id });
+  assert.equal(again.status, "connecting");
+  assert.equal(again.minimized, false);
+});
+
+test("the screen's lines: only Laika's turns and its tools, growing in place", async () => {
+  const { play, startLive } = await setup();
+  await startLive();
+  const model = await play(
+    { type: "transcript", speaker: "assistant", text: "How did", final: false, atSec: 1 },
+    { type: "transcript", speaker: "user", text: "fine", final: true, atSec: 2 },
+    { type: "transcript", speaker: "assistant", text: "How did it go?", final: true, atSec: 3 },
+    { type: "tool", id: "t1", name: "todoist__find_tasks", status: "started" },
+    { type: "transcript", speaker: "assistant", text: "Nine", final: false, atSec: 4 },
+    { type: "tool", id: "t1", name: "todoist__find_tasks", status: "done" },
+  );
+  assert.deepEqual(model.lines, [
+    { kind: "said", key: "said-0", text: "How did it go?", final: true },
+    { kind: "tool", key: "tool-t1", name: "todoist__find_tasks", status: "done" },
+    { kind: "said", key: "said-1", text: "Nine", final: false },
+  ]);
+});

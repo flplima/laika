@@ -162,3 +162,40 @@ test("the resume token never reaches the machine; unknown frames and Msgs do not
   assert.equal(frameToCallEvent({ type: "later" } as never), null);
   assert.throws(() => messageToCallEvent({ _tag: "Nope" }));
 });
+
+test("the screen keeps the newest lines; a tool updates its own line", async () => {
+  const { upsertSaidLine, upsertToolLine, MAX_LINES } = await import(
+    "./call.actions"
+  );
+  let state = { lines: [] as Context["lines"], lineSeq: 0 };
+  for (let i = 0; i < MAX_LINES + 2; i++) {
+    state = upsertSaidLine(state, turn("assistant", `line ${i}`, true));
+  }
+  assert.equal(state.lines.length, MAX_LINES);
+  assert.equal(state.lines.at(-1)?.key, `said-${MAX_LINES + 1}`);
+  assert.equal(state.lineSeq, MAX_LINES + 2);
+
+  let lines = upsertToolLine([], { id: "a", name: "x", status: "started" });
+  lines = upsertToolLine(lines, { id: "a", name: "x", status: "failed" });
+  assert.deepEqual(lines, [
+    { kind: "tool", key: "tool-a", name: "x", status: "failed" },
+  ]);
+});
+
+test("a drop closes what was open on the screen and stops the audio", () => {
+  const patch = actions.storeDrop({
+    context: context({
+      assistantSpeaking: true,
+      lines: [
+        { kind: "said", key: "said-0", text: "Hel", final: false },
+        { kind: "tool", key: "tool-a", name: "x", status: "running" },
+      ],
+    }),
+    event: { type: "CALL_DROPPED", data: {} },
+  });
+  assert.deepEqual(patch && patch.lines, [
+    { kind: "said", key: "said-0", text: "Hel", final: true },
+    { kind: "tool", key: "tool-a", name: "x", status: "unknown" },
+  ]);
+  assert.equal(patch && patch.assistantSpeaking, false);
+});

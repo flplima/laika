@@ -29,7 +29,8 @@ final class CallManager: NSObject, URLSessionWebSocketDelegate {
     static let shared = CallManager()
 
     /// `(socketId, kind, payload)` to JS: `open`, `text`, `close` per socket;
-    /// `audio-failed` and `network-back` with an empty socket id.
+    /// `audio-failed`, `network-back` and `playback` (`on` when Laika's audio
+    /// starts, `off` when nothing is left to play) with an empty socket id.
     var jsEventHandler: ((String, String, String) -> Void)?
 
     private var urlSession: URLSession!
@@ -44,6 +45,9 @@ final class CallManager: NSObject, URLSessionWebSocketDelegate {
     private var sending = false
     private var converter: AVAudioConverter?
     private var converterRate: Double = 0
+    /// The last microphone buffer's level, and when it came (uptime, seconds).
+    private var micLevel: Double = 0
+    private var micLevelAt: TimeInterval = 0
 
     private var engine: AVAudioEngine?
     private var player: AVAudioPlayerNode?
@@ -57,6 +61,9 @@ final class CallManager: NSObject, URLSessionWebSocketDelegate {
     private var queued = 0
     private var generation = 0
     private var idleWaiters: [() -> Void] = []
+    /// The level of each buffer scheduled and not played yet, oldest first:
+    /// the first is what plays now. Main thread.
+    private var queuedLevels: [Double] = []
 
     private var observers: [NSObjectProtocol] = []
     private var engineObserver: NSObjectProtocol?
@@ -360,11 +367,40 @@ final class CallManager: NSObject, URLSessionWebSocketDelegate {
                 forName: name, object: object, queue: .main, using: handler))
     }
 
+    // MARK: Levels
+
+    /// How loud the microphone (while it is sent) and Laika's audio are now,
+    /// 0..1, for the call screen's figure. Main thread.
+    func levels() -> (mic: Double, laika: Double) {
+        lock.lock()
+        let fresh = ProcessInfo.processInfo.systemUptime - micLevelAt < 0.25
+        let mic = fresh ? micLevel : 0
+        lock.unlock()
+        return (mic, queuedLevels.first ?? 0)
+    }
+
+    /// RMS of float samples, stretched so speech fills 0..1.
+    private static func level(_ samples: UnsafePointer<Float>, _ count: Int) -> Double {
+        guard count > 0 else { return 0 }
+        var sum: Float = 0
+        for i in 0..<count { sum += samples[i] * samples[i] }
+        return min(1, Double((sum / Float(count)).squareRoot()) * 4)
+    }
+
     /// Microphone audio → PCM16 mono 16 kHz → the newest socket. Audio thread.
     private func captured(_ buffer: AVAudioPCMBuffer) {
         lock.lock()
         let target = sending && newest?.open == true ? newest?.task : nil
+        let isSending = sending
         lock.unlock()
+        if let channels = buffer.floatChannelData {
+            // Muted is silent on screen too.
+            let level = isSending ? Self.level(channels[0], Int(buffer.frameLength)) : 0
+            lock.lock()
+            micLevel = level
+            micLevelAt = ProcessInfo.processInfo.systemUptime
+            lock.unlock()
+        }
         guard let task = target, let channels = buffer.floatChannelData else { return }
         let frames = Int(buffer.frameLength)
         let rate = buffer.format.sampleRate
@@ -421,7 +457,9 @@ final class CallManager: NSObject, URLSessionWebSocketDelegate {
                 out[i] = Float(sample) / 32768
             }
         }
+        if queued == 0 { emit("", "playback", "on") }
         queued += 1
+        queuedLevels.append(Self.level(out, count))
         let gen = generation
         player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
             DispatchQueue.main.async { self?.played(gen) }
@@ -431,7 +469,11 @@ final class CallManager: NSObject, URLSessionWebSocketDelegate {
     private func played(_ gen: Int) {
         guard gen == generation, queued > 0 else { return }
         queued -= 1
-        if queued == 0 { fireIdle() }
+        if !queuedLevels.isEmpty { queuedLevels.removeFirst() }
+        if queued == 0 {
+            emit("", "playback", "off")
+            fireIdle()
+        }
     }
 
     private func fireIdle() {
@@ -459,7 +501,9 @@ final class CallManager: NSObject, URLSessionWebSocketDelegate {
     /// Drop every sound not played yet.
     func flush() {
         generation += 1
+        if queued > 0 { emit("", "playback", "off") }
         queued = 0
+        queuedLevels = []
         if let player {
             player.stop()
             if engine?.isRunning == true { player.play() }
@@ -490,10 +534,11 @@ final class CallManager: NSObject, URLSessionWebSocketDelegate {
         }
         sockets = [:]
         socketIds = [:]
-        lock.lock(); newest = nil; sending = false; converter = nil; lock.unlock()
+        lock.lock(); newest = nil; sending = false; converter = nil; micLevel = 0; lock.unlock()
         playing = true
         generation += 1
         queued = 0
+        queuedLevels = []
         idleWaiters = []
         stopEngine()
         pathMonitor?.cancel()

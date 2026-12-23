@@ -255,10 +255,12 @@ export const makeReactUiBuilder = <Msg = Message>(
                 ...call.bar,
               )
             : null,
+          call?.pill ?? null,
           footer,
         ),
         modalSheet ?? null,
         threadSheet ?? null,
+        call?.screen ?? null,
       ),
 
     transcript: ({

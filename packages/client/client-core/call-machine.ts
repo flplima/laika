@@ -18,7 +18,7 @@ import { actors, effects } from "./call/call.effects";
 import { messageToCallEvent, toCallModel } from "./call/call.events";
 import { createCallMachine } from "./call/call.machine";
 import type { CallModel } from "./call/call.types";
-import { CallAudio } from "./services/call-audio.service";
+import { CallAudio, type CallLevels } from "./services/call-audio.service";
 import type { CallServices } from "./services/call.layer";
 
 /** The call machine: `callMachineSpec` wired to its TypeScript and Effect logic. */
@@ -43,6 +43,11 @@ export interface CallHost {
   readonly send: (message: TaggedMessage) => void;
   /** Ask the server which calls it offers. A no-op where calls cannot run. */
   readonly refreshModes: () => void;
+  /**
+   * How loud the microphone and Laika are now, for the call screen's figure
+   * to read each frame. Not state: it never passes through the actor.
+   */
+  readonly levels: () => CallLevels;
   /** Called after every snapshot the actor takes. */
   readonly subscribe: (listener: () => void) => { unsubscribe(): void };
   /** Stops the actor; a call in progress ends and releases the microphone. */
@@ -85,6 +90,7 @@ export function startCallHost(layer: Layer.Layer<CallServices>): CallHost {
         actor.send({ type: "MODES_REQUESTED", data: {} } as never);
       }
     },
+    levels: () => audio.levels(),
     subscribe: (listener) => actor.subscribe(() => listener()),
     stop: () => {
       Effect.runFork(Scope.close(scope, Exit.void));
@@ -136,4 +142,5 @@ export function linkCallInvites(app: AppHost, call: CallHost): AppHost {
 }
 
 export { callLayer, type CallServices } from "./services/call.layer";
-export type { CallModel } from "./call/call.types";
+export type { CallModel, CallVoice } from "./call/call.types";
+export type { CallLevels } from "./services/call-audio.service";

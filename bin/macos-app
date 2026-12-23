@@ -102,7 +102,8 @@ swiftc \
   "$IOS_DIR/LaikaConfig.swift" \
   "$IOS_DIR/LogStore.swift" \
   "$IOS_DIR/PushModule.swift" \
-  "$IOS_DIR/CallModule.swift"
+  "$IOS_DIR/CallModule.swift" \
+  "$IOS_DIR/CallScreenView.swift"
 
 # ── Resources (JS bundle, Paper Mono fonts, optional signing seed) ──
 cp "$IOS_DIR/laika.ios.bundle.js" "$APP/Contents/Resources/laika.ios.bundle.js"

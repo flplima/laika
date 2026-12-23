@@ -7,7 +7,9 @@ import { Cause, Effect, Queue, Stream } from "effect";
 import type { CallModeView, CallServerFrame } from "@laika/shared/call";
 import {
   CallAudioError,
+  SILENT,
   type CallAudio,
+  type CallLevels,
   type CallSessionFrame,
 } from "../services/call-audio.service";
 
@@ -51,6 +53,10 @@ export interface FakeCallAudio {
   /** The socket closed and the last audio played. */
   readonly close: () => void;
   readonly fail: (reason: string) => void;
+  /** Laika's audio started or stopped playing (a `playback` frame). */
+  readonly playback: (playing: boolean) => void;
+  /** What `levels()` reads from now on. */
+  readonly setLevels: (levels: CallLevels) => void;
 }
 
 export const makeFakeCallAudio = (): FakeCallAudio => {
@@ -62,8 +68,14 @@ export const makeFakeCallAudio = (): FakeCallAudio => {
     return queue;
   };
   const note = (line: string) => Effect.sync(() => void log.push(line));
+  let levels: CallLevels = SILENT;
   return {
     log,
+    playback: (playing) =>
+      void Queue.offerUnsafe(open(), { type: "playback", playing }),
+    setLevels: (next) => {
+      levels = next;
+    },
     push: (frame) => void Queue.offerUnsafe(open(), frame),
     close: () => void Queue.endUnsafe(open()),
     fail: (reason) =>
@@ -91,6 +103,7 @@ export const makeFakeCallAudio = (): FakeCallAudio => {
       mute: (muted) => note(`mute ${muted}`),
       extend: note("extend"),
       end: note("end"),
+      levels: () => (queue ? levels : SILENT),
     },
   };
 };

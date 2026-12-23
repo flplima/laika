@@ -42,12 +42,50 @@ const microphoneProblem = (error: unknown): string => {
   return `The microphone could not be used${error instanceof Error ? `: ${error.message}` : "."}`;
 };
 
-/** Raw PCM16 as sound, each chunk starting exactly where the last one ends. */
-const makePlayer = (context: AudioContext) => {
+/** RMS of PCM16 samples, as 0..1 with speech near the top. */
+export const pcmLevel = (samples: Int16Array): number => {
+  if (samples.length === 0) return 0;
+  let sum = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const v = samples[i]! / 32768;
+    sum += v * v;
+  }
+  // Speech sits around 0.05..0.3 RMS: stretch it to fill the range.
+  return Math.min(1, Math.sqrt(sum / samples.length) * 4);
+};
+
+/**
+ * Raw PCM16 as sound, each chunk starting exactly where the last one ends.
+ * `onPlaying` hears when the first sound after a silence is queued and when
+ * nothing is left.
+ */
+const makePlayer = (
+  context: AudioContext,
+  onPlaying: (playing: boolean) => void,
+) => {
   const sources = new Set<AudioBufferSourceNode>();
   let nextStart = 0;
   let onIdle: (() => void) | null = null;
+  // What is playing passes through it, so the figure can read its level.
+  const analyser =
+    typeof context.createAnalyser === "function"
+      ? context.createAnalyser()
+      : null;
+  analyser?.connect(context.destination);
+  const wave = analyser ? new Float32Array(analyser.fftSize) : null;
+  const idle = () => {
+    onPlaying(false);
+    onIdle?.();
+  };
   return {
+    /** How loud what is playing now is, 0..1. */
+    level: (): number => {
+      if (!analyser || !wave || sources.size === 0) return 0;
+      analyser.getFloatTimeDomainData(wave);
+      let sum = 0;
+      for (let i = 0; i < wave.length; i++) sum += wave[i]! * wave[i]!;
+      return Math.min(1, Math.sqrt(sum / wave.length) * 4);
+    },
     play: (pcm: ArrayBuffer) => {
       const samples = new Int16Array(pcm, 0, pcm.byteLength >> 1);
       if (samples.length === 0) return;
@@ -60,16 +98,17 @@ const makePlayer = (context: AudioContext) => {
       for (let i = 0; i < samples.length; i++) channel[i] = samples[i]! / 32768;
       const source = context.createBufferSource();
       source.buffer = buffer;
-      source.connect(context.destination);
+      source.connect(analyser ?? context.destination);
       const startAt =
         nextStart > context.currentTime
           ? nextStart
           : context.currentTime + PLAYBACK_LEAD_SEC;
       nextStart = startAt + buffer.duration;
+      if (sources.size === 0) onPlaying(true);
       sources.add(source);
       source.onended = () => {
         sources.delete(source);
-        if (sources.size === 0) onIdle?.();
+        if (sources.size === 0) idle();
       };
       source.start(startAt);
     },
@@ -81,7 +120,7 @@ const makePlayer = (context: AudioContext) => {
       }
       sources.clear();
       nextStart = 0;
-      onIdle?.();
+      idle();
     },
     whenIdle: (then: () => void) => {
       if (sources.size === 0) then();
@@ -100,7 +139,10 @@ const webDriver = (
   baseUrl: string,
   signals: CallDriverSignals,
 ): CallDriver => {
-  const player = makePlayer(playback);
+  const player = makePlayer(playback, signals.playback);
+  /** The last microphone chunk's level, and when it came. */
+  let micLevel = 0;
+  let micLevelAt = 0;
   let microphone: MediaStream | null = null;
   let capture: AudioContext | null = null;
   /** The newest socket: microphone audio goes up it, its audio plays. */
@@ -174,6 +216,13 @@ const webDriver = (
               processorOptions: { targetSampleRate: CALL_INPUT_SAMPLE_RATE },
             });
             worklet.port.onmessage = (event: MessageEvent<ArrayBuffer>) => {
+              // Muted is silent on screen too.
+              micLevel = sending
+                ? pcmLevel(
+                    new Int16Array(event.data, 0, event.data.byteLength >> 1),
+                  )
+                : 0;
+              micLevelAt = performance.now();
               if (sending && current?.readyState === WebSocket.OPEN)
                 current.send(event.data);
             };
@@ -221,6 +270,11 @@ const webDriver = (
     },
     flushPlayback: () => player.clear(),
     whenPlaybackIdle: (then) => player.whenIdle(then),
+    levels: () => ({
+      // A chunk comes every few tens of ms; none for a while is silence.
+      mic: performance.now() - micLevelAt < 250 ? micLevel : 0,
+      laika: player.level(),
+    }),
     release: () => {
       if (released) return;
       released = true;

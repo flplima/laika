@@ -1,0 +1,236 @@
+/* ── The call screen (`callScreen` in call.react-binding.ts) ──────────────────
+   Over the whole chat while a call is on: the header, the dot figure, Laika's
+   words rising and fading as they reach it, then the round controls. */
+
+.call-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+  /* Flat: the canvas, warmed a little where the figure sits. */
+  background: var(--laika-background);
+  color: var(--laika-foreground);
+  font-family: var(--laika-font-mono);
+  animation: call-screen-in 180ms ease-out;
+}
+
+@keyframes call-screen-in {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+}
+
+.call-screen__top {
+  display: grid;
+  grid-template-columns: 2.75rem 1fr 4.5rem;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  max-width: var(--chat-width, 600px);
+  margin: 0 auto;
+  padding: 1rem 1rem 0;
+}
+
+.call-screen__minimize {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 0;
+  border-radius: 9999px;
+  background: none;
+  color: var(--laika-foreground);
+  cursor: pointer;
+}
+
+button.call-screen__minimize:hover,
+button.call-screen__minimize:focus-visible {
+  background: var(--laika-surface);
+}
+
+.call-screen__heading {
+  min-width: 0;
+  text-align: center;
+}
+
+.call-screen__title {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.call-screen__details {
+  margin: 0.125rem 0 0;
+  color: var(--laika-muted);
+  font-size: 0.75rem;
+}
+
+.call-screen__details--warning,
+.call-screen__time--warning {
+  color: var(--laika-primary);
+}
+
+.call-screen__time {
+  justify-self: end;
+  color: var(--laika-muted);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.call-screen__stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-width: var(--chat-width, 600px);
+  margin: 0 auto;
+}
+
+.call-screen__figure {
+  position: absolute;
+  left: 50%;
+  top: 34%;
+  width: min(72vw, 46vh, 340px);
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+}
+
+/* The lines rise from the bottom and fade out before the figure. */
+.call-screen__said {
+  position: absolute;
+  inset: 42% 1.5rem 0;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(
+    to top,
+    #000 0,
+    #000 40%,
+    transparent 92%
+  );
+  mask-image: linear-gradient(to top, #000 0, #000 40%, transparent 92%);
+}
+
+.call-screen__lines {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding-bottom: 0.75rem;
+}
+
+.call-screen__line {
+  margin: 0;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  animation: call-line-rise 420ms ease-out;
+}
+
+.call-screen__line--tool {
+  color: var(--laika-muted);
+  font-size: 0.75rem;
+}
+
+@keyframes call-line-rise {
+  from {
+    opacity: 0;
+    transform: translateY(1.25rem);
+  }
+}
+
+.call-screen__notice {
+  width: 100%;
+  max-width: var(--chat-width, 600px);
+  margin: 0 auto;
+  padding: 0 1.5rem;
+  color: var(--laika-primary);
+  font-size: 0.8125rem;
+  text-align: center;
+}
+
+.call-screen__notice--failure {
+  color: var(--laika-negative);
+  font-size: 0.9375rem;
+}
+
+.call-screen__controls {
+  display: flex;
+  justify-content: center;
+  gap: 1.75rem;
+  padding: 1rem 0 1.5rem;
+}
+
+.call-screen__control {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.375rem;
+  border: 0;
+  background: none;
+  color: var(--laika-foreground);
+  font: inherit;
+  font-size: 0.6875rem;
+  cursor: pointer;
+}
+
+.call-screen__control svg {
+  box-sizing: content-box;
+  padding: 1rem;
+  border-radius: 9999px;
+  background: var(--laika-surface);
+}
+
+.call-screen__control:hover svg,
+.call-screen__control:focus-visible svg {
+  background: var(--laika-bubble);
+}
+
+.call-screen__control--unmute svg {
+  background: var(--laika-foreground);
+  color: var(--laika-background);
+}
+
+.call-screen__control--end svg {
+  background: var(--laika-negative);
+  color: var(--laika-background);
+}
+
+.call-screen__control-label {
+  color: var(--laika-muted);
+}
+
+/* ── A minimized call: the pill above the composer ─────────────────────── */
+.call-pill {
+  pointer-events: auto;
+  display: block;
+  margin: 0 auto 0.5rem;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--laika-primary);
+  border-radius: 9999px;
+  background: var(--laika-surface);
+  color: var(--laika-foreground);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.call-pill--warning {
+  color: var(--laika-primary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .call-screen,
+  .call-screen__line {
+    animation: none;
+  }
+}

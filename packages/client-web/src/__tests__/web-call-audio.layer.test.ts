@@ -7,6 +7,7 @@ import { Effect, Fiber, Stream } from "effect";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { CallServerFrame } from "@laika/shared/call";
 import type { CallAudio } from "@laika/client/client-core/services/call-audio.service";
+import { PLAYBACK_OFF_DELAY_MS } from "@laika/client/client-core/services/call-session";
 import { callSocketUrl, makeWebCallAudio } from "@/call/web-call-audio.layer";
 import {
   REVIEW_MODE,
@@ -54,6 +55,14 @@ class FakeAudioContext {
   }
   createMediaStreamSource() {
     return { connect: () => {} };
+  }
+  /** What plays passes through it: a steady tone at 0.1. */
+  createAnalyser() {
+    return {
+      fftSize: 64,
+      connect() {},
+      getFloatTimeDomainData: (out: Float32Array) => out.fill(0.1),
+    };
   }
 }
 
@@ -216,6 +225,44 @@ test("chunks play back to back; an interruption stops all of them", async () => 
   await Effect.runPromise(Fiber.interrupt(fiber));
 });
 
+test("Laika's audio is said when it starts, and when it stops for more than a gap", async () => {
+  const { socket, playback, fiber, frames } = await live();
+  const chunk = () => socket.onmessage!({ data: new ArrayBuffer(4800) });
+  const waitPast = () =>
+    new Promise((r) => setTimeout(r, PLAYBACK_OFF_DELAY_MS + 50));
+  chunk();
+  chunk();
+  await vi.waitFor(() => expect(frames).toEqual(["started", "playback"]));
+  playback.sources[0]!.onended!();
+  playback.sources[1]!.onended!();
+  // A gap shorter than the delay is still speaking.
+  chunk();
+  await waitPast();
+  expect(frames).toEqual(["started", "playback"]);
+  playback.sources[2]!.onended!();
+  await waitPast();
+  expect(frames).toEqual(["started", "playback", "playback"]);
+  await Effect.runPromise(Fiber.interrupt(fiber));
+});
+
+test("the levels are read when asked: Laika's while it plays, the microphone's while it is sent", async () => {
+  const { audio, socket, playback, fiber } = await live();
+  expect(audio.levels()).toEqual({ mic: 0, laika: 0 });
+  socket.onmessage!({ data: new ArrayBuffer(4800) });
+  expect(audio.levels().laika).toBeCloseTo(0.4);
+  playback.sources[0]!.onended!();
+  expect(audio.levels().laika).toBe(0);
+
+  const loud = new Int16Array(800).fill(8192); // 0.25 of full scale
+  worklets[0]!.port.onmessage!({ data: loud.buffer });
+  expect(audio.levels().mic).toBeCloseTo(1);
+  Effect.runSync(audio.mute(true));
+  worklets[0]!.port.onmessage!({ data: loud.buffer });
+  expect(audio.levels().mic).toBe(0);
+  await Effect.runPromise(Fiber.interrupt(fiber));
+  expect(audio.levels()).toEqual({ mic: 0, laika: 0 });
+});
+
 test("the server ends the call: the last audio plays, then everything is released", async () => {
   const { socket, playback, result, frames } = await live();
   socket.onmessage!({ data: new ArrayBuffer(4800) });
@@ -225,7 +272,7 @@ test("the server ends the call: the last audio plays, then everything is release
   expect(playback.state).toBe("running");
   playback.sources[0]!.onended!();
   expect(await result).toBe("closed");
-  expect(frames).toEqual(["started", "ended"]);
+  expect(frames).toEqual(["started", "playback", "ended"]);
   expectReleased();
   expect(text(socket)).not.toContainEqual({ type: "end" });
 });
@@ -307,9 +354,14 @@ test("a dropped socket: a new one resumes, sound stops, the microphone stays on 
   await vi.waitFor(() =>
     expect(frames).toEqual([
       "started",
+      "playback",
       "reconnecting",
+      // The flushed sound has stopped.
+      "playback",
       "resumed",
+      "playback",
       "reconnecting",
+      "playback",
     ]),
   );
   vi.useRealTimers();

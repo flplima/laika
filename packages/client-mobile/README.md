@@ -98,9 +98,16 @@ for you to register with the proxy. Empty, the default: nothing is signed.
 ## voice calls
 
 The iPhone and the Mac make the same calls as the web: the Call button, the
-call bar (mode, time left, phase, Mute, More time, End, the last turn,
-"Reconnecting…"), the 30-second reconnect, the call card afterwards, and
-Answer on an invitation starting the call. The call machine, the view and the
+call screen (mode, time left, phase, the dot figure, Laika's lines rising,
+Mute, More time, End, "Reconnecting…") and its pill when minimized, the
+30-second reconnect, the call card afterwards, and Answer on an invitation
+starting the call. `ios/LaikaIOS/CallScreenView.swift` draws the screen: a
+full-screen cover on the iPhone, an overlay filling the window on the Mac. Its
+figure (`TimelineView` + `Canvas`) mirrors
+`@laika/client/view/call-figure.shapes.ts` and reads the voice levels straight
+from `CallManager`, never through JS; with Reduce Motion it holds one still
+shape per state. `CallManager` also tells JS when Laika's audio starts and
+stops (`playback`), which is what makes the figure speak. The call machine, the view and the
 session rules are shared ([`@laika/client`](../client/README.md#voice-calls));
 this package adds the driver, `src/platform/ios.call-audio.ts`, over a native
 module.

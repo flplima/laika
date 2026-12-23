@@ -6,7 +6,12 @@
 import type { TaggedMessage } from "../app/app.events";
 import type { CallSessionFrame } from "../services/call-audio.service";
 import type { CallEvent, CallEventType } from "./call.machine";
-import type { CallModel, CallStatus, Context } from "./call.types";
+import type {
+  CallModel,
+  CallStatus,
+  CallVoice,
+  Context,
+} from "./call.types";
 
 /** Every call Msg the view emits, and the machine event it is. */
 export const CALL_MESSAGE_EVENT_TYPES = {
@@ -17,6 +22,8 @@ export const CALL_MESSAGE_EVENT_TYPES = {
   ClickedExtendCall: "EXTEND_REQUESTED",
   ClickedEndCall: "END_REQUESTED",
   DismissedCallFailure: "FAILURE_DISMISSED",
+  MinimizedCall: "CALL_MINIMIZED",
+  RestoredCall: "CALL_RESTORED",
 } as const satisfies Record<string, CallEventType>;
 
 /** A view Msg as the machine event it is. */
@@ -95,6 +102,8 @@ export const frameToCallEvent = (frame: CallSessionFrame): CallEvent | null => {
       };
     case "error":
       return { type: "NOTICE_RECEIVED", data: { message: frame.message } };
+    case "playback":
+      return { type: "PLAYBACK_CHANGED", data: { playing: frame.playing } };
     default:
       return null;
   }
@@ -118,8 +127,20 @@ const statusOf = (value: unknown): CallStatus => {
   }
 };
 
+/** A tool running wins over audio playing: Laika is busy, not talking. */
+export const voiceOf = (context: Context): CallVoice =>
+  context.tools.length > 0
+    ? "thinking"
+    : context.assistantSpeaking
+      ? "speaking"
+      : "listening";
+
 /** The actor's snapshot as what the view draws. */
 export const toCallModel = (snapshot: {
   readonly value: unknown;
   readonly context: Context;
-}): CallModel => ({ ...snapshot.context, status: statusOf(snapshot.value) });
+}): CallModel => ({
+  ...snapshot.context,
+  status: statusOf(snapshot.value),
+  voice: voiceOf(snapshot.context),
+});

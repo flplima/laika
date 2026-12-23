@@ -8,6 +8,10 @@
  * crosses into JavaScript: microphone audio goes straight up the newest
  * socket while sending is on, and the binary frames that come down play
  * there. JS sees only the text frames, and tells Swift what to do.
+ *
+ * Swift also says when Laika's audio starts and stops playing (`playback`).
+ * The levels of both sides stay in Swift: the call screen's figure is drawn
+ * there and reads them itself, so this driver has no `levels`.
  */
 
 import { Effect } from 'effect';
@@ -33,7 +37,9 @@ export type NativeCallEventKind =
   /** The audio broke and cannot go on; the payload says why. */
   | 'audio-failed'
   /** The network is back after being gone. */
-  | 'network-back';
+  | 'network-back'
+  /** Laika's audio started (`on`) or nothing is left to play (`off`). */
+  | 'playback';
 
 export type NativeCallListener = (
   socketId: string,
@@ -103,6 +109,7 @@ const nativeDriver = (
     if (released) return;
     if (kind === 'audio-failed') return signals.fail(payload);
     if (kind === 'network-back') return signals.networkBack();
+    if (kind === 'playback') return signals.playback(payload === 'on');
     const socket = sockets.get(socketId);
     if (!socket) return;
     if (kind === 'open') socket.open();

@@ -73,6 +73,20 @@ public struct NativeThreadFollowup: Decodable, Equatable {
     public let onCancelHandlerId: Int?
 }
 
+public struct NativeCallLine: Decodable, Equatable {
+    public let key: String
+    /// `said`: Laika's words; `tool`: `todoist · done ✓`, quieter.
+    public let kind: String
+    public let text: String
+}
+
+public struct NativeCallControl: Decodable, Equatable {
+    /// Which button, for its icon; `end` is red.
+    public let kind: String
+    public let label: String
+    public let onSelectHandlerId: Int
+}
+
 public indirect enum NativeMarkdownInline: Decodable, Equatable {
     case text(String)
     case strong([NativeMarkdownInline])
@@ -163,7 +177,7 @@ public indirect enum NativeMarkdownBlock: Decodable, Equatable {
 
 public indirect enum IosNativeNode: Decodable, Equatable {
     /// - `callButton`: The Call button (a `ThreadStep` with one tool call), where calls work and none is on.
-    /// - `callBar`: The call bar above the footer: `ThreadNote`s, a `ThinkingIndicator` while a tool runs, and a `QuestionOptionsBar` with its buttons. Empty with no call.
+    /// - `callBar`: The call's nodes: the choice of mode above the footer (`ThreadNote`s and a `QuestionOptionsBar`), a minimized call's `CallPill` above the footer, and the `CallScreen` that covers the chat. Empty with no call.
     case screen(
         connectionStatus: String,
         isReplaying: Bool,
@@ -297,6 +311,29 @@ public indirect enum IosNativeNode: Decodable, Equatable {
         canSubmit: Bool,
         threadSuggestions: [NativeThreadSuggestion]
     )
+    /// A call in progress, over the whole chat.
+    /// - `time`: The time left, `4:12`.
+    /// - `details`: `Reconnecting… · Opening · muted · 🔖 2`.
+    /// - `figure`: What the dot figure shows (`call-figure.shapes.ts`).
+    /// - `failure`: Why the call failed; its only control is Dismiss.
+    /// - `lines`: Oldest first; the newest sits at the bottom.
+    /// - `onMinimizeHandlerId`: The chevron; null when the call failed.
+    case callScreen(
+        title: String,
+        time: String?,
+        timeWarning: Bool,
+        details: String,
+        detailsWarning: Bool,
+        figure: String,
+        notice: String?,
+        failure: String?,
+        lines: [NativeCallLine],
+        controls: [NativeCallControl],
+        onMinimizeHandlerId: Int?
+    )
+    /// A minimized call, above the footer.
+    /// - `text`: `📞 Weekly review · 4:12`
+    case callPill(text: String, warning: Bool, onOpenHandlerId: Int)
 
     private enum CodingKeys: String, CodingKey {
         case _tag, connectionStatus, isReplaying, transcript, footer, modalSheet, threadSheet
@@ -310,7 +347,8 @@ public indirect enum IosNativeNode: Decodable, Equatable {
         case tone, messageId, prompt, options, dismissText, onDismissHandlerId, candidates
         case highlightSpans, predictedIntentSkill, predictedIntentLabel, predictedIntentScorePercent
         case predictedIntentIsPicked, intentRail, showRailToggle, onToggleRailHandlerId
-        case threadSuggestions
+        case threadSuggestions, time, timeWarning, details, detailsWarning, figure, notice, failure
+        case lines, controls, onMinimizeHandlerId, warning
     }
 
     public init(from decoder: Decoder) throws {
@@ -534,6 +572,36 @@ public indirect enum IosNativeNode: Decodable, Equatable {
                 canSubmit: canSubmit,
                 threadSuggestions: threadSuggestions
             )
+        case "CallScreen":
+            let title = try c.decode(String.self, forKey: .title)
+            let time = try? c.decodeIfPresent(String.self, forKey: .time)
+            let timeWarning = (try? c.decode(Bool.self, forKey: .timeWarning)) ?? false
+            let details = (try? c.decode(String.self, forKey: .details)) ?? ""
+            let detailsWarning = (try? c.decode(Bool.self, forKey: .detailsWarning)) ?? false
+            let figure = (try? c.decode(String.self, forKey: .figure)) ?? "cloud"
+            let notice = try? c.decodeIfPresent(String.self, forKey: .notice)
+            let failure = try? c.decodeIfPresent(String.self, forKey: .failure)
+            let lines = (try? c.decode([NativeCallLine].self, forKey: .lines)) ?? []
+            let controls = (try? c.decode([NativeCallControl].self, forKey: .controls)) ?? []
+            let onMinimizeHandlerId = try? c.decodeIfPresent(Int.self, forKey: .onMinimizeHandlerId)
+            self = .callScreen(
+                title: title,
+                time: time,
+                timeWarning: timeWarning,
+                details: details,
+                detailsWarning: detailsWarning,
+                figure: figure,
+                notice: notice,
+                failure: failure,
+                lines: lines,
+                controls: controls,
+                onMinimizeHandlerId: onMinimizeHandlerId
+            )
+        case "CallPill":
+            let text = try c.decode(String.self, forKey: .text)
+            let warning = (try? c.decode(Bool.self, forKey: .warning)) ?? false
+            let onOpenHandlerId = try c.decode(Int.self, forKey: .onOpenHandlerId)
+            self = .callPill(text: text, warning: warning, onOpenHandlerId: onOpenHandlerId)
         default:
             throw DecodingError.dataCorruptedError(
                 forKey: ._tag,

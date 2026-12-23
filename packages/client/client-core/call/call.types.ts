@@ -22,6 +22,33 @@ export interface CallTool {
   readonly name: string;
 }
 
+/**
+ * A line of the call screen's rising transcript: what Laika said (the user's
+ * own words stay out of it), or a tool it used.
+ */
+export type CallLine =
+  | {
+      readonly kind: "said";
+      readonly key: string;
+      readonly text: string;
+      /** False while the turn still grows: it updates in place. */
+      readonly final: boolean;
+    }
+  | {
+      readonly kind: "tool";
+      readonly key: string;
+      readonly name: string;
+      /** `unknown`: the socket dropped while it ran, and its end was lost. */
+      readonly status: "running" | "done" | "failed" | "unknown";
+    };
+
+/**
+ * What the call is doing now, as the call screen's figure shows it:
+ * `thinking` while a tool runs, `speaking` while Laika's audio plays,
+ * `listening` otherwise.
+ */
+export type CallVoice = "listening" | "speaking" | "thinking";
+
 export interface Context {
   /** The kinds of call the server offers; none, no Call button. */
   readonly modes: ReadonlyArray<CallModeView>;
@@ -43,6 +70,14 @@ export interface Context {
   /** Tools running now. */
   readonly tools: ReadonlyArray<CallTool>;
   readonly bookmarks: number;
+  /** The newest `MAX_LINES` lines of the call screen, oldest first. */
+  readonly lines: ReadonlyArray<CallLine>;
+  /** How many `said` lines this call has had: the next one's key. */
+  readonly lineSeq: number;
+  /** Laika's audio is playing now (the driver says when it starts and stops). */
+  readonly assistantSpeaking: boolean;
+  /** The call screen is hidden: the call goes on behind a pill in the chat. */
+  readonly minimized: boolean;
   /**
    * Something to say while the call lasts: the last `error` frame, or the
    * `message` it ended with.
@@ -62,7 +97,10 @@ export type CallStatus =
   | "ending"
   | "failed";
 
-export type CallModel = Context & { readonly status: CallStatus };
+export type CallModel = Context & {
+  readonly status: CallStatus;
+  readonly voice: CallVoice;
+};
 
 export interface CallEventOf<T extends string, D = Record<string, never>> {
   readonly type: T;
@@ -90,6 +128,10 @@ export interface Events {
   EXTEND_REQUESTED: CallEventOf<"EXTEND_REQUESTED">;
   END_REQUESTED: CallEventOf<"END_REQUESTED">;
   FAILURE_DISMISSED: CallEventOf<"FAILURE_DISMISSED">;
+  /** The call screen's chevron: back to the chat, the call goes on. */
+  CALL_MINIMIZED: CallEventOf<"CALL_MINIMIZED">;
+  /** The pill in the chat: the call screen again. */
+  CALL_RESTORED: CallEventOf<"CALL_RESTORED">;
 
   // The server's frames
   CALL_STARTED: CallEventOf<
@@ -138,6 +180,11 @@ export interface Events {
   >;
 
   // The audio session itself
+  /** Laika's audio started or stopped playing. */
+  PLAYBACK_CHANGED: CallEventOf<
+    "PLAYBACK_CHANGED",
+    { readonly playing: boolean }
+  >;
   /** The socket went away mid-call; the audio service is taking it back. */
   CALL_DROPPED: CallEventOf<"CALL_DROPPED">;
   /** Its stream ended: the socket is closed and the last audio played. */

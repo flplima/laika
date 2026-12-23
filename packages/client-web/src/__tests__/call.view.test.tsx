@@ -35,9 +35,17 @@ const mount = async (
 };
 
 const callButton = () => screen.findByRole("button", { name: "📞 Call" });
+/** The choice of mode above the composer, or the call screen over the chat. */
 const bar = () => screen.getByRole("region", { name: "Voice call" });
 const press = (name: string) =>
   userEvent.click(within(bar()).getByRole("button", { name }));
+/** The call screen's header as one line: `Weekly review · 8:32 · Warm-up`. */
+const headline = () =>
+  [".call-screen__title", ".call-screen__time", ".call-screen__details"]
+    .map((selector) => bar().querySelector(selector)?.textContent ?? "")
+    .filter(Boolean)
+    .join(" · ");
+const pill = () => screen.queryByRole("button", { name: /^Open the call/ });
 
 const timer = (remainingSec: number): CallServerFrame => ({
   type: "timer",
@@ -49,9 +57,9 @@ const timer = (remainingSec: number): CallServerFrame => ({
 
 const goLive = async (audio: FakeCallAudio, mode: CallModeView) => {
   await userEvent.click(await callButton());
-  await waitFor(() => expect(bar()).toHaveTextContent("connecting…"));
+  await waitFor(() => expect(headline()).toContain("connecting…"));
   audio.push(startedFrame(mode));
-  await within(bar()).findByRole("button", { name: "Mute" });
+  await screen.findByRole("button", { name: "Mute" });
 };
 
 test("no modes, no Call button", async () => {
@@ -61,7 +69,7 @@ test("no modes, no Call button", async () => {
   expect(screen.queryByRole("region", { name: "Voice call" })).toBeNull();
 });
 
-test("one mode: tapping Call starts it, frames update the bar, End returns to idle", async () => {
+test("one mode: tapping Call opens the call screen, frames update it, End returns to idle", async () => {
   const audio = await mount([REVIEW_MODE]);
   const composer = document.querySelector("#composer-input");
   await goLive(audio, REVIEW_MODE);
@@ -80,35 +88,70 @@ test("one mode: tapping Call starts it, frames update the bar, End returns to id
     atSec: 3,
   });
   audio.push({ type: "tool", id: "1", name: "find_tasks", status: "started" });
+  audio.push({
+    type: "transcript",
+    speaker: "user",
+    text: "Fine, thanks",
+    final: true,
+    atSec: 4,
+  });
   await waitFor(() =>
-    expect(bar()).toHaveTextContent("Weekly review · 8:32 · Warm-up"),
+    expect(headline()).toBe("Weekly review · 8:32 · Warm-up"),
   );
-  expect(bar()).toHaveTextContent("Laika: How was your week?");
-  expect(bar()).toHaveTextContent("using find_tasks…");
-  expect(bar().querySelector(".thread-note--warning")).toBeNull();
+  // Laika's words and its tools rise; the user's own words stay out.
+  const said = () =>
+    [...bar().querySelectorAll(".call-screen__line")].map((p) => p.textContent);
+  expect(said()).toEqual(["How was your week?", "find tasks…"]);
+  expect(bar().querySelector("canvas")).toHaveAttribute("data-figure", "think");
+  audio.push({ type: "tool", id: "1", name: "find_tasks", status: "done" });
+  await waitFor(() =>
+    expect(said()).toEqual(["How was your week?", "find tasks ✓"]),
+  );
+  expect(bar().querySelector("canvas")).toHaveAttribute(
+    "data-figure",
+    "listen",
+  );
+  audio.playback(true);
+  await waitFor(() =>
+    expect(bar().querySelector("canvas")).toHaveAttribute(
+      "data-figure",
+      "speak",
+    ),
+  );
+  expect(bar().querySelector(".call-screen__time--warning")).toBeNull();
 
   audio.push(timer(90));
   await waitFor(() =>
-    expect(bar().querySelector(".thread-note--warning")).toHaveTextContent(
-      "1:30",
-    ),
+    expect(
+      bar().querySelector(".call-screen__time--warning"),
+    ).toHaveTextContent("1:30"),
   );
 
   await press("Mute");
-  await waitFor(() => expect(bar()).toHaveTextContent("muted"));
+  await waitFor(() => expect(headline()).toContain("muted"));
   await press("Unmute");
   await press("More time");
   await waitFor(() =>
     expect(audio.log.slice(2)).toEqual(["mute true", "mute false", "extend"]),
   );
 
-  // Chat goes on during the call, in the composer that was there before it.
+  // Minimized, the chat goes on during the call, in the composer that was
+  // there before it, and a pill says how long is left.
+  await press("Minimize call");
+  await waitFor(() =>
+    expect(screen.queryByRole("region", { name: "Voice call" })).toBeNull(),
+  );
+  expect(pill()).toHaveTextContent("📞 Weekly review · 1:30");
+  expect(pill()).toHaveClass("call-pill--warning");
   expect(document.querySelector("#composer-input")).toBe(composer);
   await userEvent.type(composer!, "a note{Enter}");
   await waitFor(() => expect(handle!.posted).toHaveLength(1));
+  await userEvent.click(pill()!);
+  await waitFor(() => expect(headline()).toContain("Weekly review"));
+  expect(pill()).toBeNull();
 
   await press("End");
-  await waitFor(() => expect(bar()).toHaveTextContent("ending…"));
+  await waitFor(() => expect(headline()).toContain("ending…"));
   audio.push({ type: "ended", reason: "user", durationSec: 88 });
   audio.close();
   await callButton();
@@ -131,7 +174,7 @@ test("several modes: Call asks which; a mode that cannot be extended has no More
   await press("Quick chat");
   await waitFor(() => expect(audio.log).toHaveLength(2));
   audio.push(startedFrame(QUICK_MODE));
-  await within(bar()).findByRole("button", { name: "Mute" });
+  await screen.findByRole("button", { name: "Mute" });
   expect(within(bar()).queryByRole("button", { name: "More time" })).toBeNull();
 });
 
@@ -151,7 +194,7 @@ test("a phase shows by its title, and not at all in a mode without phases", asyn
   const audio = await mount([QUICK_MODE]);
   await goLive(audio, QUICK_MODE);
   audio.push(timer(100));
-  await waitFor(() => expect(bar()).toHaveTextContent("Quick chat · 1:40"));
+  await waitFor(() => expect(headline()).toBe("Quick chat · 1:40"));
   expect(bar()).not.toHaveTextContent("opening");
 });
 
@@ -162,8 +205,9 @@ test("a dropped call says Reconnecting… with the last time and only End, then 
   await waitFor(() => expect(bar()).toHaveTextContent("8:32"));
   audio.push({ type: "reconnecting" });
   await waitFor(() =>
-    expect(bar()).toHaveTextContent("Weekly review · Reconnecting… · 8:32"),
+    expect(headline()).toBe("Weekly review · 8:32 · Reconnecting… · Warm-up"),
   );
+  expect(bar().querySelector("canvas")).toHaveAttribute("data-figure", "cloud");
   expect(within(bar()).queryByRole("button", { name: "Mute" })).toBeNull();
   audio.push({
     type: "resumed",
@@ -174,11 +218,11 @@ test("a dropped call says Reconnecting… with the last time and only End, then 
     phase: "wins",
     muted: false,
   });
-  await within(bar()).findByRole("button", { name: "Mute" });
-  expect(bar()).toHaveTextContent("Weekly review · 8:20 · What went well");
+  await screen.findByRole("button", { name: "Mute" });
+  expect(headline()).toBe("Weekly review · 8:20 · What went well");
 
   audio.push({ type: "reconnecting" });
-  await waitFor(() => expect(bar()).toHaveTextContent("Reconnecting…"));
+  await waitFor(() => expect(headline()).toContain("Reconnecting…"));
   await press("End");
   await callButton();
   expect(audio.log).not.toContain("end");
@@ -250,9 +294,9 @@ test("Answer sends the reply and starts the call in the invitation's mode", asyn
   // The mode is not among this server's: it starts anyway, by id.
   const audio = await mountInvite([QUICK_MODE]);
   await userEvent.click(await screen.findByRole("button", { name: "Answer" }));
-  await waitFor(() =>
-    expect(bar()).toHaveTextContent("Weekly review · connecting…"),
-  );
+  // The call screen opens at once, not minimized.
+  await waitFor(() => expect(headline()).toBe("Weekly review · connecting…"));
+  expect(pill()).toBeNull();
   expect(audio.log).toEqual([
     "unlock",
     "start https://scenario.laika.test/api demo__review",
@@ -270,7 +314,7 @@ test("Answer sends the reply and starts the call in the invitation's mode", asyn
   );
   expect(screen.queryByRole("button", { name: "In 10 min" })).toBeNull();
   audio.push(startedFrame(REVIEW_MODE));
-  await within(bar()).findByRole("button", { name: "Mute" });
+  await screen.findByRole("button", { name: "Mute" });
 });
 
 test("Answer while a call is live starts no second call", async () => {
@@ -280,14 +324,15 @@ test("Answer while a call is live starts no second call", async () => {
   await press(QUICK_MODE.title);
   await waitFor(() => expect(audio.log).toHaveLength(2));
   audio.push(startedFrame(QUICK_MODE));
-  await within(bar()).findByRole("button", { name: "Mute" });
+  await screen.findByRole("button", { name: "Mute" });
 
+  await press("Minimize call");
   await userEvent.click(screen.getByRole("button", { name: "Answer" }));
   await new Promise((r) => setTimeout(r, 30));
   expect(audio.log.filter((l) => l.startsWith("start"))).toEqual([
     `start https://scenario.laika.test/api ${QUICK_MODE.id}`,
   ]);
-  expect(bar()).toHaveTextContent(QUICK_MODE.title);
+  expect(pill()).toHaveTextContent(QUICK_MODE.title);
 });
 
 test("Not now declines: the reply goes, no call starts", async () => {
@@ -338,9 +383,7 @@ test("replayed: the open one owns the bar, the others say how they ended, and no
 test("replayed: Answer on the open one sends the reply and starts the call", async () => {
   const audio = await mountReplayed();
   await userEvent.click(await screen.findByRole("button", { name: "Answer" }));
-  await waitFor(() =>
-    expect(bar()).toHaveTextContent("Weekly review · connecting…"),
-  );
+  await waitFor(() => expect(headline()).toBe("Weekly review · connecting…"));
   expect(audio.log).toEqual([
     "unlock",
     "start https://scenario.laika.test/api demo__review",

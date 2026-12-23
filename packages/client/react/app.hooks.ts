@@ -18,6 +18,7 @@ import {
 import type { AppHost } from "../client-core/app-machine";
 import type { CallHost, CallModel } from "../client-core/call-machine";
 import type { CallMessage } from "../view/call.model";
+import { makeReactCallPieces } from "../view/call.react-binding";
 import { viewCall } from "../view/call.ui";
 import type { Message, Model } from "../view/chat.model";
 import { makeReactUiBuilder, reactView } from "../view/chat.react-binding";
@@ -153,15 +154,22 @@ export function useChatView(
   return reactView(model, dispatch, call);
 }
 
-/** The Call button and the call bar, kept current, for `useChatView`. */
+/**
+ * The Call button, the choice of mode, the call screen and its pill, kept
+ * current, for `useChatView`.
+ */
 export function useCallView(host: CallHost): CallChrome<ReactNode> {
   const store = useMemo(
     () => createModelStore<CallModel, CallMessage>(host),
     [host],
   );
   const model = useSyncExternalStore(store.subscribe, store.getSnapshot);
-  return useMemo(
-    () => viewCall(model, makeReactUiBuilder<CallMessage>(store.dispatch)),
-    [model, store],
+  const ui = useMemo(
+    () => ({
+      ...makeReactUiBuilder<CallMessage>(store.dispatch),
+      ...makeReactCallPieces(store.dispatch, host.levels),
+    }),
+    [store, host],
   );
+  return useMemo(() => viewCall(model, ui), [model, ui]);
 }

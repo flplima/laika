@@ -36,6 +36,7 @@ import type {
   NativeAttachmentChip,
 } from "./chat.ios-nodes.schema";
 import { CallMessage, type CallModel } from "./call.model";
+import { makeIosCallPieces } from "./call.ios-binding";
 import { viewCall } from "./call.ui";
 import { Message, type Model } from "./chat.model";
 import { serverLinkTarget } from "../client-core/server-link";
@@ -192,11 +193,12 @@ export const renderIosNativeTree = (
         : null;
     },
   );
-  const callUi = makeIosUiBuilder<CallMessage>(
-    (msg) => registerRaw({ target: "call", msg }),
-    () => 0,
-    () => 0,
-  );
+  const registerCallTap = (msg: CallMessage) =>
+    registerRaw({ target: "call", msg });
+  const callUi = {
+    ...makeIosUiBuilder<CallMessage>(registerCallTap, () => 0, () => 0),
+    ...makeIosCallPieces(registerCallTap),
+  };
 
   const root = viewChat(
     model,
@@ -258,7 +260,11 @@ const makeIosUiBuilder = <Msg>(
       threadSheet: threadSheet ?? null,
       serverLabel: serverLabel ?? null,
       callButton: call?.button ?? null,
-      callBar: call?.bar ?? [],
+      callBar: [
+        ...(call?.bar ?? []),
+        ...(call?.pill ? [call.pill] : []),
+        ...(call?.screen ? [call.screen] : []),
+      ],
     }),
 
     transcript: ({
@@ -682,6 +688,15 @@ const callChromeText = (
     else if (node._tag === "QuestionOptionsBar") {
       for (const opt of node.options) parts.push(opt.label);
       parts.push(node.dismissText ?? "✕");
+    } else if (node._tag === "CallPill") parts.push(node.text);
+    else if (node._tag === "CallScreen") {
+      parts.push(
+        [node.title, node.time, node.details].filter(Boolean).join(" · "),
+      );
+      if (node.notice) parts.push(node.notice);
+      if (node.failure) parts.push(node.failure);
+      for (const line of node.lines) parts.push(line.text);
+      for (const control of node.controls) parts.push(control.label);
     }
   }
   return parts;
@@ -699,6 +714,16 @@ const findCallChromeHandler = (
     if (call) return call.onToggleHandlerId;
   }
   for (const node of root.callBar) {
+    if (node._tag === "CallPill" && label === node.text) {
+      return node.onOpenHandlerId;
+    }
+    if (node._tag === "CallScreen") {
+      const control = node.controls.find((c) => c.label === label);
+      if (control) return control.onSelectHandlerId;
+      if (label === "Minimize" && node.onMinimizeHandlerId !== null) {
+        return node.onMinimizeHandlerId;
+      }
+    }
     if (node._tag !== "QuestionOptionsBar") continue;
     const option = node.options.find((o) => o.label === label);
     if (option) return option.onSelectHandlerId;

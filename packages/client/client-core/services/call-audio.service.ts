@@ -28,7 +28,21 @@ export type CallSessionFrame =
    * `resumed`, or `ended` when the call is gone, or the stream fails once
    * `CALL_RESUME_GRACE_SEC` is over.
    */
-  | { readonly type: "reconnecting" };
+  | { readonly type: "reconnecting" }
+  /** Laika's audio started or stopped playing on this device. */
+  | { readonly type: "playback"; readonly playing: boolean };
+
+/**
+ * How loud each side is now, 0..1: the user's microphone and Laika's audio.
+ * Read by the call screen's figure at its own frame rate, never through the
+ * call machine: it changes far too often to be state.
+ */
+export interface CallLevels {
+  readonly mic: number;
+  readonly laika: number;
+}
+
+export const SILENT: CallLevels = { mic: 0, laika: 0 };
 
 export class CallAudio extends Context.Service<
   CallAudio,
@@ -54,6 +68,11 @@ export class CallAudio extends Context.Service<
     readonly extend: Effect.Effect<void>;
     /** Hang up: playback stops at once, the server answers with `ended`. */
     readonly end: Effect.Effect<void>;
+    /**
+     * The levels of the call in progress (`SILENT` with none, or where the
+     * platform reads them itself, as the native apps do in Swift).
+     */
+    readonly levels: () => CallLevels;
   }
 >()("@laika/client/CallAudio") {
   static layer(audio: CallAudio["Service"]): Layer.Layer<CallAudio> {
@@ -70,4 +89,5 @@ export const unavailableCallAudio: CallAudio["Service"] = {
   mute: () => Effect.void,
   extend: Effect.void,
   end: Effect.void,
+  levels: () => SILENT,
 };

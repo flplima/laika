@@ -28,13 +28,16 @@ client-core/
 view/
   chat.model.ts             the view's Model and Message types
   chat.ui.ts                viewChat(model, ui), written once over the UiBuilder contract
-  call.model.ts, call.ui.ts viewCall(model, ui): the Call button and the call bar
+  call.model.ts, call.ui.ts viewCall(model, ui): the Call button, the call screen, its pill
+  call-figure.shapes.ts     the call screen's dot figure as pure maths (Swift mirrors it)
+  call.react-binding.ts, call.ios-binding.ts   the call screen and pill per renderer
   chat.react-binding.ts     UiBuilder → React elements (web)
   chat.ios-binding.ts       UiBuilder → IosNativeNode JSON (iOS and macOS)
   chat.ios-nodes.schema.ts  the node tree as an Effect Schema; the Swift types are generated from it
   chat.ios-runtime.ts       the host the iOS bundle runs in JavaScriptCore
 react/
   app.hooks.ts              useAppModel, useChatView, useCallView: a useSyncExternalStore over a host
+  call-figure.canvas.ts     the dot figure on a canvas, redrawn each animation frame
 design/
   tokens.css                colours and fonts as CSS custom properties
 ```
@@ -109,13 +112,30 @@ idle → inCall { connecting → live ⇄ reconnecting, live → ending } → id
   audio, and there is no Call button. A host where the native call module is
   missing (the mobile tests, unless they pass a fake) uses
   `unavailableCallAudio`, and the iOS runtime then starts no call host.
-- **The view uses the chat's node kinds** (`viewCall` in `view/call.ui.ts`):
-  no new one for a binding to learn. `viewChat` takes its result as a third
-  argument and places it: the button in the header, the bar above the footer.
-  The iOS binding puts them on the `Screen` node (`callButton`, `callBar`) and
-  registers their taps in the same handler table, marked for the call actor
-  (`dispatchCallTap`); `extractIosScreenText` and `findIosTapHandlerByLabel`
-  (so `bin/macos-ctl`) read and tap them like the rest.
+- **A call has its own screen** (`viewCall` in `view/call.ui.ts`, over a
+  `CallUiBuilder`: the chat's builder plus `callScreen` and `callPill`).
+  While a call is on it covers the chat: the title, time left (a warning under
+  90 s), phase and 🔖 on top, the dot figure in the middle, Laika's lines
+  rising and fading before the figure, then Mute, More time and End. The
+  chevron minimizes it (`minimized`, call-machine state) to a pill above the
+  composer, which opens it again; a new call and a failure always show it.
+  The Call button and the choice of mode keep the chat's node kinds.
+  `viewChat` takes the result as a third argument and places it: the button
+  in the header, the choice of mode and the pill above the footer, the screen
+  over everything. The iOS binding puts them on the `Screen` node
+  (`callButton`; `callBar` holds the choice, a `CallPill` and a `CallScreen`)
+  and registers their taps in the same handler table, marked for the call
+  actor (`dispatchCallTap`); `extractIosScreenText` and
+  `findIosTapHandlerByLabel` (so `bin/macos-ctl`) read and tap them like the
+  rest.
+- **The voice is state, the level is not.** `voice` is `thinking` while a
+  tool runs, `speaking` while Laika's audio plays (the driver's `playback`
+  signal, passed on by the session as a `playback` frame once it has stopped
+  for 300 ms), `listening` otherwise. The figure follows it: a loose ring,
+  fast shapes, a tight spiral, and a dim cloud while not live. How loud each
+  side is (`CallHost.levels()`) is read by the figure every frame and never
+  goes through the machine. The screen's lines (`lines`) are only Laika's
+  turns and its tools (`todoist · done ✓`), the newest 6.
 - **A finished call is a chat message.** `call-card.ts` turns the `call_ended`
   event into a message of type `call`: markdown for the title, the time, an
   unusual reason and the bookmarks, and a link chip for the transcript. So it
@@ -204,7 +224,9 @@ GOLDEN_UPDATE=1 npx vitest run packages/client/client-core/app/__tests__/app.gol
 
 The voice call: `call/call.actions.test.ts` (pure logic) and
 `call/call.statechart.test.ts` (the machine on its real host, every way in and
-out, over `makeFakeCallAudio`). The session (reconnect, grace, drain) is
+out, the voice and minimize, over `makeFakeCallAudio`);
+`call/call-screen.view.test.ts` (screen, pill or nothing per status) and
+`call/call-figure.shapes.test.ts` (the figure's maths). The session (reconnect, grace, drain) is
 tested through both drivers: `client-web/src/__tests__/web-call-audio.layer.test.ts`
 on fake Web Audio and sockets, `client-mobile/src/__tests__/call.platform.test.ts`
 on a fake native module; `client-mobile/src/__tests__/call.app.test.tsx` runs

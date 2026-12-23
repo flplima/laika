@@ -62,6 +62,10 @@ export const callMachineSpec: StatechartSpec<
     "turns",
     "tools",
     "bookmarks",
+    "lines",
+    "lineSeq",
+    "assistantSpeaking",
+    "minimized",
     "notice",
     "endReason",
     "failure",
@@ -96,6 +100,9 @@ export const callMachineSpec: StatechartSpec<
         TOOL_CHANGED: { actions: ["storeTool"] },
         BOOKMARK_ADDED: { actions: ["countBookmark"] },
         NOTICE_RECEIVED: { actions: ["storeNotice"] },
+        PLAYBACK_CHANGED: { actions: ["storePlayback"] },
+        CALL_MINIMIZED: { actions: ["minimize"] },
+        CALL_RESTORED: { actions: ["restore"] },
         SESSION_FAILED: { target: "failed", actions: ["storeFailure"] },
         SESSION_CLOSED: { target: "failed", actions: ["storeDropped"] },
       },
@@ -156,6 +163,8 @@ export const callMachineSpec: StatechartSpec<
       },
     },
     failed: {
+      // What went wrong is said on the call screen, minimized or not.
+      entry: [{ action: "restore" }],
       on: {
         FAILURE_DISMISSED: hangUp,
         INVITE_ANSWERED: { target: "inCall", actions: ["beginInvitedCall"] },
@@ -219,6 +228,9 @@ export type CallActions = {
   readonly storeTool: On<"TOOL_CHANGED">;
   readonly countBookmark: On<"BOOKMARK_ADDED">;
   readonly storeNotice: On<"NOTICE_RECEIVED">;
+  readonly storePlayback: On<"PLAYBACK_CHANGED">;
+  readonly minimize: On<"CALL_MINIMIZED">;
+  readonly restore: OnAny;
   readonly toggleMuted: On<"MUTE_TOGGLED">;
   readonly storeEnd: On<"CALL_ENDED">;
   readonly storeEndFailure: On<"CALL_ENDED">;

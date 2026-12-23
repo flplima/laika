@@ -49,7 +49,7 @@ const screenOf = (runtime: IosNativeRuntimeHandle) => {
   return root;
 };
 
-test('the Call button, the live bar with its timer, Mute and End, then back to idle', async () => {
+test('the Call button, the call screen with its timer, Mute, minimize and End, then back to idle', async () => {
   const { app, audio } = await mount('empty', [REVIEW_MODE]);
   await vi.waitFor(() => expect(app.getScreenText()).toContain('📞 Call'));
   expect(screenOf(app).callButton?._tag).toBe('ThreadStep');
@@ -66,13 +66,23 @@ test('the Call button, the live bar with its timer, Mute and End, then back to i
   await vi.waitFor(() => {
     const text = app.getScreenText();
     expect(text).toContain('Weekly review · 9:59 · Warm-up');
-    expect(text).toContain('Laika: How was your week?');
+    expect(text).toContain('How was your week?');
     expect(text).toContain('More time');
   });
   audio.push({ type: 'timer', elapsedSec: 2, remainingSec: 598, limitSec: 600, phase: 'opening' });
   await vi.waitFor(() => expect(app.getScreenText()).toContain('9:58'));
-  // The composer stays: a call does not take the chat away.
+  // The composer stays under the screen: a call does not take the chat away.
   expect(app.isComposerVisible()).toBe(true);
+  const callScreen = () => screenOf(app).callBar.find((n) => n._tag === 'CallScreen');
+  expect(callScreen()).toMatchObject({ figure: 'listen', time: '9:58' });
+
+  // Minimized: a pill instead of the screen; the pill opens it again.
+  expect(app.tapByLabel('Minimize')).toBe(true);
+  await vi.waitFor(() => expect(callScreen()).toBeUndefined());
+  const pill = screenOf(app).callBar.find((n) => n._tag === 'CallPill');
+  expect(pill).toMatchObject({ text: '📞 Weekly review · 9:58' });
+  expect(app.tapByLabel('📞 Weekly review · 9:58')).toBe(true);
+  await vi.waitFor(() => expect(callScreen()).toBeDefined());
 
   expect(app.tapByLabel('Mute')).toBe(true);
   await vi.waitFor(() => expect(audio.log).toContain('mute true'));
@@ -82,8 +92,7 @@ test('the Call button, the live bar with its timer, Mute and End, then back to i
 
   audio.push({ type: 'reconnecting' });
   await vi.waitFor(() => expect(app.getScreenText()).toContain('Reconnecting…'));
-  const bar = screenOf(app).callBar;
-  expect(bar[0]).toMatchObject({ _tag: 'ThreadNote', tone: 'warning' });
+  expect(callScreen()).toMatchObject({ detailsWarning: true, figure: 'cloud' });
   audio.push({
     type: 'resumed',
     callId: 'call-1',
@@ -124,7 +133,7 @@ test('a call that fails says why, and Dismiss clears it', async () => {
   await vi.waitFor(() => expect(audio.log.at(-1)).toMatch(/^start /));
   audio.fail('Microphone access is off for Laika.');
   await vi.waitFor(() =>
-    expect(app.getScreenText()).toContain('Weekly review · Microphone access is off for Laika.'),
+    expect(app.getScreenText()).toContain('Microphone access is off for Laika.'),
   );
   expect(app.tapByLabel('Dismiss')).toBe(true);
   await vi.waitFor(() => expect(screenOf(app).callBar).toEqual([]));
