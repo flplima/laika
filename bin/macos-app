@@ -103,6 +103,7 @@ swiftc \
   "$IOS_DIR/LogStore.swift" \
   "$IOS_DIR/PushModule.swift" \
   "$IOS_DIR/CallModule.swift" \
+  "$IOS_DIR/RecorderModule.swift" \
   "$IOS_DIR/CallScreenView.swift"
 
 # ── Resources (JS bundle, Paper Mono fonts, optional signing seed) ──

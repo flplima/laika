@@ -21,6 +21,8 @@ import {
   type ServerDirectory,
 } from "@laika/client/client-core/services/server-directory.service";
 import { makeWebCallAudio } from "@/call/web-call-audio.layer";
+import { makeWebVoiceRecorder } from "@/voice/web-voice-recorder.layer";
+import type { VoiceRecorder } from "@laika/client/client-core/services/voice-recorder.service";
 import { uuidv7 } from "@laika/shared/uuid-v7";
 
 const CLIENT_ID_KEY = "laika_client_id";
@@ -148,6 +150,8 @@ export interface WebPlatformOptions {
   services?: Layer.Layer<never>;
   /** The voice call's audio and socket: a test passes a scripted one. */
   callAudio?: CallAudio["Service"];
+  /** The composer's recorder: a test passes a fake microphone. */
+  voiceRecorder?: VoiceRecorder["Service"];
 }
 
 /**
@@ -172,6 +176,12 @@ export function setPlatformOptionsForTesting(
  */
 const currentDatabase = (): ILocalDatabaseAdapter =>
   platformOptionsOverride?.database ?? defaultDatabase;
+
+/** The recorder of the app mounted last, for the waveform's level. */
+let currentRecorder: VoiceRecorder["Service"] | null = null;
+
+/** The microphone's level now, 0..1, read by the recording waveform. */
+export const currentVoiceLevel = (): number => currentRecorder?.level() ?? 0;
 
 /** The server directory of the app mounted last (one per mount). */
 let currentDirectory: ServerDirectory["Service"] | null = null;
@@ -225,10 +235,14 @@ const currentDeps = (
 export const createWebAppLayer = (): Layer.Layer<ClientServices> => {
   const directory = createDirectory();
   currentDirectory = directory;
+  const recorder =
+    platformOptionsOverride?.voiceRecorder ?? makeWebVoiceRecorder();
+  currentRecorder = recorder;
   const layer = clientLayer({
     database: currentDatabase(),
     serverEvents: currentDeps(directory),
     directory,
+    recorder,
   });
   const services = platformOptionsOverride?.services;
   return services ? Layer.merge(layer, services) : layer;

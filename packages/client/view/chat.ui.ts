@@ -56,6 +56,7 @@ import {
   threadSuggestions,
 } from "../client-core/thread-hashtags";
 import type { Message as LegacyMessage } from "../client-core/message";
+import { formatVoiceDuration } from "../client-core/services/voice-recorder.service";
 import {
   INITIAL_MESSAGE_PAGE_SIZE,
   Message,
@@ -83,7 +84,7 @@ export interface ScreenProps<Node> {
    * more servers: a small, quiet label. Null with one server.
    */
   readonly serverLabel?: string | null;
-  /** Only where the client makes calls (the web, today). */
+  /** Only where the client makes calls. */
   readonly call?: CallChrome<Node>;
   /**
    * The round menu button left of the composer, which opens the threads
@@ -115,6 +116,8 @@ export interface CallChrome<Node> {
    * row. Null: no call on this client, or its screen is already up.
    */
   readonly restore?: CallMessage | null;
+  /** A call is not idle: the composer has no microphone meanwhile. */
+  readonly busy?: boolean;
 }
 
 export interface TranscriptProps<Node> {
@@ -159,6 +162,13 @@ export interface BubbleProps<Msg = Message> {
    * links) opens its thread's sheet.
    */
   readonly threadLinks?: ReadonlyArray<ThreadLinkItem<Msg>>;
+  /** A voice message that failed to send: its Retry button. */
+  readonly retry?: BubbleRetryItem<Msg> | null;
+}
+
+export interface BubbleRetryItem<Msg> {
+  readonly label: string;
+  readonly onRetry: Msg;
 }
 
 export interface ThreadLinkItem<Msg> {
@@ -319,8 +329,34 @@ export interface PredictedIntentBadge {
 export interface ComposerVoiceProps<Msg> {
   /** What a screen reader calls it. */
   readonly label: string;
+  /**
+   * Pressed (pointer down, a long press, or Space/Enter while not
+   * recording): start recording.
+   */
   readonly onPress: Msg;
+  /** Let go (or Space/Enter while recording): send it. */
+  readonly onRelease: Msg;
+  /** Slid left past the threshold: drop it. */
+  readonly onCancel: Msg;
+  /**
+   * While recording, the field shows it instead of the text: a red dot,
+   * the time, the live level, `‹ cancel`, and the microphone grows under
+   * the finger. Null: not recording.
+   */
+  readonly recording: ComposerRecordingProps | null;
 }
+
+export interface ComposerRecordingProps {
+  /** `0:07`. */
+  readonly elapsed: string;
+  /** Still waiting for the microphone to open. */
+  readonly starting: boolean;
+  /** `‹ cancel`: slide left to drop it. */
+  readonly cancelHint: string;
+}
+
+/** How far left, in points, the finger slides to drop a recording. */
+export const VOICE_CANCEL_SLIDE = 80;
 
 export interface ComposerProps<Node, Msg> {
   readonly draft: string;
@@ -352,7 +388,8 @@ export interface ComposerProps<Node, Msg> {
   readonly onBlur: Msg;
   /**
    * The microphone slot, drawn where the send button is while `showSend` is
-   * false. Absent: no microphone (no client sets it yet).
+   * false. Absent: no microphone (the platform cannot record, a call is
+   * on, or a secret is asked for).
    */
   readonly voice?: ComposerVoiceProps<Msg> | null;
 }
@@ -824,6 +861,30 @@ export const viewChat = <Node>(
   // its place, and its focus with it.
   const composerFocused = !activeQuestion && model.composerFocused === true;
 
+  // The microphone: where the platform records, outside a call and a
+  // secret. While it records, the buttons around the field hide.
+  const recording = activeQuestion ? null : (model.voiceRecording ?? null);
+  const voice: ComposerVoiceProps<Message> | null =
+    recording ||
+    (model.voiceAvailable === true &&
+      call?.busy !== true &&
+      model.composerMode._tag === "ComposingText")
+      ? {
+          label: "Record a voice message",
+          onPress: Message.PressedVoice(),
+          onRelease: Message.ReleasedVoice(),
+          onCancel: Message.CancelledVoice(),
+          recording: recording
+            ? {
+                elapsed: formatVoiceDuration(recording.elapsedSec * 1000),
+                starting: recording.phase === "starting",
+                cancelHint: "‹ cancel",
+              }
+            : null,
+        }
+      : null;
+  const chromeHidden = composerFocused || recording !== null;
+
   // Footer: either the active Question Options Bar or the Composer
   const footerNode = activeQuestion
     ? ui.questionOptionsBar({
@@ -868,6 +929,7 @@ export const viewChat = <Node>(
         focused: composerFocused,
         onFocus: Message.FocusedComposer(),
         onBlur: Message.BlurredComposer(),
+        ...(voice ? { voice } : {}),
         ...(suggestions.length > 0
           ? {
               threadSuggestions: suggestions.map((s) => ({
@@ -937,6 +999,34 @@ export const viewChat = <Node>(
     });
   });
 
+  // Recorded voice messages on their way, then why the microphone did
+  // nothing, after everything else.
+  for (const v of model.voiceMessages ?? []) {
+    const failed = v.status === "failed";
+    items.push(
+      ui.bubble({
+        id: v.id,
+        role: "user",
+        content: `🎙 ${formatVoiceDuration(v.durationMs)} · ${
+          failed ? "failed to send" : "transcribing…"
+        }`,
+        isPending: !failed,
+        isSecret: false,
+        retry: failed
+          ? {
+              label: "Retry",
+              onRetry: Message.RetriedVoiceMessage({ id: v.id }),
+            }
+          : null,
+      }),
+    );
+  }
+  if (model.voiceNotice) {
+    items.push(
+      ui.threadNote({ text: model.voiceNotice, role: "system", tone: "warning" }),
+    );
+  }
+
   const transcriptNode = ui.transcript({
     replayNotice: model.replay
       ? ui.replayNotice({
@@ -945,7 +1035,7 @@ export const viewChat = <Node>(
         })
       : null,
     emptyNotice:
-      ordered.length === 0 && entries.length === 0 && !model.replay
+      ordered.length === 0 && items.length === 0 && !model.replay
         ? ui.emptyNotice({ text: "Nothing here yet. Say something." })
         : null,
     items,
@@ -1021,7 +1111,7 @@ export const viewChat = <Node>(
     modalSheet: modalSheetNode,
     threadSheet: threadSheetNode,
     serverLabel: model.serverNode ?? null,
-    menuButton: composerFocused
+    menuButton: chromeHidden
       ? null
       : ui.menuButton({
           label: "Threads",
@@ -1029,12 +1119,12 @@ export const viewChat = <Node>(
           onTap: Message.OpenedSidebar(),
         }),
     sidebar: sidebarNode,
-    // The Call button steps aside while the composer has the focus and
-    // while a question's options are up.
+    // The Call button steps aside while the composer has the focus, while
+    // a voice message records and while a question's options are up.
     ...(call
       ? {
           call:
-            composerFocused || activeQuestion
+            chromeHidden || activeQuestion
               ? { ...call, button: null }
               : call,
         }

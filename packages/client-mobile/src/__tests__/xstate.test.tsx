@@ -42,6 +42,7 @@ test('iOS Native runtime drives IosNativeNode re-renders and native tap/input di
       postFollowupCancel: () => Effect.void,
       postThreadMessage: () => Effect.void,
       fetchDocument: () => Effect.succeed(''),
+      apiBaseUrl: () => '/api',
       classifyDraft: (text) =>
         Effect.succeed({
           available: true,

@@ -25,6 +25,17 @@ export const IntentRefSchema = Schema.Struct({
 });
 export type IntentRef = typeof IntentRefSchema.Type;
 
+/** A voice message's recording, as `/api/transcribe` stored it. */
+export const AudioAttachmentSchema = Schema.Struct({
+  kind: Schema.Literal("audio"),
+  url: Schema.String,
+  filename: Schema.String,
+  mimeType: Schema.String,
+  durationMs: Schema.optional(Schema.Number),
+  transcript: Schema.optional(Schema.String),
+});
+export type AudioAttachmentValue = typeof AudioAttachmentSchema.Type;
+
 export const QueuedMessageSchema = Schema.Struct({
   messageId: Schema.String,
   content: Schema.String,
@@ -32,6 +43,8 @@ export const QueuedMessageSchema = Schema.Struct({
   causationId: Schema.String,
   secret: Schema.optional(Schema.Boolean),
   intent: Schema.optional(IntentRefSchema),
+  /** A voice message carries its recording. */
+  attachments: Schema.optional(Schema.Array(AudioAttachmentSchema)),
 });
 export type QueuedMessage = typeof QueuedMessageSchema.Type;
 
@@ -283,6 +296,31 @@ export type ComposerModeValue = typeof ComposerModeSchema.Type;
 export const DraftIntentStateSchema = taggedUnion(DraftIntentStateFields);
 export type DraftIntentStateValue = typeof DraftIntentStateSchema.Type;
 
+/**
+ * The composer's recorder: asking for the microphone (`starting`), then
+ * recording. Absent or null: idle. `elapsedSec` counts the machine's
+ * one-second ticks; the level is never state.
+ */
+export const VoiceRecordingSchema = Schema.Struct({
+  id: Schema.String,
+  phase: Schema.Literals(["starting", "recording"]),
+  elapsedSec: Schema.Number,
+});
+export type VoiceRecording = typeof VoiceRecordingSchema.Type;
+
+/**
+ * A recorded voice message on its way: uploading and transcribing, or
+ * failed (Retry uploads the recording the recorder kept). Once transcribed
+ * it is a normal message in the outbox.
+ */
+export const VoiceMessageSchema = Schema.Struct({
+  id: Schema.String,
+  durationMs: Schema.Number,
+  status: Schema.Literals(["uploading", "failed"]),
+  error: Schema.optional(Schema.String),
+});
+export type VoiceMessage = typeof VoiceMessageSchema.Type;
+
 export const EMPTY_CLASSIFY_RESULT: ClassifyResult = {
   available: false,
   threshold: 1,
@@ -333,5 +371,13 @@ export const ChatModelSchema = Schema.Struct({
   composerFocused: Schema.optional(Schema.Boolean),
   /** The threads drawer is open over the chat. Absent: closed. */
   sidebarOpen: Schema.optional(Schema.Boolean),
+  /** The platform can record voice messages: the composer has a microphone. */
+  voiceAvailable: Schema.optional(Schema.Boolean),
+  /** A voice message being recorded. Absent or null: none. */
+  voiceRecording: Schema.optional(Schema.NullOr(VoiceRecordingSchema)),
+  /** Recorded voice messages not posted yet, oldest first. */
+  voiceMessages: Schema.optional(Schema.Array(VoiceMessageSchema)),
+  /** Why the microphone did nothing (permission off, no microphone). */
+  voiceNotice: Schema.optional(Schema.NullOr(Schema.String)),
 });
 export type ChatModel = typeof ChatModelSchema.Type;

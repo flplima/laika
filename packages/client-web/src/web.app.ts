@@ -15,6 +15,7 @@ import { useCallView, useChatView } from "@laika/client/react/app.hooks";
 import {
   createWebAppLayer,
   createWebCallLayer,
+  currentVoiceLevel,
 } from "@/chat/web-chat.platform";
 
 // ---------------------------------------------------------------------------
@@ -41,7 +42,7 @@ function WebApp({
     createElement(
       "main",
       { className: "app__chat" },
-      useChatView(host, useCallView(call)),
+      useChatView(host, useCallView(call), currentVoiceLevel),
     ),
   );
 }

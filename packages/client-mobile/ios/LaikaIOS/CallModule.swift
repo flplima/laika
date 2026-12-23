@@ -50,6 +50,8 @@ final class CallManager: NSObject, URLSessionWebSocketDelegate {
     private var micLevelAt: TimeInterval = 0
 
     private var engine: AVAudioEngine?
+    /// A call has the audio engine running (the recorder leaves the session alone then).
+    var isAudioRunning: Bool { engine?.isRunning == true }
     private var player: AVAudioPlayerNode?
     private var microphoneOn = false
     private let playFormat = AVAudioFormat(

@@ -2,6 +2,7 @@ import { Effect, Layer, Scope, type Context } from "effect";
 import { TestClock } from "effect/testing";
 import type { EventStreamHandlers } from "@laika/client/client-core/server-events";
 import type { CallAudio } from "@laika/client/client-core/services/call-audio.service";
+import type { VoiceRecorder } from "@laika/client/client-core/services/voice-recorder.service";
 import type { CallModeView } from "@laika/shared/call";
 import {
   replayFrames,
@@ -68,6 +69,15 @@ export interface ScenarioHandle {
    * without it the app runs on real time and this throws.
    */
   advanceTime(ms: number): Promise<void>;
+  /**
+   * The voice messages `POST /api/transcribe` received: the URL, the
+   * `Content-Type` and the body's size.
+   */
+  readonly transcribed: Array<{
+    readonly url: string;
+    readonly type: string;
+    readonly size: number;
+  }>;
   /** Undo everything — restores `fetch` and clears the platform override. */
   restore(): void;
 }
@@ -98,6 +108,15 @@ export interface MountOptions {
     readonly modes: ReadonlyArray<CallModeView>;
     readonly audio: CallAudio["Service"];
   };
+  /**
+   * Voice messages: the composer's recorder (`makeWebVoiceRecorder` over a
+   * fake microphone, say), and how `POST /api/transcribe` answers each
+   * upload (default: 201 with "hello from the microphone").
+   */
+  readonly voice?: {
+    readonly recorder: VoiceRecorder["Service"];
+    readonly transcribe?: (n: number) => Promise<Response> | Response;
+  };
 }
 
 export async function mountScenario(
@@ -115,6 +134,7 @@ export async function mountScenario(
   const database = new MemoryDatabaseAdapter();
   const posted: WireEvent[] = [];
   const openedUrls: string[] = [];
+  const transcribed: Array<{ url: string; type: string; size: number }> = [];
   let handlers: EventStreamHandlers | null = null;
 
   // ── Seed the local store ──────────────────────────────────────────────────
@@ -141,6 +161,7 @@ export async function mountScenario(
   setPlatformOptionsForTesting({
     ...(clock ? { services: Layer.succeedContext(clock) } : {}),
     ...(options.call ? { callAudio: options.call.audio } : {}),
+    ...(options.voice ? { voiceRecorder: options.voice.recorder } : {}),
     database,
     apiBaseUrl: API_BASE,
     getClientId: () => "web_scenario_client",
@@ -238,6 +259,33 @@ export async function mountScenario(
       );
     }
 
+    if (options.voice && url.startsWith(`${API_BASE}/transcribe`)) {
+      const body = init?.body as Blob | undefined;
+      const type =
+        (init?.headers as Record<string, string> | undefined)?.[
+          "Content-Type"
+        ] ?? "";
+      transcribed.push({ url, type, size: body?.size ?? 0 });
+      const answer = options.voice.transcribe?.(transcribed.length);
+      if (answer) return answer;
+      const durationMs = Number(new URL(url).searchParams.get("durationMs"));
+      const transcript = "hello from the microphone";
+      return Response.json(
+        {
+          transcript,
+          attachment: {
+            kind: "audio",
+            url: `/api/assets/voice-${transcribed.length}.webm`,
+            filename: "voice-message.webm",
+            mimeType: type,
+            durationMs,
+            transcript,
+          },
+        },
+        { status: 201 },
+      );
+    }
+
     if (options.call && url === `${API_BASE}/call/modes`) {
       return Response.json({ modes: options.call.modes });
     }
@@ -283,6 +331,7 @@ export async function mountScenario(
   return {
     posted,
     openedUrls,
+    transcribed,
     push,
     isStreamOpen: () => handlers !== null,
     goOffline: () => {

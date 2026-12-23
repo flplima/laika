@@ -149,9 +149,11 @@ export function useAppModel(host: AppHost): {
 export function useChatView(
   host: AppHost,
   call?: ReactCallView,
+  /** The recorder's level, for the recording composer's waveform. */
+  voiceLevel?: () => number,
 ): ReactNode {
   const { model, dispatch } = useAppModel(host);
-  return reactView(model, dispatch, call, call?.dispatch);
+  return reactView(model, dispatch, call, call?.dispatch, voiceLevel);
 }
 
 /** `viewCall`'s pieces, and the call actor's dispatch (the drawer's call row). */

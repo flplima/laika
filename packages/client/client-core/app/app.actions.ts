@@ -27,6 +27,7 @@ import {
   type ReplayProgress,
 } from "../services/chat-data.schema";
 import { INITIAL_MESSAGE_PAGE_SIZE } from "../services/local-database.service";
+import { VOICE_MIN_MS } from "../services/voice-recorder.service";
 import {
   addPendingThreadMessage,
   applyThreadEvent,
@@ -37,7 +38,7 @@ import {
 } from "../thread-cards";
 import type { AppActions, AppGuards, AppInputs, AppContextPatch } from "./app.machine";
 import type { actors } from "./app.effects";
-import type { Context } from "./app.types";
+import type { Context, Events } from "./app.types";
 
 /**
  * Below this many messages to replay, catching up is fast enough that the
@@ -70,7 +71,10 @@ const Untyped: DraftIntentStateValue = { _tag: "Untyped" };
 
 // ── Helpers shared with the old update ─────────────────────────────────
 
-/** The optimistic bubble for a queued message. Secrets show only the mask. */
+/**
+ * The optimistic bubble for a queued message. Secrets show only the mask; a
+ * voice message shows its recording, as the server's copy will.
+ */
 export const pendingMessageFor = (queued: QueuedMessage): ChatMessage => ({
   id: queued.messageId,
   content: queued.secret ? SECRET_MASK : queued.content,
@@ -78,6 +82,9 @@ export const pendingMessageFor = (queued: QueuedMessage): ChatMessage => ({
   createdAt: new Date().toISOString(),
   type: queued.secret ? "secret" : "text",
   pending: true,
+  ...(queued.attachments && queued.attachments.length > 0
+    ? { metadata: JSON.stringify({ attachments: queued.attachments }) }
+    : {}),
 });
 
 /**
@@ -356,6 +363,51 @@ const answerQuestion =
     });
   };
 
+/** A transcribed voice message, as the message it becomes. */
+const voiceQueued = (
+  event: Events["VOICE_TRANSCRIBED"],
+): QueuedMessage => ({
+  messageId: event.data.id,
+  // A recording with no words still goes, with its audio.
+  content: event.data.transcript.trim() || "🎙",
+  role: "user",
+  causationId: uuidv7(),
+  attachments: [event.data.attachment],
+});
+
+const sendVoice =
+  (connected: boolean) =>
+  ({
+    context,
+    event,
+  }: {
+    readonly context: Context;
+    readonly event: Events["VOICE_TRANSCRIBED"];
+  }): AppContextPatch =>
+    synced(context, {
+      voiceMessages: (context.voiceMessages ?? []).filter(
+        (v) => v.id !== event.data.id,
+      ),
+      ...sendPatch(context, voiceQueued(event), connected),
+    });
+
+const setVoiceStatus = (
+  context: Context,
+  id: string,
+  status: "uploading" | "failed",
+  error?: string,
+): AppContextPatch => {
+  const list = context.voiceMessages ?? [];
+  if (!list.some((v) => v.id === id)) return;
+  return {
+    voiceMessages: list.map((v) =>
+      v.id === id
+        ? { id: v.id, durationMs: v.durationMs, status, ...(error ? { error } : {}) }
+        : v,
+    ),
+  };
+};
+
 /** A server without a known node, named by its host (`laika-a`). */
 export const serverHostLabel = (baseUrl: string): string => {
   const host = /^https?:\/\/([^/:]+)/.exec(baseUrl)?.[1];
@@ -580,6 +632,58 @@ export const actions: AppActions = {
     context.sidebarOpen ? undefined : { sidebarOpen: true },
   closeSidebar: ({ context }) =>
     context.sidebarOpen ? { sidebarOpen: false } : undefined,
+
+  // ── Voice messages ─────────────────────────────────────────────────────
+
+  markVoiceAvailable: ({ context }) =>
+    context.voiceAvailable ? undefined : { voiceAvailable: true },
+
+  beginVoiceRecording: () => ({
+    voiceRecording: { id: uuidv7(), phase: "starting", elapsedSec: 0 },
+    voiceNotice: null,
+  }),
+
+  markVoiceRecording: ({ context }) =>
+    context.voiceRecording
+      ? { voiceRecording: { ...context.voiceRecording, phase: "recording" } }
+      : undefined,
+
+  failVoiceStart: ({ event }) => ({
+    voiceRecording: null,
+    voiceNotice: event.data.reason,
+  }),
+
+  tickVoice: ({ context }) =>
+    context.voiceRecording
+      ? {
+          voiceRecording: {
+            ...context.voiceRecording,
+            elapsedSec: context.voiceRecording.elapsedSec + 1,
+          },
+        }
+      : undefined,
+
+  endVoiceRecording: () => ({ voiceRecording: null }),
+
+  addVoiceMessage: ({ context, event }) => ({
+    voiceMessages: [
+      ...(context.voiceMessages ?? []).filter((v) => v.id !== event.data.id),
+      {
+        id: event.data.id,
+        durationMs: event.data.durationMs,
+        status: "uploading",
+      },
+    ],
+  }),
+
+  queueVoiceOffline: sendVoice(false),
+  postVoiceOnline: sendVoice(true),
+
+  failVoiceMessage: ({ context, event }) =>
+    setVoiceStatus(context, event.data.id, "failed", event.data.error),
+
+  retryVoiceMessage: ({ context, event }) =>
+    setVoiceStatus(context, event.data.id, "uploading"),
 
   resizeThreadSheet: ({ context, event }) =>
     context.threadSheet
@@ -826,6 +930,38 @@ export const guards: AppGuards = {
     !(
       context.nextDraftId !== null &&
       context.pendingMessages.some((p) => p.id === context.nextDraftId)
+    ),
+
+  // Only with an empty draft, nothing recording and no question's options
+  // up (the microphone is drawn only then).
+  canStartVoice: ({ context }) =>
+    context.voiceAvailable === true &&
+    !context.voiceRecording &&
+    context.draft.length === 0 &&
+    context.composerMode._tag === "ComposingText",
+
+  voiceIsStarting: ({ context, event }) =>
+    context.voiceRecording?.phase === "starting" &&
+    context.voiceRecording.id === event.data.id,
+
+  voiceStartIsCurrent: ({ context, event }) =>
+    context.voiceRecording?.id === event.data.id,
+
+  voiceIsRecording: ({ context }) =>
+    context.voiceRecording?.phase === "recording",
+
+  voiceIsActive: ({ context }) => Boolean(context.voiceRecording),
+
+  voiceIsLongEnough: ({ event }) => event.data.durationMs >= VOICE_MIN_MS,
+
+  voiceMessageIsPending: ({ context, event }) =>
+    (context.voiceMessages ?? []).some(
+      (v) => v.id === event.data.id && v.status === "uploading",
+    ),
+
+  voiceMessageFailed: ({ context, event }) =>
+    (context.voiceMessages ?? []).some(
+      (v) => v.id === event.data.id && v.status === "failed",
     ),
 
   // Only to a thread the client knows: its card has to show the message.

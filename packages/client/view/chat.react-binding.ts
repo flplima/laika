@@ -35,7 +35,14 @@ import {
 } from "../client-core/thread-hashtags";
 import type { CallMessage } from "./call.model";
 import type { Message, Model } from "./chat.model";
-import { viewChat, type CallChrome, type UiBuilder } from "./chat.ui";
+import { VoiceWaveform } from "../react/voice-waveform.canvas";
+import {
+  viewChat,
+  VOICE_CANCEL_SLIDE,
+  type CallChrome,
+  type ComposerVoiceProps,
+  type UiBuilder,
+} from "./chat.ui";
 
 type Props = Record<string, unknown> | null;
 
@@ -240,8 +247,80 @@ export const makeReactUiBuilder = <Msg = Message>(
   dispatch: (message: Msg) => void,
   /** The call actor's, for the drawer's live call row. */
   dispatchCall?: (message: CallMessage) => void,
+  /** The recorder's level, 0..1, read by the waveform each frame. */
+  voiceLevel?: () => number,
 ): UiBuilder<ReactNode, Msg> => {
   const on = (message: Msg) => () => dispatch(message);
+
+  /**
+   * The microphone: press and hold records, release sends, sliding left
+   * drops it; Space or Enter starts and stops it. Where the press started
+   * is kept on the button itself (`data-press-x`), not in React state. It
+   * stays the same element while recording, so it keeps the pointer.
+   */
+  const micButton = (voice: ComposerVoiceProps<Msg>): ReactNode =>
+    el(
+      "button",
+      {
+        key: "voice",
+        type: "button",
+        className: voice.recording
+          ? "composer__voice composer__voice--recording"
+          : "composer__voice",
+        "aria-label": voice.recording ? "Send the voice message" : voice.label,
+        "aria-pressed": voice.recording !== null,
+        title: voice.recording ? undefined : "Hold to record",
+        onMouseDown: keepFocus,
+        onContextMenu: keepFocus,
+        onPointerDown: (event: PointerEvent<HTMLButtonElement>) => {
+          if (event.button !== 0) return;
+          event.preventDefault();
+          const button = event.currentTarget;
+          button.setPointerCapture?.(event.pointerId);
+          button.dataset.pressX = String(event.clientX);
+          delete button.dataset.slid;
+          dispatch(voice.onPress);
+        },
+        onPointerMove: (event: PointerEvent<HTMLButtonElement>) => {
+          const button = event.currentTarget;
+          const from = button.dataset.pressX;
+          if (from === undefined || button.dataset.slid) return;
+          if (event.clientX - Number(from) < -VOICE_CANCEL_SLIDE) {
+            button.dataset.slid = "1";
+            dispatch(voice.onCancel);
+          }
+        },
+        onPointerUp: (event: PointerEvent<HTMLButtonElement>) => {
+          const button = event.currentTarget;
+          if (button.dataset.pressX === undefined) return;
+          delete button.dataset.pressX;
+          if (button.dataset.slid) {
+            delete button.dataset.slid;
+            return;
+          }
+          dispatch(voice.onRelease);
+        },
+        onPointerCancel: (event: PointerEvent<HTMLButtonElement>) => {
+          const button = event.currentTarget;
+          if (button.dataset.pressX === undefined) return;
+          delete button.dataset.pressX;
+          if (!button.dataset.slid) dispatch(voice.onCancel);
+          delete button.dataset.slid;
+        },
+        onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => {
+          if ((event.key !== " " && event.key !== "Enter") || event.repeat) {
+            return;
+          }
+          event.preventDefault();
+          dispatch(voice.recording ? voice.onRelease : voice.onPress);
+        },
+        // Space fires its click on keyup: already handled on keydown.
+        onKeyUp: (event: KeyboardEvent<HTMLButtonElement>) => {
+          if (event.key === " ") event.preventDefault();
+        },
+      },
+      icon("mic"),
+    );
 
   return {
     screen: ({
@@ -439,6 +518,7 @@ export const makeReactUiBuilder = <Msg = Message>(
       groupedWithNext,
       attachments,
       threadLinks,
+      retry,
     }) => {
       const mine = role === "user";
       const threads = threadLinks
@@ -519,6 +599,17 @@ export const makeReactUiBuilder = <Msg = Message>(
               ? plain()
               : [renderAssistantMarkdown(content, threads)]),
           attachmentNodes,
+          retry
+            ? el(
+                "button",
+                {
+                  type: "button",
+                  className: "bubble__retry",
+                  onClick: on(retry.onRetry),
+                },
+                retry.label,
+              )
+            : null,
         ),
       );
     },
@@ -1006,8 +1097,9 @@ export const makeReactUiBuilder = <Msg = Message>(
       onFocus,
       onBlur,
       voice,
-    }) =>
-      el(
+    }) => {
+      const recording = voice?.recording ?? null;
+      return el(
         "form",
         {
           className: focused ? "composer composer--focused" : "composer",
@@ -1048,10 +1140,40 @@ export const makeReactUiBuilder = <Msg = Message>(
           { className: "composer__row" },
           el(
             "div",
-            { className: "composer__box" },
-            el(
+            {
+              className: recording
+                ? "composer__box composer__box--recording"
+                : "composer__box",
+            },
+            recording
+              ? el(
+                  "div",
+                  {
+                    key: "field",
+                    className: "composer__recording",
+                    role: "status",
+                    "aria-label": `Recording ${recording.elapsed}`,
+                  },
+                  el("span", {
+                    className: recording.starting
+                      ? "composer__rec-dot composer__rec-dot--starting"
+                      : "composer__rec-dot",
+                    "aria-hidden": true,
+                  }),
+                  el("span", { className: "composer__rec-time" }, recording.elapsed),
+                  voiceLevel
+                    ? createElement(VoiceWaveform, { level: voiceLevel })
+                    : el("span", { className: "composer__rec-wave" }),
+                  el(
+                    "span",
+                    { className: "composer__rec-cancel", "aria-hidden": true },
+                    recording.cancelHint,
+                  ),
+                )
+              : el(
               "div",
               {
+                key: "field",
                 className: segments
                   ? "composer__field composer__field--highlighted"
                   : "composer__field",
@@ -1143,21 +1265,12 @@ export const makeReactUiBuilder = <Msg = Message>(
                   icon("send"),
                 )
               : voice
-                ? el(
-                    "button",
-                    {
-                      type: "button",
-                      className: "composer__voice",
-                      "aria-label": voice.label,
-                      onMouseDown: keepFocus,
-                      onClick: on(voice.onPress),
-                    },
-                    icon("mic"),
-                  )
+                ? micButton(voice)
                 : null,
           ),
         ),
-      ),
+      );
+    },
   };
 };
 
@@ -1167,5 +1280,6 @@ export const reactView = (
   dispatch: (message: Message) => void,
   call?: CallChrome<ReactNode>,
   dispatchCall?: (message: CallMessage) => void,
+  voiceLevel?: () => number,
 ): ReactNode =>
-  viewChat(model, makeReactUiBuilder(dispatch, dispatchCall), call);
+  viewChat(model, makeReactUiBuilder(dispatch, dispatchCall, voiceLevel), call);

@@ -24,6 +24,8 @@ import {
   ReplayProgressSchema,
   ThreadCardSchema,
   ThreadSheetSchema,
+  VoiceMessageSchema,
+  VoiceRecordingSchema,
 } from "../client-core/services/chat-data.schema";
 
 // The data the client services exchange lives in client-core, renderer-free;
@@ -161,6 +163,14 @@ export const Model = Schema.Struct({
   composerFocused: Schema.optional(Schema.Boolean),
   /** The threads drawer is open over the chat. Absent: closed. */
   sidebarOpen: Schema.optional(Schema.Boolean),
+  /** The platform can record voice messages: the composer has a microphone. */
+  voiceAvailable: Schema.optional(Schema.Boolean),
+  /** A voice message being recorded. Absent or null: none. */
+  voiceRecording: Schema.optional(Schema.NullOr(VoiceRecordingSchema)),
+  /** Recorded voice messages not posted yet, oldest first. */
+  voiceMessages: Schema.optional(Schema.Array(VoiceMessageSchema)),
+  /** Why the microphone did nothing (permission off, no microphone). */
+  voiceNotice: Schema.optional(Schema.NullOr(Schema.String)),
 });
 export type Model = typeof Model.Type;
 
@@ -310,6 +320,14 @@ export const Message = taggedUnion({
   OpenedSidebar: {},
   /** Its scrim, the "Laika" row, Escape or a swipe back. */
   ClosedSidebar: {},
+  /** The microphone pressed (or Space/Enter on it): start recording. */
+  PressedVoice: {},
+  /** Let go of it (or Space/Enter again): send what was recorded. */
+  ReleasedVoice: {},
+  /** Slid left past the threshold: drop the recording. */
+  CancelledVoice: {},
+  /** Retry on a voice message that failed to upload. */
+  RetriedVoiceMessage: { id: Schema.String },
   ResizedThreadSheet: {
     detent: Schema.Literals(["half", "full"]),
   },

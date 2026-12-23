@@ -208,6 +208,7 @@ describe('IosNativeNode schema', () => {
         postFollowupCancel: () => Effect.void,
         postThreadMessage: () => Effect.void,
         fetchDocument: () => Effect.succeed(''),
+        apiBaseUrl: () => '/api',
         classifyDraft: (text) =>
           Effect.succeed({
             available: true,

@@ -56,7 +56,64 @@ public struct NativeThreadSuggestion: Decodable, Equatable {
 public struct NativeComposerVoice: Decodable, Equatable {
     /// What VoiceOver calls it.
     public let label: String
+    /// Pressed: start recording (a haptic on the iPhone).
     public let onPressHandlerId: Int
+    /// Let go: send it.
+    public let onReleaseHandlerId: Int
+    /// Slid left past `cancelSlide` points: drop it.
+    public let onCancelHandlerId: Int
+    public let cancelSlide: Double
+    public let recording: NativeComposerRecording?
+
+    private enum CodingKeys: String, CodingKey {
+        case label, onPressHandlerId, onReleaseHandlerId, onCancelHandlerId, cancelSlide, recording
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let label = try c.decode(String.self, forKey: .label)
+        let onPressHandlerId = try c.decode(Int.self, forKey: .onPressHandlerId)
+        let onReleaseHandlerId = (try? c.decode(Int.self, forKey: .onReleaseHandlerId)) ?? 0
+        let onCancelHandlerId = (try? c.decode(Int.self, forKey: .onCancelHandlerId)) ?? 0
+        let cancelSlide = (try? c.decode(Double.self, forKey: .cancelSlide)) ?? 80
+        let recording = try? c.decodeIfPresent(NativeComposerRecording.self, forKey: .recording)
+        self.label = label
+        self.onPressHandlerId = onPressHandlerId
+        self.onReleaseHandlerId = onReleaseHandlerId
+        self.onCancelHandlerId = onCancelHandlerId
+        self.cancelSlide = cancelSlide
+        self.recording = recording
+    }
+}
+
+/// What the field shows while a voice message records.
+public struct NativeComposerRecording: Decodable, Equatable {
+    /// `0:07`.
+    public let elapsed: String
+    /// Still waiting for the microphone.
+    public let starting: Bool
+    /// `‹ cancel`.
+    public let cancelHint: String
+
+    private enum CodingKeys: String, CodingKey {
+        case elapsed, starting, cancelHint
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let elapsed = try c.decode(String.self, forKey: .elapsed)
+        let starting = (try? c.decode(Bool.self, forKey: .starting)) ?? false
+        let cancelHint = try c.decode(String.self, forKey: .cancelHint)
+        self.elapsed = elapsed
+        self.starting = starting
+        self.cancelHint = cancelHint
+    }
+}
+
+/// Retry on a voice message that failed to send.
+public struct NativeBubbleRetry: Decodable, Equatable {
+    public let label: String
+    public let onRetryHandlerId: Int
 }
 
 public struct NativeSidebarRow: Decodable, Equatable {
@@ -245,7 +302,8 @@ public indirect enum IosNativeNode: Decodable, Equatable {
         groupedWithPrev: Bool,
         groupedWithNext: Bool,
         attachments: [NativeAttachmentChip],
-        threadLinks: [NativeThreadLink]
+        threadLinks: [NativeThreadLink],
+        retry: NativeBubbleRetry?
     )
     case modalSheet(
         title: String,
@@ -388,16 +446,17 @@ public indirect enum IosNativeNode: Decodable, Equatable {
         case serverLabel, callButton, callBar, menuButton, sidebar, replayNotice, emptyNotice, items
         case thinkingIndicator, loaded, total, remaining, label, fractionCompleted, text, id, role
         case content, displayText, markdownBlocks, isPending, isSecret, groupedWithPrev
-        case groupedWithNext, attachments, threadLinks, title, status, error, onCloseHandlerId, name
-        case meta, isStopping, onCancelHandlerId, onOpenHandlerId, threadId, description, isFull
-        case followups, followupsEnded, runningIndicator, draft, placeholder, canSubmit
-        case onInputHandlerId, onSubmitHandlerId, onExpandHandlerId, onCollapseHandlerId, toolCalls
-        case tone, messageId, prompt, options, dismissText, onDismissHandlerId, candidates
-        case highlightSpans, predictedIntentSkill, predictedIntentLabel, predictedIntentScorePercent
-        case predictedIntentIsPicked, intentRail, showRailToggle, onToggleRailHandlerId
-        case threadSuggestions, showSend, focused, onFocusHandlerId, onBlurHandlerId, voice, time
-        case timeWarning, details, detailsWarning, figure, notice, failure, lines, controls
-        case onMinimizeHandlerId, warning, badge, onTapHandlerId, sections, icon, isExpanded
+        case groupedWithNext, attachments, threadLinks, retry, title, status, error
+        case onCloseHandlerId, name, meta, isStopping, onCancelHandlerId, onOpenHandlerId, threadId
+        case description, isFull, followups, followupsEnded, runningIndicator, draft, placeholder
+        case canSubmit, onInputHandlerId, onSubmitHandlerId, onExpandHandlerId, onCollapseHandlerId
+        case toolCalls, tone, messageId, prompt, options, dismissText, onDismissHandlerId
+        case candidates, highlightSpans, predictedIntentSkill, predictedIntentLabel
+        case predictedIntentScorePercent, predictedIntentIsPicked, intentRail, showRailToggle
+        case onToggleRailHandlerId, threadSuggestions, showSend, focused, onFocusHandlerId
+        case onBlurHandlerId, voice, time, timeWarning, details, detailsWarning, figure, notice
+        case failure, lines, controls, onMinimizeHandlerId, warning, badge, onTapHandlerId, sections
+        case icon, isExpanded
     }
 
     public init(from decoder: Decoder) throws {
@@ -468,6 +527,7 @@ public indirect enum IosNativeNode: Decodable, Equatable {
             let groupedWithNext = (try? c.decode(Bool.self, forKey: .groupedWithNext)) ?? false
             let attachments = (try? c.decode([NativeAttachmentChip].self, forKey: .attachments)) ?? []
             let threadLinks = (try? c.decode([NativeThreadLink].self, forKey: .threadLinks)) ?? []
+            let retry = try? c.decodeIfPresent(NativeBubbleRetry.self, forKey: .retry)
             self = .bubble(
                 id: id,
                 role: role,
@@ -479,7 +539,8 @@ public indirect enum IosNativeNode: Decodable, Equatable {
                 groupedWithPrev: groupedWithPrev,
                 groupedWithNext: groupedWithNext,
                 attachments: attachments,
-                threadLinks: threadLinks
+                threadLinks: threadLinks,
+                retry: retry
             )
         case "ModalSheet":
             let title = try c.decode(String.self, forKey: .title)

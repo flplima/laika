@@ -27,6 +27,23 @@ export const RECONNECT_DELAY = "3s";
 /** Give up on a server connection that has not opened by then. */
 export const CONNECT_TIMEOUT_DELAY = "10s";
 
+/** A voice message's clock ticks once a second while it records. */
+export const VOICE_TICK_DELAY = "1s";
+/** It is sent when it reaches five minutes (`VOICE_MAX_MS`). */
+export const VOICE_LIMIT_DELAY = "300s";
+
+/** Release, or the limit: stop the recorder and keep what it recorded. */
+const finishVoice = {
+  guard: "voiceIsActive",
+  exec: [
+    { cancel: "voiceTick" },
+    { cancel: "voiceLimit" },
+    // Before the action clears it, so it still sees which recording.
+    { effect: "stopRecorder" },
+    { action: "endVoiceRecording" },
+  ],
+} as const;
+
 /** Classify a draft once typing pauses for this long. */
 export const CLASSIFY_DEBOUNCE_DELAY = `${CLASSIFY_DEBOUNCE_MS}ms`;
 
@@ -85,8 +102,14 @@ export const appMachineSpec: StatechartSpec<
     "serverNode",
     "composerFocused",
     "sidebarOpen",
+    "voiceAvailable",
+    "voiceRecording",
+    "voiceMessages",
+    "voiceNotice",
   ],
   initial: "connectingToLocalDatabase",
+  // Whether this platform records voice messages (no recorder: no event).
+  entry: [{ effect: "checkVoiceRecorder" }],
   // The server directory, for the actor's whole life: each change of
   // choice arrives as SERVER_CHANGED. Without a directory it ends at once.
   invoke: { id: "serverDirectory", src: "serverDirectory" },
@@ -210,6 +233,66 @@ export const appMachineSpec: StatechartSpec<
     COMPOSER_BLURRED: { actions: ["blurComposer"] },
     SIDEBAR_OPENED: { actions: ["openSidebar"] },
     SIDEBAR_CLOSED: { actions: ["closeSidebar"] },
+
+    // Voice messages. The recording phase is context (`voiceRecording`),
+    // like the composer's focus: it goes on whatever the connection does.
+    VOICE_AVAILABLE: { actions: ["markVoiceAvailable"] },
+    VOICE_PRESSED: {
+      guard: "canStartVoice",
+      actions: ["beginVoiceRecording"],
+      effects: ["startRecorder"],
+    },
+    VOICE_STARTED: {
+      guard: "voiceIsStarting",
+      exec: [
+        { action: "markVoiceRecording" },
+        { send: "VOICE_TICK", delay: VOICE_TICK_DELAY, id: "voiceTick" },
+        { send: "VOICE_LIMIT", delay: VOICE_LIMIT_DELAY, id: "voiceLimit" },
+      ],
+    },
+    VOICE_START_FAILED: {
+      guard: "voiceStartIsCurrent",
+      actions: ["failVoiceStart"],
+    },
+    VOICE_TICK: {
+      guard: "voiceIsRecording",
+      exec: [
+        { action: "tickVoice" },
+        { send: "VOICE_TICK", delay: VOICE_TICK_DELAY, id: "voiceTick" },
+      ],
+    },
+    VOICE_RELEASED: finishVoice,
+    VOICE_LIMIT: finishVoice,
+    VOICE_CANCELLED: {
+      guard: "voiceIsActive",
+      exec: [
+        { cancel: "voiceTick" },
+        { cancel: "voiceLimit" },
+        { effect: "cancelRecorder" },
+        { action: "endVoiceRecording" },
+      ],
+    },
+    // Under a second it is dropped without a word; else it uploads.
+    VOICE_RECORDED: [
+      {
+        guard: "voiceIsLongEnough",
+        actions: ["addVoiceMessage"],
+        effects: ["uploadVoiceMessage"],
+      },
+      { effects: ["discardVoiceClip"] },
+    ],
+    // Transcribed while not connected: queued like a typed message.
+    VOICE_TRANSCRIBED: {
+      guard: "voiceMessageIsPending",
+      actions: ["queueVoiceOffline"],
+      effects: ["discardVoiceClip"],
+    },
+    VOICE_UPLOAD_FAILED: { actions: ["failVoiceMessage"] },
+    VOICE_RETRIED: {
+      guard: "voiceMessageFailed",
+      actions: ["retryVoiceMessage"],
+      effects: ["uploadVoiceMessage"],
+    },
     THREAD_SHEET_RESIZED: { actions: ["resizeThreadSheet"] },
     THREAD_DRAFT_CHANGED: { actions: ["changeThreadDraft"] },
     // In every state, ended threads included: the server resumes them.
@@ -302,6 +385,12 @@ export const appMachineSpec: StatechartSpec<
             QUESTION_OPTION_TAPPED: {
               actions: ["postAnswerOnline"],
               effects: ["saveTouchedMessage", "postInFlightMessage"],
+            },
+            // The transcript, sent as the message with its recording.
+            VOICE_TRANSCRIBED: {
+              guard: "voiceMessageIsPending",
+              actions: ["postVoiceOnline"],
+              effects: ["postInFlightMessage", "discardVoiceClip"],
             },
           },
           states: {
@@ -506,6 +595,17 @@ export type AppActions = {
   readonly blurComposer: On<"COMPOSER_BLURRED">;
   readonly openSidebar: On<"SIDEBAR_OPENED">;
   readonly closeSidebar: On<"SIDEBAR_CLOSED">;
+  readonly markVoiceAvailable: On<"VOICE_AVAILABLE">;
+  readonly beginVoiceRecording: On<"VOICE_PRESSED">;
+  readonly markVoiceRecording: On<"VOICE_STARTED">;
+  readonly failVoiceStart: On<"VOICE_START_FAILED">;
+  readonly tickVoice: (args: Args<InternalEvents["VOICE_TICK"]>) => AppContextPatch;
+  readonly endVoiceRecording: OnAny;
+  readonly addVoiceMessage: On<"VOICE_RECORDED">;
+  readonly queueVoiceOffline: On<"VOICE_TRANSCRIBED">;
+  readonly postVoiceOnline: On<"VOICE_TRANSCRIBED">;
+  readonly failVoiceMessage: On<"VOICE_UPLOAD_FAILED">;
+  readonly retryVoiceMessage: On<"VOICE_RETRIED">;
   readonly resizeThreadSheet: On<"THREAD_SHEET_RESIZED">;
   readonly changeThreadDraft: On<"THREAD_DRAFT_CHANGED">;
   readonly addPendingThreadMessage: On<"THREAD_DRAFT_SUBMITTED">;
@@ -527,6 +627,18 @@ export type AppGuards = {
   readonly draftNeedsClassifying: (args: Args<AppAnyEvent>) => boolean;
   readonly canSubmitDraft: (args: Args<AppAnyEvent>) => boolean;
   readonly canSubmitThreadDraft: (args: Args<AppAnyEvent>) => boolean;
+  readonly canStartVoice: (args: Args<AppAnyEvent>) => boolean;
+  readonly voiceIsStarting: (args: Args<Events["VOICE_STARTED"]>) => boolean;
+  readonly voiceStartIsCurrent: (
+    args: Args<Events["VOICE_START_FAILED"]>,
+  ) => boolean;
+  readonly voiceIsRecording: (args: Args<AppAnyEvent>) => boolean;
+  readonly voiceIsActive: (args: Args<AppAnyEvent>) => boolean;
+  readonly voiceIsLongEnough: (args: Args<Events["VOICE_RECORDED"]>) => boolean;
+  readonly voiceMessageIsPending: (
+    args: Args<Events["VOICE_TRANSCRIBED"]>,
+  ) => boolean;
+  readonly voiceMessageFailed: (args: Args<Events["VOICE_RETRIED"]>) => boolean;
 };
 
 export type AppInputs<A extends AppActorSources = AppActorSources> = {
@@ -562,6 +674,16 @@ export type AppEffects = {
   readonly classifyDraft: Fx<AppAnyEvent>;
   readonly fetchAttachment: Fx<Events["ATTACHMENT_SHEET_OPENED"]>;
   readonly chooseServer: Fx<AppAnyEvent>;
+  readonly checkVoiceRecorder: Fx<AppAnyEvent>;
+  readonly startRecorder: Fx<Events["VOICE_PRESSED"]>;
+  readonly stopRecorder: Fx<AppAnyEvent>;
+  readonly cancelRecorder: Fx<AppAnyEvent>;
+  readonly uploadVoiceMessage: Fx<
+    Events["VOICE_RECORDED"] | Events["VOICE_RETRIED"]
+  >;
+  readonly discardVoiceClip: Fx<
+    Events["VOICE_RECORDED"] | Events["VOICE_TRANSCRIBED"]
+  >;
 };
 
 export interface AppImplementation<

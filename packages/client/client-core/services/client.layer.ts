@@ -11,6 +11,7 @@ import type { ServerEventsDeps } from "../server-events";
 import { LocalDatabase } from "./local-database.service";
 import { ServerDirectory } from "./server-directory.service";
 import { ServerEvents } from "./server-events.service";
+import { VoiceRecorder } from "./voice-recorder.service";
 
 export type ClientServices = LocalDatabase | ServerEvents;
 
@@ -22,12 +23,17 @@ export const clientLayer = (options: {
   readonly database: ILocalDatabaseAdapter;
   readonly serverEvents: ServerEventsDeps;
   readonly directory?: ServerDirectory["Service"];
+  /** Optional too: without one, the composer has no microphone. */
+  readonly recorder?: VoiceRecorder["Service"];
 }): Layer.Layer<ClientServices> => {
   const base = Layer.mergeAll(
     LocalDatabase.layer(options.database),
     ServerEvents.layer(options.serverEvents),
   );
-  return options.directory
+  const withDirectory = options.directory
     ? Layer.merge(base, ServerDirectory.layer(options.directory))
     : base;
+  return options.recorder
+    ? Layer.merge(withDirectory, VoiceRecorder.layer(options.recorder))
+    : withDirectory;
 };

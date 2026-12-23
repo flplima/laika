@@ -1442,6 +1442,113 @@ p {
   color: var(--laika-foreground);
 }
 
+/* ── Voice message: hold the microphone to record ──────────────────────── */
+
+.composer__voice {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.composer__box--recording {
+  position: relative;
+  align-items: center;
+}
+
+/* While recording the field shows the clock, the level and the hint; the
+   microphone grows, accent-filled, under the finger. */
+.composer__recording {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 32px;
+  align-items: center;
+  gap: 0.625rem;
+  font-size: 0.875rem;
+  color: var(--laika-foreground);
+}
+
+.composer__rec-dot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  background-color: var(--laika-negative);
+  animation: rec-blink 1.2s ease-in-out infinite;
+}
+
+.composer__rec-dot--starting {
+  animation: none;
+  opacity: 0.4;
+}
+
+@keyframes rec-blink {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.composer__rec-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.composer__rec-wave {
+  flex: 1;
+  min-width: 2rem;
+  height: 20px;
+  color: var(--laika-muted);
+}
+
+.composer__rec-cancel {
+  flex-shrink: 0;
+  margin-right: 3.25rem;
+  color: var(--laika-muted);
+  white-space: nowrap;
+}
+
+.composer__voice--recording {
+  position: absolute;
+  right: -6px;
+  top: 50%;
+  width: 52px;
+  height: 52px;
+  transform: translateY(-50%);
+  background-color: var(--laika-primary);
+  color: var(--laika-background);
+  box-shadow: 0 0 0 6px
+    color-mix(in srgb, var(--laika-primary) 25%, transparent);
+}
+
+.composer__voice--recording:hover {
+  color: var(--laika-background);
+}
+
+.composer__voice--recording .icon {
+  width: 22px;
+  height: 22px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer__rec-dot {
+    animation: none;
+  }
+}
+
+/* A voice message that failed to send: Retry, under its text. */
+.bubble__retry {
+  display: block;
+  margin-top: 0.375rem;
+  padding: 0.125rem 0.625rem;
+  border: 1px solid var(--laika-line);
+  border-radius: 9999px;
+  background: none;
+  color: var(--laika-primary);
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
 /* ── Markdown (chat/Markdown.tsx) ──────────────────────────────────────────
    Assistant messages are markdown. These rules live here rather than inline
    because the browser has a CSS cascade to style generated nodes.

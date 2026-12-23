@@ -346,6 +346,31 @@ public final class NativeChatRuntime: ObservableObject {
         ctx.setObject(callWhenIdle, forKeyedSubscript: "__laikaCallWhenIdle" as NSString)
         ctx.setObject(callRelease, forKeyedSubscript: "__laikaCallRelease" as NSString)
 
+        // Voice messages (`RecorderManager`, RecorderModule.swift): the
+        // microphone, the m4a file and its upload stay in Swift.
+        let recorderStart: @convention(block) (String, JSValue) -> Void = { id, done in
+            RecorderManager.shared.start(id) { problem in
+                _ = done.call(withArguments: [problem.map { $0 as Any } ?? NSNull()])
+            }
+        }
+        let recorderStop: @convention(block) (String, JSValue) -> Void = { id, done in
+            RecorderManager.shared.stop(id) { clip in
+                _ = done.call(withArguments: [clip.map { $0 as Any } ?? NSNull()])
+            }
+        }
+        let recorderCancel: @convention(block) (String) -> Void = { RecorderManager.shared.cancel($0) }
+        let recorderDiscard: @convention(block) (String) -> Void = { RecorderManager.shared.discard($0) }
+        let recorderUpload: @convention(block) (String, String, JSValue) -> Void = { id, url, done in
+            RecorderManager.shared.upload(id, url) { status, body in
+                _ = done.call(withArguments: [status, body])
+            }
+        }
+        ctx.setObject(recorderStart, forKeyedSubscript: "__laikaRecorderStart" as NSString)
+        ctx.setObject(recorderStop, forKeyedSubscript: "__laikaRecorderStop" as NSString)
+        ctx.setObject(recorderCancel, forKeyedSubscript: "__laikaRecorderCancel" as NSString)
+        ctx.setObject(recorderDiscard, forKeyedSubscript: "__laikaRecorderDiscard" as NSString)
+        ctx.setObject(recorderUpload, forKeyedSubscript: "__laikaRecorderUpload" as NSString)
+
         ctx.evaluateScript("""
         (function() {
           const sseListeners = new Set();
@@ -390,6 +415,13 @@ public final class NativeChatRuntime: ObservableObject {
               release: function() { __laikaCallRelease(); },
               addListener: function(fn) { if (typeof fn === 'function') callListeners.add(fn); },
               removeListener: function(fn) { callListeners.delete(fn); }
+            },
+            Recorder: {
+              start: function(id, done) { __laikaRecorderStart(String(id), done); },
+              stop: function(id, done) { __laikaRecorderStop(String(id), done); },
+              cancel: function(id) { __laikaRecorderCancel(String(id)); },
+              discard: function(id) { __laikaRecorderDiscard(String(id)); },
+              upload: function(id, url, done) { __laikaRecorderUpload(String(id), String(url), done); }
             },
             Device: {
               copyToClipboard: function(_t, cb) { if (cb) cb(); }
@@ -2213,7 +2245,7 @@ public struct NativeChatView: View {
         @ViewBuilder
         private func renderItem(_ node: IosNativeNode) -> some View {
             switch node {
-            case let .bubble(id, role, _, displayText, markdownBlocks, isPending, _, _, _, _, _):
+            case let .bubble(id, role, _, displayText, markdownBlocks, isPending, _, _, _, _, _, _):
                 BubbleRowView(
                     id: id,
                     role: role,
@@ -2224,6 +2256,7 @@ public struct NativeChatView: View {
                     groupedWithNext: false,
                     attachments: [],
                     threadLinks: [],
+                    retry: nil,
                     onTapAttachment: tap
                 )
             case let .threadStep(_, markdownBlocks, displayText, toolCalls):
@@ -2825,6 +2858,125 @@ public struct NativeChatView: View {
         }
     }
 
+    /// The microphone in the empty composer: press and hold records, letting
+    /// go sends, sliding left past `cancelSlide` drops it (iPhone: the finger;
+    /// Mac: the mouse). While it records it grows, accent-filled, under the
+    /// finger; its layout size stays, so the row does not jump.
+    private struct VoiceMicButton: View {
+        let voice: NativeComposerVoice
+        let runtime: NativeChatRuntime
+        @State private var pressed = false
+        @State private var slidAway = false
+
+        var body: some View {
+            let recording = voice.recording != nil
+            ZStack {
+                Circle()
+                    .fill(recording ? Gruvbox.primary : Color.clear)
+                    .frame(width: recording ? 52 : 32, height: recording ? 52 : 32)
+                    .shadow(color: recording ? Gruvbox.primary.opacity(0.35) : .clear, radius: 6)
+                Image(systemName: "mic")
+                    .font(.system(size: recording ? 20 : 16, weight: recording ? .semibold : .regular))
+                    .foregroundColor(recording ? Gruvbox.background : Gruvbox.muted)
+            }
+            .frame(width: 32, height: 32)
+            .contentShape(Circle().inset(by: -8))
+            .gesture(
+                DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                    .onChanged { value in
+                        if !pressed {
+                            pressed = true
+                            slidAway = false
+                            runtime.dispatchTap(voice.onPressHandlerId)
+                            return
+                        }
+                        if !slidAway, value.translation.width < -CGFloat(voice.cancelSlide) {
+                            slidAway = true
+                            runtime.dispatchTap(voice.onCancelHandlerId)
+                        }
+                    }
+                    .onEnded { _ in
+                        if pressed && !slidAway { runtime.dispatchTap(voice.onReleaseHandlerId) }
+                        pressed = false
+                        slidAway = false
+                    }
+            )
+            .accessibilityElement()
+            .accessibilityLabel(recording ? "Send the voice message" : voice.label)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction {
+                runtime.dispatchTap(recording ? voice.onReleaseHandlerId : voice.onPressHandlerId)
+            }
+            .animation(.easeOut(duration: 0.15), value: recording)
+        }
+    }
+
+    /// What the field shows while a voice message records: a red dot, the
+    /// time, the live level and `‹ cancel`.
+    private struct VoiceRecordingRow: View {
+        let recording: NativeComposerRecording
+
+        var body: some View {
+            HStack(spacing: 10) {
+                Circle()
+                    .fill(Gruvbox.negative)
+                    .frame(width: 8, height: 8)
+                    .opacity(recording.starting ? 0.4 : 1)
+                Text(recording.elapsed)
+                    .font(Gruvbox.font(size: 14))
+                    .monospacedDigit()
+                    .foregroundColor(Gruvbox.foreground)
+                VoiceLevelWaveform()
+                    .frame(height: 20)
+                    .frame(maxWidth: .infinity)
+                Text(recording.cancelHint)
+                    .font(Gruvbox.font(size: 13))
+                    .foregroundColor(Gruvbox.muted)
+                    .lineLimit(1)
+                    .padding(.trailing, 22)
+            }
+            .frame(minHeight: 32)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Recording \(recording.elapsed). Slide left to cancel.")
+        }
+    }
+
+    /// The microphone's level as bars, newest at the right, read from the
+    /// recorder each tick: it never goes through JS.
+    private struct VoiceLevelWaveform: View {
+        @StateObject private var samples = VoiceLevelSamples()
+
+        var body: some View {
+            TimelineView(.periodic(from: .now, by: 0.07)) { context in
+                Canvas { gc, size in
+                    let bars = samples.sample(at: context.date)
+                    let step = size.width / CGFloat(bars.count)
+                    let width = max(1.5, step * 0.5)
+                    for (i, value) in bars.enumerated() {
+                        let h = max(2, CGFloat(value) * size.height)
+                        let rect = CGRect(x: CGFloat(i) * step + (step - width) / 2,
+                                          y: (size.height - h) / 2, width: width, height: h)
+                        gc.fill(Path(roundedRect: rect, cornerRadius: width / 2), with: .color(Gruvbox.muted))
+                    }
+                }
+            }
+        }
+    }
+
+    private final class VoiceLevelSamples: ObservableObject {
+        private var bars = [Double](repeating: 0, count: 24)
+        private var last = Date.distantPast
+
+        func sample(at date: Date) -> [Double] {
+            if date.timeIntervalSince(last) >= 0.06 {
+                last = date
+                bars.removeFirst()
+                bars.append(RecorderManager.shared.level())
+            }
+            return bars
+        }
+    }
+
     private struct BubbleRowView: View, Equatable {
         let id: String
         let role: String
@@ -2836,7 +2988,9 @@ public struct NativeChatView: View {
         let attachments: [NativeAttachmentChip]
         /// The threads a `#name` in the text opens.
         let threadLinks: [NativeThreadLink]
-        /// Taps an attachment's or a thread link's handler.
+        /// A voice message that failed to send: its Retry.
+        let retry: NativeBubbleRetry?
+        /// Taps an attachment's, a thread link's or Retry's handler.
         let onTapAttachment: (Int) -> Void
 
         static func == (lhs: BubbleRowView, rhs: BubbleRowView) -> Bool {
@@ -2848,7 +3002,8 @@ public struct NativeChatView: View {
             lhs.groupedWithPrev == rhs.groupedWithPrev &&
             lhs.groupedWithNext == rhs.groupedWithNext &&
             lhs.attachments == rhs.attachments &&
-            lhs.threadLinks == rhs.threadLinks
+            lhs.threadLinks == rhs.threadLinks &&
+            lhs.retry == rhs.retry
         }
 
         /// Only the user's messages sit in a bubble. The assistant's are plain
@@ -2916,6 +3071,21 @@ public struct NativeChatView: View {
                         }
                         .padding(.top, 8)
                     }
+
+                    if let retry {
+                        Button {
+                            onTapAttachment(retry.onRetryHandlerId)
+                        } label: {
+                            Text(retry.label)
+                                .font(Gruvbox.font(size: 12))
+                                .foregroundColor(Gruvbox.primary)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 3)
+                                .overlay(Capsule().stroke(Gruvbox.line, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.top, 6)
+                    }
                 }
                 .padding(.horizontal, mine ? 17 : 0)
                 .padding(.vertical, mine ? 11 : 4)
@@ -2946,7 +3116,7 @@ public struct NativeChatView: View {
 
     private func itemIdentity(_ node: IosNativeNode, fallbackIndex: Int) -> String {
         switch node {
-        case let .bubble(id, _, _, _, _, _, _, _, _, _, _):
+        case let .bubble(id, _, _, _, _, _, _, _, _, _, _, _):
             return id
         case let .threadCard(id, _, _, _, _, _, _, _):
             return "thread-\(id)"
@@ -2979,7 +3149,7 @@ public struct NativeChatView: View {
                     }
                     ForEach(indexedItems) { item in
                         Group {
-                            if case let .bubble(id, role, _, displayText, markdownBlocks, isPending, _, groupedWithPrev, groupedWithNext, attachments, threadLinks) = item.node {
+                            if case let .bubble(id, role, _, displayText, markdownBlocks, isPending, _, groupedWithPrev, groupedWithNext, attachments, threadLinks, retry) = item.node {
                                 BubbleRowView(
                                     id: id,
                                     role: role,
@@ -2990,6 +3160,7 @@ public struct NativeChatView: View {
                                     groupedWithNext: groupedWithNext,
                                     attachments: attachments,
                                     threadLinks: threadLinks,
+                                    retry: retry,
                                     onTapAttachment: { handlerId in
                                         runtime.composerTextView?.dismissKeyboardByGesture()
                                         runtime.dispatchTap(handlerId)
@@ -3144,7 +3315,7 @@ public struct NativeChatView: View {
                 .frame(maxWidth: .infinity, alignment: .center)
                 .padding(.vertical, 64)
 
-        case let .bubble(id, role, _, displayText, markdownBlocks, isPending, _, groupedWithPrev, groupedWithNext, attachments, threadLinks):
+        case let .bubble(id, role, _, displayText, markdownBlocks, isPending, _, groupedWithPrev, groupedWithNext, attachments, threadLinks, retry):
             BubbleRowView(
                 id: id,
                 role: role,
@@ -3155,6 +3326,7 @@ public struct NativeChatView: View {
                 groupedWithNext: groupedWithNext,
                 attachments: attachments,
                 threadLinks: threadLinks,
+                retry: retry,
                 onTapAttachment: { handlerId in
                     runtime.composerTextView?.dismissKeyboardByGesture()
                     runtime.dispatchTap(handlerId)
@@ -3349,16 +3521,25 @@ public struct NativeChatView: View {
                 }
                 HStack(alignment: .bottom, spacing: 8) {
                     HStack(alignment: .bottom, spacing: 6) {
-                        AttributedComposerInputView(
-                            runtime: runtime,
-                            draft: draft,
-                            placeholder: placeholder,
-                            highlightSpans: spans,
-                            isFocused: runtime.isComposerFocused,
-                            onInput: { runtime.dispatchInput(onInputId, text: $0) },
-                            onTapSpan: { runtime.dispatchTap($0) },
-                            onSubmit: { if canSubmit { runtime.dispatchTap(onSubmitId) } }
-                        )
+                        // While a voice message records, the field shows it; the
+                        // text view stays (hidden), so its focus is not lost.
+                        ZStack(alignment: .leading) {
+                            AttributedComposerInputView(
+                                runtime: runtime,
+                                draft: draft,
+                                placeholder: placeholder,
+                                highlightSpans: spans,
+                                isFocused: runtime.isComposerFocused,
+                                onInput: { runtime.dispatchInput(onInputId, text: $0) },
+                                onTapSpan: { runtime.dispatchTap($0) },
+                                onSubmit: { if canSubmit { runtime.dispatchTap(onSubmitId) } }
+                            )
+                            .opacity(voice?.recording == nil ? 1 : 0)
+                            .allowsHitTesting(voice?.recording == nil)
+                            if let recording = voice?.recording {
+                                VoiceRecordingRow(recording: recording)
+                            }
+                        }
                         .frame(maxWidth: .infinity)
 
                         if let skill = predictedIntentSkill, !skill.isEmpty {
@@ -3401,17 +3582,7 @@ public struct NativeChatView: View {
                             .opacity(canSubmit ? 1.0 : 0.3)
                             .accessibilityLabel("Send")
                         } else if let voice {
-                            Button {
-                                runtime.dispatchTap(voice.onPressHandlerId)
-                            } label: {
-                                Image(systemName: "mic")
-                                    .font(.system(size: 16, weight: .regular))
-                                    .foregroundColor(Gruvbox.muted)
-                                    .frame(width: 32, height: 32)
-                                    .contentShape(Circle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(voice.label)
+                            VoiceMicButton(voice: voice, runtime: runtime)
                         }
                     }
                     .padding(.leading, 14)

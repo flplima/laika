@@ -46,13 +46,100 @@ test("the composer reports focus, and is drawn focused only by the model", () =>
   assert.equal(composerOf({ composerFocused: true }).focused, true);
 });
 
-test("the send button shows only with text; the voice slot is unset for now", () => {
+test("the send button shows only with text; the microphone only where the platform records", () => {
   assert.equal(composerOf({ draft: "" }).showSend, false);
   const spaces = composerOf({ draft: "  " });
   assert.equal(spaces.showSend, true);
   assert.equal(spaces.canSubmit, false);
   assert.equal(composerOf({ draft: "hi" }).showSend, true);
   assert.equal(composerOf({}).voice, undefined);
+  const idle = composerOf({ voiceAvailable: true }).voice;
+  assert.deepEqual(idle, {
+    label: "Record a voice message",
+    onPress: Message.PressedVoice(),
+    onRelease: Message.ReleasedVoice(),
+    onCancel: Message.CancelledVoice(),
+    recording: null,
+  });
+  // A secret is asked for: no microphone.
+  const secret = composerOf({
+    voiceAvailable: true,
+    composerMode: { _tag: "AwaitingSecret", messageId: "s" } as Model["composerMode"],
+  });
+  assert.equal(secret.voice, undefined);
+});
+
+const recordingModel: Partial<Model> = {
+  voiceAvailable: true,
+  voiceRecording: { id: "v1", phase: "recording", elapsedSec: 7 },
+};
+
+test("while recording: the field shows the time and the hint, the buttons around it hide", () => {
+  const screen = screenOf(recordingModel, call);
+  const voice = (screen.footer as Rec).props.voice;
+  assert.deepEqual(voice.recording, {
+    elapsed: "0:07",
+    starting: false,
+    cancelHint: "‹ cancel",
+  });
+  assert.equal(screen.menuButton, null);
+  assert.equal(screen.call.button, null);
+  // Waiting for the microphone: the clock has not started.
+  const starting = composerOf({
+    voiceAvailable: true,
+    voiceRecording: { id: "v1", phase: "starting", elapsedSec: 0 },
+  }).voice.recording;
+  assert.equal(starting.starting, true);
+  assert.equal(starting.elapsed, "0:00");
+  assert.equal(
+    composerOf({ ...recordingModel, voiceRecording: { id: "v", phase: "recording", elapsedSec: 75 } })
+      .voice.recording.elapsed,
+    "1:15",
+  );
+});
+
+test("a call in progress hides the microphone", () => {
+  const busy: CallChrome<Rec> = { button: null, bar: [], busy: true };
+  const footer = screenOf({ voiceAvailable: true }, busy).footer as Rec;
+  assert.equal(footer.props.voice, undefined);
+  const idle = screenOf({ voiceAvailable: true }, { ...call, busy: false })
+    .footer as Rec;
+  assert.ok(idle.props.voice);
+});
+
+const itemsOf = (model: Partial<Model>): ReadonlyArray<Rec> =>
+  (screenOf(model).transcript as Rec).props.items;
+
+test("a voice message on its way is a pending bubble; a failed one has Retry", () => {
+  const [uploading] = itemsOf({
+    voiceMessages: [{ id: "v1", durationMs: 7400, status: "uploading" }],
+  });
+  assert.equal(uploading!.kind, "bubble");
+  assert.equal(uploading!.props.content, "🎙 0:07 · transcribing…");
+  assert.equal(uploading!.props.isPending, true);
+  assert.equal(uploading!.props.retry, null);
+  const [failed] = itemsOf({
+    voiceMessages: [
+      { id: "v1", durationMs: 7400, status: "failed", error: "502" },
+    ],
+  });
+  assert.equal(failed!.props.content, "🎙 0:07 · failed to send");
+  assert.deepEqual(failed!.props.retry, {
+    label: "Retry",
+    onRetry: Message.RetriedVoiceMessage({ id: "v1" }),
+  });
+});
+
+test("a refused microphone is a note in the chat", () => {
+  const items = itemsOf({ voiceNotice: "Microphone access is off for Laika." });
+  assert.deepEqual(items.at(-1), {
+    kind: "threadNote",
+    props: {
+      text: "Microphone access is off for Laika.",
+      role: "system",
+      tone: "warning",
+    },
+  });
 });
 
 const fab: Rec = { kind: "fab", props: { id: "call-button" } };

@@ -117,9 +117,43 @@ export const NativeThreadSuggestion = Schema.Struct({
 }).annotate({ identifier: "NativeThreadSuggestion" });
 export type NativeThreadSuggestion = typeof NativeThreadSuggestion.Type;
 
+export const NativeBubbleRetry = Schema.Struct({
+  label: Schema.String,
+  onRetryHandlerId: Schema.Int,
+}).annotate({
+  identifier: "NativeBubbleRetry",
+  description: "Retry on a voice message that failed to send.",
+});
+export type NativeBubbleRetry = typeof NativeBubbleRetry.Type;
+
+export const NativeComposerRecording = Schema.Struct({
+  elapsed: Schema.String.annotate({ description: "`0:07`." }),
+  starting: Schema.Boolean.annotate({
+    ...swiftOr("false"),
+    description: "Still waiting for the microphone.",
+  }),
+  cancelHint: Schema.String.annotate({ description: "`‹ cancel`." }),
+}).annotate({
+  identifier: "NativeComposerRecording",
+  description: "What the field shows while a voice message records.",
+});
+export type NativeComposerRecording = typeof NativeComposerRecording.Type;
+
 export const NativeComposerVoice = Schema.Struct({
   label: Schema.String.annotate({ description: "What VoiceOver calls it." }),
-  onPressHandlerId: Schema.Int,
+  onPressHandlerId: Schema.Int.annotate({
+    description: "Pressed: start recording (a haptic on the iPhone).",
+  }),
+  onReleaseHandlerId: Schema.Int.annotate({
+    ...swiftOr("0"),
+    description: "Let go: send it.",
+  }),
+  onCancelHandlerId: Schema.Int.annotate({
+    ...swiftOr("0"),
+    description: "Slid left past `cancelSlide` points: drop it.",
+  }),
+  cancelSlide: Schema.Number.annotate(swiftOr("80")),
+  recording: Schema.NullOr(NativeComposerRecording).annotate(swiftNilIfInvalid),
 }).annotate({
   identifier: "NativeComposerVoice",
   description: "The microphone in the empty composer.",
@@ -485,6 +519,7 @@ const Bubble = Schema.Struct({
     description:
       "The threads the content mentions: a `thread` markdown node's name taps its handler.",
   }),
+  retry: Schema.NullOr(NativeBubbleRetry).annotate(swiftNilIfInvalid),
 });
 
 const ModalSheet = Schema.Struct({
@@ -825,6 +860,8 @@ export const SWIFT_NODE_TYPES: ReadonlyArray<Schema.Top> = [
   NativeThreadLink,
   NativeThreadSuggestion,
   NativeComposerVoice,
+  NativeComposerRecording,
+  NativeBubbleRetry,
   NativeSidebarRow,
   NativeSidebarSection,
   NativeThreadToolCall,

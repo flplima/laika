@@ -40,7 +40,7 @@ import { makeIosCallPieces } from "./call.ios-binding";
 import { viewCall } from "./call.ui";
 import { Message, type Model } from "./chat.model";
 import { serverLinkTarget } from "../client-core/server-link";
-import { viewChat, type UiBuilder } from "./chat.ui";
+import { viewChat, VOICE_CANCEL_SLIDE, type UiBuilder } from "./chat.ui";
 
 // ── Markdown Plain-Text Extraction for Native Accessibility & Display ─────
 
@@ -367,7 +367,11 @@ const makeIosUiBuilder = <Msg>(
       groupedWithNext,
       attachments,
       threadLinks,
+      retry,
     }) => {
+      const nativeRetry = retry
+        ? { label: retry.label, onRetryHandlerId: registerTap(retry.onRetry) }
+        : null;
       const names = new Set((threadLinks ?? []).map((l) => l.name));
       const nativeThreadLinks = (threadLinks ?? []).map((l) => ({
         name: l.name,
@@ -403,6 +407,7 @@ const makeIosUiBuilder = <Msg>(
           groupedWithNext: nextGrouped,
           attachments: nativeAttachments,
           threadLinks: [],
+          retry: nativeRetry,
         };
       }
       if (role === "assistant") {
@@ -422,6 +427,7 @@ const makeIosUiBuilder = <Msg>(
           groupedWithNext: nextGrouped,
           attachments: nativeAttachments,
           threadLinks: nativeThreadLinks,
+          retry: nativeRetry,
         };
       }
       // The user's text shows as written unless it holds a link; one with a
@@ -448,6 +454,7 @@ const makeIosUiBuilder = <Msg>(
         groupedWithNext: nextGrouped,
         attachments: nativeAttachments,
         threadLinks: nativeThreadLinks,
+        retry: nativeRetry,
       };
     },
 
@@ -663,7 +670,20 @@ const makeIosUiBuilder = <Msg>(
         onFocusHandlerId: registerTap(onFocus),
         onBlurHandlerId: registerTap(onBlur),
         voice: voice
-          ? { label: voice.label, onPressHandlerId: registerTap(voice.onPress) }
+          ? {
+              label: voice.label,
+              onPressHandlerId: registerTap(voice.onPress),
+              onReleaseHandlerId: registerTap(voice.onRelease),
+              onCancelHandlerId: registerTap(voice.onCancel),
+              cancelSlide: VOICE_CANCEL_SLIDE,
+              recording: voice.recording
+                ? {
+                    elapsed: voice.recording.elapsed,
+                    starting: voice.recording.starting,
+                    cancelHint: voice.recording.cancelHint,
+                  }
+                : null,
+            }
           : null,
       };
     },
@@ -710,9 +730,13 @@ export const extractIosScreenText = (
         for (const att of item.attachments) {
           parts.push(att.label);
         }
+        if (item.retry) parts.push(item.retry.label);
       } else if (item._tag === "ThreadCard") {
         if (item.name) parts.push(`🧵 #${item.name}`, item.title, item.meta);
         else parts.push(`🧵 ${item.title}`, item.meta);
+      } else if (item._tag === "ThreadNote") {
+        // A note in the chat itself (the microphone was refused).
+        parts.push(item.text);
       }
     }
     if (root.transcript.thinkingIndicator?._tag === "ThinkingIndicator") {
@@ -904,6 +928,9 @@ export const findIosTapHandlerByLabel = (
       if (item._tag === "Bubble") {
         const tag = item.threadLinks.find((l) => `#${l.name}` === label);
         if (tag) return tag.onOpenHandlerId;
+        if (item.retry && item.retry.label === label) {
+          return item.retry.onRetryHandlerId;
+        }
         for (const att of item.attachments) {
           if (
             att.onOpenHandlerId !== null &&

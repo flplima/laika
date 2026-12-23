@@ -101,6 +101,8 @@ export class ServerEvents extends Context.Service<
     readonly classifyDraft: (text: string) => Effect.Effect<ClassifyResult>;
     /** The text of an attachment document, resolved against the api origin. */
     readonly fetchDocument: (url: string) => Effect.Effect<string, Error>;
+    /** The API base in use now (a voice message uploads there). */
+    readonly apiBaseUrl: () => string;
   }
 >()("@laika/client/ServerEvents") {
   static layer(deps: ServerEventsDeps): Layer.Layer<ServerEvents> {
@@ -189,6 +191,8 @@ export class ServerEvents extends Context.Service<
           post(
             new SendThreadMessageEvent({ threadId, content }, { id: messageId }),
           ),
+
+        apiBaseUrl: () => live.apiBaseUrl,
 
         classifyDraft: (text) =>
           Effect.promise(() => fetchClassifyDraft(live.apiBaseUrl, text)),

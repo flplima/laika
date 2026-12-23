@@ -3,6 +3,7 @@ import { TestClock } from 'effect/testing';
 import type { EventStreamHandlers } from '@laika/client/client-core/server-events';
 import { InMemoryKv } from '../platform/ios.kv.js';
 import { setPlatformOptionsForTesting } from '../state/mobile-chat.platform.js';
+import type { VoiceRecorder } from '@laika/client/client-core/services/voice-recorder.service';
 import type { CallAudio } from '@laika/client/client-core/services/call-audio.service';
 import type { CallModeView } from '@laika/shared/call';
 import {
@@ -72,6 +73,8 @@ export interface MountOptions {
     readonly modes: ReadonlyArray<CallModeView>;
     readonly audio: CallAudio['Service'];
   };
+  /** The composer's recorder (`makeNativeVoiceRecorder` over a fake module). */
+  readonly voiceRecorder?: VoiceRecorder['Service'];
 }
 
 export async function mountScenario(
@@ -120,6 +123,7 @@ export async function mountScenario(
     kv,
     apiBaseUrl: API_BASE,
     ...(options.call ? { callAudio: options.call.audio } : {}),
+    ...(options.voiceRecorder ? { voiceRecorder: options.voiceRecorder } : {}),
     openStream: (url, h) => {
       openedUrls.push(url);
       if (scenario.failStream || offline) {

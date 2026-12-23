@@ -13,6 +13,7 @@
  */
 
 import type {
+  AudioAttachmentValue,
   ChatMessage,
   ChatModel,
   ClassifyResult,
@@ -190,6 +191,43 @@ export interface Events {
   COMPOSER_BLURRED: AppEventOf<"COMPOSER_BLURRED">;
   SIDEBAR_OPENED: AppEventOf<"SIDEBAR_OPENED">;
   SIDEBAR_CLOSED: AppEventOf<"SIDEBAR_CLOSED">;
+
+  // Voice messages: the composer's microphone and the recorder's answers
+  /** The platform has a recorder (`VoiceRecorder.available`). */
+  VOICE_AVAILABLE: AppEventOf<"VOICE_AVAILABLE">;
+  /** The microphone pressed: start recording. */
+  VOICE_PRESSED: AppEventOf<"VOICE_PRESSED">;
+  /** Let go: send it (dropped when under a second). */
+  VOICE_RELEASED: AppEventOf<"VOICE_RELEASED">;
+  /** Slid away: drop it. */
+  VOICE_CANCELLED: AppEventOf<"VOICE_CANCELLED">;
+  /** The microphone opened: it records. */
+  VOICE_STARTED: AppEventOf<"VOICE_STARTED", { readonly id: string }>;
+  /** It could not (permission off, no microphone): `reason` says so. */
+  VOICE_START_FAILED: AppEventOf<
+    "VOICE_START_FAILED",
+    { readonly id: string; readonly reason: string }
+  >;
+  /** Stopped and kept: how long it is. */
+  VOICE_RECORDED: AppEventOf<
+    "VOICE_RECORDED",
+    { readonly id: string; readonly durationMs: number }
+  >;
+  /** Uploaded and transcribed: now a normal message. */
+  VOICE_TRANSCRIBED: AppEventOf<
+    "VOICE_TRANSCRIBED",
+    {
+      readonly id: string;
+      readonly transcript: string;
+      readonly attachment: AudioAttachmentValue;
+    }
+  >;
+  VOICE_UPLOAD_FAILED: AppEventOf<
+    "VOICE_UPLOAD_FAILED",
+    { readonly id: string; readonly error: string }
+  >;
+  /** Retry on a failed voice message. */
+  VOICE_RETRIED: AppEventOf<"VOICE_RETRIED", { readonly id: string }>;
   /** Dragged up to full screen, or back down to half. */
   THREAD_SHEET_RESIZED: AppEventOf<
     "THREAD_SHEET_RESIZED",
@@ -230,4 +268,8 @@ export interface InternalEvents {
   RECONNECT: AppEventOf<"RECONNECT">;
   /** Typing paused for `CLASSIFY_DEBOUNCE_MS`: classify the draft. */
   DRAFT_PAUSED: AppEventOf<"DRAFT_PAUSED">;
+  /** A second of recording. */
+  VOICE_TICK: AppEventOf<"VOICE_TICK">;
+  /** Five minutes of recording: it is sent. */
+  VOICE_LIMIT: AppEventOf<"VOICE_LIMIT">;
 }

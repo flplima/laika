@@ -288,4 +288,5 @@ export const viewCall = <Node>(
   screen: viewScreen(model, ui),
   pill: viewPill(model, ui),
   restore: isMinimized(model) ? CallMessage.RestoredCall() : null,
+  busy: model.status !== "idle",
 });

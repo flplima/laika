@@ -28,6 +28,8 @@ import { detectKvStore, type KvStore } from '../platform/ios.kv.js';
 import { KvDatabaseAdapter } from '../platform/ios.storage.js';
 import { openEventStream } from '../platform/ios.sse.js';
 import { makeNativeCallAudio } from '../platform/ios.call-audio.js';
+import { makeNativeVoiceRecorder } from '../platform/ios.voice-recorder.js';
+import type { VoiceRecorder } from '@laika/client/client-core/services/voice-recorder.service';
 import type { ServerContext } from '../platform/ios.notification-actions.js';
 import { uuidv7 } from '@laika/shared/uuid-v7';
 import { Layer } from 'effect';
@@ -103,6 +105,8 @@ export interface MobilePlatform {
   services?: Layer.Layer<never>;
   /** The voice call's audio and socket (the native module's, or a test's). */
   callAudio: CallAudio['Service'];
+  /** The composer's recorder; none where the native module is missing. */
+  voiceRecorder?: VoiceRecorder['Service'];
   /** The servers as an invitation's notification needs them. */
   serverContext: () => ServerContext;
 }
@@ -122,6 +126,11 @@ export interface PlatformOptions {
    * native `CallModule` where the runtime has it, unavailable elsewhere.
    */
   callAudio?: CallAudio['Service'];
+  /**
+   * The composer's recorder: a test passes a fake. Default: the native
+   * `Recorder` module where the runtime has it, none elsewhere.
+   */
+  voiceRecorder?: VoiceRecorder['Service'];
 }
 
 // Test seam: the app boots through initPlatform() with no props, so tests
@@ -220,6 +229,7 @@ export async function initPlatform(
     directory,
     services: merged.services,
     callAudio: merged.callAudio ?? makeNativeCallAudio(),
+    voiceRecorder: merged.voiceRecorder ?? makeNativeVoiceRecorder(),
   };
 }
 
@@ -268,6 +278,7 @@ export const createMobileAppLayer = (
     database: platform.database,
     serverEvents: platform.serverEventsDeps,
     ...(platform.directory ? { directory: platform.directory } : {}),
+    ...(platform.voiceRecorder ? { recorder: platform.voiceRecorder } : {}),
   });
   return platform.services ? Layer.merge(layer, platform.services) : layer;
 };

@@ -21,6 +21,7 @@ import {
 import { LocalDatabase } from "../services/local-database.service";
 import { ServerDirectory } from "../services/server-directory.service";
 import { ServerEvents } from "../services/server-events.service";
+import { VoiceRecorder } from "../services/voice-recorder.service";
 import { callInviteOf, openInviteDeadlines } from "../call-invite";
 import { lastPendingThreadMessage } from "../thread-cards";
 import { olderPageRequest } from "./app.actions";
@@ -131,6 +132,16 @@ const withDirectory = <A>(
         onNone: () => Effect.void,
         onSome: (directory) => Effect.asVoid(f(directory)),
       }),
+    ),
+  );
+
+/** The recorder, when the platform has one (the golden fakes have none). */
+const withRecorder = <R = never>(
+  f: (recorder: VoiceRecorder["Service"]) => Effect.Effect<void, never, R>,
+): Effect.Effect<void, never, R> =>
+  Effect.serviceOption(VoiceRecorder).pipe(
+    Effect.flatMap(
+      Option.match({ onNone: () => Effect.void, onSome: f }),
     ),
   );
 
@@ -358,4 +369,84 @@ export const effects = {
   // Connection lost or app foregrounded: the best server that answers. A
   // change arrives through the `serverDirectory` actor.
   chooseServer: () => withDirectory((directory) => directory.choose),
+
+  // ── Voice messages ─────────────────────────────────────────────────────
+
+  checkVoiceRecorder: ({ self }) =>
+    withRecorder((recorder) =>
+      recorder.available
+        ? send(self, { type: "VOICE_AVAILABLE", data: {} })
+        : Effect.void,
+    ),
+
+  // The id the preceding action gave the recording.
+  startRecorder: ({ context, self }) => {
+    const id = context.voiceRecording?.id;
+    if (!id) return Effect.void;
+    return withRecorder((recorder) =>
+      recorder.start(id).pipe(
+        Effect.flatMap(() =>
+          send(self, { type: "VOICE_STARTED", data: { id } }),
+        ),
+        Effect.catch((e) =>
+          send(self, {
+            type: "VOICE_START_FAILED",
+            data: { id, reason: e.reason },
+          }),
+        ),
+      ),
+    );
+  },
+
+  // Runs before the action clears the recording, so it sees its id.
+  stopRecorder: ({ context, self }) => {
+    const id = context.voiceRecording?.id;
+    if (!id) return Effect.void;
+    return withRecorder((recorder) =>
+      recorder.stop(id).pipe(
+        Effect.flatMap((clip) =>
+          clip
+            ? send(self, {
+                type: "VOICE_RECORDED",
+                data: { id, durationMs: clip.durationMs },
+              })
+            : Effect.void,
+        ),
+      ),
+    );
+  },
+
+  cancelRecorder: ({ context }) => {
+    const id = context.voiceRecording?.id;
+    if (!id) return Effect.void;
+    return withRecorder((recorder) => recorder.cancel(id));
+  },
+
+  uploadVoiceMessage: ({ event, self }) => {
+    const { id } = event.data;
+    return withRecorder((recorder) =>
+      ServerEvents.use((server) => Effect.succeed(server.apiBaseUrl())).pipe(
+        Effect.flatMap((base) => recorder.upload(id, base)),
+        Effect.flatMap((reply) =>
+          send(self, {
+            type: "VOICE_TRANSCRIBED",
+            data: {
+              id,
+              transcript: reply.transcript,
+              attachment: reply.attachment,
+            },
+          }),
+        ),
+        Effect.catch((e) =>
+          send(self, {
+            type: "VOICE_UPLOAD_FAILED",
+            data: { id, error: e.reason },
+          }),
+        ),
+      ),
+    );
+  },
+
+  discardVoiceClip: ({ event }) =>
+    withRecorder((recorder) => recorder.discard(event.data.id)),
 } satisfies AppEffects;
