@@ -267,14 +267,14 @@ export const makeReactUiBuilder = <Msg = Message>(
               serverLabel,
             )
           : null,
-        call?.button
-          ? el("div", { className: "chat__call-button" }, call.button)
-          : null,
         transcript,
         // Always there, so a call starting never remounts the composer.
         el(
           "div",
           { className: "chat__dock" },
+          call?.button
+            ? el("div", { className: "chat__fab-row" }, call.button)
+            : null,
           call && call.bar.length > 0
             ? el(
                 "section",
@@ -289,6 +289,20 @@ export const makeReactUiBuilder = <Msg = Message>(
         modalSheet ?? null,
         threadSheet ?? null,
         call?.screen ?? null,
+      ),
+
+    fab: ({ id, icon: name, label, expanded, onTap }) =>
+      el(
+        "button",
+        {
+          type: "button",
+          className: "chat__fab",
+          "data-fab-id": id,
+          "aria-label": label,
+          "aria-expanded": expanded,
+          onClick: on(onTap),
+        },
+        icon(name),
       ),
 
     menuButton: ({ label, badge, onTap }) =>

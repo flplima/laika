@@ -862,17 +862,41 @@ p {
 }
 
 /* ── Voice call ────────────────────────────────────────────────────────── */
-.chat__call-button {
-  position: absolute;
-  top: calc(env(safe-area-inset-top) + 8px);
-  left: calc(env(safe-area-inset-left) + 12px);
-  z-index: 6;
+/* The Call button: round, floating over the transcript above the composer,
+   at the right of the chat column. */
+.chat__fab-row {
+  display: flex;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: calc(var(--chat-width) + 1.5rem);
+  margin: 0 auto 0.75rem;
+  justify-content: flex-end;
+  padding: 0 0.875rem;
 }
 
-.chat__call-button .thread-tool__row {
-  padding: 0.25rem 0.75rem;
-  font-size: 0.75rem;
-  color: var(--laika-foreground);
+.chat__fab {
+  pointer-events: auto;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  border: 0;
+  border-radius: 9999px;
+  background-color: var(--laika-primary);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--laika-background) 60%, transparent);
+  color: var(--laika-background);
+  cursor: pointer;
+}
+
+.chat__fab .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.chat__fab[aria-expanded="true"] {
+  outline: 2px solid var(--laika-foreground);
+  outline-offset: 2px;
 }
 
 .call-bar {
@@ -975,7 +999,11 @@ p {
 .sidebar__scrim {
   position: absolute;
   inset: 0;
-  background-color: color-mix(in srgb, var(--laika-background) 70%, transparent);
+  background-color: color-mix(
+    in srgb,
+    var(--laika-background) 70%,
+    transparent
+  );
   animation: sidebar-fade 180ms ease-out;
 }
 

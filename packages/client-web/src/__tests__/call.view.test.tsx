@@ -34,7 +34,7 @@ const mount = async (
   return audio;
 };
 
-const callButton = () => screen.findByRole("button", { name: "📞 Call" });
+const callButton = () => screen.findByRole("button", { name: "Call" });
 /** The choice of mode above the composer, or the call screen over the chat. */
 const bar = () => screen.getByRole("region", { name: "Voice call" });
 const press = (name: string) =>
@@ -65,7 +65,7 @@ const goLive = async (audio: FakeCallAudio, mode: CallModeView) => {
 test("no modes, no Call button", async () => {
   await mount([]);
   await new Promise((r) => setTimeout(r, 50));
-  expect(screen.queryByRole("button", { name: "📞 Call" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Call" })).toBeNull();
   expect(screen.queryByRole("region", { name: "Voice call" })).toBeNull();
 });
 
@@ -77,7 +77,7 @@ test("one mode: tapping Call opens the call screen, frames update it, End return
     "unlock",
     "start https://scenario.laika.test/api demo__review",
   ]);
-  expect(screen.queryByRole("button", { name: "📞 Call" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Call" })).toBeNull();
 
   audio.push(timer(512));
   audio.push({
@@ -317,8 +317,16 @@ test("Answer sends the reply and starts the call in the invitation's mode", asyn
   await screen.findByRole("button", { name: "Mute" });
 });
 
+test("the Call button steps aside while an invitation's options are up", async () => {
+  await mountInvite([REVIEW_MODE]);
+  await screen.findByRole("button", { name: "Answer" });
+  expect(screen.queryByRole("button", { name: "Call" })).toBeNull();
+});
+
 test("Answer while a call is live starts no second call", async () => {
-  const audio = await mountInvite([REVIEW_MODE, QUICK_MODE]);
+  // The call starts first (the Call button hides while the invitation's
+  // options are up), then the invitation arrives.
+  const audio = await mount([REVIEW_MODE, QUICK_MODE]);
   await userEvent.click(await callButton());
   await waitFor(() => expect(bar()).toHaveTextContent("Which call?"));
   await press(QUICK_MODE.title);
@@ -327,7 +335,12 @@ test("Answer while a call is live starts no second call", async () => {
   await screen.findByRole("button", { name: "Mute" });
 
   await press("Minimize call");
-  await userEvent.click(screen.getByRole("button", { name: "Answer" }));
+  const invite = SCENARIOS_BY_ID["call-invite"]!;
+  const pushes =
+    typeof invite.push === "function" ? invite.push() : (invite.push ?? []);
+  for (const event of pushes) handle!.push(event);
+
+  await userEvent.click(await screen.findByRole("button", { name: "Answer" }));
   await new Promise((r) => setTimeout(r, 30));
   expect(audio.log.filter((l) => l.startsWith("start"))).toEqual([
     `start https://scenario.laika.test/api ${QUICK_MODE.id}`,
@@ -412,4 +425,19 @@ test("replayed: an open invitation is missed once its time is up", async () => {
   expect(await card("Shall we do the weekly review now?")).toHaveTextContent(
     "Missed: no answer",
   );
+});
+
+test("the Call button floats above the composer, and steps aside while it has the focus", async () => {
+  await mount([REVIEW_MODE]);
+  const button = await callButton();
+  expect(button.closest(".chat__fab-row")).not.toBeNull();
+  expect(button).toHaveClass("chat__fab");
+  await userEvent.click(
+    screen.getByPlaceholderText("Type a message..."),
+  );
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Call" })).toBeNull(),
+  );
+  await userEvent.keyboard("{Escape}");
+  await callButton();
 });

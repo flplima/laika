@@ -386,7 +386,7 @@ const Screen = Schema.Struct({
   callButton: Schema.NullOr(node).annotate({
     ...swiftNilIfInvalid,
     description:
-      "The Call button (a `ThreadStep` with one tool call), where calls work and none is on.",
+      "The Call button (a `Fab`), where calls work and none is on; null while the composer has the focus or a question's options are up.",
   }),
   callBar: Schema.Array(node).annotate({
     ...swiftOr("[]"),
@@ -402,6 +402,23 @@ const Screen = Schema.Struct({
     ...swiftNilIfInvalid,
     description: "The threads drawer (`Sidebar`), only while open.",
   }),
+});
+
+const Fab = Schema.Struct({
+  _tag: Schema.tag("Fab"),
+  id: Schema.String,
+  icon: Schema.Literal("phone").annotate({
+    description: "Which icon: `phone` (an SF Symbol in Swift).",
+  }),
+  label: Schema.String,
+  isExpanded: Schema.Boolean.annotate({
+    ...swiftOr("false"),
+    description: "What it opens is open (the call picker).",
+  }),
+  onTapHandlerId: Schema.Int,
+}).annotate({
+  description:
+    "A round floating button over the transcript, above the composer at the right.",
 });
 
 const MenuButton = Schema.Struct({
@@ -746,6 +763,9 @@ export interface IosNativeCallPill extends Schema.Struct.Type<
 export interface IosNativeAttributedComposer extends Schema.Struct.Type<
   typeof AttributedComposer.fields
 > {}
+export interface IosNativeFab extends Schema.Struct.Type<
+  typeof Fab.fields
+> {}
 export interface IosNativeMenuButton extends Schema.Struct.Type<
   typeof MenuButton.fields
 > {}
@@ -771,7 +791,8 @@ export type IosNativeNode =
   | IosNativeCallScreen
   | IosNativeCallPill
   | IosNativeMenuButton
-  | IosNativeSidebar;
+  | IosNativeSidebar
+  | IosNativeFab;
 
 export const IosNativeNode: Schema.Codec<IosNativeNode> = Schema.Union([
   Screen,
@@ -792,6 +813,7 @@ export const IosNativeNode: Schema.Codec<IosNativeNode> = Schema.Union([
   CallPill,
   MenuButton,
   Sidebar,
+  Fab,
 ]).annotate({ identifier: "IosNativeNode" });
 
 /** The named types the Swift generator writes, in file order. */

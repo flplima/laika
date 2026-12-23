@@ -98,7 +98,10 @@ export interface ScreenProps<Node> {
  * `call.ui.ts`), on the clients that make calls.
  */
 export interface CallChrome<Node> {
-  /** The Call button, in the header. Null: no call to offer, or in one. */
+  /**
+   * The Call button, a round floating button above the composer at the
+   * right. Null: no call to offer, or in one.
+   */
   readonly button: Node | null;
   /** The choice of mode, above the footer. Empty unless it is open. */
   readonly bar: ReadonlyArray<Node>;
@@ -348,6 +351,17 @@ export interface ComposerProps<Node, Msg> {
   readonly voice?: ComposerVoiceProps<Msg> | null;
 }
 
+/** A round floating button over the transcript (the Call button). */
+export interface FabProps<Msg> {
+  readonly id: string;
+  readonly icon: "phone";
+  /** What a screen reader calls it. */
+  readonly label: string;
+  /** What it opens is open (the call picker). */
+  readonly expanded: boolean;
+  readonly onTap: Msg;
+}
+
 export interface MenuButtonProps<Msg> {
   /** What a screen reader calls it. */
   readonly label: string;
@@ -400,6 +414,7 @@ export interface UiBuilder<Node, Msg> {
   readonly intentRail: (props: IntentRailProps<Msg>) => Node;
   readonly composer: (props: ComposerProps<Node, Msg>) => Node;
   readonly menuButton: (props: MenuButtonProps<Msg>) => Node;
+  readonly fab: (props: FabProps<Msg>) => Node;
   readonly sidebar: (props: SidebarProps<Msg>) => Node;
   readonly modalSheet?: (props: ModalSheetProps<Msg>) => Node;
 }
@@ -995,9 +1010,15 @@ export const viewChat = <Node>(
           onTap: Message.OpenedSidebar(),
         }),
     sidebar: sidebarNode,
-    // The buttons around the composer step aside while it has the focus.
+    // The Call button steps aside while the composer has the focus and
+    // while a question's options are up.
     ...(call
-      ? { call: composerFocused ? { ...call, button: null } : call }
+      ? {
+          call:
+            composerFocused || activeQuestion
+              ? { ...call, button: null }
+              : call,
+        }
       : {}),
   });
 };

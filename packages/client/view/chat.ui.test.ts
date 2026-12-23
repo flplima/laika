@@ -9,6 +9,9 @@ import assert from "node:assert/strict";
 import { initialContext } from "../client-core/app/app.actions";
 import type { ThreadCard } from "../client-core/thread-cards";
 import { Message, type Model } from "./chat.model";
+import { initialContext as callInitialContext } from "../client-core/call/call.actions";
+import { CallMessage } from "./call.model";
+import { viewCall } from "./call.ui";
 import { viewChat, type CallChrome, type UiBuilder } from "./chat.ui";
 
 /** A node: which builder made it, and with what. */
@@ -55,9 +58,51 @@ test("the send button shows only with text; the voice slot is unset for now", ()
 const fab: Rec = { kind: "fab", props: { id: "call-button" } };
 const call: CallChrome<Rec> = { button: fab, bar: [] };
 
-test("the Call button steps aside while the composer has the focus", () => {
+test("the Call button steps aside while the composer has the focus or a question is up", () => {
   assert.equal(screenOf({}, call).call.button, fab);
   assert.equal(screenOf({ composerFocused: true }, call).call.button, null);
+  const asking: Partial<Model> = {
+    composerMode: {
+      _tag: "AnsweringQuestion",
+      messageId: "q",
+      prompt: "Stop it or snooze?",
+      actions: ["stop", "snooze"],
+    } as Model["composerMode"],
+  };
+  assert.equal(screenOf(asking, call).footer.kind, "questionOptionsBar");
+  assert.equal(screenOf(asking, call).call.button, null);
+  // Focus counts only while the composer is drawn.
+  assert.equal(
+    screenOf({ ...asking, composerFocused: true }, call).menuButton.kind,
+    "menuButton",
+  );
+});
+
+test("the Call button is a fab: one mode starts it, several open the choice", () => {
+  const mode = (id: string) => ({ id, title: id }) as never;
+  const idle = {
+    ...callInitialContext,
+    status: "idle",
+    modes: [mode("review")],
+  } as never;
+  const one = viewCall(idle, recorder).button!;
+  assert.equal(one.kind, "fab");
+  assert.equal(one.props.icon, "phone");
+  assert.equal(one.props.label, "Call");
+  assert.deepEqual(
+    one.props.onTap,
+    CallMessage.SelectedCallMode({ modeId: "review" }),
+  );
+  const several = viewCall(
+    { ...(idle as object), modes: [mode("a"), mode("b")], pickerOpen: true } as never,
+    recorder,
+  ).button!;
+  assert.deepEqual(several.props.onTap, CallMessage.ToggledCallPicker());
+  assert.equal(several.props.expanded, true);
+  assert.equal(
+    viewCall({ ...(idle as object), status: "live" } as never, recorder).button,
+    null,
+  );
 });
 
 const card = (

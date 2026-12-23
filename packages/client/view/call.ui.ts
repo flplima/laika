@@ -1,9 +1,9 @@
 /**
  * The voice call's view, written once over `UiBuilder` like `chat.ui.ts`:
  *
- * - the Call button is a `threadStep` with one row (a labelled button that
- *   knows if what it opens is open), and the choice of mode is `threadNote`s
- *   and a `questionOptionsBar` above the footer;
+ * - the Call button is a `fab`, a round floating button with a phone,
+ *   and the choice of mode is `threadNote`s and a `questionOptionsBar`
+ *   above the footer;
  * - a call in progress is the call screen (`callScreen`), over the chat: the
  *   title, the time left and the phase on top, the dot figure in the middle
  *   (`call-figure.shapes.ts`), Laika's words and tools rising from the
@@ -153,22 +153,16 @@ const viewButton = <Node>(
 ): Node | null => {
   const [first, ...others] = model.modes;
   if (model.status !== "idle" || !first) return null;
-  return ui.threadStep({
+  // One mode: the tap starts it. Several: it opens the choice.
+  return ui.fab({
     id: "call-button",
-    text: null,
-    toolCalls: [
-      {
-        key: "call",
-        label: "📞 Call",
-        failed: false,
-        open: model.pickerOpen,
-        detail: null,
-        onToggle:
-          others.length > 0
-            ? CallMessage.ToggledCallPicker()
-            : CallMessage.SelectedCallMode({ modeId: first.id }),
-      },
-    ],
+    icon: "phone",
+    label: "Call",
+    expanded: model.pickerOpen,
+    onTap:
+      others.length > 0
+        ? CallMessage.ToggledCallPicker()
+        : CallMessage.SelectedCallMode({ modeId: first.id }),
   });
 };
 

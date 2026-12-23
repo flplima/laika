@@ -201,7 +201,7 @@ public indirect enum NativeMarkdownBlock: Decodable, Equatable {
 }
 
 public indirect enum IosNativeNode: Decodable, Equatable {
-    /// - `callButton`: The Call button (a `ThreadStep` with one tool call), where calls work and none is on.
+    /// - `callButton`: The Call button (a `Fab`), where calls work and none is on; null while the composer has the focus or a question's options are up.
     /// - `callBar`: The call's nodes: the choice of mode above the footer (`ThreadNote`s and a `QuestionOptionsBar`), a minimized call's `CallPill` above the footer, and the `CallScreen` that covers the chat. Empty with no call.
     /// - `menuButton`: The round `MenuButton` left of the composer; null while it has the focus.
     /// - `sidebar`: The threads drawer (`Sidebar`), only while open.
@@ -378,6 +378,10 @@ public indirect enum IosNativeNode: Decodable, Equatable {
     /// The threads drawer, from the left over the chat.
     /// - `onCloseHandlerId`: The scrim, a swipe back, Escape.
     case sidebar(sections: [NativeSidebarSection], onCloseHandlerId: Int)
+    /// A round floating button over the transcript, above the composer at the right.
+    /// - `icon`: Which icon: `phone` (an SF Symbol in Swift).
+    /// - `isExpanded`: What it opens is open (the call picker).
+    case fab(id: String, icon: String, label: String, isExpanded: Bool, onTapHandlerId: Int)
 
     private enum CodingKeys: String, CodingKey {
         case _tag, connectionStatus, isReplaying, transcript, footer, modalSheet, threadSheet
@@ -393,7 +397,7 @@ public indirect enum IosNativeNode: Decodable, Equatable {
         case predictedIntentIsPicked, intentRail, showRailToggle, onToggleRailHandlerId
         case threadSuggestions, showSend, focused, onFocusHandlerId, onBlurHandlerId, voice, time
         case timeWarning, details, detailsWarning, figure, notice, failure, lines, controls
-        case onMinimizeHandlerId, warning, badge, onTapHandlerId, sections
+        case onMinimizeHandlerId, warning, badge, onTapHandlerId, sections, icon, isExpanded
     }
 
     public init(from decoder: Decoder) throws {
@@ -670,6 +674,19 @@ public indirect enum IosNativeNode: Decodable, Equatable {
             let sections = try c.decode([NativeSidebarSection].self, forKey: .sections)
             let onCloseHandlerId = try c.decode(Int.self, forKey: .onCloseHandlerId)
             self = .sidebar(sections: sections, onCloseHandlerId: onCloseHandlerId)
+        case "Fab":
+            let id = try c.decode(String.self, forKey: .id)
+            let icon = try c.decode(String.self, forKey: .icon)
+            let label = try c.decode(String.self, forKey: .label)
+            let isExpanded = (try? c.decode(Bool.self, forKey: .isExpanded)) ?? false
+            let onTapHandlerId = try c.decode(Int.self, forKey: .onTapHandlerId)
+            self = .fab(
+                id: id,
+                icon: icon,
+                label: label,
+                isExpanded: isExpanded,
+                onTapHandlerId: onTapHandlerId
+            )
         default:
             throw DecodingError.dataCorruptedError(
                 forKey: ._tag,

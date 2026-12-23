@@ -68,9 +68,9 @@ test("the menu opens the threads drawer: Laika, then Active and Ended; Escape cl
   const active = within(panel).getByRole("group", { name: "Active" });
   expect(within(active).getAllByRole("button")).toHaveLength(2);
   expect(active).toHaveTextContent("running · step 1");
-  expect(
-    within(panel).getByRole("group", { name: "Ended" }),
-  ).toHaveTextContent(/done ·/);
+  expect(within(panel).getByRole("group", { name: "Ended" })).toHaveTextContent(
+    /done ·/,
+  );
 
   await userEvent.keyboard("{Escape}");
   await waitFor(() => expect(drawer()).toBeNull());

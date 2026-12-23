@@ -1335,6 +1335,20 @@ public struct NativeChatView: View {
 
                 if !isReplaying {
                     VStack(spacing: 0) {
+                        // The Call button floats over the transcript, above
+                        // the composer at the right.
+                        if let callButton,
+                           case let .fab(_, _, label, isExpanded, onTapId) = callButton
+                        {
+                            FabView(label: label, systemImage: "phone.fill", isExpanded: isExpanded) {
+                                runtime.composerTextView?.dismissKeyboardByGesture()
+                                runtime.dispatchTap(onTapId)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                            .padding(.trailing, 14)
+                            .padding(.bottom, 10)
+                            .transition(.scale.combined(with: .opacity))
+                        }
                         if hasCallChrome {
                             VStack(spacing: 0) {
                                 if let callPill {
@@ -1401,36 +1415,6 @@ public struct NativeChatView: View {
                     }
                 }
                 .animation(.easeOut(duration: 0.2), value: sidebar != nil)
-            }
-            .overlay(alignment: .topLeading) {
-                // The Call button, where calls work and none is on.
-                if !isReplaying, let callButton,
-                   case let .threadStep(_, _, _, toolCalls) = callButton,
-                   let call = toolCalls.first
-                {
-                    Button {
-                        runtime.composerTextView?.dismissKeyboardByGesture()
-                        runtime.dispatchTap(call.onToggleHandlerId)
-                    } label: {
-                        Text(call.label)
-                            .font(Gruvbox.font(size: 13, weight: .medium))
-                            .foregroundColor(Gruvbox.primary)
-                            .padding(.horizontal, 14)
-                            .frame(minHeight: 36)
-                            .background(Gruvbox.primary.opacity(call.isOpen ? 0.3 : 0.16))
-                            // Opaque: it floats over the transcript, and
-                            // text scrolling under it must not show through.
-                            .background(Gruvbox.surface)
-                            .clipShape(Capsule())
-                            .overlay(Capsule().stroke(Gruvbox.primary, lineWidth: 1))
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.top, topInset + 2)
-                    .padding(.leading, 12)
-                    .accessibilityLabel(call.label)
-                    .accessibilityHint(toolCalls.count > 0 && call.isOpen ? "Hide the calls" : "Start a voice call")
-                }
             }
             .overlay(alignment: .topTrailing) {
                 // The server in use, only with two or more servers.
@@ -1890,6 +1874,34 @@ public struct NativeChatView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(label)
+        }
+    }
+
+    /// A round floating button over the transcript (the Call button).
+    private struct FabView: View {
+        let label: String
+        let systemImage: String
+        let isExpanded: Bool
+        let action: () -> Void
+
+        var body: some View {
+            Button(action: action) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundColor(Gruvbox.background)
+                    .frame(width: 52, height: 52)
+                    .background(Circle().fill(Gruvbox.primary))
+                    .overlay(
+                        Circle()
+                            .stroke(Gruvbox.foreground, lineWidth: isExpanded ? 2 : 0)
+                            .padding(-3)
+                    )
+                    .shadow(color: .black.opacity(0.45), radius: 8, y: 3)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(label)
+            .accessibilityHint(isExpanded ? "Hide the calls" : "Start a voice call")
         }
     }
 
@@ -3233,7 +3245,7 @@ public struct NativeChatView: View {
             // Drawn from the screen's call nodes (CallScreenView.swift).
             EmptyView()
 
-        case .menuButton, .sidebar:
+        case .menuButton, .sidebar, .fab:
             // Drawn by the screen: the dock row and the drawer overlay.
             EmptyView()
 

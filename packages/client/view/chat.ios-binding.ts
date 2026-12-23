@@ -271,6 +271,15 @@ const makeIosUiBuilder = <Msg>(
       sidebar: sidebar ?? null,
     }),
 
+    fab: ({ id, icon, label, expanded, onTap }) => ({
+      _tag: "Fab",
+      id,
+      icon,
+      label,
+      isExpanded: expanded,
+      onTapHandlerId: registerTap(onTap),
+    }),
+
     menuButton: ({ label, badge, onTap }) => ({
       _tag: "MenuButton",
       label,
@@ -725,9 +734,7 @@ const callChromeText = (
   root: Extract<IosNativeNode, { readonly _tag: "Screen" }>,
 ): ReadonlyArray<string> => {
   const parts: string[] = [];
-  if (root.callButton?._tag === "ThreadStep") {
-    for (const call of root.callButton.toolCalls) parts.push(call.label);
-  }
+  if (root.callButton?._tag === "Fab") parts.push(root.callButton.label);
   for (const node of root.callBar) {
     if (node._tag === "ThreadNote") parts.push(node.text);
     else if (node._tag === "ThinkingIndicator") parts.push(node.text);
@@ -753,11 +760,8 @@ const findCallChromeHandler = (
   root: Extract<IosNativeNode, { readonly _tag: "Screen" }>,
   label: string,
 ): number | null => {
-  if (root.callButton?._tag === "ThreadStep") {
-    const call = root.callButton.toolCalls.find(
-      (c) => c.label === label || (label === "Call" && c.key === "call"),
-    );
-    if (call) return call.onToggleHandlerId;
+  if (root.callButton?._tag === "Fab" && root.callButton.label === label) {
+    return root.callButton.onTapHandlerId;
   }
   for (const node of root.callBar) {
     if (node._tag === "CallPill" && label === node.text) {

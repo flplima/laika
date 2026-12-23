@@ -21,6 +21,7 @@ client-core/
   local-events.ts           app-internal events, never on the wire
   order-messages.ts, message.ts, markdown.ts, classify.ts
   thread-cards.ts, thread-followups.ts, thread-hashtags.ts
+  thread-sidebar.ts         the threads drawer: the cards by group, with a dot and a line
   call-card.ts              the call_ended event → its card in the chat
   call-invite.ts            an invitation to a call: its state, the tap that answers it
   scenarios.ts              a fake server as data, shared by the web and iOS tests
@@ -28,7 +29,7 @@ client-core/
 view/
   chat.model.ts             the view's Model and Message types
   chat.ui.ts                viewChat(model, ui), written once over the UiBuilder contract
-  call.model.ts, call.ui.ts viewCall(model, ui): the Call button, the call screen, its pill
+  call.model.ts, call.ui.ts viewCall(model, ui): the Call button (a fab), the call screen, its pill
   call-figure.shapes.ts     the call screen's dot figure as pure maths (Swift mirrors it)
   call.react-binding.ts, call.ios-binding.ts   the call screen and pill per renderer
   chat.react-binding.ts     UiBuilder → React elements (web)
@@ -59,6 +60,11 @@ The app machine (`client-core/app/`) is the state runtime of the chat; every cli
 - Every side effect is an effect in `app/app.effects.ts`. The timers are delayed sends in the spec (10 s connect timeout, 3 s reconnect, the 300 ms classify debounce), and foregrounding is a platform event (`APP_FOREGROUNDED`).
 - Only the latest answer lands: a classify result counts only for the draft on screen (so a late one never brings the chip back after a send), and an attachment only for the newest fetch of the open sheet.
 - Agent threads: `thread-cards.ts` folds the `Thread*Event`s into cards, each with its conversation for the sheet a card opens (`threadSheet` in the context: which thread, half or full height, its own draft, the tool calls opened). The sheet's composer posts a `ThreadMessageSentEvent` (`postThreadMessage`) under the id of the pending message it shows at once; the server's copy clears the pending mark. The fold drops a replayed event (by event id, step index and run number), clips tool args and results to 500 characters, keeps 60 entries per card and the conversation of the newest 20 cards only. A card also keeps the thread's follow-ups (`thread-followups.ts`): its status line says when the next one is, the sheet lists them with a ✕ (`postFollowupCancel`) and heads each message one sent with `⏰ check N · HH:MM`. Each card has a `#name` and a description; `thread-hashtags.ts` links the known names in chat bubbles (a `thread` markdown node, which the parser never makes itself) and completes one being typed in the composer. See [`agent-threads.md` §10](../server/docs/agent-threads.md#10-ui).
+
+The chrome around the chat is app-machine state too, so the three clients follow one rule:
+
+- **The composer's focus** (`composerFocused`): the platform reports it (`FocusedComposer`, `BlurredComposer`); the composer never takes it on open. Focused, it takes the whole width and two lines, and the menu and Call buttons hide. The send button is inside the field only while there is text; the empty field has a microphone slot (`ComposerProps.voice`), drawn only when set.
+- **The threads drawer** (`sidebarOpen`, `OpenedSidebar` / `ClosedSidebar`): the round menu button left of the composer opens it (on the iPhone, a swipe from the left edge too). `thread-sidebar.ts` groups the cards: Active (running, stopping, a live call), Waiting, Ended, each newest first, with a dot and one line. A row opens its thread's sheet, which closes the drawer; the "Laika" row, the scrim and Escape close it. The menu button has a dot while a thread is active.
 
 The services in `client-core/services/` carry no UI: `LocalDatabase` (`load`, `loadOlder`, `save`, `loadThreads`, `saveThreads`, `reset`; thread cards are stored through `ThreadCardSchema`, only by an adapter that keeps a cursor across restarts, so iOS and macOS but not the web), `ServerEvents` (the SSE stream as domain events, the posts (messages, cancellations, a thread's ✕, its sheet's messages and a follow-up's ✕), draft classification, attachment documents), and `clientLayer({ database, serverEvents })` that builds both.
 
@@ -119,9 +125,13 @@ idle → inCall { connecting → live ⇄ reconnecting, live → ending } → id
   rising and fading before the figure, then Mute, More time and End. The
   chevron minimizes it (`minimized`, call-machine state) to a pill above the
   composer, which opens it again; a new call and a failure always show it.
-  The Call button and the choice of mode keep the chat's node kinds.
+  The Call button is a `fab`, a round floating button with a phone above
+  the composer at the right (one mode: the tap starts it; several: it opens
+  the choice); it hides while a call is not idle, while the composer has the
+  focus and while a question's options are up. The choice of mode keeps the
+  chat's node kinds.
   `viewChat` takes the result as a third argument and places it: the button
-  in the header, the choice of mode and the pill above the footer, the screen
+  over the transcript, the choice of mode and the pill above the footer, the screen
   over everything. The iOS binding puts them on the `Screen` node
   (`callButton`; `callBar` holds the choice, a `CallPill` and a `CallScreen`)
   and registers their taps in the same handler table, marked for the call

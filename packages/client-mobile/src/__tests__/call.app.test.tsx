@@ -51,11 +51,11 @@ const screenOf = (runtime: IosNativeRuntimeHandle) => {
 
 test('the Call button, the call screen with its timer, Mute, minimize and End, then back to idle', async () => {
   const { app, audio } = await mount('empty', [REVIEW_MODE]);
-  await vi.waitFor(() => expect(app.getScreenText()).toContain('📞 Call'));
-  expect(screenOf(app).callButton?._tag).toBe('ThreadStep');
+  await vi.waitFor(() => expect(app.getScreenText()).toMatch(/^Call$/m));
+  expect(screenOf(app).callButton?._tag).toBe('Fab');
   expect(screenOf(app).callBar).toEqual([]);
 
-  expect(app.tapByLabel('📞 Call')).toBe(true);
+  expect(app.tapByLabel('Call')).toBe(true);
   await vi.waitFor(() => expect(app.getScreenText()).toContain('Weekly review · connecting…'));
   expect(audio.log).toEqual(['unlock', `start ${API} demo__review`]);
   expect(screenOf(app).callButton).toBeNull();
@@ -110,26 +110,26 @@ test('the Call button, the call screen with its timer, Mute, minimize and End, t
   audio.push({ type: 'ended', reason: 'user', durationSec: 5 });
   audio.close();
   await vi.waitFor(() => expect(screenOf(app).callBar).toEqual([]));
-  expect(app.getScreenText()).toContain('📞 Call');
+  expect(app.getScreenText()).toMatch(/^Call$/m);
   expect(app.getCallModel()?.status).toBe('idle');
 });
 
 test('two modes: the picker, Cancel, and a choice', async () => {
   const { app, audio } = await mount('empty', [REVIEW_MODE, QUICK_MODE]);
-  await vi.waitFor(() => expect(app.tapByLabel('📞 Call')).toBe(true));
+  await vi.waitFor(() => expect(app.tapByLabel('Call')).toBe(true));
   await vi.waitFor(() => expect(app.getScreenText()).toContain('Which call?'));
   const options = screenOf(app).callBar.find((n) => n._tag === 'QuestionOptionsBar');
   expect(options).toMatchObject({ dismissText: 'Cancel' });
   expect(app.tapByLabel('Cancel')).toBe(true);
   await vi.waitFor(() => expect(app.getScreenText()).not.toContain('Which call?'));
-  expect(app.tapByLabel('📞 Call')).toBe(true);
+  expect(app.tapByLabel('Call')).toBe(true);
   await vi.waitFor(() => expect(app.tapByLabel(QUICK_MODE.title)).toBe(true));
   await vi.waitFor(() => expect(audio.log.at(-1)).toBe(`start ${API} ${QUICK_MODE.id}`));
 });
 
 test('a call that fails says why, and Dismiss clears it', async () => {
   const { app, audio } = await mount('empty', [REVIEW_MODE]);
-  await vi.waitFor(() => expect(app.tapByLabel('📞 Call')).toBe(true));
+  await vi.waitFor(() => expect(app.tapByLabel('Call')).toBe(true));
   await vi.waitFor(() => expect(audio.log.at(-1)).toMatch(/^start /));
   audio.fail('Microphone access is off for Laika.');
   await vi.waitFor(() =>
@@ -143,7 +143,7 @@ test('no modes, no Call button', async () => {
   const { app } = await mount('empty', []);
   await new Promise((r) => setTimeout(r, 50));
   expect(screenOf(app).callButton).toBeNull();
-  expect(app.tapByLabel('📞 Call')).toBe(false);
+  expect(app.tapByLabel('Call')).toBe(false);
 });
 
 test("Answer on an invitation sends the reply and starts the call in the invitation's mode", async () => {
@@ -165,7 +165,7 @@ test("Answer on an invitation sends the reply and starts the call in the invitat
 
 test('disposing the app ends the call', async () => {
   const { app: runtime, audio } = await mount('empty', [REVIEW_MODE]);
-  await vi.waitFor(() => expect(runtime.tapByLabel('📞 Call')).toBe(true));
+  await vi.waitFor(() => expect(runtime.tapByLabel('Call')).toBe(true));
   await vi.waitFor(() => expect(audio.log.at(-1)).toMatch(/^start /));
   audio.push(startedFrame(REVIEW_MODE));
   runtime.dispose();
