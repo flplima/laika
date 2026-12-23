@@ -432,9 +432,7 @@ test("the Call button floats above the composer, and steps aside while it has th
   const button = await callButton();
   expect(button.closest(".chat__fab-row")).not.toBeNull();
   expect(button).toHaveClass("chat__fab");
-  await userEvent.click(
-    screen.getByPlaceholderText("Type a message..."),
-  );
+  await userEvent.click(screen.getByPlaceholderText("Type a message..."));
   await waitFor(() =>
     expect(screen.queryByRole("button", { name: "Call" })).toBeNull(),
   );

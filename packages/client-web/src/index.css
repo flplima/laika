@@ -884,7 +884,8 @@ p {
   border: 0;
   border-radius: 9999px;
   background-color: var(--laika-primary);
-  box-shadow: 0 4px 14px color-mix(in srgb, var(--laika-background) 60%, transparent);
+  box-shadow: 0 4px 14px
+    color-mix(in srgb, var(--laika-background) 60%, transparent);
   color: var(--laika-background);
   cursor: pointer;
 }
