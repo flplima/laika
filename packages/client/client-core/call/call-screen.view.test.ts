@@ -41,7 +41,8 @@ const labels = (m: CallModel) => screenOf(m).controls.map((c) => c.label);
 
 test("idle: the Call button, no screen, no pill", () => {
   const chrome = viewCall(model(), ui);
-  assert.equal(chrome.button?.kind, "threadStep");
+  assert.equal(chrome.button?.kind, "fab");
+  assert.equal(chrome.restore, null);
   assert.equal(chrome.screen, null);
   assert.equal(chrome.pill, null);
   assert.deepEqual(chrome.bar, []);
@@ -71,6 +72,9 @@ test("in a call: the screen, not the old bar; minimized: the pill instead", () =
   const pill: CallPillProps<CallMessage> = minimized.pill!.props;
   assert.equal(pill.text, "📞 Weekly review · 4:12");
   assert.deepEqual(pill.onOpen, { _tag: "RestoredCall" });
+  // The drawer's live call row restores it too (`viewChat`).
+  assert.equal(chrome.restore, null);
+  assert.deepEqual(minimized.restore, { _tag: "RestoredCall" });
 });
 
 test("the controls: Mute or Unmute, More time where the mode allows, End", () => {

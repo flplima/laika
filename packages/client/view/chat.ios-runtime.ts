@@ -208,7 +208,10 @@ export const startIosNativeRuntime = async (
     if (disposed) return false;
     const maybeMsg = currentSnapshot.dispatchTap(handlerId);
     if (Option.isSome(maybeMsg)) {
+      // Read before the Msg re-renders and renumbers the handlers.
+      const then = currentSnapshot.callAfterTap(handlerId);
       dispatchMessage(maybeMsg.value, true);
+      if (Option.isSome(then)) dispatchCallMessage(then.value);
       return true;
     }
     const maybeCallMsg = currentSnapshot.dispatchCallTap(handlerId);

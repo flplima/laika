@@ -33,6 +33,7 @@ import {
   linkPlainThreadHashtags,
   linkThreadHashtags,
 } from "../client-core/thread-hashtags";
+import type { CallMessage } from "./call.model";
 import type { Message, Model } from "./chat.model";
 import { viewChat, type CallChrome, type UiBuilder } from "./chat.ui";
 
@@ -237,6 +238,8 @@ const sheetDrag = (
 /** Generic in the Msg: the chat's view and the call's each have their own. */
 export const makeReactUiBuilder = <Msg = Message>(
   dispatch: (message: Msg) => void,
+  /** The call actor's, for the drawer's live call row. */
+  dispatchCall?: (message: CallMessage) => void,
 ): UiBuilder<ReactNode, Msg> => {
   const on = (message: Msg) => () => dispatch(message);
 
@@ -364,7 +367,10 @@ export const makeReactUiBuilder = <Msg = Message>(
                       : "sidebar__row",
                     "aria-current": row.selected ? "page" : undefined,
                     "data-thread-id": row.id,
-                    onClick: on(row.onSelect),
+                    onClick: () => {
+                      dispatch(row.onSelect);
+                      if (row.onSelectCall) dispatchCall?.(row.onSelectCall);
+                    },
                   },
                   el("span", {
                     className: `sidebar__dot sidebar__dot--${row.dot}`,
@@ -1160,4 +1166,6 @@ export const reactView = (
   model: Model,
   dispatch: (message: Message) => void,
   call?: CallChrome<ReactNode>,
-): ReactNode => viewChat(model, makeReactUiBuilder(dispatch), call);
+  dispatchCall?: (message: CallMessage) => void,
+): ReactNode =>
+  viewChat(model, makeReactUiBuilder(dispatch, dispatchCall), call);

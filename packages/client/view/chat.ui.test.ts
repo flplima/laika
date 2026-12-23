@@ -166,3 +166,36 @@ test("the drawer: only while open; Laika first, then the threads by group", () =
   assert.equal(sections[1]!.rows[0]!.detail, "call · live");
   assert.equal(sections[1]!.rows[0]!.dot, "call");
 });
+
+test("the drawer's live call row brings a minimized call's screen back", () => {
+  const threads = [card("call", "running", 3, { kind: "call" })];
+  const rowOf = (chrome?: CallChrome<Rec>) => {
+    const sidebar = screenOf({ threads, sidebarOpen: true }, chrome)
+      .sidebar as Rec;
+    const sections = sidebar.props.sections as ReadonlyArray<{
+      rows: ReadonlyArray<Record<string, any>>;
+    }>;
+    return sections[1]!.rows[0]!;
+  };
+  // Minimized here: the row closes the drawer and restores the screen.
+  const minimized = rowOf({ ...call, restore: CallMessage.RestoredCall() });
+  assert.deepEqual(minimized.onSelect, Message.ClosedSidebar());
+  assert.deepEqual(minimized.onSelectCall, CallMessage.RestoredCall());
+  // Not this client's call (or none): the thread's sheet, as for any row.
+  for (const chrome of [undefined, call]) {
+    const row = rowOf(chrome);
+    assert.deepEqual(row.onSelect, Message.OpenedThreadSheet({ threadId: "call" }));
+    assert.equal(row.onSelectCall, null);
+  }
+  // viewCall offers the restore only while the screen is minimized.
+  const live = { ...callInitialContext, status: "live" } as never;
+  assert.equal(viewCall(live, recorder).restore, null);
+  assert.deepEqual(
+    viewCall({ ...(live as object), minimized: true } as never, recorder).restore,
+    CallMessage.RestoredCall(),
+  );
+  assert.equal(
+    viewCall({ ...(live as object), status: "failed", minimized: true } as never, recorder).restore,
+    null,
+  );
+});

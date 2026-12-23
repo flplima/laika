@@ -253,13 +253,16 @@ const viewScreen = <Node>(
   });
 };
 
+/** A call is on and its screen is minimized to the pill. */
+const isMinimized = (model: CallModel): boolean =>
+  model.minimized && model.status !== "idle" && model.status !== "failed";
+
 /** The pill above the composer, while the screen is minimized. */
 const viewPill = <Node>(
   model: CallModel,
   ui: CallUiBuilder<Node>,
 ): Node | null => {
-  if (!model.minimized) return null;
-  if (model.status === "idle" || model.status === "failed") return null;
+  if (!isMinimized(model)) return null;
   return ui.callPill({
     text: [
       `📞 ${model.mode?.title ?? "Call"}`,
@@ -284,4 +287,5 @@ export const viewCall = <Node>(
   bar: viewBar(model, ui),
   screen: viewScreen(model, ui),
   pill: viewPill(model, ui),
+  restore: isMinimized(model) ? CallMessage.RestoredCall() : null,
 });

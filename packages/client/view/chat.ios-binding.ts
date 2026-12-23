@@ -138,6 +138,8 @@ export interface IosNativeRenderSnapshot {
    * bar): the Msg goes to the call actor. Handler ids are unique across both.
    */
   readonly dispatchCallTap: (handlerId: number) => Option.Option<CallMessage>;
+  /** What an app tap sends the call actor after its Msg, if anything. */
+  readonly callAfterTap: (handlerId: number) => Option.Option<CallMessage>;
   /** Invoked by Swift `UITextViewDelegate.textViewDidChange` for `onInputHandlerId`. */
   readonly dispatchInput: (
     handlerId: number,
@@ -150,7 +152,12 @@ export interface IosNativeRenderSnapshot {
 
 /** What a handler id stands for: a chat Msg or a call Msg. */
 type IosTap =
-  | { readonly target: "app"; readonly msg: Message }
+  | {
+      readonly target: "app";
+      readonly msg: Message;
+      /** Sent to the call actor right after (the drawer's live call row). */
+      readonly then?: CallMessage;
+    }
   | { readonly target: "call"; readonly msg: CallMessage };
 
 /**
@@ -177,6 +184,8 @@ export const renderIosNativeTree = (
     return id;
   };
 
+  const registerCallTap = (msg: CallMessage) =>
+    registerRaw({ target: "call", msg });
   const appUi = makeIosUiBuilder<Message>(
     (msg) => registerRaw({ target: "app", msg }),
     registerInput,
@@ -192,9 +201,8 @@ export const renderIosNativeTree = (
           })
         : null;
     },
+    (msg, then) => registerRaw({ target: "app", msg, then }),
   );
-  const registerCallTap = (msg: CallMessage) =>
-    registerRaw({ target: "call", msg });
   const callUi = {
     ...makeIosUiBuilder<CallMessage>(registerCallTap, () => 0, () => 0),
     ...makeIosCallPieces(registerCallTap),
@@ -215,6 +223,12 @@ export const renderIosNativeTree = (
     dispatchCallTap: (handlerId) => {
       const tap = tapHandlers.get(handlerId);
       return tap?.target === "call" ? Option.some(tap.msg) : Option.none();
+    },
+    callAfterTap: (handlerId) => {
+      const tap = tapHandlers.get(handlerId);
+      return tap?.target === "app" && tap.then
+        ? Option.some(tap.then)
+        : Option.none();
     },
     dispatchInput: (handlerId, text) => {
       const fn = inputHandlers.get(handlerId);
@@ -239,6 +253,12 @@ const makeIosUiBuilder = <Msg>(
    */
   registerServerLink: (url: string, title: string) => number | null = () =>
     null,
+  /**
+   * One tap that sends `msg`, then `call` to the call actor (the drawer's
+   * live call row). One id, so the re-render after the first can't stale it.
+   */
+  registerTapThenCall: (msg: Msg, call: CallMessage) => number = (msg) =>
+    registerTap(msg),
 ): UiBuilder<IosNativeNode, Msg> => {
   const ui: UiBuilder<IosNativeNode, Msg> = {
     screen: ({
@@ -297,7 +317,9 @@ const makeIosUiBuilder = <Msg>(
           detail: row.detail,
           dot: row.dot,
           selected: row.selected,
-          onSelectHandlerId: registerTap(row.onSelect),
+          onSelectHandlerId: row.onSelectCall
+            ? registerTapThenCall(row.onSelect, row.onSelectCall)
+            : registerTap(row.onSelect),
         })),
       })),
       onCloseHandlerId: registerTap(onClose),

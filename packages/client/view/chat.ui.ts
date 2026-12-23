@@ -23,6 +23,7 @@ import {
   draftSegments,
   type DraftSegment,
 } from "../client-core/classify";
+import type { CallMessage } from "./call.model";
 import { isCallCard } from "../client-core/call-card";
 import {
   CALLS_UNAVAILABLE,
@@ -109,6 +110,11 @@ export interface CallChrome<Node> {
   readonly screen?: Node | null;
   /** A minimized call's pill, above the footer; it opens the screen again. */
   readonly pill?: Node | null;
+  /**
+   * What opens a minimized call's screen again, for the drawer's live call
+   * row. Null: no call on this client, or its screen is already up.
+   */
+  readonly restore?: CallMessage | null;
 }
 
 export interface TranscriptProps<Node> {
@@ -383,6 +389,11 @@ export interface SidebarRowItem<Msg> {
   /** The conversation on screen (the main one). */
   readonly selected: boolean;
   readonly onSelect: Msg;
+  /**
+   * For the live call's row on the client that is in it: what goes to the
+   * call actor too (the screen comes back), after `onSelect` closes the drawer.
+   */
+  readonly onSelectCall?: CallMessage | null;
 }
 
 export interface SidebarSectionItem<Msg> {
@@ -981,14 +992,22 @@ export const viewChat = <Node>(
           },
           ...sidebarGroups(threads).map((group) => ({
             title: group.title,
-            rows: group.rows.map((row) => ({
-              id: row.card.id,
-              title: row.title,
-              detail: row.detail,
-              dot: row.dot,
-              selected: false,
-              onSelect: Message.OpenedThreadSheet({ threadId: row.card.id }),
-            })),
+            rows: group.rows.map((row) => {
+              // The live call's row brings its screen back, not the sheet.
+              const restore =
+                row.dot === "call" ? (call?.restore ?? null) : null;
+              return {
+                id: row.card.id,
+                title: row.title,
+                detail: row.detail,
+                dot: row.dot,
+                selected: false,
+                onSelect: restore
+                  ? Message.ClosedSidebar()
+                  : Message.OpenedThreadSheet({ threadId: row.card.id }),
+                onSelectCall: restore,
+              };
+            }),
           })),
         ],
         onClose: Message.ClosedSidebar(),

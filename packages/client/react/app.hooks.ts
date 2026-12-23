@@ -148,17 +148,22 @@ export function useAppModel(host: AppHost): {
  */
 export function useChatView(
   host: AppHost,
-  call?: CallChrome<ReactNode>,
+  call?: ReactCallView,
 ): ReactNode {
   const { model, dispatch } = useAppModel(host);
-  return reactView(model, dispatch, call);
+  return reactView(model, dispatch, call, call?.dispatch);
+}
+
+/** `viewCall`'s pieces, and the call actor's dispatch (the drawer's call row). */
+export interface ReactCallView extends CallChrome<ReactNode> {
+  readonly dispatch?: (message: CallMessage) => void;
 }
 
 /**
  * The Call button, the choice of mode, the call screen and its pill, kept
  * current, for `useChatView`.
  */
-export function useCallView(host: CallHost): CallChrome<ReactNode> {
+export function useCallView(host: CallHost): ReactCallView {
   const store = useMemo(
     () => createModelStore<CallModel, CallMessage>(host),
     [host],
@@ -171,5 +176,8 @@ export function useCallView(host: CallHost): CallChrome<ReactNode> {
     }),
     [store, host],
   );
-  return useMemo(() => viewCall(model, ui), [model, ui]);
+  return useMemo(
+    () => ({ ...viewCall(model, ui), dispatch: store.dispatch }),
+    [model, ui, store],
+  );
 }

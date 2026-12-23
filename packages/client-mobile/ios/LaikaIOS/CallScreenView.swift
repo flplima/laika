@@ -41,7 +41,7 @@ extension NativeChatRuntime {
     /// The call screen to show now, if any.
     var callScreenNode: IosNativeNode? {
         guard let root = rootNode,
-              case let .screen(_, _, _, _, _, _, _, _, callBar) = root
+              case let .screen(_, _, _, _, _, _, _, _, callBar, _, _) = root
         else { return nil }
         return callBar.callScreen
     }

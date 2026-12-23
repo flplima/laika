@@ -11,7 +11,7 @@ import {
   startedFrame,
   type FakeCallAudio,
 } from '@laika/client/client-core/call/call-audio.fake';
-import { SCENARIOS_BY_ID } from '@laika/client/client-core/scenarios';
+import { SCENARIOS_BY_ID, wireThread } from '@laika/client/client-core/scenarios';
 import type { IosNativeRuntimeHandle } from '@laika/client/view/chat.ios-runtime';
 import type { CallModeView } from '@laika/shared/call';
 import { mountIosApp } from '../mobile.app.js';
@@ -171,4 +171,31 @@ test('disposing the app ends the call', async () => {
   runtime.dispose();
   app = null;
   await vi.waitFor(() => expect(audio.log.at(-1)).toBe('released'));
+});
+
+test("the drawer's live call row opens the minimized call's screen in one tap", async () => {
+  const { app, audio } = await mount('empty', [REVIEW_MODE]);
+  await vi.waitFor(() => expect(app.tapByLabel('Call')).toBe(true));
+  await vi.waitFor(() => expect(audio.log).toHaveLength(2));
+  audio.push(startedFrame(REVIEW_MODE));
+  handle!.push(
+    wireThread(40, 'ThreadStartedEvent', {
+      parentId: 'main',
+      name: 'weekly-review',
+      title: 'Weekly review',
+      kind: 'call',
+      callId: 'call-1',
+    }),
+  );
+  const callScreen = () => screenOf(app).callBar.find((n) => n._tag === 'CallScreen');
+  await vi.waitFor(() => expect(callScreen()).toBeDefined());
+  expect(app.tapByLabel('Minimize')).toBe(true);
+  await vi.waitFor(() => expect(callScreen()).toBeUndefined());
+
+  expect(app.tapByLabel('Threads')).toBe(true);
+  await vi.waitFor(() => expect(app.getScreenText()).toContain('call · live'));
+  expect(app.tapByLabel('#weekly-review')).toBe(true);
+  await vi.waitFor(() => expect(callScreen()).toBeDefined());
+  expect(screenOf(app).sidebar).toBeNull();
+  expect(screenOf(app).threadSheet).toBeNull();
 });

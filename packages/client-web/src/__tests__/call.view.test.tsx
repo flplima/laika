@@ -11,7 +11,10 @@ import {
   startedFrame,
   type FakeCallAudio,
 } from "@laika/client/client-core/call/call-audio.fake";
-import { SCENARIOS_BY_ID } from "@laika/client/client-core/scenarios";
+import {
+  SCENARIOS_BY_ID,
+  wireThread,
+} from "@laika/client/client-core/scenarios";
 import type { CallModeView, CallServerFrame } from "@laika/shared/call";
 import { mountWebApp } from "@/web.app";
 import { mountScenario, type ScenarioHandle } from "@/testing/mount-scenario";
@@ -61,6 +64,34 @@ const goLive = async (audio: FakeCallAudio, mode: CallModeView) => {
   audio.push(startedFrame(mode));
   await screen.findByRole("button", { name: "Mute" });
 };
+
+test("the drawer's live call row opens the minimized call's screen, not a sheet", async () => {
+  const audio = await mount([REVIEW_MODE]);
+  await goLive(audio, REVIEW_MODE);
+  // The call is an agent thread while it lasts.
+  handle!.push(
+    wireThread(40, "ThreadStartedEvent", {
+      parentId: "main",
+      name: "weekly-review",
+      title: "Weekly review",
+      kind: "call",
+      callId: "call-1",
+    }),
+  );
+  await press("Minimize call");
+  await waitFor(() => expect(pill()).not.toBeNull());
+
+  await userEvent.click(screen.getByRole("button", { name: "Threads" }));
+  const drawer = await screen.findByRole("dialog", { name: "Threads" });
+  const row = await within(drawer).findByRole("button", {
+    name: /#weekly-review.*call · live/,
+  });
+  await userEvent.click(row);
+  await waitFor(() => expect(headline()).toContain("Weekly review"));
+  expect(pill()).toBeNull();
+  expect(screen.queryByRole("dialog", { name: "Threads" })).toBeNull();
+  expect(screen.queryByRole("dialog", { name: /weekly-review/ })).toBeNull();
+});
 
 test("no modes, no Call button", async () => {
   await mount([]);
