@@ -1143,10 +1143,13 @@ extension EnvironmentValues {
 /// a little over the keyboard).
 private struct LaikaDockMarginsModifier: ViewModifier {
     @Environment(\.composerBottomInset) private var bottomInset
+    var leading: CGFloat = 10
+    var trailing: CGFloat = 10
 
     func body(content: Content) -> some View {
         content
-            .padding(.horizontal, 10)
+            .padding(.leading, leading)
+            .padding(.trailing, trailing)
             .padding(.bottom, bottomInset + 8)
     }
 }
@@ -1300,7 +1303,7 @@ public struct NativeChatView: View {
         bottomInset: CGFloat,
         viewportHeight: CGFloat
     ) -> some View {
-        if case let .screen(_, isReplaying, transcript, footer, modalSheet, threadSheet, serverLabel, callButton, callBar) = node {
+        if case let .screen(_, isReplaying, transcript, footer, modalSheet, threadSheet, serverLabel, callButton, callBar, menuButton, sidebar) = node {
             let kbHeight = runtime.keyboardHeight
             let activeIntentSheet: (candidates: [NativeIntentChip], onCloseId: Int)? = {
                 if case let .attributedComposer(
@@ -1348,7 +1351,11 @@ public struct NativeChatView: View {
                                 }
                             )
                         }
-                        renderFooter(footer, bottomInset: kbHeight > 0 ? 0 : bottomInset)
+                        renderDockRow(
+                            menuButton: menuButton,
+                            footer: footer,
+                            bottomInset: kbHeight > 0 ? 0 : bottomInset
+                        )
                     }
                     .offset(y: -kbHeight)
                     .onPreferenceChange(CallBarHeightKey.self) { callBarHeight = $0 }
@@ -1357,6 +1364,43 @@ public struct NativeChatView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .callScreenCover(runtime: runtime, topInset: topInset) {
                 runtime.composerTextView?.dismissKeyboardByGesture()
+            }
+            #if os(iOS)
+            .overlay(alignment: .leading) {
+                // A swipe from the left edge opens the threads drawer.
+                if !isReplaying, sidebar == nil, let menuButton,
+                   case let .menuButton(_, _, onTapId) = menuButton
+                {
+                    Color.clear
+                        .frame(width: 18)
+                        .frame(maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                        .gesture(
+                            DragGesture(minimumDistance: 12)
+                                .onEnded { value in
+                                    if value.translation.width > 50,
+                                       abs(value.translation.height) < value.translation.width {
+                                        runtime.composerTextView?.dismissKeyboardByGesture()
+                                        runtime.dispatchTap(onTapId)
+                                    }
+                                }
+                        )
+                }
+            }
+            #endif
+            .overlay {
+                ZStack(alignment: .leading) {
+                    if let sidebar, case let .sidebar(sections, onCloseId) = sidebar {
+                        SidebarView(
+                            sections: sections,
+                            topInset: topInset,
+                            bottomInset: bottomInset,
+                            tap: { runtime.dispatchTap($0) },
+                            onClose: { runtime.dispatchTap(onCloseId) }
+                        )
+                    }
+                }
+                .animation(.easeOut(duration: 0.2), value: sidebar != nil)
             }
             .overlay(alignment: .topLeading) {
                 // The Call button, where calls work and none is on.
@@ -1846,6 +1890,148 @@ public struct NativeChatView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(label)
+        }
+    }
+
+    /// The round menu button left of the composer; a dot while a thread is active.
+    private struct MenuButtonView: View {
+        let label: String
+        let badge: Bool
+        let action: () -> Void
+
+        var body: some View {
+            Button(action: action) {
+                ZStack(alignment: .topTrailing) {
+                    Image(systemName: "line.3.horizontal")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundColor(Gruvbox.foreground)
+                        .frame(width: 44, height: 44)
+                        .background(Circle().fill(Gruvbox.surface))
+                        .overlay(Circle().stroke(Gruvbox.line, lineWidth: 1))
+                    if badge {
+                        Circle()
+                            .fill(Gruvbox.primary)
+                            .frame(width: 8, height: 8)
+                            .overlay(Circle().stroke(Gruvbox.surface, lineWidth: 2))
+                            .offset(x: -7, y: 7)
+                    }
+                }
+                .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(label)
+            .accessibilityValue(badge ? "A thread is active" : "")
+        }
+    }
+
+    /// The threads drawer: from the left over the chat, with a scrim. A tap
+    /// on the scrim, a swipe back or Escape closes it.
+    private struct SidebarView: View {
+        let sections: [NativeSidebarSection]
+        let topInset: CGFloat
+        let bottomInset: CGFloat
+        let tap: (Int) -> Void
+        let onClose: () -> Void
+        @State private var dragX: CGFloat = 0
+
+        var body: some View {
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Gruvbox.background.opacity(0.7)
+                        .contentShape(Rectangle())
+                        .onTapGesture(perform: onClose)
+                        .accessibilityLabel("Close threads")
+                        .accessibilityAddTraits(.isButton)
+                        .transition(.opacity)
+
+                    panel
+                        .frame(width: min(320, geo.size.width * 0.82))
+                        .frame(maxHeight: .infinity, alignment: .top)
+                        .background(Gruvbox.bubbleDim)
+                        .overlay(alignment: .trailing) {
+                            Rectangle().fill(Gruvbox.surface).frame(width: 1)
+                        }
+                        .offset(x: min(0, dragX))
+                        .gesture(
+                            DragGesture(minimumDistance: 12)
+                                .onChanged { dragX = $0.translation.width }
+                                .onEnded { value in
+                                    if value.translation.width < -60
+                                        || value.predictedEndTranslation.width < -160 {
+                                        onClose()
+                                    }
+                                    withAnimation(.easeOut(duration: 0.2)) { dragX = 0 }
+                                }
+                        )
+                        .transition(.move(edge: .leading))
+                }
+            }
+            .ignoresSafeArea()
+            #if os(macOS)
+            .onExitCommand(perform: onClose)
+            #endif
+        }
+
+        private var panel: some View {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
+                        if let title = section.title {
+                            Text(title.uppercased())
+                                .font(Gruvbox.font(size: 10))
+                                .kerning(0.8)
+                                .foregroundColor(Gruvbox.muted)
+                                .padding(.horizontal, 8)
+                                .padding(.top, 12)
+                                .padding(.bottom, 2)
+                                .accessibilityAddTraits(.isHeader)
+                        }
+                        ForEach(section.rows, id: \.id) { row in
+                            Button {
+                                tap(row.onSelectHandlerId)
+                            } label: {
+                                HStack(spacing: 10) {
+                                    Circle()
+                                        .fill(dotColor(row.dot))
+                                        .frame(width: 8, height: 8)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(row.title)
+                                            .font(Gruvbox.font(size: 14))
+                                            .foregroundColor(Gruvbox.foreground)
+                                            .lineLimit(1)
+                                        Text(row.detail)
+                                            .font(Gruvbox.font(size: 11))
+                                            .foregroundColor(Gruvbox.muted)
+                                            .lineLimit(1)
+                                    }
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 8)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .fill(row.selected ? Gruvbox.surface : Color.clear)
+                                )
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("\(row.title), \(row.detail)")
+                        }
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.top, topInset + 4)
+                .padding(.bottom, bottomInset + 12)
+            }
+        }
+
+        private func dotColor(_ dot: String) -> Color {
+            switch dot {
+            case "running": return Gruvbox.positive
+            case "call": return Gruvbox.primary
+            case "failed": return Gruvbox.negative
+            default: return Gruvbox.line
+            }
         }
     }
 
@@ -2842,6 +3028,26 @@ public struct NativeChatView: View {
             .frame(maxWidth: .infinity)
     }
 
+    /// The dock's last row: the menu button, then the composer (or a
+    /// question's options), bottoms aligned.
+    @ViewBuilder
+    private func renderDockRow(menuButton: IosNativeNode?, footer: IosNativeNode, bottomInset: CGFloat) -> some View {
+        HStack(alignment: .bottom, spacing: 0) {
+            if let menuButton, case let .menuButton(label, badge, onTapId) = menuButton {
+                MenuButtonView(label: label, badge: badge) {
+                    runtime.composerTextView?.dismissKeyboardByGesture()
+                    runtime.dispatchTap(onTapId)
+                }
+                .modifier(LaikaDockMarginsModifier(leading: 10, trailing: 0))
+                .transition(.opacity)
+            }
+            renderNode(footer)
+                .frame(maxWidth: .infinity)
+        }
+        .environment(\.composerBottomInset, max(bottomInset - 10, 0))
+        .animation(.easeOut(duration: 0.18), value: menuButton == nil)
+    }
+
     /// The transcript's own edges fade out (like CSS `mask-image`) instead
     /// of a colored overlay: messages thin into the screen background under
     /// the status bar (or title bar) and as they reach the bottom.
@@ -2886,7 +3092,7 @@ public struct NativeChatView: View {
     @ViewBuilder
     private func renderNodeContent(_ node: IosNativeNode) -> some View {
         switch node {
-        case let .screen(_, isReplaying, transcript, footer, _, _, _, _, _):
+        case let .screen(_, isReplaying, transcript, footer, _, _, _, _, _, _, _):
             VStack(spacing: 0) {
                 renderNode(transcript)
                 if !isReplaying {
@@ -3025,6 +3231,10 @@ public struct NativeChatView: View {
 
         case .callScreen, .callPill:
             // Drawn from the screen's call nodes (CallScreenView.swift).
+            EmptyView()
+
+        case .menuButton, .sidebar:
+            // Drawn by the screen: the dock row and the drawer overlay.
             EmptyView()
 
         case let .questionOptionsBar(_, _, options, dismissText, onDismissId):

@@ -7087,6 +7087,86 @@
     "serverInitializedAt": 1782993600000,
     "thinking": null
    }
+  },
+  "flow: the threads drawer opens and closes, and a row's sheet closes it (scenarios: threads-parallel)": {
+   "steps": [
+    "open",
+    "frame replay {\"total\":0}",
+    "frame live {\"at\":1782909999000}",
+    "msg {\"_tag\":\"OpenedSidebar\"}",
+    "msg {\"_tag\":\"OpenedSidebar\"}",
+    "msg {\"_tag\":\"ClosedSidebar\"}",
+    "msg {\"_tag\":\"ClosedSidebar\"}",
+    "msg {\"_tag\":\"OpenedSidebar\"}",
+    "msg {\"_tag\":\"OpenedThreadSheet\",\"threadId\":\"#0\"}",
+    "msg {\"_tag\":\"ClosedThreadSheet\"}"
+   ],
+   "hashes": [
+    "0e5ae54ce2069312",
+    "8eff51de54da12c8",
+    "8eff51de54da12c8",
+    "286b2758079e4581",
+    "7d1409ac4f2245ab",
+    "7d1409ac4f2245ab",
+    "4ef4689d97094571",
+    "4ef4689d97094571",
+    "7d1409ac4f2245ab",
+    "eec691ac6a80a59a",
+    "07c8ef16876f126b"
+   ],
+   "final": {
+    "activeSheet": null,
+    "classifyResult": {
+     "available": false,
+     "candidates": [],
+     "text": "",
+     "threshold": 1
+    },
+    "composerMode": {
+     "_tag": "ComposingText"
+    },
+    "connection": {
+     "_tag": "Connected"
+    },
+    "connectionPhase": {
+     "_tag": "Live",
+     "initializedAt": 1782993600000
+    },
+    "draft": "",
+    "draftIntent": {
+     "_tag": "Untyped"
+    },
+    "intentOverride": null,
+    "lastMessageId": "#0",
+    "messages": [
+     {
+      "content": "On it: three threads.",
+      "createdAt": "2026-07-01T10:00:02.000Z",
+      "id": "#0",
+      "role": "assistant",
+      "type": "text"
+     },
+     {
+      "content": "compare NAS options, read my travel notes, and plan the robot BOM",
+      "createdAt": "2026-07-01T10:00:01.000Z",
+      "id": "#1",
+      "role": "user",
+      "type": "text"
+     }
+    ],
+    "nextDraftId": null,
+    "outbox": {
+     "_tag": "Idle"
+    },
+    "pendingMessages": [],
+    "queuedMessage": null,
+    "railOpen": false,
+    "replay": null,
+    "serverInitializedAt": 1782993600000,
+    "sidebarOpen": false,
+    "thinking": null,
+    "threadSheet": null
+   }
   }
  },
  "property": {

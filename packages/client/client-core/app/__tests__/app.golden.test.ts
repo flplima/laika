@@ -310,6 +310,7 @@ test("every view Message has an event the machine handles, and the context has e
         "threadSheet",
         "serverNode",
         "composerFocused",
+        "sidebarOpen",
       ])
       .sort(),
   );
@@ -834,6 +835,26 @@ test("flow: the composer's focus is the model's, and a send keeps it", async () 
   );
   assert.equal(model.composerFocused, true);
   assert.equal(model.draft, "");
+});
+
+test("flow: the threads drawer opens and closes, and a row's sheet closes it (scenarios: threads-parallel)", async () => {
+  const scenario = SCENARIOS_BY_ID["threads-parallel"]!;
+  const model = await run(
+    "flow: the threads drawer opens and closes, and a row's sheet closes it (scenarios: threads-parallel)",
+    scenario,
+    [
+      ...connect(scenario, []),
+      msg(Message.OpenedSidebar()),
+      msg(Message.OpenedSidebar()),
+      msg(Message.ClosedSidebar()),
+      msg(Message.ClosedSidebar()),
+      msg(Message.OpenedSidebar()),
+      msg(Message.OpenedThreadSheet({ threadId: scenarioId(10) })),
+      msg(Message.ClosedThreadSheet()),
+    ],
+  );
+  assert.equal(model.sidebarOpen, false);
+  assert.equal(model.threadSheet, null);
 });
 
 // ── Random sequences ─────────────────────────────────────────────────────

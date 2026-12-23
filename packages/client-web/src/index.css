@@ -933,6 +933,171 @@ p {
   padding-bottom: calc(16rem + env(safe-area-inset-bottom));
 }
 
+/* ── Menu button and threads drawer ────────────────────────────────────── */
+.chat__menu {
+  pointer-events: auto;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  padding: 0;
+  border: 1px solid var(--laika-line);
+  border-radius: 9999px;
+  background-color: var(--laika-surface);
+  color: var(--laika-foreground);
+  cursor: pointer;
+}
+
+.chat__menu .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.chat__menu-badge {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background-color: var(--laika-primary);
+  box-shadow: 0 0 0 2px var(--laika-surface);
+}
+
+.sidebar {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+}
+
+.sidebar__scrim {
+  position: absolute;
+  inset: 0;
+  background-color: color-mix(in srgb, var(--laika-background) 70%, transparent);
+  animation: sidebar-fade 180ms ease-out;
+}
+
+.sidebar__panel {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  box-sizing: border-box;
+  width: min(320px, 82%);
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: calc(env(safe-area-inset-top) + 1.25rem) 0.625rem
+    calc(env(safe-area-inset-bottom) + 0.75rem)
+    calc(env(safe-area-inset-left) + 0.625rem);
+  overflow-y: auto;
+  border-right: 1px solid var(--laika-surface);
+  background-color: var(--laika-bubble-dim);
+  animation: sidebar-slide 200ms ease-out;
+  overscroll-behavior: contain;
+}
+
+.sidebar__section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+
+.sidebar__heading {
+  margin: 0.75rem 0.5rem 0.25rem;
+  color: var(--laika-muted);
+  font-size: 0.6875rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.sidebar__row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 0.625rem;
+  padding: 0.5rem 0.625rem;
+  border: 0;
+  border-radius: 0.625rem;
+  background: none;
+  color: var(--laika-foreground);
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.sidebar__row:hover {
+  background-color: color-mix(in srgb, var(--laika-surface) 60%, transparent);
+}
+
+.sidebar__row--selected,
+.sidebar__row--selected:hover {
+  background-color: var(--laika-surface);
+}
+
+.sidebar__dot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  background-color: var(--laika-line);
+}
+
+.sidebar__dot--running {
+  background-color: var(--laika-positive);
+}
+
+.sidebar__dot--call {
+  background-color: var(--laika-primary);
+}
+
+.sidebar__dot--failed {
+  background-color: var(--laika-negative);
+}
+
+.sidebar__text {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.sidebar__title {
+  overflow: hidden;
+  font-size: 0.875rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar__detail {
+  overflow: hidden;
+  color: var(--laika-muted);
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@keyframes sidebar-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes sidebar-slide {
+  from {
+    transform: translateX(-100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar__scrim,
+  .sidebar__panel {
+    animation: none;
+  }
+}
+
 /* ── Composer ──────────────────────────────────────────────────────────── */
 .composer {
   /* In the dock; the glass bar lives on `.composer__box`, edge to edge, so
@@ -997,10 +1162,10 @@ p {
   color: var(--laika-primary);
 }
 
-/* The composer's row: the menu button, then the field, inside the chat
-   column with a margin at the sides and the bottom (like iOS Messages). */
-.composer__row {
-  pointer-events: auto;
+/* The dock's last row: the menu button, then the composer (or a
+   question's options), inside the chat column with a margin at the sides
+   and the bottom (like iOS Messages). */
+.chat__dock-row {
   display: flex;
   box-sizing: border-box;
   width: 100%;
@@ -1009,6 +1174,17 @@ p {
   align-items: flex-end;
   gap: 0.5rem;
   padding: 0 0.75rem calc(0.75rem + env(safe-area-inset-bottom));
+}
+
+.chat__dock-row > .composer {
+  flex: 1;
+  min-width: 0;
+}
+
+.composer__row {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-end;
 }
 
 /* The field: a rounded rectangle, fully rounded at the ends while it is one
@@ -1037,9 +1213,6 @@ p {
 
 /* A question's options take the composer's place, in the same shape. */
 .question-options > .composer__box {
-  width: calc(100% - 1.5rem);
-  max-width: var(--chat-width);
-  margin: 0 auto calc(0.75rem + env(safe-area-inset-bottom));
   align-items: center;
   padding: 5px 8px 5px 12px;
 }

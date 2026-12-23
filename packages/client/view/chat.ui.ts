@@ -40,6 +40,11 @@ import {
   type ThreadCardState,
 } from "../client-core/thread-cards";
 import {
+  hasActiveThread,
+  sidebarGroups,
+  type SidebarDot,
+} from "../client-core/thread-sidebar";
+import {
   followupEndedLine,
   followupLine,
   followupSchedule,
@@ -79,6 +84,13 @@ export interface ScreenProps<Node> {
   readonly serverLabel?: string | null;
   /** Only where the client makes calls (the web, today). */
   readonly call?: CallChrome<Node>;
+  /**
+   * The round menu button left of the composer, which opens the threads
+   * drawer. Null while the composer has the focus.
+   */
+  readonly menuButton?: Node | null;
+  /** The threads drawer, over the chat with a scrim. Null when closed. */
+  readonly sidebar?: Node | null;
 }
 
 /**
@@ -336,6 +348,41 @@ export interface ComposerProps<Node, Msg> {
   readonly voice?: ComposerVoiceProps<Msg> | null;
 }
 
+export interface MenuButtonProps<Msg> {
+  /** What a screen reader calls it. */
+  readonly label: string;
+  /** A small accent dot: a thread is active. */
+  readonly badge: boolean;
+  readonly onTap: Msg;
+}
+
+export type { SidebarDot } from "../client-core/thread-sidebar";
+
+/** A row of the threads drawer. */
+export interface SidebarRowItem<Msg> {
+  readonly id: string;
+  /** `Laika`, `#trip-plan`, or a title. */
+  readonly title: string;
+  /** One muted line: `main conversation`, `running · step 6`, `call · live`. */
+  readonly detail: string;
+  readonly dot: SidebarDot;
+  /** The conversation on screen (the main one). */
+  readonly selected: boolean;
+  readonly onSelect: Msg;
+}
+
+export interface SidebarSectionItem<Msg> {
+  /** `Active`, `Waiting`, `Ended`; null for the main conversation's. */
+  readonly title: string | null;
+  readonly rows: ReadonlyArray<SidebarRowItem<Msg>>;
+}
+
+export interface SidebarProps<Msg> {
+  readonly sections: ReadonlyArray<SidebarSectionItem<Msg>>;
+  /** The scrim, Escape, a swipe back. */
+  readonly onClose: Msg;
+}
+
 // ── The UI-Agnostic Builder Contract (Tagless Final) ──────────────────────
 
 export interface UiBuilder<Node, Msg> {
@@ -352,6 +399,8 @@ export interface UiBuilder<Node, Msg> {
   readonly questionOptionsBar: (props: QuestionOptionsBarProps<Msg>) => Node;
   readonly intentRail: (props: IntentRailProps<Msg>) => Node;
   readonly composer: (props: ComposerProps<Node, Msg>) => Node;
+  readonly menuButton: (props: MenuButtonProps<Msg>) => Node;
+  readonly sidebar: (props: SidebarProps<Msg>) => Node;
   readonly modalSheet?: (props: ModalSheetProps<Msg>) => Node;
 }
 
@@ -898,6 +947,39 @@ export const viewChat = <Node>(
       ? viewThreadSheet(sheetCard, model.threadSheet, ui)
       : null;
 
+  // The threads drawer: the main conversation, then the threads by group.
+  const sidebarNode = model.sidebarOpen
+    ? ui.sidebar({
+        sections: [
+          {
+            title: null,
+            rows: [
+              {
+                id: "main",
+                title: "Laika",
+                detail: "main conversation",
+                dot: model.thinking ? "running" : "idle",
+                selected: true,
+                onSelect: Message.ClosedSidebar(),
+              },
+            ],
+          },
+          ...sidebarGroups(threads).map((group) => ({
+            title: group.title,
+            rows: group.rows.map((row) => ({
+              id: row.card.id,
+              title: row.title,
+              detail: row.detail,
+              dot: row.dot,
+              selected: false,
+              onSelect: Message.OpenedThreadSheet({ threadId: row.card.id }),
+            })),
+          })),
+        ],
+        onClose: Message.ClosedSidebar(),
+      })
+    : null;
+
   return ui.screen({
     connectionStatus: toConnectionBadge(model.connection),
     transcript: transcriptNode,
@@ -905,6 +987,14 @@ export const viewChat = <Node>(
     modalSheet: modalSheetNode,
     threadSheet: threadSheetNode,
     serverLabel: model.serverNode ?? null,
+    menuButton: composerFocused
+      ? null
+      : ui.menuButton({
+          label: "Threads",
+          badge: hasActiveThread(threads),
+          onTap: Message.OpenedSidebar(),
+        }),
+    sidebar: sidebarNode,
     // The buttons around the composer step aside while it has the focus.
     ...(call
       ? { call: composerFocused ? { ...call, button: null } : call }

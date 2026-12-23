@@ -249,6 +249,8 @@ const makeIosUiBuilder = <Msg>(
       threadSheet,
       serverLabel,
       call,
+      menuButton,
+      sidebar,
     }) => ({
       _tag: "Screen",
       connectionStatus,
@@ -265,6 +267,31 @@ const makeIosUiBuilder = <Msg>(
         ...(call?.pill ? [call.pill] : []),
         ...(call?.screen ? [call.screen] : []),
       ],
+      menuButton: menuButton ?? null,
+      sidebar: sidebar ?? null,
+    }),
+
+    menuButton: ({ label, badge, onTap }) => ({
+      _tag: "MenuButton",
+      label,
+      badge,
+      onTapHandlerId: registerTap(onTap),
+    }),
+
+    sidebar: ({ sections, onClose }) => ({
+      _tag: "Sidebar",
+      sections: sections.map((section) => ({
+        title: section.title,
+        rows: section.rows.map((row) => ({
+          id: row.id,
+          title: row.title,
+          detail: row.detail,
+          dot: row.dot,
+          selected: row.selected,
+          onSelectHandlerId: registerTap(row.onSelect),
+        })),
+      })),
+      onCloseHandlerId: registerTap(onClose),
     }),
 
     transcript: ({
@@ -672,6 +699,13 @@ export const extractIosScreenText = (
     parts.push(root.footer.dismissText ?? "✕");
   }
 
+  if (root.sidebar?._tag === "Sidebar") {
+    for (const section of root.sidebar.sections) {
+      if (section.title !== null) parts.push(section.title);
+      for (const row of section.rows) parts.push(row.title, row.detail);
+    }
+  }
+
   if (root.threadSheet?._tag === "ThreadSheet") {
     parts.push(...threadSheetText(root.threadSheet));
   }
@@ -812,6 +846,23 @@ export const findIosTapHandlerByLabel = (
       if (call) return call.onToggleHandlerId;
     }
     return null;
+  }
+  if (root.sidebar?._tag === "Sidebar") {
+    // The open drawer covers the chat: its rows, or its scrim to close it.
+    if (label === "Close threads" || label === "Close") {
+      return root.sidebar.onCloseHandlerId;
+    }
+    for (const section of root.sidebar.sections) {
+      const row = section.rows.find((r) => r.title === label);
+      if (row) return row.onSelectHandlerId;
+    }
+    return null;
+  }
+  if (
+    root.menuButton?._tag === "MenuButton" &&
+    label === root.menuButton.label
+  ) {
+    return root.menuButton.onTapHandlerId;
   }
   if (root.modalSheet?._tag === "ModalSheet") {
     if (

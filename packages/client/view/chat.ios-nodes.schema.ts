@@ -126,6 +126,28 @@ export const NativeComposerVoice = Schema.Struct({
 });
 export type NativeComposerVoice = typeof NativeComposerVoice.Type;
 
+export const NativeSidebarRow = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String.annotate({ description: "`Laika`, `#trip-plan`." }),
+  detail: Schema.String.annotate({
+    description: "One muted line: `running · step 6`, `call · live`.",
+  }),
+  dot: Schema.Literals(["running", "call", "failed", "idle"]).annotate({
+    description: "Running green, a live call accent, failed red, else grey.",
+  }),
+  selected: Schema.Boolean,
+  onSelectHandlerId: Schema.Int,
+}).annotate({ identifier: "NativeSidebarRow" });
+export type NativeSidebarRow = typeof NativeSidebarRow.Type;
+
+export const NativeSidebarSection = Schema.Struct({
+  title: Schema.NullOr(Schema.String).annotate({
+    description: "`Active`, `Waiting`, `Ended`; null for the main conversation.",
+  }),
+  rows: Schema.Array(NativeSidebarRow),
+}).annotate({ identifier: "NativeSidebarSection" });
+export type NativeSidebarSection = typeof NativeSidebarSection.Type;
+
 export const NativeThreadToolCall = Schema.Struct({
   key: Schema.String,
   label: Schema.String.annotate({ description: "`find_skills ✓`" }),
@@ -371,6 +393,36 @@ const Screen = Schema.Struct({
     description:
       "The call's nodes: the choice of mode above the footer (`ThreadNote`s and a `QuestionOptionsBar`), a minimized call's `CallPill` above the footer, and the `CallScreen` that covers the chat. Empty with no call.",
   }),
+  menuButton: Schema.NullOr(node).annotate({
+    ...swiftNilIfInvalid,
+    description:
+      "The round `MenuButton` left of the composer; null while it has the focus.",
+  }),
+  sidebar: Schema.NullOr(node).annotate({
+    ...swiftNilIfInvalid,
+    description: "The threads drawer (`Sidebar`), only while open.",
+  }),
+});
+
+const MenuButton = Schema.Struct({
+  _tag: Schema.tag("MenuButton"),
+  label: Schema.String,
+  badge: Schema.Boolean.annotate({
+    description: "A small accent dot: a thread is active.",
+  }),
+  onTapHandlerId: Schema.Int.annotate({
+    description: "Opens the drawer (a swipe from the left edge too).",
+  }),
+});
+
+const Sidebar = Schema.Struct({
+  _tag: Schema.tag("Sidebar"),
+  sections: Schema.Array(NativeSidebarSection),
+  onCloseHandlerId: Schema.Int.annotate({
+    description: "The scrim, a swipe back, Escape.",
+  }),
+}).annotate({
+  description: "The threads drawer, from the left over the chat.",
 });
 
 const Transcript = Schema.Struct({
@@ -694,6 +746,12 @@ export interface IosNativeCallPill extends Schema.Struct.Type<
 export interface IosNativeAttributedComposer extends Schema.Struct.Type<
   typeof AttributedComposer.fields
 > {}
+export interface IosNativeMenuButton extends Schema.Struct.Type<
+  typeof MenuButton.fields
+> {}
+export interface IosNativeSidebar extends Schema.Struct.Type<
+  typeof Sidebar.fields
+> {}
 
 export type IosNativeNode =
   | IosNativeScreen
@@ -711,7 +769,9 @@ export type IosNativeNode =
   | IosNativeIntentRail
   | IosNativeAttributedComposer
   | IosNativeCallScreen
-  | IosNativeCallPill;
+  | IosNativeCallPill
+  | IosNativeMenuButton
+  | IosNativeSidebar;
 
 export const IosNativeNode: Schema.Codec<IosNativeNode> = Schema.Union([
   Screen,
@@ -730,6 +790,8 @@ export const IosNativeNode: Schema.Codec<IosNativeNode> = Schema.Union([
   AttributedComposer,
   CallScreen,
   CallPill,
+  MenuButton,
+  Sidebar,
 ]).annotate({ identifier: "IosNativeNode" });
 
 /** The named types the Swift generator writes, in file order. */
@@ -741,6 +803,8 @@ export const SWIFT_NODE_TYPES: ReadonlyArray<Schema.Top> = [
   NativeThreadLink,
   NativeThreadSuggestion,
   NativeComposerVoice,
+  NativeSidebarRow,
+  NativeSidebarSection,
   NativeThreadToolCall,
   NativeThreadFollowup,
   NativeCallLine,

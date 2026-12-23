@@ -188,6 +188,8 @@ export interface Events {
   THREAD_SHEET_CLOSED: AppEventOf<"THREAD_SHEET_CLOSED">;
   COMPOSER_FOCUSED: AppEventOf<"COMPOSER_FOCUSED">;
   COMPOSER_BLURRED: AppEventOf<"COMPOSER_BLURRED">;
+  SIDEBAR_OPENED: AppEventOf<"SIDEBAR_OPENED">;
+  SIDEBAR_CLOSED: AppEventOf<"SIDEBAR_CLOSED">;
   /** Dragged up to full screen, or back down to half. */
   THREAD_SHEET_RESIZED: AppEventOf<
     "THREAD_SHEET_RESIZED",

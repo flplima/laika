@@ -257,6 +257,13 @@ describe('IosNativeNode schema', () => {
           r.footer.intentRail?._tag,
       ).toBe('IntentRail');
     });
+    // The threads drawer, so its node is decoded too.
+    expect(app.tapByLabel('Threads')).toBe(true);
+    await vi.waitFor(() => {
+      const r = app.getRoot();
+      expect(r._tag === 'Screen' && r.sidebar?._tag).toBe('Sidebar');
+    });
+    await new Promise((r) => setTimeout(r, 20));
   });
 
   afterAll(() => {
@@ -295,10 +302,12 @@ const IosNativeNodeTags = [
   'Bubble',
   'EmptyNotice',
   'IntentRail',
+  'MenuButton',
   'ModalSheet',
   'QuestionOptionsBar',
   'ReplayNotice',
   'Screen',
+  'Sidebar',
   'ThinkingIndicator',
   'ThreadCard',
   'ThreadNote',

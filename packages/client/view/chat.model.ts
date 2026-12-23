@@ -159,6 +159,8 @@ export const Model = Schema.Struct({
    * buttons around it hide. Absent: not focused.
    */
   composerFocused: Schema.optional(Schema.Boolean),
+  /** The threads drawer is open over the chat. Absent: closed. */
+  sidebarOpen: Schema.optional(Schema.Boolean),
 });
 export type Model = typeof Model.Type;
 
@@ -304,6 +306,10 @@ export const Message = taggedUnion({
   FocusedComposer: {},
   /** It lost it: a tap outside, the keyboard down, Escape. */
   BlurredComposer: {},
+  /** The menu button (or a swipe from the left edge): the threads drawer. */
+  OpenedSidebar: {},
+  /** Its scrim, the "Laika" row, Escape or a swipe back. */
+  ClosedSidebar: {},
   ResizedThreadSheet: {
     detent: Schema.Literals(["half", "full"]),
   },

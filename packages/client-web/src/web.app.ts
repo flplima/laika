@@ -133,20 +133,25 @@ const listenForLongPress = (wrapper: HTMLElement): (() => void) => {
 };
 
 /**
- * Escape lets go of the main composer: its blur tells the actor, and the
- * buttons around it come back.
+ * Escape closes the threads drawer, or else lets go of the main composer
+ * (its blur tells the actor, and the buttons around it come back).
  */
-const listenForEscape = (_host: AppHost, wrapper: HTMLElement): (() => void) => {
+const listenForEscape = (host: AppHost): (() => void) => {
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || e.defaultPrevented) return;
+    if (host.model().sidebarOpen) {
+      e.preventDefault();
+      host.send({ _tag: "ClosedSidebar" }, { userInput: true });
+      return;
+    }
     const active = document.activeElement;
     if (active instanceof HTMLElement && active.id === "composer-input") {
       e.preventDefault();
       active.blur();
     }
   };
-  wrapper.addEventListener("keydown", onKeyDown);
-  return () => wrapper.removeEventListener("keydown", onKeyDown);
+  document.addEventListener("keydown", onKeyDown);
+  return () => document.removeEventListener("keydown", onKeyDown);
 };
 
 // ---------------------------------------------------------------------------
@@ -190,7 +195,7 @@ export function mountWebApp(targetContainer?: HTMLElement): {
 
   // The composer does not take the focus on open: no keyboard on a phone
   // until the field is tapped.
-  const stopEscape = listenForEscape(app, wrapper);
+  const stopEscape = listenForEscape(app);
   const unmount = () => {
     stopEscape();
     stopLongPress();

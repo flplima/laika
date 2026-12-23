@@ -249,6 +249,8 @@ export const makeReactUiBuilder = <Msg = Message>(
       threadSheet,
       serverLabel,
       call,
+      menuButton,
+      sidebar,
     }) =>
       el(
         "div",
@@ -281,11 +283,90 @@ export const makeReactUiBuilder = <Msg = Message>(
               )
             : null,
           call?.pill ?? null,
-          footer,
+          el("div", { className: "chat__dock-row" }, menuButton ?? null, footer),
         ),
+        sidebar ?? null,
         modalSheet ?? null,
         threadSheet ?? null,
         call?.screen ?? null,
+      ),
+
+    menuButton: ({ label, badge, onTap }) =>
+      el(
+        "button",
+        {
+          type: "button",
+          className: "chat__menu",
+          "aria-label": label,
+          "aria-haspopup": "dialog",
+          onClick: on(onTap),
+        },
+        icon("menu"),
+        badge
+          ? el("span", {
+              className: "chat__menu-badge",
+              "data-testid": "menu-badge",
+            })
+          : null,
+      ),
+
+    sidebar: ({ sections, onClose }) =>
+      el(
+        "div",
+        {
+          className: "sidebar",
+          role: "dialog",
+          "aria-modal": true,
+          "aria-label": "Threads",
+        },
+        el("div", {
+          className: "sidebar__scrim",
+          "aria-hidden": true,
+          onClick: on(onClose),
+        }),
+        el(
+          "nav",
+          { className: "sidebar__panel" },
+          ...sections.map((section, i) =>
+            el(
+              "div",
+              {
+                key: section.title ?? `section-${i}`,
+                className: "sidebar__section",
+                role: "group",
+                "aria-label": section.title ?? "Main conversation",
+              },
+              section.title
+                ? el("div", { className: "sidebar__heading" }, section.title)
+                : null,
+              ...section.rows.map((row) =>
+                el(
+                  "button",
+                  {
+                    key: row.id,
+                    type: "button",
+                    className: row.selected
+                      ? "sidebar__row sidebar__row--selected"
+                      : "sidebar__row",
+                    "aria-current": row.selected ? "page" : undefined,
+                    "data-thread-id": row.id,
+                    onClick: on(row.onSelect),
+                  },
+                  el("span", {
+                    className: `sidebar__dot sidebar__dot--${row.dot}`,
+                    "aria-hidden": true,
+                  }),
+                  el(
+                    "span",
+                    { className: "sidebar__text" },
+                    el("span", { className: "sidebar__title" }, row.title),
+                    el("span", { className: "sidebar__detail" }, row.detail),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
 
     transcript: ({

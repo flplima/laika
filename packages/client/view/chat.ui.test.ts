@@ -59,3 +59,65 @@ test("the Call button steps aside while the composer has the focus", () => {
   assert.equal(screenOf({}, call).call.button, fab);
   assert.equal(screenOf({ composerFocused: true }, call).call.button, null);
 });
+
+const card = (
+  id: string,
+  state: ThreadCard["state"],
+  startedAt: number,
+  extra: Partial<ThreadCard> = {},
+): ThreadCard => ({
+  id,
+  title: `Title ${id}`,
+  name: id,
+  state,
+  steps: 2,
+  progress: null,
+  startedAt,
+  ...extra,
+});
+
+test("the menu button: hidden while the composer has the focus, a dot while a thread runs", () => {
+  const menu = screenOf({}).menuButton as Rec;
+  assert.equal(menu.kind, "menuButton");
+  assert.equal(menu.props.badge, false);
+  assert.deepEqual(menu.props.onTap, Message.OpenedSidebar());
+  assert.equal(screenOf({ composerFocused: true }).menuButton, null);
+  const busy = screenOf({ threads: [card("a", "running", 1)] });
+  assert.equal((busy.menuButton as Rec).props.badge, true);
+});
+
+test("the drawer: only while open; Laika first, then the threads by group", () => {
+  assert.equal(screenOf({}).sidebar, null);
+  const threads = [
+    card("done", "completed", 1),
+    card("call", "running", 3, { kind: "call" }),
+    card("later", "waiting", 2),
+    card("trip", "running", 2),
+  ];
+  const sidebar = screenOf({ threads, sidebarOpen: true }).sidebar as Rec;
+  assert.equal(sidebar.kind, "sidebar");
+  assert.deepEqual(sidebar.props.onClose, Message.ClosedSidebar());
+  const sections = sidebar.props.sections as ReadonlyArray<{
+    title: string | null;
+    rows: ReadonlyArray<Record<string, any>>;
+  }>;
+  assert.deepEqual(
+    sections.map((s) => [s.title, s.rows.map((r) => r.title)]),
+    [
+      [null, ["Laika"]],
+      ["Active", ["#call", "#trip"]],
+      ["Waiting", ["#later"]],
+      ["Ended", ["#done"]],
+    ],
+  );
+  const laika = sections[0]!.rows[0]!;
+  assert.equal(laika.selected, true);
+  assert.equal(laika.detail, "main conversation");
+  assert.deepEqual(laika.onSelect, Message.ClosedSidebar());
+  assert.deepEqual(
+    sections[1]!.rows[0]!.onSelect,
+    Message.OpenedThreadSheet({ threadId: "call" }),
+  );
+  assert.equal(sections[1]!.rows[0]!.detail, "call · live");
+  assert.equal(sections[1]!.rows[0]!.dot, "call");
+});

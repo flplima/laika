@@ -554,8 +554,10 @@ export const actions: AppActions = {
     ),
   }),
 
-  // A card opens its conversation at half height, over any other sheet.
-  openThreadSheet: ({ event }) => ({
+  // A card opens its conversation at half height, over any other sheet;
+  // from the threads drawer, the drawer closes behind it.
+  openThreadSheet: ({ context, event }) => ({
+    ...(context.sidebarOpen ? { sidebarOpen: false } : {}),
     activeSheet: null,
     threadSheet: {
       threadId: event.data.threadId,
@@ -573,6 +575,11 @@ export const actions: AppActions = {
     context.composerFocused ? undefined : { composerFocused: true },
   blurComposer: ({ context }) =>
     context.composerFocused ? { composerFocused: false } : undefined,
+
+  openSidebar: ({ context }) =>
+    context.sidebarOpen ? undefined : { sidebarOpen: true },
+  closeSidebar: ({ context }) =>
+    context.sidebarOpen ? { sidebarOpen: false } : undefined,
 
   resizeThreadSheet: ({ context, event }) =>
     context.threadSheet

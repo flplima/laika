@@ -56,6 +56,8 @@ export const MESSAGE_EVENT_TYPES = {
   ClosedThreadSheet: "THREAD_SHEET_CLOSED",
   FocusedComposer: "COMPOSER_FOCUSED",
   BlurredComposer: "COMPOSER_BLURRED",
+  OpenedSidebar: "SIDEBAR_OPENED",
+  ClosedSidebar: "SIDEBAR_CLOSED",
   ResizedThreadSheet: "THREAD_SHEET_RESIZED",
   ChangedThreadDraft: "THREAD_DRAFT_CHANGED",
   SubmittedThreadDraft: "THREAD_DRAFT_SUBMITTED",

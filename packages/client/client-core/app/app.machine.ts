@@ -84,6 +84,7 @@ export const appMachineSpec: StatechartSpec<
     "threadSheet",
     "serverNode",
     "composerFocused",
+    "sidebarOpen",
   ],
   initial: "connectingToLocalDatabase",
   // The server directory, for the actor's whole life: each change of
@@ -207,6 +208,8 @@ export const appMachineSpec: StatechartSpec<
     THREAD_SHEET_CLOSED: { actions: ["closeThreadSheet"] },
     COMPOSER_FOCUSED: { actions: ["focusComposer"] },
     COMPOSER_BLURRED: { actions: ["blurComposer"] },
+    SIDEBAR_OPENED: { actions: ["openSidebar"] },
+    SIDEBAR_CLOSED: { actions: ["closeSidebar"] },
     THREAD_SHEET_RESIZED: { actions: ["resizeThreadSheet"] },
     THREAD_DRAFT_CHANGED: { actions: ["changeThreadDraft"] },
     // In every state, ended threads included: the server resumes them.
@@ -501,6 +504,8 @@ export type AppActions = {
   readonly closeThreadSheet: On<"THREAD_SHEET_CLOSED">;
   readonly focusComposer: On<"COMPOSER_FOCUSED">;
   readonly blurComposer: On<"COMPOSER_BLURRED">;
+  readonly openSidebar: On<"SIDEBAR_OPENED">;
+  readonly closeSidebar: On<"SIDEBAR_CLOSED">;
   readonly resizeThreadSheet: On<"THREAD_SHEET_RESIZED">;
   readonly changeThreadDraft: On<"THREAD_DRAFT_CHANGED">;
   readonly addPendingThreadMessage: On<"THREAD_DRAFT_SUBMITTED">;

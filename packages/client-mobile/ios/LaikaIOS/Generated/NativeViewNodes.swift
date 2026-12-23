@@ -59,6 +59,24 @@ public struct NativeComposerVoice: Decodable, Equatable {
     public let onPressHandlerId: Int
 }
 
+public struct NativeSidebarRow: Decodable, Equatable {
+    public let id: String
+    /// `Laika`, `#trip-plan`.
+    public let title: String
+    /// One muted line: `running · step 6`, `call · live`.
+    public let detail: String
+    /// Running green, a live call accent, failed red, else grey.
+    public let dot: String
+    public let selected: Bool
+    public let onSelectHandlerId: Int
+}
+
+public struct NativeSidebarSection: Decodable, Equatable {
+    /// `Active`, `Waiting`, `Ended`; null for the main conversation.
+    public let title: String?
+    public let rows: [NativeSidebarRow]
+}
+
 public struct NativeThreadToolCall: Decodable, Equatable {
     public let key: String
     /// `find_skills ✓`
@@ -185,6 +203,8 @@ public indirect enum NativeMarkdownBlock: Decodable, Equatable {
 public indirect enum IosNativeNode: Decodable, Equatable {
     /// - `callButton`: The Call button (a `ThreadStep` with one tool call), where calls work and none is on.
     /// - `callBar`: The call's nodes: the choice of mode above the footer (`ThreadNote`s and a `QuestionOptionsBar`), a minimized call's `CallPill` above the footer, and the `CallScreen` that covers the chat. Empty with no call.
+    /// - `menuButton`: The round `MenuButton` left of the composer; null while it has the focus.
+    /// - `sidebar`: The threads drawer (`Sidebar`), only while open.
     case screen(
         connectionStatus: String,
         isReplaying: Bool,
@@ -194,7 +214,9 @@ public indirect enum IosNativeNode: Decodable, Equatable {
         threadSheet: IosNativeNode?,
         serverLabel: String?,
         callButton: IosNativeNode?,
-        callBar: [IosNativeNode]
+        callBar: [IosNativeNode],
+        menuButton: IosNativeNode?,
+        sidebar: IosNativeNode?
     )
     /// - `items`: Bubbles and thread cards, oldest first, in time order.
     case transcript(
@@ -350,14 +372,20 @@ public indirect enum IosNativeNode: Decodable, Equatable {
     /// A minimized call, above the footer.
     /// - `text`: `📞 Weekly review · 4:12`
     case callPill(text: String, warning: Bool, onOpenHandlerId: Int)
+    /// - `badge`: A small accent dot: a thread is active.
+    /// - `onTapHandlerId`: Opens the drawer (a swipe from the left edge too).
+    case menuButton(label: String, badge: Bool, onTapHandlerId: Int)
+    /// The threads drawer, from the left over the chat.
+    /// - `onCloseHandlerId`: The scrim, a swipe back, Escape.
+    case sidebar(sections: [NativeSidebarSection], onCloseHandlerId: Int)
 
     private enum CodingKeys: String, CodingKey {
         case _tag, connectionStatus, isReplaying, transcript, footer, modalSheet, threadSheet
-        case serverLabel, callButton, callBar, replayNotice, emptyNotice, items, thinkingIndicator
-        case loaded, total, remaining, label, fractionCompleted, text, id, role, content
-        case displayText, markdownBlocks, isPending, isSecret, groupedWithPrev, groupedWithNext
-        case attachments, threadLinks, title, status, error, onCloseHandlerId, name, meta
-        case isStopping, onCancelHandlerId, onOpenHandlerId, threadId, description, isFull
+        case serverLabel, callButton, callBar, menuButton, sidebar, replayNotice, emptyNotice, items
+        case thinkingIndicator, loaded, total, remaining, label, fractionCompleted, text, id, role
+        case content, displayText, markdownBlocks, isPending, isSecret, groupedWithPrev
+        case groupedWithNext, attachments, threadLinks, title, status, error, onCloseHandlerId, name
+        case meta, isStopping, onCancelHandlerId, onOpenHandlerId, threadId, description, isFull
         case followups, followupsEnded, runningIndicator, draft, placeholder, canSubmit
         case onInputHandlerId, onSubmitHandlerId, onExpandHandlerId, onCollapseHandlerId, toolCalls
         case tone, messageId, prompt, options, dismissText, onDismissHandlerId, candidates
@@ -365,7 +393,7 @@ public indirect enum IosNativeNode: Decodable, Equatable {
         case predictedIntentIsPicked, intentRail, showRailToggle, onToggleRailHandlerId
         case threadSuggestions, showSend, focused, onFocusHandlerId, onBlurHandlerId, voice, time
         case timeWarning, details, detailsWarning, figure, notice, failure, lines, controls
-        case onMinimizeHandlerId, warning
+        case onMinimizeHandlerId, warning, badge, onTapHandlerId, sections
     }
 
     public init(from decoder: Decoder) throws {
@@ -382,6 +410,8 @@ public indirect enum IosNativeNode: Decodable, Equatable {
             let serverLabel = try c.decodeIfPresent(String.self, forKey: .serverLabel)
             let callButton = try? c.decodeIfPresent(IosNativeNode.self, forKey: .callButton)
             let callBar = (try? c.decode([IosNativeNode].self, forKey: .callBar)) ?? []
+            let menuButton = try? c.decodeIfPresent(IosNativeNode.self, forKey: .menuButton)
+            let sidebar = try? c.decodeIfPresent(IosNativeNode.self, forKey: .sidebar)
             self = .screen(
                 connectionStatus: connectionStatus,
                 isReplaying: isReplaying,
@@ -391,7 +421,9 @@ public indirect enum IosNativeNode: Decodable, Equatable {
                 threadSheet: threadSheet,
                 serverLabel: serverLabel,
                 callButton: callButton,
-                callBar: callBar
+                callBar: callBar,
+                menuButton: menuButton,
+                sidebar: sidebar
             )
         case "Transcript":
             let replayNotice = try c.decodeIfPresent(IosNativeNode.self, forKey: .replayNotice)
@@ -629,6 +661,15 @@ public indirect enum IosNativeNode: Decodable, Equatable {
             let warning = (try? c.decode(Bool.self, forKey: .warning)) ?? false
             let onOpenHandlerId = try c.decode(Int.self, forKey: .onOpenHandlerId)
             self = .callPill(text: text, warning: warning, onOpenHandlerId: onOpenHandlerId)
+        case "MenuButton":
+            let label = try c.decode(String.self, forKey: .label)
+            let badge = try c.decode(Bool.self, forKey: .badge)
+            let onTapHandlerId = try c.decode(Int.self, forKey: .onTapHandlerId)
+            self = .menuButton(label: label, badge: badge, onTapHandlerId: onTapHandlerId)
+        case "Sidebar":
+            let sections = try c.decode([NativeSidebarSection].self, forKey: .sections)
+            let onCloseHandlerId = try c.decode(Int.self, forKey: .onCloseHandlerId)
+            self = .sidebar(sections: sections, onCloseHandlerId: onCloseHandlerId)
         default:
             throw DecodingError.dataCorruptedError(
                 forKey: ._tag,

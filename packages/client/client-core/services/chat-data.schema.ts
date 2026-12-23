@@ -331,5 +331,7 @@ export const ChatModelSchema = Schema.Struct({
    * buttons around it hide. Absent: not focused.
    */
   composerFocused: Schema.optional(Schema.Boolean),
+  /** The threads drawer is open over the chat. Absent: closed. */
+  sidebarOpen: Schema.optional(Schema.Boolean),
 });
 export type ChatModel = typeof ChatModelSchema.Type;
