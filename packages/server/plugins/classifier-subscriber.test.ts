@@ -191,7 +191,11 @@ const harness = (
           );
           const unknown = all.some((e) => e.type === IntentionUnknownEvent.type);
           const matched = all.some((e) => e.type === IntentionMatchedEvent.type);
-          const answered = all.some((e) => e.type === MessageActionSelectedEvent.type);
+          const answered = all.some(
+            (e) =>
+              e.type === MessageActionSelectedEvent.type &&
+              (e.data as { selected: string | null }).selected !== null,
+          );
           if (matched || answered || replied || (!unknown && sent.length > 0 && i > 20)) break;
           yield* Effect.sleep("5 millis");
         }
@@ -288,12 +292,18 @@ describe("a reply while a question is open", () => {
     expect(types(all)).not.toContain(IntentionMatchedEvent.type);
   });
 
-  it("an ordinary question still takes any reply, as before", async () => {
+  it("a reply that picks a button answers the question, without the classifier", async () => {
+    const h = harness("yes", [], [question]);
+    const all = await h.go();
+    expect(selections(all)).toEqual([{ messageId: "question-1", selected: "Yes" }]);
+    expect(types(all)).not.toContain(IntentionMatchedEvent.type);
+  });
+
+  it("a reply that picks no button closes the question unanswered and still gets routed", async () => {
     const h = harness("look at the logs", [], [question]);
     const all = await h.go();
-    expect(selections(all)).toHaveLength(1);
-    expect((selections(all)[0] as { messageId: string }).messageId).toBe("question-1");
-    expect(types(all)).not.toContain(IntentionMatchedEvent.type);
+    expect(selections(all)).toEqual([{ messageId: "question-1", selected: null }]);
+    expect(types(all)).toContain(IntentionMatchedEvent.type);
   });
 
   it("a question asked after the invitation is answered first; the invitation waits under it", async () => {

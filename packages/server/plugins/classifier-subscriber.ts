@@ -202,9 +202,10 @@ export const ClassifierSubscriberLive = Layer.effectDiscard(
         }
 
         // 0b) action-button gate — if the most recent assistant message offered
-        // buttons and is still unanswered, this user message IS the answer.
-        // Match it against the labels (exact, then AI), record the selection,
-        // and skip the classifier/skills entirely.
+        // buttons and is still unanswered, this user message may be the answer.
+        // Match it against the labels (exact, then AI) and record the
+        // selection; a match skips the classifier/skills entirely, a reply
+        // that matches no label closes the question and is routed as usual.
         // An invitation to a call is the exception: only its exact label
         // answers it, and anything else carries on below (see answerTarget).
         const target = fromUser
@@ -217,7 +218,9 @@ export const ClassifierSubscriberLive = Layer.effectDiscard(
             type: MessageActionSelectedEvent.type,
             data: { messageId: target.id, selected },
           });
-          return;
+          if (selected !== null) return;
+          // It answers none of the buttons: the question closes unanswered,
+          // and the message is a message like any other, so it gets a reply.
         }
 
         // 1) command-prefix match (zero threshold)
