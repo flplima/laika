@@ -41,6 +41,21 @@ test("focused, the composer grows; Escape lets go of it", async () => {
   expect(document.activeElement).not.toBe(composer());
 });
 
+test("a press anywhere outside the composer lets go of it; one inside keeps it", async () => {
+  await boot("empty");
+  await userEvent.click(composer());
+  await waitFor(() => expect(form()).toHaveClass("composer--focused"));
+
+  await userEvent.click(composer());
+  expect(document.activeElement).toBe(composer());
+  expect(form()).toHaveClass("composer--focused");
+
+  await userEvent.click(document.body);
+  await waitFor(() => expect(form()).not.toHaveClass("composer--focused"));
+  expect(document.activeElement).not.toBe(composer());
+  expect(screen.getByRole("button", { name: "Threads" })).toBeInTheDocument();
+});
+
 test("the send button shows only once there is text, and a send keeps the focus", async () => {
   await boot("empty");
   expect(screen.queryByRole("button", { name: "Send" })).toBeNull();

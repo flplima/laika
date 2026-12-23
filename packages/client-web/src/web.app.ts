@@ -78,6 +78,23 @@ const listenForScrollToOlder = (host: AppHost): (() => void) => {
 };
 
 /**
+ * A press anywhere outside the composer lets go of the field, as on a phone:
+ * the keyboard goes down and the buttons around the field come back. The
+ * field's own blur tells the app machine.
+ */
+const listenForPressOutside = (wrapper: HTMLElement): (() => void) => {
+  const onPointerDown = (e: PointerEvent) => {
+    const input = wrapper.querySelector<HTMLTextAreaElement>("#composer-input");
+    if (!input || document.activeElement !== input) return;
+    const inside =
+      e.target instanceof Element && e.target.closest(".composer") !== null;
+    if (!inside) input.blur();
+  };
+  document.addEventListener("pointerdown", onPointerDown, true);
+  return () => document.removeEventListener("pointerdown", onPointerDown, true);
+};
+
+/**
  * Press and hold the intent button to open the intent rail: a long press
  * clicks it, and the click its release fires is swallowed.
  */
@@ -193,11 +210,13 @@ export function mountWebApp(targetContainer?: HTMLElement): {
 
   const stopScroll = listenForScrollToOlder(app);
   const stopLongPress = listenForLongPress(wrapper);
+  const stopPressOutside = listenForPressOutside(wrapper);
 
   // The composer does not take the focus on open: no keyboard on a phone
   // until the field is tapped.
   const stopEscape = listenForEscape(app);
   const unmount = () => {
+    stopPressOutside();
     stopEscape();
     stopLongPress();
     stopScroll();

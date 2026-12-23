@@ -1174,6 +1174,44 @@ extension EnvironmentValues {
     }
 }
 
+/// The dock's motion, like the system apps': a spring when the field grows
+/// and the buttons around it come and go; a short fade with Reduce Motion.
+private struct LaikaDockMotion<Value: Equatable>: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let value: Value
+
+    func body(content: Content) -> some View {
+        content.animation(
+            reduceMotion
+                ? .easeOut(duration: 0.12)
+                : .spring(response: 0.34, dampingFraction: 0.8),
+            value: value
+        )
+    }
+}
+
+extension View {
+    fileprivate func dockMotion<Value: Equatable>(_ value: Value) -> some View {
+        modifier(LaikaDockMotion(value: value))
+    }
+}
+
+/// A round dock button that sinks a little under the finger and springs
+/// back, like the system's.
+private struct LaikaPressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.9 : 1)
+            .opacity(configuration.isPressed ? 0.85 : 1)
+            .animation(
+                reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.6),
+                value: configuration.isPressed
+            )
+    }
+}
+
 /// The dock's margins: at the sides, and under it (the home indicator, or
 /// a little over the keyboard).
 private struct LaikaDockMarginsModifier: ViewModifier {
@@ -1920,7 +1958,7 @@ public struct NativeChatView: View {
                     )
                     .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(LaikaPressStyle())
             .accessibilityLabel(label)
             .accessibilityHint(isExpanded ? "Hide the calls" : "Start a voice call")
         }
@@ -1951,7 +1989,7 @@ public struct NativeChatView: View {
                 }
                 .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(LaikaPressStyle())
             .accessibilityLabel(label)
             .accessibilityValue(badge ? "A thread is active" : "")
         }
@@ -3217,7 +3255,11 @@ public struct NativeChatView: View {
                     runtime.dispatchTap(onTapId)
                 }
                 .modifier(LaikaDockMarginsModifier(leading: 10, trailing: 0))
-                .transition(.opacity)
+                .transition(
+                    .move(edge: .leading)
+                        .combined(with: .scale(scale: 0.5))
+                        .combined(with: .opacity)
+                )
             }
             renderNode(footer)
                 .frame(maxWidth: .infinity)
@@ -3229,12 +3271,17 @@ public struct NativeChatView: View {
                     runtime.dispatchTap(onTapId)
                 }
                 .modifier(LaikaDockMarginsModifier(leading: 0, trailing: 10))
-                .transition(.opacity)
+                .transition(
+                    .move(edge: .trailing)
+                        .combined(with: .scale(scale: 0.5))
+                        .combined(with: .opacity)
+                )
             }
         }
         .environment(\.composerBottomInset, max(bottomInset - 10, 0))
-        .animation(.easeOut(duration: 0.18), value: menuButton == nil)
-        .animation(.easeOut(duration: 0.18), value: callButton == nil)
+        .dockMotion(menuButton == nil)
+        .dockMotion(callButton == nil)
+        .dockMotion(runtime.isComposerFocused)
     }
 
     /// The transcript's own edges fade out (like CSS `mask-image`) instead
@@ -3583,12 +3630,14 @@ public struct NativeChatView: View {
                                         .foregroundColor(Gruvbox.background)
                                 }
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(LaikaPressStyle())
                             .disabled(!canSubmit)
                             .opacity(canSubmit ? 1.0 : 0.3)
                             .accessibilityLabel("Send")
+                            .transition(.scale(scale: 0.4).combined(with: .opacity))
                         } else if let voice {
                             VoiceMicButton(voice: voice, runtime: runtime)
+                                .transition(.scale(scale: 0.4).combined(with: .opacity))
                         }
                     }
                     .padding(.leading, 18)
@@ -3602,6 +3651,8 @@ public struct NativeChatView: View {
                             }
                     )
                     .modifier(LaikaPillModifier(margins: false, highlighted: focused))
+                    .dockMotion(showSend)
+                    .dockMotion(focused)
                 }
                 .modifier(LaikaDockMarginsModifier())
             }
@@ -3703,8 +3754,9 @@ public final class NativeChatViewController: UIHostingController<NativeChatView>
 
     private var tapOutsideInstalled = false
 
-    /// A tap above the composer lets go of it: the keyboard goes down and
-    /// the buttons around the field come back.
+    /// A tap anywhere outside the field lets go of it: the keyboard goes
+    /// down and the buttons around the field come back. The tap still
+    /// reaches what it landed on.
     private func installTapOutside() {
         guard !tapOutsideInstalled else { return }
         tapOutsideInstalled = true
@@ -3715,7 +3767,7 @@ public final class NativeChatViewController: UIHostingController<NativeChatView>
 
     @objc private func tappedOutside(_ tap: UITapGestureRecognizer) {
         guard let tv = chatRuntime.composerTextView, tv.isFirstResponder else { return }
-        if tap.location(in: view).y < composerTop() {
+        if !composerField(of: tv).contains(tap.location(in: view)) {
             tv.dismissKeyboardByGesture()
         }
     }
@@ -3816,6 +3868,19 @@ public final class NativeChatViewController: UIHostingController<NativeChatView>
         chatRuntime.composerTextView?.dismissKeyboardByGesture()
     }
 
+    /// The field as the finger sees it: the text, its padding, and the send
+    /// button and microphone inside the pill at its right.
+    private func composerField(of tv: UIView) -> CGRect {
+        let text = tv.convert(tv.bounds, to: view)
+        let left = text.minX - 22
+        return CGRect(
+            x: left,
+            y: text.minY - 12,
+            width: max(view.bounds.width - 6 - left, text.width),
+            height: text.height + 24
+        )
+    }
+
     private func composerTop() -> CGFloat {
         if let tv = chatRuntime.composerTextView, tv.window != nil {
             return tv.convert(tv.bounds, to: view).minY - 16
@@ -3840,6 +3905,7 @@ public final class NativeChatViewController: UIHostingController<NativeChatView>
 public final class NativeChatViewController: NSHostingController<NativeChatView> {
     public let chatRuntime: NativeChatRuntime
     private var foregroundObserver: NSObjectProtocol?
+    private var clickOutsideMonitor: Any?
 
     public init(bundleJS: String, apiBaseUrl: String? = nil) {
         let runtime = NativeChatRuntime(bundleJS: bundleJS, apiBaseUrl: apiBaseUrl)
@@ -3869,6 +3935,32 @@ public final class NativeChatViewController: NSHostingController<NativeChatView>
                 }
             }
         }
+        // A click anywhere outside the field lets go of it, and the buttons
+        // around the field come back. The click still reaches its target.
+        clickOutsideMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) {
+            [weak self] event in
+            MainActor.assumeIsolated { self?.clickedSomewhere(event) }
+            return event
+        }
+    }
+
+    private func clickedSomewhere(_ event: NSEvent) {
+        guard let tv = chatRuntime.composerTextView,
+              let window = tv.window, event.window === window,
+              window.firstResponder === tv
+        else { return }
+        let field = tv.enclosingScrollView ?? tv
+        let text = field.convert(field.bounds, to: nil)
+        // The text, its padding, and the send button and microphone at its right.
+        let pill = CGRect(
+            x: text.minX - 22,
+            y: text.minY - 12,
+            width: text.width + 22 + 60,
+            height: text.height + 24
+        )
+        if !pill.contains(event.locationInWindow) {
+            tv.dismissKeyboardByGesture()
+        }
     }
 
     public func reload() {
@@ -3890,6 +3982,9 @@ public final class NativeChatViewController: NSHostingController<NativeChatView>
     deinit {
         if let obs = foregroundObserver {
             NotificationCenter.default.removeObserver(obs)
+        }
+        if let monitor = clickOutsideMonitor {
+            NSEvent.removeMonitor(monitor)
         }
     }
 }

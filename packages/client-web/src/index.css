@@ -1677,3 +1677,61 @@ p {
   border: 0;
   border-top: 1px solid var(--laika-line);
 }
+
+/* ── Motion: the dock's buttons and field ──────────────────────────────────
+   A simple fallback for the native springs: the buttons pop in when they
+   come back, shrink a little under the finger, and the field grows. */
+@keyframes laika-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.chat__menu,
+.chat__fab,
+.composer__send,
+.composer__voice {
+  animation: laika-pop-in 220ms cubic-bezier(0.2, 0.9, 0.3, 1.25);
+  transition: transform 120ms ease;
+}
+
+/* The recording microphone is placed by its own transform. */
+.composer__voice.composer__voice--recording {
+  animation: none;
+}
+
+.chat__menu:active,
+.chat__fab:active,
+.composer__send:active:not(:disabled) {
+  transform: scale(0.9);
+}
+
+.composer__input {
+  transition: min-height 180ms ease;
+}
+
+.composer__box {
+  transition:
+    border-color 150ms ease,
+    min-height 180ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat__menu,
+  .chat__fab,
+  .composer__send,
+  .composer__voice {
+    animation: none;
+    transition: none;
+  }
+
+  .composer__input,
+  .composer__box {
+    transition: none;
+  }
+}
