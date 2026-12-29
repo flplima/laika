@@ -270,6 +270,7 @@ const makeIosUiBuilder = <Msg>(
       serverLabel,
       call,
       menuButton,
+      addButton,
       sidebar,
     }) => ({
       _tag: "Screen",
@@ -288,6 +289,7 @@ const makeIosUiBuilder = <Msg>(
         ...(call?.screen ? [call.screen] : []),
       ],
       menuButton: menuButton ?? null,
+      addButton: addButton ?? null,
       sidebar: sidebar ?? null,
     }),
 
@@ -307,6 +309,12 @@ const makeIosUiBuilder = <Msg>(
       onTapHandlerId: registerTap(onTap),
     }),
 
+    addButton: ({ label, onTap }) => ({
+      _tag: "AddButton",
+      label,
+      onTapHandlerId: registerTap(onTap),
+    }),
+
     sidebar: ({ sections, onClose }) => ({
       _tag: "Sidebar",
       sections: sections.map((section) => ({
@@ -317,9 +325,12 @@ const makeIosUiBuilder = <Msg>(
           detail: row.detail,
           dot: row.dot,
           selected: row.selected,
-          onSelectHandlerId: row.onSelectCall
-            ? registerTapThenCall(row.onSelect, row.onSelectCall)
-            : registerTap(row.onSelect),
+          onSelectHandlerId:
+            row.onSelect === null
+              ? null
+              : row.onSelectCall
+                ? registerTapThenCall(row.onSelect, row.onSelectCall)
+                : registerTap(row.onSelect),
         })),
       })),
       onCloseHandlerId: registerTap(onClose),
@@ -913,6 +924,12 @@ export const findIosTapHandlerByLabel = (
     label === root.menuButton.label
   ) {
     return root.menuButton.onTapHandlerId;
+  }
+  if (
+    root.addButton?._tag === "AddButton" &&
+    label === root.addButton.label
+  ) {
+    return root.addButton.onTapHandlerId;
   }
   if (root.modalSheet?._tag === "ModalSheet") {
     if (

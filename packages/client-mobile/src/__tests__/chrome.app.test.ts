@@ -34,7 +34,7 @@ const screenOf = (root: IosNativeNode) => {
   return root;
 };
 
-test('the composer reports its focus; focused, the menu button goes', async () => {
+test('the composer reports its focus; focused, the Add button goes and the menu stays', async () => {
   const app = await boot('empty');
   const composer = () => {
     const footer = screenOf(app.getRoot()).footer;
@@ -44,15 +44,18 @@ test('the composer reports its focus; focused, the menu button goes', async () =
   expect(composer().focused).toBe(false);
   expect(composer().showSend).toBe(false);
   expect(composer().voice).toBeNull();
-  expect(screenOf(app.getRoot()).menuButton?._tag).toBe('MenuButton');
+  expect(screenOf(app.getRoot()).addButton?._tag).toBe('AddButton');
 
   expect(app.dispatchTap(composer().onFocusHandlerId)).toBe(true);
   expect(composer().focused).toBe(true);
-  expect(screenOf(app.getRoot()).menuButton).toBeNull();
+  expect(screenOf(app.getRoot()).addButton).toBeNull();
+  // The drawer's button is at the top: the focus does not hide it.
+  expect(screenOf(app.getRoot()).menuButton?._tag).toBe('MenuButton');
 
   expect(app.dispatchTap(composer().onBlurHandlerId)).toBe(true);
   expect(composer().focused).toBe(false);
-  expect(screenOf(app.getRoot()).menuButton).not.toBeNull();
+  expect(screenOf(app.getRoot()).addButton).not.toBeNull();
+  expect(app.tapByLabel('Add')).toBe(true);
 });
 
 test('the menu opens the drawer; a row opens its thread, the scrim closes it', async () => {
@@ -81,4 +84,41 @@ test('the menu opens the drawer; a row opens its thread, the scrim closes it', a
   expect(app.tapByLabel(plan.title)).toBe(true);
   expect(screenOf(app.getRoot()).sidebar).toBeNull();
   expect(screenOf(app.getRoot()).threadSheet?._tag).toBe('ThreadSheet');
+});
+
+test('the drawer shows the plugins\' panels; a row with text sends it and closes the drawer', async () => {
+  handle = await mountScenario({
+    ...SCENARIOS_BY_ID['empty']!,
+    sidebar: {
+      panels: [
+        {
+          plugin: 'builds',
+          title: 'Builds',
+          rows: [
+            { id: 'web', title: 'web', detail: 'running', dot: 'running', send: 'show web' },
+            { id: 'docs', title: 'docs', detail: 'queued', dot: 'waiting' },
+          ],
+        },
+      ],
+    },
+  });
+  runtime = await mountIosApp();
+  const app = runtime;
+  await vi.waitFor(() => expect(app.isConnected()).toBe(true));
+  expect(app.tapByLabel('Threads')).toBe(true);
+  await vi.waitFor(() => {
+    const sidebar = screenOf(app.getRoot()).sidebar;
+    if (sidebar?._tag !== 'Sidebar') throw new Error('no drawer');
+    expect(sidebar.sections.map((s) => s.title)).toEqual([null, 'Builds']);
+  });
+  const sidebar = screenOf(app.getRoot()).sidebar;
+  if (sidebar?._tag !== 'Sidebar') throw new Error('no drawer');
+  const [web, docs] = sidebar.sections[1]!.rows;
+  expect(docs!.dot).toBe('call');
+  expect(docs!.onSelectHandlerId).toBeNull();
+  expect(app.getScreenText()).toMatch(/Builds\nweb\nrunning/);
+  expect(app.dispatchTap(web!.onSelectHandlerId!)).toBe(true);
+  expect(screenOf(app.getRoot()).sidebar).toBeNull();
+  await vi.waitFor(() => expect(handle!.posted).toHaveLength(1));
+  expect(handle!.posted[0]!.data).toMatchObject({ content: 'show web' });
 });

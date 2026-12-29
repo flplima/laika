@@ -87,10 +87,15 @@ export interface ScreenProps<Node> {
   /** Only where the client makes calls. */
   readonly call?: CallChrome<Node>;
   /**
-   * The round menu button left of the composer, which opens the threads
-   * drawer. Null while the composer has the focus.
+   * The round menu button floating at the top left, over the transcript,
+   * which opens the threads drawer.
    */
   readonly menuButton?: Node | null;
+  /**
+   * The round + button left of the composer, in the dock row. Null while the
+   * composer has the focus or a voice message records.
+   */
+  readonly addButton?: Node | null;
   /** The threads drawer, over the chat with a scrim. Null when closed. */
   readonly sidebar?: Node | null;
 }
@@ -413,6 +418,17 @@ export interface MenuButtonProps<Msg> {
   readonly onTap: Msg;
 }
 
+/** A plugin panel row's dot in the drawer's colours: waiting is orange. */
+const panelDot = (dot: "running" | "waiting" | "failed" | "idle"): SidebarDot =>
+  dot === "waiting" ? "call" : dot;
+
+/** The round + button left of the composer (later: attach files). */
+export interface AddButtonProps<Msg> {
+  /** What a screen reader calls it. */
+  readonly label: string;
+  readonly onTap: Msg;
+}
+
 export type { SidebarDot } from "../client-core/thread-sidebar";
 
 /** A row of the threads drawer. */
@@ -425,7 +441,8 @@ export interface SidebarRowItem<Msg> {
   readonly dot: SidebarDot;
   /** The conversation on screen (the main one). */
   readonly selected: boolean;
-  readonly onSelect: Msg;
+  /** Null: the row is only read (a plugin panel's row without `send`). */
+  readonly onSelect: Msg | null;
   /**
    * For the live call's row on the client that is in it: what goes to the
    * call actor too (the screen comes back), after `onSelect` closes the drawer.
@@ -434,7 +451,10 @@ export interface SidebarRowItem<Msg> {
 }
 
 export interface SidebarSectionItem<Msg> {
-  /** `Active`, `Waiting`, `Ended`; null for the main conversation's. */
+  /**
+   * `Active`, `Waiting`, `Ended`, or a plugin panel's title; null for the
+   * main conversation's.
+   */
   readonly title: string | null;
   readonly rows: ReadonlyArray<SidebarRowItem<Msg>>;
 }
@@ -462,6 +482,7 @@ export interface UiBuilder<Node, Msg> {
   readonly intentRail: (props: IntentRailProps<Msg>) => Node;
   readonly composer: (props: ComposerProps<Node, Msg>) => Node;
   readonly menuButton: (props: MenuButtonProps<Msg>) => Node;
+  readonly addButton: (props: AddButtonProps<Msg>) => Node;
   readonly fab: (props: FabProps<Msg>) => Node;
   readonly sidebar: (props: SidebarProps<Msg>) => Node;
   readonly modalSheet?: (props: ModalSheetProps<Msg>) => Node;
@@ -1099,6 +1120,23 @@ export const viewChat = <Node>(
               };
             }),
           })),
+          // Then one section per plugin panel, as the server last sent them.
+          ...(model.sidebarPanels ?? [])
+            .filter((panel) => panel.rows.length > 0)
+            .map((panel) => ({
+            title: panel.title,
+            rows: panel.rows.map((row) => ({
+              id: `${panel.plugin}:${panel.title}:${row.id}`,
+              title: row.title,
+              detail: row.detail,
+              dot: panelDot(row.dot),
+              selected: false,
+              onSelect:
+                row.send !== undefined && row.send.trim() !== ""
+                  ? Message.TappedSidebarPanelRow({ text: row.send })
+                  : null,
+            })),
+          })),
         ],
         onClose: Message.ClosedSidebar(),
       })
@@ -1111,13 +1149,16 @@ export const viewChat = <Node>(
     modalSheet: modalSheetNode,
     threadSheet: threadSheetNode,
     serverLabel: model.serverNode ?? null,
-    menuButton: chromeHidden
+    // At the top left, it stays up while the composer has the focus or a
+    // voice message records: those only crowd the dock row.
+    menuButton: ui.menuButton({
+      label: "Threads",
+      badge: hasActiveThread(threads),
+      onTap: Message.OpenedSidebar(),
+    }),
+    addButton: chromeHidden
       ? null
-      : ui.menuButton({
-          label: "Threads",
-          badge: hasActiveThread(threads),
-          onTap: Message.OpenedSidebar(),
-        }),
+      : ui.addButton({ label: "Add", onTap: Message.PressedAdd() }),
     sidebar: sidebarNode,
     // The Call button steps aside while the composer has the focus, while
     // a voice message records and while a question's options are up.

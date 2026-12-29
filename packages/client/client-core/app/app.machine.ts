@@ -102,6 +102,7 @@ export const appMachineSpec: StatechartSpec<
     "serverNode",
     "composerFocused",
     "sidebarOpen",
+    "sidebarPanels",
     "voiceAvailable",
     "voiceRecording",
     "voiceMessages",
@@ -231,8 +232,21 @@ export const appMachineSpec: StatechartSpec<
     THREAD_SHEET_CLOSED: { actions: ["closeThreadSheet"] },
     COMPOSER_FOCUSED: { actions: ["focusComposer"] },
     COMPOSER_BLURRED: { actions: ["blurComposer"] },
-    SIDEBAR_OPENED: { actions: ["openSidebar"] },
+    // Each opening asks for the plugins' panels; the last ones stay on
+    // screen until the answer lands.
+    SIDEBAR_OPENED: {
+      actions: ["openSidebar"],
+      effects: ["fetchSidebarPanels"],
+    },
     SIDEBAR_CLOSED: { actions: ["closeSidebar"] },
+    SIDEBAR_PANELS_LOADED: { actions: ["storeSidebarPanels"] },
+    // A panel row's text, sent like a typed message; the drawer closes.
+    SIDEBAR_PANEL_ROW_TAPPED: {
+      guard: "canSendPanelRow",
+      actions: ["closeSidebar", "queuePanelRowOffline"],
+    },
+    // The + button: wired, and nothing to do yet.
+    ADD_PRESSED: {},
 
     // Voice messages. The recording phase is context (`voiceRecording`),
     // like the composer's focus: it goes on whatever the connection does.
@@ -380,6 +394,11 @@ export const appMachineSpec: StatechartSpec<
             DRAFT_SUBMITTED: {
               guard: "canSubmitDraft",
               actions: ["postDraftOnline"],
+              effects: ["postInFlightMessage"],
+            },
+            SIDEBAR_PANEL_ROW_TAPPED: {
+              guard: "canSendPanelRow",
+              actions: ["closeSidebar", "postPanelRowOnline"],
               effects: ["postInFlightMessage"],
             },
             QUESTION_OPTION_TAPPED: {
@@ -594,7 +613,10 @@ export type AppActions = {
   readonly focusComposer: On<"COMPOSER_FOCUSED">;
   readonly blurComposer: On<"COMPOSER_BLURRED">;
   readonly openSidebar: On<"SIDEBAR_OPENED">;
-  readonly closeSidebar: On<"SIDEBAR_CLOSED">;
+  readonly closeSidebar: OnAny;
+  readonly storeSidebarPanels: On<"SIDEBAR_PANELS_LOADED">;
+  readonly queuePanelRowOffline: On<"SIDEBAR_PANEL_ROW_TAPPED">;
+  readonly postPanelRowOnline: On<"SIDEBAR_PANEL_ROW_TAPPED">;
   readonly markVoiceAvailable: On<"VOICE_AVAILABLE">;
   readonly beginVoiceRecording: On<"VOICE_PRESSED">;
   readonly markVoiceRecording: On<"VOICE_STARTED">;
@@ -627,6 +649,9 @@ export type AppGuards = {
   readonly draftNeedsClassifying: (args: Args<AppAnyEvent>) => boolean;
   readonly canSubmitDraft: (args: Args<AppAnyEvent>) => boolean;
   readonly canSubmitThreadDraft: (args: Args<AppAnyEvent>) => boolean;
+  readonly canSendPanelRow: (
+    args: Args<Events["SIDEBAR_PANEL_ROW_TAPPED"]>,
+  ) => boolean;
   readonly canStartVoice: (args: Args<AppAnyEvent>) => boolean;
   readonly voiceIsStarting: (args: Args<Events["VOICE_STARTED"]>) => boolean;
   readonly voiceStartIsCurrent: (
@@ -673,6 +698,7 @@ export type AppEffects = {
   readonly resetDatabase: Fx<Events["RESET_DATABASE"]>;
   readonly classifyDraft: Fx<AppAnyEvent>;
   readonly fetchAttachment: Fx<Events["ATTACHMENT_SHEET_OPENED"]>;
+  readonly fetchSidebarPanels: Fx<Events["SIDEBAR_OPENED"]>;
   readonly chooseServer: Fx<AppAnyEvent>;
   readonly checkVoiceRecorder: Fx<AppAnyEvent>;
   readonly startRecorder: Fx<Events["VOICE_PRESSED"]>;

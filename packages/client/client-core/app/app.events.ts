@@ -58,6 +58,8 @@ export const MESSAGE_EVENT_TYPES = {
   BlurredComposer: "COMPOSER_BLURRED",
   OpenedSidebar: "SIDEBAR_OPENED",
   ClosedSidebar: "SIDEBAR_CLOSED",
+  TappedSidebarPanelRow: "SIDEBAR_PANEL_ROW_TAPPED",
+  PressedAdd: "ADD_PRESSED",
   PressedVoice: "VOICE_PRESSED",
   ReleasedVoice: "VOICE_RELEASED",
   CancelledVoice: "VOICE_CANCELLED",

@@ -256,3 +256,71 @@ test("recoverOutbox restores the in-flight message to the outbox and clears repl
     ["m-other"],
   );
 });
+
+const panels = [
+  {
+    plugin: "builds",
+    title: "Builds",
+    rows: [{ id: "web", title: "web", detail: "running", dot: "running" as const }],
+  },
+];
+
+test("the drawer's panels: stored as answered, cleared by a move to another server and by a reset", () => {
+  const stored = actions.storeSidebarPanels({
+    context: initialContext,
+    event: { type: "SIDEBAR_PANELS_LOADED", data: { panels } },
+  }) as Partial<Context>;
+  assert.deepEqual(stored.sidebarPanels, panels);
+  const context = { ...initialContext, sidebarPanels: panels };
+  const change = (moved: boolean) =>
+    actions.storeServer({
+      context,
+      event: {
+        type: "SERVER_CHANGED",
+        data: { baseUrl: "https://b.example/api", node: "b", multiple: true, moved },
+      },
+    }) as Partial<Context>;
+  assert.ok("sidebarPanels" in change(true));
+  assert.equal(change(true).sidebarPanels, undefined);
+  assert.ok(!("sidebarPanels" in change(false)));
+  const reset = actions.resetChat({
+    context,
+    event: { type: "DATABASE_RESET_COMPLETED", data: {} },
+  }) as Partial<Context>;
+  assert.ok("sidebarPanels" in reset);
+  assert.equal(reset.sidebarPanels, undefined);
+});
+
+test("a panel row's text goes as the user's message, and the draft on screen stays", () => {
+  const tapped = {
+    type: "SIDEBAR_PANEL_ROW_TAPPED",
+    data: { text: " show web " },
+  } as const;
+  const context = { ...initialContext, draft: "half typed" };
+  const patch = actions.postPanelRowOnline({ context, event: tapped }) as Partial<Context>;
+  const posted = (patch.outbox as { message: QueuedMessage }).message;
+  assert.equal(posted.content, "show web");
+  assert.equal(posted.intent, undefined);
+  assert.equal(patch.pendingMessages![0]!.content, "show web");
+  assert.equal(patch.draft, undefined);
+  const offline = actions.queuePanelRowOffline({ context, event: tapped }) as Partial<Context>;
+  assert.equal(offline.outbox!._tag, "QueuedOffline");
+  assert.equal(guards.canSendPanelRow({ context, event: tapped }), true);
+  assert.equal(
+    guards.canSendPanelRow({
+      context: {
+        ...context,
+        composerMode: { _tag: "AwaitingSecret", messageId: "s" },
+      } as Context,
+      event: tapped,
+    }),
+    false,
+  );
+  assert.equal(
+    guards.canSendPanelRow({
+      context,
+      event: { type: "SIDEBAR_PANEL_ROW_TAPPED", data: { text: "  " } },
+    }),
+    false,
+  );
+});

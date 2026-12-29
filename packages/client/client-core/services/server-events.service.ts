@@ -1,7 +1,7 @@
 /**
  * The server as an Effect service: the `/api/events` SSE stream in, the
- * client-emittable events out, plus the two request/response helpers
- * (draft classification and attachment documents). A client supplies its
+ * client-emittable events out, plus the request/response helpers (draft
+ * classification, attachment documents, the drawer's plugin panels). A client supplies its
  * transport and cursor as `ServerEventsDeps`; `ServerEvents.layer(deps)`
  * turns them into the service.
  *
@@ -9,9 +9,14 @@
  * not any renderer's messages: each UI layer maps them itself.
  */
 
-import { Context, Effect, Layer, Queue, Stream } from "effect";
+import { Context, Effect, Layer, Queue, Schema, Stream } from "effect";
 
 import type { Attachment } from "@laika/shared/events";
+import {
+  SIDEBAR_PANEL_MAX_ROWS,
+  type SidebarPanel,
+  type SidebarPanelsResponse,
+} from "@laika/shared/sidebar";
 import { classifyDraft as fetchClassifyDraft } from "../classify";
 import { documentForSheet, sheetErrorText } from "../server-link";
 import {
@@ -37,7 +42,12 @@ import {
   type ConnectionMemory,
   type ServerEventsDeps,
 } from "../server-events";
-import type { ClassifyResult, QueuedMessage } from "./chat-data.schema";
+import {
+  SidebarPanelSchema,
+  type ClassifyResult,
+  type QueuedMessage,
+  type SidebarPanelValue,
+} from "./chat-data.schema";
 
 /** An event as `ServerEventsConnection` hands it out: plain data, no methods. */
 type Plain<E extends ServerEventFields> = Pick<E, keyof ServerEventFields>;
@@ -101,6 +111,14 @@ export class ServerEvents extends Context.Service<
     readonly classifyDraft: (text: string) => Effect.Effect<ClassifyResult>;
     /** The text of an attachment document, resolved against the api origin. */
     readonly fetchDocument: (url: string) => Effect.Effect<string, Error>;
+    /**
+     * The plugins' panels for the drawer (`GET <base>/sidebar`). Never
+     * fails: an error, a 404 from an older server or a malformed answer is
+     * no panels.
+     */
+    readonly fetchSidebarPanels: () => Effect.Effect<
+      ReadonlyArray<SidebarPanelValue>
+    >;
     /** The API base in use now (a voice message uploads there). */
     readonly apiBaseUrl: () => string;
   }
@@ -197,6 +215,9 @@ export class ServerEvents extends Context.Service<
         classifyDraft: (text) =>
           Effect.promise(() => fetchClassifyDraft(live.apiBaseUrl, text)),
 
+        fetchSidebarPanels: () =>
+          Effect.promise(() => fetchSidebarPanels(live.apiBaseUrl)),
+
         fetchDocument: (url) =>
           Effect.tryPromise({
             try: async () => {
@@ -222,6 +243,43 @@ export class ServerEvents extends Context.Service<
     });
   }
 }
+
+const isSidebarPanel = Schema.is(SidebarPanelSchema);
+
+/**
+ * `GET <base>/sidebar`'s panels, the well-formed ones, each cut at
+ * `SIDEBAR_PANEL_MAX_ROWS`. Anything that goes wrong is no panels.
+ */
+export const fetchSidebarPanels = async (
+  apiBaseUrl: string,
+): Promise<ReadonlyArray<SidebarPanelValue>> => {
+  try {
+    const res = await fetch(`${apiBaseUrl}/sidebar`);
+    if (!res.ok) return [];
+    return sidebarPanelsOf(await res.json());
+  } catch {
+    return [];
+  }
+};
+
+/** The panels of a `SidebarPanelsResponse`, dropping any that do not parse. */
+export const sidebarPanelsOf = (body: unknown): ReadonlyArray<SidebarPanelValue> => {
+  const panels = (body as Partial<SidebarPanelsResponse> | null)?.panels;
+  if (!Array.isArray(panels)) return [];
+  return panels
+    .filter((panel: unknown): panel is SidebarPanel => isSidebarPanel(panel))
+    .map((panel) => ({
+      plugin: panel.plugin,
+      title: panel.title,
+      rows: panel.rows.slice(0, SIDEBAR_PANEL_MAX_ROWS).map((row) => ({
+        id: row.id,
+        title: row.title,
+        detail: row.detail,
+        dot: row.dot,
+        ...(row.send !== undefined ? { send: row.send } : {}),
+      })),
+    }));
+};
 
 /** An absolute URL stays; a relative one hangs off the api's origin. */
 const resolveDocumentUrl = (url: string, apiBaseUrl: string): string => {

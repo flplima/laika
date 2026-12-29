@@ -212,6 +212,25 @@ export const ThreadSheetSchema = Schema.Struct({
 });
 export type ThreadSheet = typeof ThreadSheetSchema.Type;
 
+/**
+ * A panel a plugin adds to the threads drawer, as `GET /api/sidebar` sends it
+ * (`SidebarPanel` in `@laika/shared/sidebar`): a titled group of rows.
+ */
+export const SidebarPanelRowSchema = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  detail: Schema.String,
+  dot: Schema.Literals(["running", "waiting", "failed", "idle"]),
+  /** Sent as the user's message when the row is tapped. */
+  send: Schema.optional(Schema.String),
+});
+export const SidebarPanelSchema = Schema.Struct({
+  plugin: Schema.String,
+  title: Schema.String,
+  rows: Schema.Array(SidebarPanelRowSchema),
+});
+export type SidebarPanelValue = typeof SidebarPanelSchema.Type;
+
 /** Where the client is with the local database and the server. */
 export const ConnectionStateFields = {
   ConnectingToLocalDatabase: {},
@@ -371,6 +390,12 @@ export const ChatModelSchema = Schema.Struct({
   composerFocused: Schema.optional(Schema.Boolean),
   /** The threads drawer is open over the chat. Absent: closed. */
   sidebarOpen: Schema.optional(Schema.Boolean),
+  /**
+   * The panels plugins add to the drawer, as the server last sent them: asked
+   * for each time it opens, kept on screen while the next answer loads.
+   * Absent: none asked for yet on this server.
+   */
+  sidebarPanels: Schema.optional(Schema.Array(SidebarPanelSchema)),
   /** The platform can record voice messages: the composer has a microphone. */
   voiceAvailable: Schema.optional(Schema.Boolean),
   /** A voice message being recorded. Absent or null: none. */

@@ -290,6 +290,14 @@ export async function mountScenario(
       return Response.json({ modes: options.call.modes });
     }
 
+    // The drawer's plugin panels; a scenario without any is an older
+    // server, which has no such route.
+    if (url === `${API_BASE}/sidebar`) {
+      return scenario.sidebar
+        ? Response.json(scenario.sidebar)
+        : new Response("not found", { status: 404 });
+    }
+
     // Several servers: the list, and each one's health.
     const servers = options.servers;
     if (servers && url === `${API_BASE}/servers`) {

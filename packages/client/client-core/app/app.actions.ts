@@ -391,6 +391,33 @@ const sendVoice =
       ...sendPatch(context, voiceQueued(event), connected),
     });
 
+/**
+ * A drawer panel row's text, as the user's message: no intent, so it routes
+ * like anything typed. The draft on screen stays as it is.
+ */
+const sendPanelRow =
+  (connected: boolean) =>
+  ({
+    context,
+    event,
+  }: {
+    readonly context: Context;
+    readonly event: Events["SIDEBAR_PANEL_ROW_TAPPED"];
+  }): AppContextPatch =>
+    synced(
+      context,
+      sendPatch(
+        context,
+        {
+          messageId: uuidv7(),
+          content: event.data.text.trim(),
+          role: "user",
+          causationId: uuidv7(),
+        },
+        connected,
+      ),
+    );
+
 const setVoiceStatus = (
   context: Context,
   id: string,
@@ -444,6 +471,7 @@ const clearedOptionalFields: Partial<Context> = {
   activeSheet: undefined,
   threads: undefined,
   threadSheet: undefined,
+  sidebarPanels: undefined,
 };
 
 /** The invoked actors, as types — so inputs are exact. */
@@ -471,10 +499,12 @@ export const actions: AppActions = {
   recoverOutbox: ({ context }) => recoverOutboxPatch(context),
 
   // The node shows only with two or more servers; one server, no label.
+  // Another server has other plugins: its panels are asked for anew.
   storeServer: ({ event }) => ({
     serverNode: event.data.multiple
       ? (event.data.node ?? serverHostLabel(event.data.baseUrl))
       : undefined,
+    ...(event.data.moved ? { sidebarPanels: undefined } : {}),
   }),
 
   // ── The domain step ────────────────────────────────────────────────────
@@ -632,6 +662,11 @@ export const actions: AppActions = {
     context.sidebarOpen ? undefined : { sidebarOpen: true },
   closeSidebar: ({ context }) =>
     context.sidebarOpen ? { sidebarOpen: false } : undefined,
+
+  storeSidebarPanels: ({ event }) => ({ sidebarPanels: event.data.panels }),
+
+  queuePanelRowOffline: sendPanelRow(false),
+  postPanelRowOnline: sendPanelRow(true),
 
   // ── Voice messages ─────────────────────────────────────────────────────
 
@@ -963,6 +998,12 @@ export const guards: AppGuards = {
     (context.voiceMessages ?? []).some(
       (v) => v.id === event.data.id && v.status === "failed",
     ),
+
+  // Never while the server waits for a secret: the row's text would be taken
+  // for it.
+  canSendPanelRow: ({ context, event }) =>
+    event.data.text.trim() !== "" &&
+    context.composerMode._tag !== "AwaitingSecret",
 
   // Only to a thread the client knows: its card has to show the message.
   canSubmitThreadDraft: ({ context }) => {

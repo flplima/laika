@@ -22,6 +22,7 @@ import {
   OutboxStateFields,
   QueuedMessageSchema,
   ReplayProgressSchema,
+  SidebarPanelSchema,
   ThreadCardSchema,
   ThreadSheetSchema,
   VoiceMessageSchema,
@@ -163,6 +164,12 @@ export const Model = Schema.Struct({
   composerFocused: Schema.optional(Schema.Boolean),
   /** The threads drawer is open over the chat. Absent: closed. */
   sidebarOpen: Schema.optional(Schema.Boolean),
+  /**
+   * The panels plugins add to the drawer, as the server last sent them: asked
+   * for each time it opens, kept on screen while the next answer loads.
+   * Absent: none asked for yet on this server.
+   */
+  sidebarPanels: Schema.optional(Schema.Array(SidebarPanelSchema)),
   /** The platform can record voice messages: the composer has a microphone. */
   voiceAvailable: Schema.optional(Schema.Boolean),
   /** A voice message being recorded. Absent or null: none. */
@@ -320,6 +327,10 @@ export const Message = taggedUnion({
   OpenedSidebar: {},
   /** Its scrim, the "Laika" row, Escape or a swipe back. */
   ClosedSidebar: {},
+  /** A plugin panel's row that carries text: sent as the user's message. */
+  TappedSidebarPanelRow: { text: Schema.String },
+  /** The round + left of the composer. Nothing yet; later it attaches files. */
+  PressedAdd: {},
   /** The microphone pressed (or Space/Enter on it): start recording. */
   PressedVoice: {},
   /** Let go of it (or Space/Enter again): send what was recorded. */

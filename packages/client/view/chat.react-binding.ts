@@ -59,6 +59,7 @@ const ICON_PATHS = {
   phone:
     "M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z",
   menu: "M4 7h16M4 12h16M4 17h16",
+  plus: "M12 5v14M5 12h14",
 } as const;
 
 const icon = (name: keyof typeof ICON_PATHS): ReactNode =>
@@ -332,6 +333,7 @@ export const makeReactUiBuilder = <Msg = Message>(
       serverLabel,
       call,
       menuButton,
+      addButton,
       sidebar,
     }) =>
       el(
@@ -350,6 +352,10 @@ export const makeReactUiBuilder = <Msg = Message>(
             )
           : null,
         transcript,
+        // The drawer's button floats at the top left, over the transcript.
+        menuButton
+          ? el("div", { className: "chat__top-left" }, menuButton)
+          : null,
         // Always there, so a call starting never remounts the composer.
         el(
           "div",
@@ -365,7 +371,7 @@ export const makeReactUiBuilder = <Msg = Message>(
           el(
             "div",
             { className: "chat__dock-row" },
-            menuButton ?? null,
+            addButton ?? null,
             footer,
             call?.button ?? null,
           ),
@@ -409,6 +415,18 @@ export const makeReactUiBuilder = <Msg = Message>(
           : null,
       ),
 
+    addButton: ({ label, onTap }) =>
+      el(
+        "button",
+        {
+          type: "button",
+          className: "chat__add",
+          "aria-label": label,
+          onClick: on(onTap),
+        },
+        icon("plus"),
+      ),
+
     sidebar: ({ sections, onClose }) =>
       el(
         "div",
@@ -430,7 +448,7 @@ export const makeReactUiBuilder = <Msg = Message>(
             el(
               "div",
               {
-                key: section.title ?? `section-${i}`,
+                key: `${i}:${section.title ?? "main"}`,
                 className: "sidebar__section",
                 role: "group",
                 "aria-label": section.title ?? "Main conversation",
@@ -438,8 +456,34 @@ export const makeReactUiBuilder = <Msg = Message>(
               section.title
                 ? el("div", { className: "sidebar__heading" }, section.title)
                 : null,
-              ...section.rows.map((row) =>
-                el(
+              ...section.rows.map((row) => {
+                const content = [
+                  el("span", {
+                    key: "dot",
+                    className: `sidebar__dot sidebar__dot--${row.dot}`,
+                    "aria-hidden": true,
+                  }),
+                  el(
+                    "span",
+                    { key: "text", className: "sidebar__text" },
+                    el("span", { className: "sidebar__title" }, row.title),
+                    el("span", { className: "sidebar__detail" }, row.detail),
+                  ),
+                ];
+                const onSelect = row.onSelect;
+                // A row with nothing to do is only read: no button.
+                if (onSelect === null) {
+                  return el(
+                    "div",
+                    {
+                      key: row.id,
+                      className: "sidebar__row sidebar__row--static",
+                      "data-thread-id": row.id,
+                    },
+                    ...content,
+                  );
+                }
+                return el(
                   "button",
                   {
                     key: row.id,
@@ -450,22 +494,13 @@ export const makeReactUiBuilder = <Msg = Message>(
                     "aria-current": row.selected ? "page" : undefined,
                     "data-thread-id": row.id,
                     onClick: () => {
-                      dispatch(row.onSelect);
+                      dispatch(onSelect);
                       if (row.onSelectCall) dispatchCall?.(row.onSelectCall);
                     },
                   },
-                  el("span", {
-                    className: `sidebar__dot sidebar__dot--${row.dot}`,
-                    "aria-hidden": true,
-                  }),
-                  el(
-                    "span",
-                    { className: "sidebar__text" },
-                    el("span", { className: "sidebar__title" }, row.title),
-                    el("span", { className: "sidebar__detail" }, row.detail),
-                  ),
-                ),
-              ),
+                  ...content,
+                );
+              }),
             ),
           ),
         ),

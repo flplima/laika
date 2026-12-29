@@ -18,6 +18,7 @@ import type {
   ChatModel,
   ClassifyResult,
   IntentCandidate,
+  SidebarPanelValue,
 } from "../services/chat-data.schema";
 import type { ThreadCard } from "../thread-cards";
 
@@ -191,6 +192,18 @@ export interface Events {
   COMPOSER_BLURRED: AppEventOf<"COMPOSER_BLURRED">;
   SIDEBAR_OPENED: AppEventOf<"SIDEBAR_OPENED">;
   SIDEBAR_CLOSED: AppEventOf<"SIDEBAR_CLOSED">;
+  /** What the server answered for the drawer's panels (none on a failure). */
+  SIDEBAR_PANELS_LOADED: AppEventOf<
+    "SIDEBAR_PANELS_LOADED",
+    { readonly panels: ReadonlyArray<SidebarPanelValue> }
+  >;
+  /** A panel row with `send`: its text goes as the user's message. */
+  SIDEBAR_PANEL_ROW_TAPPED: AppEventOf<
+    "SIDEBAR_PANEL_ROW_TAPPED",
+    { readonly text: string }
+  >;
+  /** The composer's + button. Accepted and ignored until attachments land. */
+  ADD_PRESSED: AppEventOf<"ADD_PRESSED">;
 
   // Voice messages: the composer's microphone and the recorder's answers
   /** The platform has a recorder (`VoiceRecorder.available`). */

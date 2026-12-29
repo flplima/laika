@@ -366,6 +366,17 @@ export const effects = {
       (reply) => reply,
     );
   },
+  // The plugins' panels for the drawer; only the newest answer lands. The
+  // service never fails: an older server (404) or an error is no panels.
+  fetchSidebarPanels: ({ self }) =>
+    latestOnly(self, "fetchSidebarPanels")(
+      ServerEvents.use((server) => server.fetchSidebarPanels()),
+      (panels): AppEvent => ({
+        type: "SIDEBAR_PANELS_LOADED",
+        data: { panels },
+      }),
+    ),
+
   // Connection lost or app foregrounded: the best server that answers. A
   // change arrives through the `serverDirectory` actor.
   chooseServer: () => withDirectory((directory) => directory.choose),

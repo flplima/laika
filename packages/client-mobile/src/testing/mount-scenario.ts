@@ -208,6 +208,13 @@ export async function mountScenario(
       return makeResponse(JSON.stringify({ modes: options.call.modes }));
     }
 
+    // The drawer's plugin panels; without any, an older server (404).
+    if (url.endsWith('/sidebar')) {
+      return scenario.sidebar
+        ? makeResponse(JSON.stringify(scenario.sidebar))
+        : makeResponse('not found', 404);
+    }
+
     if (url.includes('/events') && init?.method === 'POST') {
       if (offline) return makeResponse('offline', 503);
       const wire = JSON.parse(String(init.body)) as WireEvent;

@@ -311,6 +311,7 @@ test("every view Message has an event the machine handles, and the context has e
         "serverNode",
         "composerFocused",
         "sidebarOpen",
+        "sidebarPanels",
         "voiceAvailable",
         "voiceRecording",
         "voiceMessages",
@@ -859,6 +860,52 @@ test("flow: the threads drawer opens and closes, and a row's sheet closes it (sc
   );
   assert.equal(model.sidebarOpen, false);
   assert.equal(model.threadSheet, null);
+});
+
+test("flow: opening the drawer fetches the plugin panels; a row with text sends it and closes the drawer", async () => {
+  const scenario: Scenario = {
+    ...EMPTY,
+    id: "parity-sidebar-panels",
+    sidebar: {
+      panels: [
+        {
+          plugin: "builds",
+          title: "Builds",
+          rows: [
+            {
+              id: "web",
+              title: "web",
+              detail: "running · 2 min",
+              dot: "running",
+              send: "show the web build",
+            },
+            { id: "docs", title: "docs", detail: "queued", dot: "waiting" },
+          ],
+        },
+      ],
+    },
+  };
+  const model = await run(
+    "flow: opening the drawer fetches the plugin panels; a row with text sends it and closes the drawer",
+    scenario,
+    [
+      ...connect(scenario, []),
+      msg(Message.PressedAdd()),
+      msg(Message.OpenedSidebar()),
+      msg(Message.TappedSidebarPanelRow({ text: "show the web build" })),
+      msg(Message.OpenedSidebar()),
+      msg(Message.ClosedSidebar()),
+    ],
+  );
+  assert.equal(model.sidebarOpen, false);
+  assert.deepEqual(
+    model.sidebarPanels?.map((p) => p.title),
+    ["Builds"],
+  );
+  assert.deepEqual(
+    model.pendingMessages.map((m) => m.content),
+    ["show the web build"],
+  );
 });
 
 // ── Random sequences ─────────────────────────────────────────────────────

@@ -949,8 +949,19 @@ p {
   padding-bottom: calc(16rem + env(safe-area-inset-bottom));
 }
 
-/* ── Menu button and threads drawer ────────────────────────────────────── */
-.chat__menu {
+/* ── Menu button, Add button and threads drawer ────────────────────────── */
+/* The drawer's button floats at the top left, over the statusline fade; the
+   server label (when there is one) sits at the top right. */
+.chat__top-left {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 10px);
+  left: calc(env(safe-area-inset-left) + 12px);
+  /* Above the statusline fade (5), like the dock; under the drawer (30). */
+  z-index: 10;
+}
+
+.chat__menu,
+.chat__add {
   pointer-events: auto;
   position: relative;
   display: grid;
@@ -966,15 +977,22 @@ p {
   cursor: pointer;
 }
 
-.chat__menu .icon {
+/* At the top it is a size smaller than the dock's buttons. */
+.chat__menu {
+  width: 44px;
+  height: 44px;
+}
+
+.chat__menu .icon,
+.chat__add .icon {
   width: 24px;
   height: 24px;
 }
 
 .chat__menu-badge {
   position: absolute;
-  top: 10px;
-  right: 10px;
+  top: 7px;
+  right: 7px;
   width: 9px;
   height: 9px;
   border-radius: 9999px;
@@ -1046,6 +1064,14 @@ p {
   cursor: pointer;
   font: inherit;
   text-align: left;
+}
+
+.sidebar__row--static {
+  cursor: default;
+}
+
+.sidebar__row--static:hover {
+  background: none;
 }
 
 .sidebar__row:hover {
@@ -1182,7 +1208,7 @@ p {
   color: var(--laika-primary);
 }
 
-/* The dock's last row: the menu button, then the composer (or a
+/* The dock's last row: the Add button, then the composer (or a
    question's options), inside the chat column with a margin at the sides
    and the bottom (like iOS Messages). */
 .chat__dock-row {
@@ -1693,6 +1719,7 @@ p {
 }
 
 .chat__menu,
+.chat__add,
 .chat__fab,
 .composer__send,
 .composer__voice {
@@ -1706,6 +1733,7 @@ p {
 }
 
 .chat__menu:active,
+.chat__add:active,
 .chat__fab:active,
 .composer__send:active:not(:disabled) {
   transform: scale(0.9);
@@ -1723,6 +1751,7 @@ p {
 
 @media (prefers-reduced-motion: reduce) {
   .chat__menu,
+  .chat__add,
   .chat__fab,
   .composer__send,
   .composer__voice {

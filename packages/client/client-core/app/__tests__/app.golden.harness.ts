@@ -281,6 +281,8 @@ export class Fakes {
           ),
         ),
       classifyDraft: (text) => Effect.succeed(classify(text)),
+      fetchSidebarPanels: () =>
+        Effect.succeed(this.scenario.sidebar?.panels ?? []),
       fetchDocument: (url) => {
         const doc = Object.entries(this.scenario.documents ?? {}).find(
           ([suffix]) => url.endsWith(suffix),

@@ -208,6 +208,7 @@ describe('IosNativeNode schema', () => {
         postFollowupCancel: () => Effect.void,
         postThreadMessage: () => Effect.void,
         fetchDocument: () => Effect.succeed(''),
+        fetchSidebarPanels: () => Effect.succeed([]),
         apiBaseUrl: () => '/api',
         classifyDraft: (text) =>
           Effect.succeed({
@@ -299,6 +300,7 @@ describe('IosNativeNode schema', () => {
 });
 
 const IosNativeNodeTags = [
+  'AddButton',
   'AttributedComposer',
   'Bubble',
   'EmptyNotice',

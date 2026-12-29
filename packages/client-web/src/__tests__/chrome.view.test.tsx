@@ -4,7 +4,10 @@ import { afterEach, expect, test } from "vitest";
 import { screen, waitFor, within } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
 
-import { SCENARIOS_BY_ID } from "@laika/client/client-core/scenarios";
+import {
+  SCENARIOS_BY_ID,
+  type Scenario,
+} from "@laika/client/client-core/scenarios";
 import { mountWebApp } from "@/web.app";
 import { mountScenario, type ScenarioHandle } from "@/testing/mount-scenario";
 
@@ -113,13 +116,75 @@ test("the scrim and the Laika row close the drawer; a thread's row opens its she
   ).toBeInTheDocument();
 });
 
-test("the menu button steps aside while the composer has the focus", async () => {
+test("the menu button sits at the top left; the Add button by the field steps aside while it has the focus", async () => {
   await boot("empty");
-  expect(screen.getByRole("button", { name: "Threads" })).toBeInTheDocument();
+  const menu = screen.getByRole("button", { name: "Threads" });
+  expect(menu.parentElement).toHaveClass("chat__top-left");
+  const add = screen.getByRole("button", { name: "Add" });
+  expect(add.parentElement).toHaveClass("chat__dock-row");
+  await userEvent.click(add);
+  expect(handle!.posted).toHaveLength(0);
+
   await userEvent.click(composer());
   await waitFor(() =>
-    expect(screen.queryByRole("button", { name: "Threads" })).toBeNull(),
+    expect(screen.queryByRole("button", { name: "Add" })).toBeNull(),
   );
+  expect(screen.getByRole("button", { name: "Threads" })).toBeInTheDocument();
   await userEvent.keyboard("{Escape}");
-  await screen.findByRole("button", { name: "Threads" });
+  await screen.findByRole("button", { name: "Add" });
+});
+
+const withPanels: Scenario = {
+  ...SCENARIOS_BY_ID["empty"]!,
+  sidebar: {
+    panels: [
+      {
+        plugin: "builds",
+        title: "Builds",
+        rows: [
+          {
+            id: "web",
+            title: "web",
+            detail: "running · 2 min",
+            dot: "running",
+            send: "show the web build",
+          },
+          { id: "docs", title: "docs", detail: "queued", dot: "waiting" },
+        ],
+      },
+    ],
+  },
+};
+
+test("the drawer shows the plugins' panels; a row with text sends it and closes the drawer", async () => {
+  handle = await mountScenario(withPanels);
+  mountWebApp();
+  await waitFor(() => expect(handle!.isStreamOpen()).toBe(true));
+
+  await userEvent.click(screen.getByRole("button", { name: "Threads" }));
+  const builds = await within(drawer()!).findByRole("group", {
+    name: "Builds",
+  });
+  expect(builds).toHaveTextContent("running · 2 min");
+  // The row with nothing to send is only read.
+  expect(within(builds).getAllByRole("button")).toHaveLength(1);
+  expect(builds.querySelector(".sidebar__dot--call")).not.toBeNull();
+
+  await userEvent.click(within(builds).getByText("web"));
+  await waitFor(() => expect(drawer()).toBeNull());
+  await waitFor(() => expect(handle!.posted).toHaveLength(1));
+  expect(handle!.posted[0]!.data).toMatchObject({
+    content: "show the web build",
+  });
+});
+
+test("an older server without panels: the drawer has only the threads", async () => {
+  await boot("empty");
+  await userEvent.click(screen.getByRole("button", { name: "Threads" }));
+  await new Promise((r) => setTimeout(r, 20));
+  expect(
+    within(drawer()!)
+      .getAllByRole("group")
+      .map((g) => g.getAttribute("aria-label")),
+  ).toEqual(["Main conversation"]);
 });

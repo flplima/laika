@@ -7106,13 +7106,13 @@
     "8eff51de54da12c8",
     "8eff51de54da12c8",
     "286b2758079e4581",
-    "7d1409ac4f2245ab",
-    "7d1409ac4f2245ab",
-    "4ef4689d97094571",
-    "4ef4689d97094571",
-    "7d1409ac4f2245ab",
-    "eec691ac6a80a59a",
-    "07c8ef16876f126b"
+    "c848a019e017de40",
+    "c848a019e017de40",
+    "5aff25deb7728a4c",
+    "5aff25deb7728a4c",
+    "c848a019e017de40",
+    "0c38686d27de0a02",
+    "dea1da3035f92d4f"
    ],
    "final": {
     "activeSheet": null,
@@ -7164,8 +7164,98 @@
     "replay": null,
     "serverInitializedAt": 1782993600000,
     "sidebarOpen": false,
+    "sidebarPanels": [],
     "thinking": null,
     "threadSheet": null
+   }
+  },
+  "flow: opening the drawer fetches the plugin panels; a row with text sends it and closes the drawer": {
+   "steps": [
+    "open",
+    "frame replay {\"total\":0}",
+    "frame live {\"at\":1782909999000}",
+    "msg {\"_tag\":\"PressedAdd\"}",
+    "msg {\"_tag\":\"OpenedSidebar\"}",
+    "msg {\"_tag\":\"TappedSidebarPanelRow\",\"text\":\"show the web build\"}",
+    "msg {\"_tag\":\"OpenedSidebar\"}",
+    "msg {\"_tag\":\"ClosedSidebar\"}"
+   ],
+   "hashes": [
+    "0673fc0bb4f53b05",
+    "d4620a2fce146e81",
+    "d4620a2fce146e81",
+    "0c8ec6bb025db026",
+    "0c8ec6bb025db026",
+    "a796cdcde091ec3f",
+    "52b1e69e237420ea",
+    "d261d91d5d7cf2fb",
+    "52b1e69e237420ea"
+   ],
+   "final": {
+    "classifyResult": {
+     "available": false,
+     "candidates": [],
+     "text": "",
+     "threshold": 1
+    },
+    "composerMode": {
+     "_tag": "ComposingText"
+    },
+    "connection": {
+     "_tag": "Connected"
+    },
+    "connectionPhase": {
+     "_tag": "Live",
+     "initializedAt": 1782993600000
+    },
+    "draft": "",
+    "draftIntent": {
+     "_tag": "Untyped"
+    },
+    "intentOverride": null,
+    "lastMessageId": null,
+    "messages": [],
+    "nextDraftId": null,
+    "outbox": {
+     "_tag": "Idle"
+    },
+    "pendingMessages": [
+     {
+      "content": "show the web build",
+      "createdAt": "2026-07-02T12:00:00.000Z",
+      "id": "#0",
+      "pending": true,
+      "role": "user",
+      "type": "text"
+     }
+    ],
+    "queuedMessage": null,
+    "railOpen": false,
+    "replay": null,
+    "serverInitializedAt": 1782993600000,
+    "sidebarOpen": false,
+    "sidebarPanels": [
+     {
+      "plugin": "builds",
+      "rows": [
+       {
+        "detail": "running · 2 min",
+        "dot": "running",
+        "id": "web",
+        "send": "show the web build",
+        "title": "web"
+       },
+       {
+        "detail": "queued",
+        "dot": "waiting",
+        "id": "docs",
+        "title": "docs"
+       }
+      ],
+      "title": "Builds"
+     }
+    ],
+    "thinking": null
    }
   }
  },

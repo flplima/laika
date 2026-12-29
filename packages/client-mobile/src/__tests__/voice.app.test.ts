@@ -114,7 +114,8 @@ test('press, release: the field records, then the message goes with its m4a', as
       cancelHint: '‹ cancel',
     }),
   );
-  expect(screen().menuButton).toBeNull();
+  expect(screen().addButton).toBeNull();
+  expect(screen().menuButton?._tag).toBe('MenuButton');
 
   expect(app.dispatchTap(composer().voice!.onReleaseHandlerId)).toBe(true);
   expect(composer().voice?.recording).toBeNull();

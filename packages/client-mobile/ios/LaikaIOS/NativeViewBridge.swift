@@ -1376,7 +1376,7 @@ public struct NativeChatView: View {
         bottomInset: CGFloat,
         viewportHeight: CGFloat
     ) -> some View {
-        if case let .screen(_, isReplaying, transcript, footer, modalSheet, threadSheet, serverLabel, callButton, callBar, menuButton, sidebar) = node {
+        if case let .screen(_, isReplaying, transcript, footer, modalSheet, threadSheet, serverLabel, callButton, callBar, menuButton, addButton, sidebar) = node {
             let kbHeight = runtime.keyboardHeight
             let activeIntentSheet: (candidates: [NativeIntentChip], onCloseId: Int)? = {
                 if case let .attributedComposer(
@@ -1425,7 +1425,7 @@ public struct NativeChatView: View {
                             )
                         }
                         renderDockRow(
-                            menuButton: menuButton,
+                            addButton: addButton,
                             footer: footer,
                             callButton: callButton,
                             bottomInset: kbHeight > 0 ? 0 : bottomInset
@@ -1462,6 +1462,20 @@ public struct NativeChatView: View {
                 }
             }
             #endif
+            .overlay(alignment: .topLeading) {
+                // The drawer's button floats at the top left, over the
+                // transcript; the server label sits at the top right.
+                if !isReplaying, let menuButton,
+                   case let .menuButton(label, badge, onTapId) = menuButton
+                {
+                    MenuButtonView(label: label, badge: badge) {
+                        runtime.composerTextView?.dismissKeyboardByGesture()
+                        runtime.dispatchTap(onTapId)
+                    }
+                    .padding(.top, topInset + 4)
+                    .padding(.leading, 12)
+                }
+            }
             .overlay {
                 ZStack(alignment: .leading) {
                     if let sidebar, case let .sidebar(sections, onCloseId) = sidebar {
@@ -1964,7 +1978,29 @@ public struct NativeChatView: View {
         }
     }
 
-    /// The round menu button left of the composer; a dot while a thread is active.
+    /// The round + left of the composer. Nothing yet; later it attaches
+    /// files to a message.
+    private struct AddButtonView: View {
+        let label: String
+        let action: () -> Void
+
+        var body: some View {
+            Button(action: action) {
+                Image(systemName: "plus")
+                    .font(.system(size: 21, weight: .medium))
+                    .foregroundColor(Gruvbox.foreground)
+                    .frame(width: 56, height: 56)
+                    .background(Circle().fill(Gruvbox.surface))
+                    .overlay(Circle().stroke(Gruvbox.line, lineWidth: 1))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(LaikaPressStyle())
+            .accessibilityLabel(label)
+        }
+    }
+
+    /// The round menu button at the top left, over the transcript; a dot
+    /// while a thread is active.
     private struct MenuButtonView: View {
         let label: String
         let badge: Bool
@@ -1976,7 +2012,7 @@ public struct NativeChatView: View {
                     Image(systemName: "line.3.horizontal")
                         .font(.system(size: 21, weight: .medium))
                         .foregroundColor(Gruvbox.foreground)
-                        .frame(width: 56, height: 56)
+                        .frame(width: 44, height: 44)
                         .background(Circle().fill(Gruvbox.surface))
                         .overlay(Circle().stroke(Gruvbox.line, lineWidth: 1))
                     if badge {
@@ -1984,7 +2020,7 @@ public struct NativeChatView: View {
                             .fill(Gruvbox.primary)
                             .frame(width: 9, height: 9)
                             .overlay(Circle().stroke(Gruvbox.surface, lineWidth: 2))
-                            .offset(x: -10, y: 10)
+                            .offset(x: -7, y: 7)
                     }
                 }
                 .contentShape(Circle())
@@ -2058,35 +2094,20 @@ public struct NativeChatView: View {
                                 .accessibilityAddTraits(.isHeader)
                         }
                         ForEach(section.rows, id: \.id) { row in
-                            Button {
-                                tap(row.onSelectHandlerId)
-                            } label: {
-                                HStack(spacing: 10) {
-                                    Circle()
-                                        .fill(dotColor(row.dot))
-                                        .frame(width: 8, height: 8)
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        Text(row.title)
-                                            .font(Gruvbox.font(size: 14))
-                                            .foregroundColor(Gruvbox.foreground)
-                                            .lineLimit(1)
-                                        Text(row.detail)
-                                            .font(Gruvbox.font(size: 11))
-                                            .foregroundColor(Gruvbox.muted)
-                                            .lineLimit(1)
-                                    }
-                                    Spacer(minLength: 0)
+                            if let handlerId = row.onSelectHandlerId {
+                                Button {
+                                    tap(handlerId)
+                                } label: {
+                                    rowLabel(row)
                                 }
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 8)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .fill(row.selected ? Gruvbox.surface : Color.clear)
-                                )
-                                .contentShape(Rectangle())
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("\(row.title), \(row.detail)")
+                            } else {
+                                // Only read: a plugin panel's row with nothing to send.
+                                rowLabel(row)
+                                    .accessibilityElement(children: .ignore)
+                                    .accessibilityLabel("\(row.title), \(row.detail)")
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("\(row.title), \(row.detail)")
                         }
                     }
                 }
@@ -2094,6 +2115,32 @@ public struct NativeChatView: View {
                 .padding(.top, topInset + 4)
                 .padding(.bottom, bottomInset + 12)
             }
+        }
+
+        private func rowLabel(_ row: NativeSidebarRow) -> some View {
+            HStack(spacing: 10) {
+                Circle()
+                    .fill(dotColor(row.dot))
+                    .frame(width: 8, height: 8)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(row.title)
+                        .font(Gruvbox.font(size: 14))
+                        .foregroundColor(Gruvbox.foreground)
+                        .lineLimit(1)
+                    Text(row.detail)
+                        .font(Gruvbox.font(size: 11))
+                        .foregroundColor(Gruvbox.muted)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(row.selected ? Gruvbox.surface : Color.clear)
+            )
+            .contentShape(Rectangle())
         }
 
         private func dotColor(_ dot: String) -> Color {
@@ -3238,20 +3285,19 @@ public struct NativeChatView: View {
             .frame(maxWidth: .infinity)
     }
 
-    /// The dock's last row: the menu button, the composer (or a question's
+    /// The dock's last row: the Add button, the composer (or a question's
     /// options), then the Call button, bottoms aligned (like the Gemini
     /// app's input row).
     @ViewBuilder
     private func renderDockRow(
-        menuButton: IosNativeNode?,
+        addButton: IosNativeNode?,
         footer: IosNativeNode,
         callButton: IosNativeNode?,
         bottomInset: CGFloat
     ) -> some View {
         HStack(alignment: .bottom, spacing: 0) {
-            if let menuButton, case let .menuButton(label, badge, onTapId) = menuButton {
-                MenuButtonView(label: label, badge: badge) {
-                    runtime.composerTextView?.dismissKeyboardByGesture()
+            if let addButton, case let .addButton(label, onTapId) = addButton {
+                AddButtonView(label: label) {
                     runtime.dispatchTap(onTapId)
                 }
                 .modifier(LaikaDockMarginsModifier(leading: 10, trailing: 0))
@@ -3279,7 +3325,7 @@ public struct NativeChatView: View {
             }
         }
         .environment(\.composerBottomInset, max(bottomInset - 10, 0))
-        .dockMotion(menuButton == nil)
+        .dockMotion(addButton == nil)
         .dockMotion(callButton == nil)
         .dockMotion(runtime.isComposerFocused)
     }
@@ -3328,7 +3374,7 @@ public struct NativeChatView: View {
     @ViewBuilder
     private func renderNodeContent(_ node: IosNativeNode) -> some View {
         switch node {
-        case let .screen(_, isReplaying, transcript, footer, _, _, _, _, _, _, _):
+        case let .screen(_, isReplaying, transcript, footer, _, _, _, _, _, _, _, _):
             VStack(spacing: 0) {
                 renderNode(transcript)
                 if !isReplaying {
@@ -3470,8 +3516,9 @@ public struct NativeChatView: View {
             // Drawn from the screen's call nodes (CallScreenView.swift).
             EmptyView()
 
-        case .menuButton, .sidebar, .fab:
-            // Drawn by the screen: the dock row and the drawer overlay.
+        case .menuButton, .addButton, .sidebar, .fab:
+            // Drawn by the screen: the top-left button, the dock row and the
+            // drawer overlay.
             EmptyView()
 
         case let .questionOptionsBar(_, _, options, dismissText, onDismissId):

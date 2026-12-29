@@ -170,13 +170,17 @@ export const NativeSidebarRow = Schema.Struct({
     description: "Running green, a live call accent, failed red, else grey.",
   }),
   selected: Schema.Boolean,
-  onSelectHandlerId: Schema.Int,
+  onSelectHandlerId: Schema.NullOr(Schema.Int).annotate({
+    description:
+      "Null: the row is only read (a plugin panel's row without `send`).",
+  }),
 }).annotate({ identifier: "NativeSidebarRow" });
 export type NativeSidebarRow = typeof NativeSidebarRow.Type;
 
 export const NativeSidebarSection = Schema.Struct({
   title: Schema.NullOr(Schema.String).annotate({
-    description: "`Active`, `Waiting`, `Ended`; null for the main conversation.",
+    description:
+      "`Active`, `Waiting`, `Ended` or a plugin panel's title; null for the main conversation.",
   }),
   rows: Schema.Array(NativeSidebarRow),
 }).annotate({ identifier: "NativeSidebarSection" });
@@ -430,7 +434,12 @@ const Screen = Schema.Struct({
   menuButton: Schema.NullOr(node).annotate({
     ...swiftNilIfInvalid,
     description:
-      "The round `MenuButton` left of the composer; null while it has the focus.",
+      "The round `MenuButton` floating at the top left, over the transcript.",
+  }),
+  addButton: Schema.NullOr(node).annotate({
+    ...swiftNilIfInvalid,
+    description:
+      "The round `AddButton` left of the composer; null while it has the focus or a voice message records.",
   }),
   sidebar: Schema.NullOr(node).annotate({
     ...swiftNilIfInvalid,
@@ -463,6 +472,14 @@ const MenuButton = Schema.Struct({
   }),
   onTapHandlerId: Schema.Int.annotate({
     description: "Opens the drawer (a swipe from the left edge too).",
+  }),
+});
+
+const AddButton = Schema.Struct({
+  _tag: Schema.tag("AddButton"),
+  label: Schema.String,
+  onTapHandlerId: Schema.Int.annotate({
+    description: "Nothing yet; later it attaches files to a message.",
   }),
 });
 
@@ -804,6 +821,9 @@ export interface IosNativeFab extends Schema.Struct.Type<
 export interface IosNativeMenuButton extends Schema.Struct.Type<
   typeof MenuButton.fields
 > {}
+export interface IosNativeAddButton extends Schema.Struct.Type<
+  typeof AddButton.fields
+> {}
 export interface IosNativeSidebar extends Schema.Struct.Type<
   typeof Sidebar.fields
 > {}
@@ -826,6 +846,7 @@ export type IosNativeNode =
   | IosNativeCallScreen
   | IosNativeCallPill
   | IosNativeMenuButton
+  | IosNativeAddButton
   | IosNativeSidebar
   | IosNativeFab;
 
@@ -847,6 +868,7 @@ export const IosNativeNode: Schema.Codec<IosNativeNode> = Schema.Union([
   CallScreen,
   CallPill,
   MenuButton,
+  AddButton,
   Sidebar,
   Fab,
 ]).annotate({ identifier: "IosNativeNode" });

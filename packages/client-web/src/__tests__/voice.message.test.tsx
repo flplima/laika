@@ -98,8 +98,8 @@ test("hold and release: the bubble shows at once, then the message goes with its
   });
   const button = await mic();
   await hold(button);
-  // While recording, the menu and Call buttons step aside.
-  expect(screen.queryByRole("button", { name: "Threads" })).toBeNull();
+  // While recording, the Add and Call buttons step aside.
+  expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
   expect(screen.getByText("‹ cancel")).toBeInTheDocument();
 
   wait(7400);
@@ -135,7 +135,7 @@ test("hold and release: the bubble shows at once, then the message goes with its
   await screen.findByText("move the gym to tomorrow");
   expect(screen.queryByText("🎙 0:07 · transcribing…")).toBeNull();
   // The composer is back, with its buttons.
-  expect(screen.getByRole("button", { name: "Threads" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Add" })).toBeInTheDocument();
 });
 
 test("under a second: dropped, nothing uploads", async () => {

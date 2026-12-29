@@ -82,8 +82,10 @@ test("while recording: the field shows the time and the hint, the buttons around
     starting: false,
     cancelHint: "‹ cancel",
   });
-  assert.equal(screen.menuButton, null);
+  assert.equal(screen.addButton, null);
   assert.equal(screen.call.button, null);
+  // The drawer's button is at the top, out of the dock's way: it stays.
+  assert.equal(screen.menuButton.kind, "menuButton");
   // Waiting for the microphone: the clock has not started.
   const starting = composerOf({
     voiceAvailable: true,
@@ -160,8 +162,8 @@ test("the Call button steps aside while the composer has the focus or a question
   assert.equal(screenOf(asking, call).call.button, null);
   // Focus counts only while the composer is drawn.
   assert.equal(
-    screenOf({ ...asking, composerFocused: true }, call).menuButton.kind,
-    "menuButton",
+    screenOf({ ...asking, composerFocused: true }, call).addButton.kind,
+    "addButton",
   );
 });
 
@@ -208,14 +210,68 @@ const card = (
   ...extra,
 });
 
-test("the menu button: hidden while the composer has the focus, a dot while a thread runs", () => {
+test("the menu button sits at the top: up even while the composer has the focus, a dot while a thread runs", () => {
   const menu = screenOf({}).menuButton as Rec;
   assert.equal(menu.kind, "menuButton");
+  assert.equal(menu.props.label, "Threads");
   assert.equal(menu.props.badge, false);
   assert.deepEqual(menu.props.onTap, Message.OpenedSidebar());
-  assert.equal(screenOf({ composerFocused: true }).menuButton, null);
+  assert.equal(
+    (screenOf({ composerFocused: true }).menuButton as Rec).kind,
+    "menuButton",
+  );
   const busy = screenOf({ threads: [card("a", "running", 1)] });
   assert.equal((busy.menuButton as Rec).props.badge, true);
+});
+
+test("the Add button takes the menu's place in the dock, and hides as it did", () => {
+  const add = screenOf({}).addButton as Rec;
+  assert.equal(add.kind, "addButton");
+  assert.equal(add.props.label, "Add");
+  assert.deepEqual(add.props.onTap, Message.PressedAdd());
+  assert.equal(screenOf({ composerFocused: true }).addButton, null);
+  assert.equal(screenOf(recordingModel).addButton, null);
+});
+
+test("the drawer: one section per plugin panel after the threads; a row with text sends it", () => {
+  const sidebar = screenOf({
+    sidebarOpen: true,
+    threads: [card("a", "running", 1)],
+    sidebarPanels: [
+      {
+        plugin: "builds",
+        title: "Builds",
+        rows: [
+          { id: "web", title: "web", detail: "running", dot: "running", send: "show web" },
+          { id: "docs", title: "docs", detail: "queued", dot: "waiting" },
+          { id: "api", title: "api", detail: "broke", dot: "failed", send: "  " },
+        ],
+      },
+      { plugin: "empty", title: "Nothing", rows: [] },
+    ],
+  }).sidebar as Rec;
+  const sections = sidebar.props.sections as ReadonlyArray<{
+    title: string | null;
+    rows: ReadonlyArray<Record<string, any>>;
+  }>;
+  // An empty panel draws no section.
+  assert.deepEqual(
+    sections.map((s) => s.title),
+    [null, "Active", "Builds"],
+  );
+  const [web, docs, api] = sections[2]!.rows;
+  assert.deepEqual(
+    [web!.title, web!.detail, web!.dot, web!.selected],
+    ["web", "running", "running", false],
+  );
+  assert.deepEqual(web!.onSelect, Message.TappedSidebarPanelRow({ text: "show web" }));
+  // Waiting is the orange dot; a row with nothing to send is only read.
+  assert.equal(docs!.dot, "call");
+  assert.equal(docs!.onSelect, null);
+  assert.equal(api!.dot, "failed");
+  assert.equal(api!.onSelect, null);
+  // Ids stay unique across panels.
+  assert.equal(web!.id, "builds:Builds:web");
 });
 
 test("the drawer: only while open; Laika first, then the threads by group", () => {

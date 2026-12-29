@@ -2,6 +2,7 @@ import type { BaseEventJSON } from "@laika/shared/base-event.class";
 import type { CallInvite } from "@laika/shared/call";
 import { CallEndedEvent, type CallEndedData } from "@laika/shared/events";
 import { uuidv7 } from "@laika/shared/uuid-v7";
+import type { SidebarPanelsResponse } from "@laika/shared/sidebar";
 
 /**
  * Full-app scenarios: a fake Laika server, described as data.
@@ -76,6 +77,8 @@ export interface Scenario {
    * client can be driven as far as reading it.
    */
   documents?: Record<string, string>;
+  /** What the fake server answers for `GET /api/sidebar`. Absent: a 404. */
+  sidebar?: SidebarPanelsResponse;
 }
 
 /** The stored call behind the `call-ended` scenario's transcript link. */
