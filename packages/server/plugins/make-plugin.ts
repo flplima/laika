@@ -2,6 +2,7 @@ import type { EventClass } from "@laika/shared/base-event.class";
 import type { Trigger } from "./triggers";
 import type { PluginRoute, RequestObserver, SharedPluginTool } from "./plugins.context";
 import { callModesError, type CallMode } from "./plugins.call";
+import type { SidebarProvider } from "./plugin-sidebar";
 
 export interface Plugin {
   readonly name: string;
@@ -46,6 +47,8 @@ export interface Plugin {
   readonly tools?: ReadonlyArray<SharedPluginTool>;
   /** Kinds of live voice call; see {@link PluginOptions.calls}. */
   readonly calls?: ReadonlyArray<CallMode>;
+  /** Panel(s) for the apps' drawer; see {@link PluginOptions.sidebar}. */
+  readonly sidebar?: SidebarProvider;
 }
 
 export type Skill = Plugin;
@@ -97,6 +100,16 @@ export interface PluginOptions {
    * offer them. See plugins/plugins.call.ts.
    */
   readonly calls?: ReadonlyArray<CallMode>;
+  /**
+   * A panel (or several) this plugin adds to the apps' drawer, under the
+   * conversation and its threads: a titled list of rows, each a title, one
+   * muted line and a state dot. Called on demand, each time a drawer opens
+   * (`GET /api/sidebar`), so it shows how things are now. May be slow (3 s,
+   * then it is skipped) or throw (logged, no panel). Answer `null` for none.
+   * A server without this plugin's `requires` does not call it. See
+   * plugins/plugin-sidebar.ts.
+   */
+  readonly sidebar?: SidebarProvider;
 }
 
 /** A shared tool's own name: what goes after `<plugin>__`. */
@@ -178,6 +191,9 @@ export function registerPlugin(
     }
     toolNames.add(tool.name);
   }
+  if (options.sidebar !== undefined && typeof options.sidebar !== "function") {
+    throw new Error(`Skill "${name}" sidebar must be a function`);
+  }
   const callsError = callModesError(name, options.calls ?? [], options.tools ?? []);
   if (callsError) throw new Error(callsError);
   return {
@@ -185,6 +201,7 @@ export function registerPlugin(
     description: options.description,
     ...(options.calls && options.calls.length > 0 ? { calls: [...options.calls] } : {}),
     ...(options.tools && options.tools.length > 0 ? { tools: [...options.tools] } : {}),
+    ...(options.sidebar ? { sidebar: options.sidebar } : {}),
     emoji: options.emoji,
     handlers,
     events: options.events,

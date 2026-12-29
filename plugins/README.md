@@ -37,6 +37,25 @@ A plugin can also share tools with Laika and her threads:
 `registerPlugin(name, handlers, { tools: [...] })`. Each is offered as
 `<plugin>__<tool>` to the main agent and to every thread it spawns.
 
+And it can add a panel to the apps' drawer, under the conversation and its
+threads: `registerPlugin(name, handlers, { sidebar })`, where `sidebar` is an
+async function answering `{ title, rows }` (or a list of those, or `null`).
+Each row is `{ id, title, detail, dot, send? }`; tapping a row with `send`
+sends that text as the user's message. The apps call it each time the drawer
+opens, with 3 seconds to answer; a throw or a timeout only hides the panel.
+
+```ts
+registerPlugin("ci", handlers, {
+  sidebar: async () => ({
+    title: "Builds",
+    rows: (await latestBuilds()).map((b) => ({
+      id: b.id, title: b.branch, detail: b.status,
+      dot: b.ok ? "idle" : "failed", send: `why did build ${b.id} fail?`,
+    })),
+  }),
+});
+```
+
 And it can define a kind of live voice call:
 `registerPlugin(name, handlers, { calls: [...] })`. It writes the briefing,
 lists the tools the voice model may use (only ones marked `readOnly: true`)

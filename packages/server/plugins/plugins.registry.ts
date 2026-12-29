@@ -46,6 +46,7 @@ import type {
 } from "./triggers";
 import { discoverAll } from "./plugins.loader";
 import { collectPluginTools } from "./plugin-tools";
+import { collectSidebarProviders } from "./plugin-sidebar";
 import { collectCallModes, resolveInviteMode } from "./plugins.call";
 import type { SkillDoc } from "./plugin-docs";
 import { splitPluginDirs } from "./plugins.watcher";
@@ -228,6 +229,13 @@ const makeSkillRegistry = Effect.gen(function* () {
         yield* Effect.log(`SkillRegistry: ${note}`);
       }
       const callModes = calls.modes;
+
+      // Drawer panels plugins add; see ./plugin-sidebar.
+      const sidebar = collectSidebarProviders(skills, capabilities);
+      for (const note of sidebar.notes) {
+        yield* Effect.log(`SkillRegistry: ${note}`);
+      }
+      const sidebarProviders = sidebar.providers;
 
       yield* Effect.log(
         `SkillRegistry: loaded ${skills.length} skills, ${entries.length} handlers, ` +
@@ -549,6 +557,8 @@ const makeSkillRegistry = Effect.gen(function* () {
         pluginTools,
         /** Kinds of live voice call plugins define (./plugins.call). */
         callModes,
+        /** Drawer panel providers, in plugin order (./plugin-sidebar). */
+        sidebarProviders,
         entries,
         messageEntries,
         commandEntries,

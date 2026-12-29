@@ -677,6 +677,24 @@ export default registerPlugin("myservice", handlers, {
 - `/public/*` is the carve-out the auth proxy leaves open, so a route there must authenticate its caller itself (a signature, a shared secret) before acting.
 - `onRequest` must be fast and must not throw; it runs before every handler (`http/routes/plugins.ts`).
 
+#### drawer panels
+
+A plugin can add a panel to the apps' drawer, under the conversation and its threads. `sidebar` is a provider the server calls on demand, each time `GET /api/sidebar` is asked (when a drawer opens), so the panel shows how things are now:
+
+```typescript
+export default registerPlugin("ci", handlers, {
+  sidebar: async () => ({
+    title: "Builds",
+    rows: [{ id: "42", title: "main", detail: "failed 3 min ago", dot: "failed", send: "why did build 42 fail?" }],
+  }),
+});
+```
+
+- It answers one `SidebarPanelContent`, a list of them, or `null` (types in `@laika/shared/sidebar`, re-exported by `laika/plugins`). A row's `dot` is `running`, `waiting`, `failed` or `idle`; `send`, when set, is what a tap sends as the user's message.
+- The route calls every provider at once, 3 seconds each. One that throws, times out or answers something malformed contributes no panel and is logged; the route still answers 200 with the rest, in plugin order, each panel tagged with its `plugin`.
+- It sanitizes the answer: rows without a string `id`/`title` are dropped, `detail` defaults to `""`, an unknown `dot` becomes `idle`, `send` is kept only if non-empty (2000 characters at most), a panel keeps at most `SIDEBAR_PANEL_MAX_ROWS` rows, and a panel without a title is dropped.
+- A plugin whose `requires` this server lacks is not called (`plugins/plugin-sidebar.ts`, `http/routes/sidebar.ts`).
+
 #### live voice calls
 
 A plugin can define a kind of live voice call, a **call mode**. The user talks to a realtime voice model; the server owns the clock, the transcript and the tools (`calls/`). The mode says what the call is about:

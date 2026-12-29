@@ -38,6 +38,7 @@ import {
 } from "./routes/viz";
 import { callSocketHandler, getCallModesHandler } from "./routes/call";
 import { observed, pluginRouteHandler } from "./routes/plugins";
+import { getSidebarHandler } from "./routes/sidebar";
 import { makeStaticHandler } from "./http.static";
 import { ROBOT_PREFIX, makeRobotHandler } from "./http.robot";
 import { makeWebAppDevServer, makeViteHandler } from "./web-app.dev";
@@ -92,6 +93,7 @@ export const HttpServerLive = Layer.unwrap(
       HttpRouter.route("POST", "/api/classify", observed(postClassifyHandler)),
       HttpRouter.route("POST", "/api/push/subscribe", observed(postPushSubscribeHandler)),
       HttpRouter.route("POST", "/api/push/unsubscribe", observed(postPushUnsubscribeHandler)),
+      HttpRouter.route("GET", "/api/sidebar", observed(getSidebarHandler)),
       HttpRouter.route("GET", "/api/schedules", observed(getSchedulesHandler)),
       HttpRouter.route("POST", "/api/schedules", observed(postScheduleHandler)),
       HttpRouter.route("PUT", "/api/schedules/:id", observed(putScheduleHandler)),

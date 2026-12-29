@@ -63,6 +63,12 @@ export type {
   RouteCtx,
   RequestObserver,
 } from "./plugins.context";
+export type { SidebarProvider } from "./plugin-sidebar";
+export type {
+  SidebarPanelContent,
+  SidebarPanelRow,
+  SidebarPanelDot,
+} from "@laika/shared/sidebar";
 export type {
   CallBookmark,
   CallBriefingCtx,
