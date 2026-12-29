@@ -151,7 +151,13 @@ test("Answer on an invitation sends the reply and starts the call in the invitat
   await vi.waitFor(() => expect(app.tapByLabel('Answer')).toBe(true));
   await vi.waitFor(() => expect(audio.log).toEqual(['unlock', `start ${API} demo__review`]));
   await vi.waitFor(() =>
-    expect(handle!.posted.some((e) => (e.data as { content?: string }).content === 'Answer')).toBe(true),
+    expect(
+      handle!.posted.some(
+        (e) =>
+          e.type === 'MessageActionSelectedEvent' &&
+          (e.data as { buttonId?: string }).buttonId === 'answer',
+      ),
+    ).toBe(true),
   );
   await vi.waitFor(() => {
     const text = app.getScreenText();

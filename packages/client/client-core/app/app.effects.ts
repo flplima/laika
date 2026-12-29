@@ -22,7 +22,11 @@ import { LocalDatabase } from "../services/local-database.service";
 import { ServerDirectory } from "../services/server-directory.service";
 import { ServerEvents } from "../services/server-events.service";
 import { VoiceRecorder } from "../services/voice-recorder.service";
-import { callInviteOf, openInviteDeadlines } from "../call-invite";
+import {
+  buttonLabelled,
+  messagePromptOf,
+  openPromptDeadlines,
+} from "../message-prompt";
 import { lastPendingThreadMessage } from "../thread-cards";
 import { olderPageRequest } from "./app.actions";
 import { translateServerEvent, type ServerStreamEvent } from "./app.events";
@@ -202,17 +206,18 @@ export const effects = {
     return touched ? saveAndAnnounce(self, touched) : Effect.void;
   },
 
-  // The clock of the open call invitations: `CALL_INVITES_DUE` at once for
-  // those past their time, else once the next one's is. Only the newest
-  // watch delivers. A saved message that is no invitation changes nothing.
+  // The clock of the open prompts that outlive a reload (call invitations):
+  // `CALL_INVITES_DUE` at once for those past their time, else once the
+  // next one's is. Only the newest watch delivers. A saved message with no
+  // such prompt changes nothing.
   watchInviteDeadlines: ({ context, event, self }) => {
     if (
       event.type === "MESSAGE_SAVED_ON_DATABASE" &&
-      !callInviteOf(event.data.message)
+      messagePromptOf(event.data.message)?.prompt.answerableAfterReload !== true
     ) {
       return Effect.void;
     }
-    const deadlines = openInviteDeadlines(context.messages);
+    const deadlines = openPromptDeadlines(context.messages);
     if (deadlines.length === 0) return Effect.void;
     const next = Math.min(...deadlines.map((d) => d.deadline));
     return latestOnly(self, "inviteDeadlines")(
@@ -272,6 +277,22 @@ export const effects = {
       ),
       reportingTo(self),
     ),
+
+  // A button of an exact prompt, answered by name: a
+  // `MessageActionSelectedEvent` with its label and its id.
+  postSelection: ({ context, event, self }) => {
+    const { messageId, option } = event.data;
+    const target = context.messages.find((m) => m.id === messageId);
+    const state = target ? messagePromptOf(target) : null;
+    const button = state ? buttonLabelled(state.prompt, option) : null;
+    return ServerEvents.use((server) =>
+      server.postSelection({
+        messageId,
+        selected: option,
+        ...(button ? { buttonId: button.id } : {}),
+      }),
+    ).pipe(reportingTo(self));
+  },
 
   postThreadCancel: ({ event, self }) =>
     ServerEvents.use((server) =>

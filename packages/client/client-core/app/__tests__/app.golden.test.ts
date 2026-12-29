@@ -655,43 +655,6 @@ test("flow: a question tapped while offline queues the answer and leaves the que
   assert.equal(model.outbox._tag, "Idle");
 });
 
-test("flow: confirm options and confirm timeouts update the confirm message", async () => {
-  const confirm = liveAssistant("Delete 3 files?", {
-    type: "confirm",
-    metadata: { confirmId: "c1", options: ["yes", "no"] },
-  });
-  const confirm2 = liveAssistant("Send it?", {
-    type: "confirm",
-    metadata: { confirmId: "c2", options: ["yes", "no"] },
-  });
-  await run(
-    "flow: confirm options and confirm timeouts update the confirm message",
-    EMPTY,
-    [
-      { kind: "open" },
-      goneLive,
-      frame(confirm),
-      frame(confirm2),
-      frame({
-        id: scenarioId(60),
-        type: "ConfirmOptionSelectedEvent",
-        causationId: null,
-        timestamp: Date.now(),
-        source: "server",
-        data: { confirmId: confirm.id, selectedOption: "yes" },
-      }),
-      frame({
-        id: scenarioId(61),
-        type: "ConfirmTimeoutEvent",
-        causationId: null,
-        timestamp: Date.now(),
-        source: "server",
-        data: { confirmId: confirm2.id },
-      }),
-    ],
-  );
-});
-
 test("flow: cold start rehydrates, resumes from the cursor and round-trips a message (chat-flow)", async () => {
   const model = await run(
     "flow: cold start rehydrates, resumes from the cursor and round-trips a message (chat-flow)",

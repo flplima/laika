@@ -165,8 +165,6 @@ export const appMachineSpec: StatechartSpec<
       actions: ["applyThreadEvent"],
       effects: ["saveThreadCards"],
     },
-    CONFIRM_OPTION_SELECTED: { actions: ["markConfirmSelected"] },
-    CONFIRM_TIMEOUT: { actions: ["markConfirmTimedOut"] },
     MESSAGE_ACTION_SELECTED: {
       actions: ["markQuestionAnswered"],
       effects: ["saveTouchedMessage"],
@@ -212,6 +210,9 @@ export const appMachineSpec: StatechartSpec<
       guard: "canSubmitDraft",
       actions: ["queueDraftOffline"],
     },
+    // A button of an exact prompt (an invitation) is answered by name, as
+    // an answer to that message, never as a message of its own. Offline, it
+    // is queued as its label, like a loose answer.
     QUESTION_OPTION_TAPPED: { actions: ["queueAnswerOffline"] },
     // Answer, on a device that cannot make calls: nothing goes to the
     // server (the invitation stays open), the card says why.
@@ -401,10 +402,17 @@ export const appMachineSpec: StatechartSpec<
               actions: ["closeSidebar", "postPanelRowOnline"],
               effects: ["postInFlightMessage"],
             },
-            QUESTION_OPTION_TAPPED: {
-              actions: ["postAnswerOnline"],
-              effects: ["saveTouchedMessage", "postInFlightMessage"],
-            },
+            QUESTION_OPTION_TAPPED: [
+              {
+                guard: "tappedExactPrompt",
+                actions: ["selectPromptButton"],
+                effects: ["saveTouchedMessage", "postSelection"],
+              },
+              {
+                actions: ["postAnswerOnline"],
+                effects: ["saveTouchedMessage", "postInFlightMessage"],
+              },
+            ],
             // The transcript, sent as the message with its recording.
             VOICE_TRANSCRIBED: {
               guard: "voiceMessageIsPending",
@@ -588,8 +596,6 @@ export type AppActions = {
   readonly countReplayed: On<"MESSAGE_RECEIVED_FROM_SERVER">;
   readonly setThinking: On<"AI_THINKING">;
   readonly applyThreadEvent: On<"THREAD_EVENT_RECEIVED">;
-  readonly markConfirmSelected: On<"CONFIRM_OPTION_SELECTED">;
-  readonly markConfirmTimedOut: On<"CONFIRM_TIMEOUT">;
   readonly markCallUnavailable: On<"CALL_INVITE_UNAVAILABLE">;
   readonly expireInvites: On<"CALL_INVITES_DUE">;
   readonly markQuestionAnswered: (
@@ -606,6 +612,7 @@ export type AppActions = {
   readonly postDraftOnline: On<"DRAFT_SUBMITTED">;
   readonly queueAnswerOffline: On<"QUESTION_OPTION_TAPPED">;
   readonly postAnswerOnline: On<"QUESTION_OPTION_TAPPED">;
+  readonly selectPromptButton: On<"QUESTION_OPTION_TAPPED">;
   readonly markThreadCancelling: On<"CANCEL_THREAD">;
   readonly markFollowupCancelling: On<"CANCEL_FOLLOWUP">;
   readonly openThreadSheet: On<"THREAD_SHEET_OPENED">;
@@ -649,6 +656,9 @@ export type AppGuards = {
   readonly draftNeedsClassifying: (args: Args<AppAnyEvent>) => boolean;
   readonly canSubmitDraft: (args: Args<AppAnyEvent>) => boolean;
   readonly canSubmitThreadDraft: (args: Args<AppAnyEvent>) => boolean;
+  readonly tappedExactPrompt: (
+    args: Args<Events["QUESTION_OPTION_TAPPED"]>,
+  ) => boolean;
   readonly canSendPanelRow: (
     args: Args<Events["SIDEBAR_PANEL_ROW_TAPPED"]>,
   ) => boolean;
@@ -689,6 +699,7 @@ export type AppEffects = {
   readonly postQueuedMessage: Fx<AppAnyEvent>;
   readonly postInFlightMessage: Fx<AppAnyEvent>;
   readonly postCancellation: Fx<Events["CANCEL_PENDING_QUESTION"]>;
+  readonly postSelection: Fx<Events["QUESTION_OPTION_TAPPED"]>;
   readonly postThreadCancel: Fx<Events["CANCEL_THREAD"]>;
   readonly postFollowupCancel: Fx<Events["CANCEL_FOLLOWUP"]>;
   readonly postThreadMessage: Fx<Events["THREAD_DRAFT_SUBMITTED"]>;

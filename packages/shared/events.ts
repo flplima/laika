@@ -36,7 +36,7 @@ export interface MessageCreatedData {
    */
   clientId?: string;
   role: "user" | "assistant" | "system";
-  type?: "text" | "image" | "file" | "markdown" | "countdown" | "confirm";
+  type?: "text" | "image" | "file" | "markdown" | "countdown";
   metadata?: Record<string, unknown> | null;
   /**
    * Action-button labels rendered under an assistant message. Pressing a button

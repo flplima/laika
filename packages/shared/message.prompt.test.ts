@@ -57,7 +57,7 @@ test("promptOf: callInvite derives the strict preset over actions, ids by role",
   assert.equal(p.firstAnswerWins, true);
   assert.equal(p.lateAnswersIgnored, true);
   assert.equal(p.cancelledByHandlerFailure, false);
-  assert.equal(p.capturesComposer, false);
+  assert.equal(p.capturesComposer, true);
   assert.equal(p.answerableAfterReload, true);
   assert.equal(p.timeoutMs, 30 * 60_000);
   assert.equal(p.pushCategory, CALL_INVITE_CATEGORY);

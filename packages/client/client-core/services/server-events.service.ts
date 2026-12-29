@@ -21,13 +21,12 @@ import { classifyDraft as fetchClassifyDraft } from "../classify";
 import { documentForSheet, sheetErrorText } from "../server-link";
 import {
   CancelPendingQuestionEvent,
+  SelectPromptButtonEvent,
   CancelThreadEvent,
   CancelThreadFollowupEvent,
   SendThreadMessageEvent,
   NewUserMessageEvent,
   type AiThinkingEvent,
-  type ConfirmOptionSelectedEvent,
-  type ConfirmTimeoutEvent,
   type MessageActionSelectedLocalEvent,
   type MessageReceivedFromServerEvent,
   type ServerConnectionEstablishedEvent,
@@ -68,8 +67,6 @@ export type ServerEvent =
   | Plain<MessageReceivedFromServerEvent>
   | Plain<MessageActionSelectedLocalEvent>
   | Plain<AiThinkingEvent>
-  | Plain<ConfirmOptionSelectedEvent>
-  | Plain<ConfirmTimeoutEvent>
   | Plain<ThreadEventReceivedEvent>;
 
 /** What `postMessage` sends: a queued user message, with optional attachments. */
@@ -93,6 +90,15 @@ export class ServerEvents extends Context.Service<
     readonly postMessage: (message: OutgoingMessage) => Effect.Effect<void, Error>;
     /** Dismiss the pending question on `messageId` (posted as selected: null). */
     readonly postCancellation: (messageId: string) => Effect.Effect<void, Error>;
+    /**
+     * Answer the prompt on `messageId` with one of its buttons, by name
+     * (`MessageActionSelectedEvent` with `selected` and `buttonId`).
+     */
+    readonly postSelection: (answer: {
+      readonly messageId: string;
+      readonly selected: string;
+      readonly buttonId?: string;
+    }) => Effect.Effect<void, Error>;
     /** Ask the server to stop an agent thread (the ✕ on its card). */
     readonly postThreadCancel: (threadId: string) => Effect.Effect<void, Error>;
     /** Ask the server to cancel a thread's follow-up (its ✕ in the sheet). */
@@ -199,6 +205,13 @@ export class ServerEvents extends Context.Service<
 
         postCancellation: (messageId) =>
           post(new CancelPendingQuestionEvent({ messageId })),
+        postSelection: ({ messageId, selected, buttonId }) =>
+          post(
+            new SelectPromptButtonEvent(
+              { messageId, selected, ...(buttonId ? { buttonId } : {}) },
+              { causationId: messageId },
+            ),
+          ),
 
         postThreadCancel: (threadId) =>
           post(new CancelThreadEvent({ threadId })),

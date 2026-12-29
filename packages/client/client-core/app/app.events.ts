@@ -34,8 +34,6 @@ export const MESSAGE_EVENT_TYPES = {
   ReceivedMessageFromServer: "MESSAGE_RECEIVED_FROM_SERVER",
   UpdatedAiThinking: "AI_THINKING",
   ReceivedThreadEvent: "THREAD_EVENT_RECEIVED",
-  SelectedConfirmOption: "CONFIRM_OPTION_SELECTED",
-  TimedOutConfirm: "CONFIRM_TIMEOUT",
   SelectedMessageAction: "MESSAGE_ACTION_SELECTED",
   SucceededPostMessage: "MESSAGE_POSTED",
   SucceededPostCancellation: "CANCELLATION_POSTED",
@@ -103,8 +101,6 @@ export type ServerStreamEvent = Events[
   | "MESSAGE_RECEIVED_FROM_SERVER"
   | "AI_THINKING"
   | "THREAD_EVENT_RECEIVED"
-  | "CONFIRM_OPTION_SELECTED"
-  | "CONFIRM_TIMEOUT"
   | "MESSAGE_ACTION_SELECTED"];
 
 /**
@@ -165,19 +161,6 @@ export const translateServerEvent = (
           timestamp: Number(event.data?.timestamp) || Date.now(),
           data: event.data?.data ?? null,
         },
-      };
-    case "CONFIRM_OPTION_SELECTED":
-      return {
-        type: "CONFIRM_OPTION_SELECTED",
-        data: {
-          confirmId: String(event.data?.confirmId ?? ""),
-          selectedOption: String(event.data?.selectedOption ?? ""),
-        },
-      };
-    case "CONFIRM_TIMEOUT":
-      return {
-        type: "CONFIRM_TIMEOUT",
-        data: { confirmId: String(event.data?.confirmId ?? "") },
       };
     case "MESSAGE_ACTION_SELECTED":
       return {

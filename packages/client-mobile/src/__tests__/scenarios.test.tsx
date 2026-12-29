@@ -374,7 +374,10 @@ describe('full-app iOS Native scenarios', () => {
     // Snooze still works: the reply goes, and the card says so.
     expect(app.tapByLabel('In 10 min')).toBe(true);
     await vi.waitFor(() => expect(handle!.posted).toHaveLength(1));
-    expect(handle!.posted[0]!.data).toMatchObject({ content: 'In 10 min' });
+    expect(handle!.posted[0]!).toMatchObject({
+      type: 'MessageActionSelectedEvent',
+      data: { selected: 'In 10 min', buttonId: 'snooze' },
+    });
     await vi.waitFor(() => {
       expect(app.getScreenText()).toContain('⏰ In 10 min');
       expect(app.getScreenText()).not.toContain('available on this device');
@@ -402,7 +405,10 @@ describe('full-app iOS Native scenarios', () => {
     expect(handle!.posted).toHaveLength(0);
     expect(app.tapByLabel('Not now')).toBe(true);
     await vi.waitFor(() => expect(handle!.posted).toHaveLength(1));
-    expect(handle!.posted[0]!.data).toMatchObject({ content: 'Not now' });
+    expect(handle!.posted[0]!).toMatchObject({
+      type: 'MessageActionSelectedEvent',
+      data: { selected: 'Not now', buttonId: 'decline' },
+    });
   });
 
   test('round-trip: sending POSTs the wire event, then the reply lands over SSE', async () => {

@@ -6,7 +6,6 @@ export type MessageType =
   | "file"
   | "markdown"
   | "countdown"
-  | "confirm"
   // A secret the user submitted (e.g. a pasted OAuth code). Its real content is
   // never persisted — only "******" is stored in the event log and messages
   // (client + server); the real value reaches the skill via the SecretInbox.

@@ -598,7 +598,7 @@ the kind of message:
 | `cancelledByHandlerFailure` | yes, by its own plugin's failure | no | dispatcher |
 | `timeoutMs` | `answerTimeoutMs`, else 10 min | `answerTimeoutMs`, else 60 min | gate, ingest |
 | `pushCategory` | none | `LAIKA_CALL_INVITE` (or `_NO_SNOOZE`) | push |
-| `capturesComposer`, `answerableAfterReload` | yes, no | no, yes | the clients |
+| `capturesComposer`, `answerableAfterReload` | yes, no | yes, yes | the clients (`activePromptOf`) |
 
 - **One check.** `acceptAnswer(prompt, { answered, deadline }, { selected,
   buttonId? }, now)` accepts an answer or rejects it as `unknown_button`,

@@ -31,7 +31,7 @@ export type WireEvent = BaseEventJSON<Record<string, unknown>>;
 export interface SeedMessage {
   content: string;
   role: "user" | "assistant";
-  /** `text` (default) or `confirm`. */
+  /** `text` (default), `markdown`, …: the message type. */
   type?: string;
   metadata?: Record<string, unknown>;
 }

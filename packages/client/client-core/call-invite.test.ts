@@ -13,10 +13,10 @@ import { linkCallInvites } from "./call-machine";
 import {
   callInviteOf,
   callInviteStatus,
-  DEFAULT_INVITE_TIMEOUT_MS,
   invitationAnsweredBy,
-  openInviteDeadlines,
 } from "./call-invite";
+import { openPromptDeadlines } from "./message-prompt";
+import { DEFAULT_CALL_INVITE_TIMEOUT_MS } from "@laika/shared/message.prompt";
 import {
   actions,
   computeComposerMode,
@@ -150,11 +150,11 @@ const at = (id: string, minutesAgo: number, extra: Record<string, unknown> = {})
 const NOW = Date.UTC(2026, 6, 2, 12, 0, 0);
 
 test("an open invitation's deadline: its time plus answerTimeoutMs, 60 min by default", () => {
-  assert.deepEqual(openInviteDeadlines([at("a", 10), at("b", 10, { answerTimeoutMs: 120_000 })]), [
-    { id: "a", deadline: NOW - 10 * 60_000 + DEFAULT_INVITE_TIMEOUT_MS },
+  assert.deepEqual(openPromptDeadlines([at("a", 10), at("b", 10, { answerTimeoutMs: 120_000 })]), [
+    { id: "a", deadline: NOW - 10 * 60_000 + DEFAULT_CALL_INVITE_TIMEOUT_MS },
     { id: "b", deadline: NOW - 10 * 60_000 + 120_000 },
   ]);
-  assert.deepEqual(openInviteDeadlines([settled("Answer")]), []);
+  assert.deepEqual(openPromptDeadlines([settled("Answer")]), []);
 });
 
 test("an open invitation from before this session owns the bar, the newest first; a missed one does not", () => {

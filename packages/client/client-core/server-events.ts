@@ -6,10 +6,9 @@ import {
   ServerReplayStartedEvent,
   ServerConnectionLostEvent,
   NewUserMessageEvent,
-  ConfirmOptionSelectedEvent,
-  ConfirmTimeoutEvent,
   MessageActionSelectedLocalEvent,
   CancelPendingQuestionEvent,
+  SelectPromptButtonEvent,
   CancelThreadEvent,
   CancelThreadFollowupEvent,
   SendThreadMessageEvent,
@@ -26,6 +25,7 @@ import {
 import type { BaseEventJSON } from "@laika/shared/base-event.class";
 import { isUuidV7 } from "@laika/shared/uuid-v7";
 import { callCardMessage } from "./call-card";
+import { promptOfMetadata } from "./message-prompt";
 import { FOLLOWUP_CANCEL_REQUESTED } from "./thread-followups";
 
 /**
@@ -186,6 +186,22 @@ export async function postLocalEvent(
       data: {
         messageId: localEvent.data.messageId,
         selected: null,
+      },
+    };
+  }
+
+  if (localEvent.type === SelectPromptButtonEvent.type) {
+    // A button of an exact prompt, answered by name (message-prompt.ts).
+    wireEvent = {
+      id: localEvent.id,
+      type: MessageActionSelectedEvent.type,
+      causationId: localEvent.causationId ?? null,
+      timestamp: Date.now(),
+      source: "client",
+      data: {
+        messageId: localEvent.data.messageId,
+        selected: localEvent.data.selected,
+        ...(localEvent.data.buttonId ? { buttonId: localEvent.data.buttonId } : {}),
       },
     };
   }
@@ -509,11 +525,19 @@ export class ServerEventsConnection {
         if (hasAttachments) {
           metaObj = { ...(metaObj ?? {}), attachments: data.attachments };
         }
-        // An invitation to a call rides beside its buttons (call-invite.ts).
-        if (hasActions && data.callInvite && typeof data.callInvite === "object") {
+        // What the message asks rides beside its buttons, as the server
+        // sent it: enough for `promptOf` on the stored message
+        // (message-prompt.ts). An old server sends no `prompt`: it is
+        // derived from `callInvite` or `actions`.
+        if (hasActions) {
           metaObj = {
             ...(metaObj ?? {}),
-            callInvite: data.callInvite,
+            ...(data.prompt && typeof data.prompt === "object"
+              ? { prompt: data.prompt }
+              : {}),
+            ...(data.callInvite && typeof data.callInvite === "object"
+              ? { callInvite: data.callInvite }
+              : {}),
             ...(typeof data.answerTimeoutMs === "number"
               ? { answerTimeoutMs: data.answerTimeoutMs }
               : {}),
@@ -529,7 +553,9 @@ export class ServerEventsConnection {
           createdAt: new Date(event.timestamp).toISOString(),
           metadata,
         };
-        if (metaObj?.callInvite) {
+        // A prompt that outlives a reload (an invitation) is kept, so its
+        // answer in a replay can come back with it (below).
+        if (metaObj && promptOfMetadata(metaObj)?.answerableAfterReload) {
           this.invites.set(message.id, message);
           if (this.invites.size > 50) {
             this.invites.delete(this.invites.keys().next().value!);
@@ -592,27 +618,6 @@ export class ServerEventsConnection {
         this.dispatch(
           new AiThinkingEvent(
             { thinking: typeof event.data === "string" ? event.data : null },
-            { causationId: event.causationId ?? undefined },
-          ),
-        );
-        return;
-      }
-      case "ConfirmOptionSelectedEvent": {
-        this.dispatch(
-          new ConfirmOptionSelectedEvent(
-            {
-              confirmId: event.data?.confirmId,
-              selectedOption: event.data?.selectedOption,
-            },
-            { causationId: event.causationId ?? undefined },
-          ),
-        );
-        return;
-      }
-      case "ConfirmTimeoutEvent": {
-        this.dispatch(
-          new ConfirmTimeoutEvent(
-            { confirmId: event.data?.confirmId },
             { causationId: event.causationId ?? undefined },
           ),
         );

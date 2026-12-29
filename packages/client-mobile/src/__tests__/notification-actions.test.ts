@@ -93,7 +93,7 @@ describe('the decisions', () => {
       causationId: 'm1',
       timestamp: 5,
       source: 'client',
-      data: { messageId: 'm1', selected: 'In 10 min' },
+      data: { messageId: 'm1', selected: 'In 10 min', buttonId: 'snooze' },
     });
   });
 
@@ -101,9 +101,14 @@ describe('the decisions', () => {
     const info = JSON.stringify(pushFor('m1', CALL_INVITE, null));
     const later = JSON.parse(notificationRequestJson(info, NOTIFICATION_ACTIONS.snooze, CTX)!);
     expect(later.url).toBe(`${A}/events`);
-    expect(JSON.parse(later.body).data).toEqual({ messageId: 'm1', selected: 'In 10 min' });
+    expect(JSON.parse(later.body).data).toEqual({
+      messageId: 'm1',
+      selected: 'In 10 min',
+      buttonId: 'snooze',
+    });
     const decline = JSON.parse(notificationRequestJson(info, NOTIFICATION_ACTIONS.decline, CTX)!);
     expect(JSON.parse(decline.body).data.selected).toBe('Not now');
+    expect(JSON.parse(decline.body).data.buttonId).toBe('decline');
     expect(notificationRequestJson(info, NOTIFICATION_ACTIONS.answer, CTX)).toBeNull();
   });
 
@@ -125,6 +130,7 @@ describe('the decisions', () => {
       expect(JSON.parse(JSON.parse(out!).body).data).toEqual({
         messageId: 'm9',
         selected: 'Not now',
+        buttonId: 'decline',
       });
       expect(g.__laikaNotificationRequest!('{}', NOTIFICATION_ACTIONS.decline, 'junk')).toBeNull();
       await new Promise((resolve) => setTimeout(resolve, 20));
@@ -192,11 +198,15 @@ describe('the app running', () => {
     const { app, audio, api } = await mount(scenario);
     expect(await press(pushFor(inviteId), NOTIFICATION_ACTIONS.answer)).toBe('answered');
     await vi.waitFor(() => expect(audio.log).toEqual(['unlock', `start ${api} demo__review`]));
+    // Answered by name, as the card's button does: no message of its own.
+    await vi.waitFor(() =>
+      expect(selections().map((e) => [e.causationId, e.data])).toEqual([
+        [inviteId, { messageId: inviteId, selected: 'Answer', buttonId: 'answer' }],
+      ]),
+    );
     expect(
-      handle!.posted.some(
-        (e) => (e.data as { content?: string }).content === 'Answer' && e.causationId === inviteId,
-      ),
-    ).toBe(true);
+      handle!.posted.some((e) => (e.data as { content?: string }).content === 'Answer'),
+    ).toBe(false);
     await vi.waitFor(() => expect(app.getScreenText()).toContain('Weekly review · connecting…'));
   });
 
@@ -205,7 +215,7 @@ describe('the app running', () => {
     const { audio } = await mount(scenario);
     expect(await press(pushFor(inviteId), NOTIFICATION_ACTIONS.snooze)).toBe('posted');
     expect(selections().map((e) => e.data)).toEqual([
-      { messageId: inviteId, selected: 'In 10 min' },
+      { messageId: inviteId, selected: 'In 10 min', buttonId: 'snooze' },
     ]);
     expect(audio.log).toEqual([]);
   });
@@ -253,9 +263,9 @@ describe('a cold start', () => {
     expect(taken).toBe(1);
     await vi.waitFor(() => expect(audio.log).toEqual(['unlock', `start ${api} demo__review`]));
     await vi.waitFor(() =>
-      expect(
-        handle!.posted.some((e) => (e.data as { content?: string }).content === 'Answer'),
-      ).toBe(true),
+      expect(selections().map((e) => (e.data as { buttonId?: string }).buttonId)).toEqual([
+        'answer',
+      ]),
     );
   });
 

@@ -15,7 +15,7 @@ import {
 } from "@laika/shared/events";
 
 const MessageRoleSchema = Schema.Literals(["user", "assistant", "system"]);
-const MessageTypeSchema = Schema.Literals(["text", "image", "file", "markdown", "countdown", "confirm", "secret"]);
+const MessageTypeSchema = Schema.Literals(["text", "image", "file", "markdown", "countdown", "secret"]);
 
 export const MessageCreatedDataSchema = Schema.Struct({
   content: Schema.String,

@@ -335,7 +335,11 @@ test("Answer sends the reply and starts the call in the invitation's mode", asyn
   await waitFor(() =>
     expect(
       handle!.posted.some(
-        (e) => (e.data as { content?: string }).content === "Answer",
+        (e) =>
+          e.type === "MessageActionSelectedEvent" &&
+          (e.data as { selected?: string; buttonId?: string }).buttonId ===
+            "answer" &&
+          (e.data as { selected?: string }).selected === "Answer",
       ),
     ).toBe(true),
   );
@@ -435,7 +439,11 @@ test("replayed: Answer on the open one sends the reply and starts the call", asy
   await waitFor(() =>
     expect(
       handle!.posted.some(
-        (e) => (e.data as { content?: string }).content === "Answer",
+        (e) =>
+          e.type === "MessageActionSelectedEvent" &&
+          (e.data as { selected?: string; buttonId?: string }).buttonId ===
+            "answer" &&
+          (e.data as { selected?: string }).selected === "Answer",
       ),
     ).toBe(true),
   );

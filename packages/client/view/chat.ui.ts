@@ -31,6 +31,11 @@ import {
   callInviteStatus,
   type CallInviteState,
 } from "../client-core/call-invite";
+import {
+  activePromptOf,
+  buttonLabelled,
+  messagePromptOf,
+} from "../client-core/message-prompt";
 import { orderMessagesForDisplay } from "../client-core/order-messages";
 import {
   interleaveThreadCards,
@@ -497,45 +502,17 @@ interface ActiveQuestion {
 }
 
 /**
- * Finds the newest unanswered question asked AFTER `serverInitializedAt`.
- * Historical questions from before this session caught up never hijack the
- * composer (enforcing the invariant discovered by `statecharts/chat-journey.machine.json`).
+ * The question that owns the options bar: the app machine's one rule
+ * (`activePromptOf`, as `computeComposerMode` reads it).
  */
 export const findActiveQuestion = (
   orderedMessages: ReadonlyArray<ChatMessage>,
   serverInitializedAt: number | null,
 ): ActiveQuestion | null => {
-  if (serverInitializedAt === null) return null;
-
-  for (let i = orderedMessages.length - 1; i >= 0; i--) {
-    const msg = orderedMessages[i];
-    if (!msg || msg.role !== "assistant" || !msg.metadata) continue;
-    const createdMs = Date.parse(msg.createdAt);
-    if (Number.isFinite(createdMs) && createdMs < serverInitializedAt) {
-      continue;
-    }
-    try {
-      const meta = JSON.parse(msg.metadata) as {
-        actions?: unknown;
-        answered?: boolean;
-      };
-      if (
-        !meta.answered &&
-        Array.isArray(meta.actions) &&
-        meta.actions.length > 0 &&
-        meta.actions.every((a): a is string => typeof a === "string")
-      ) {
-        return {
-          messageId: msg.id,
-          prompt: msg.content,
-          actions: meta.actions,
-        };
-      }
-    } catch {
-      continue;
-    }
-  }
-  return null;
+  const active = activePromptOf(orderedMessages, serverInitializedAt);
+  return active
+    ? { messageId: active.messageId, prompt: active.text, actions: active.labels }
+    : null;
 };
 
 const toConnectionBadge = (
@@ -877,6 +854,7 @@ export const viewChat = <Node>(
     ? ordered.find((m) => m.id === activeQuestion.messageId)
     : undefined;
   const questionInvite = questionMessage ? callInviteOf(questionMessage) : null;
+  const questionPrompt = questionMessage ? messagePromptOf(questionMessage) : null;
 
   // Focus counts only while the composer is drawn: the options bar takes
   // its place, and its focus with it.
@@ -918,7 +896,8 @@ export const viewChat = <Node>(
           onSelect:
             questionInvite &&
             !call &&
-            option === questionInvite.invite.answer
+            questionPrompt &&
+            buttonLabelled(questionPrompt.prompt, option)?.role === "answer"
               ? Message.TappedUnavailableCall({
                   messageId: activeQuestion.messageId,
                 })

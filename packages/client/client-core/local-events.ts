@@ -7,19 +7,6 @@
 import { BaseEvent } from "@laika/shared/events";
 import type { Attachment } from "@laika/shared/events";
 
-export class ConfirmOptionSelectedEvent extends BaseEvent<{
-  confirmId: string;
-  selectedOption: string;
-}> {
-  static readonly type = "CONFIRM_OPTION_SELECTED";
-  declare readonly type: typeof ConfirmOptionSelectedEvent.type;
-}
-
-export class ConfirmTimeoutEvent extends BaseEvent<{ confirmId: string }> {
-  static readonly type = "CONFIRM_TIMEOUT";
-  declare readonly type: typeof ConfirmTimeoutEvent.type;
-}
-
 /**
  * The server matched a user reply to an assistant message's action buttons.
  * `selected` is the chosen label, or null for 'unknown'. Translated from the
@@ -46,6 +33,20 @@ export class CancelPendingQuestionEvent extends BaseEvent<{
 }> {
   static readonly type = "CANCEL_PENDING_QUESTION";
   declare readonly type: typeof CancelPendingQuestionEvent.type;
+}
+
+/**
+ * The user pressed a button of an exact prompt (an invitation to a call):
+ * posted as a wire `MessageActionSelectedEvent` naming the button by label
+ * and id, so the answer goes to that message and is no message of its own.
+ */
+export class SelectPromptButtonEvent extends BaseEvent<{
+  messageId: string;
+  selected: string;
+  buttonId?: string;
+}> {
+  static readonly type = "SELECT_PROMPT_BUTTON";
+  declare readonly type: typeof SelectPromptButtonEvent.type;
 }
 
 export class NewUserMessageEvent extends BaseEvent<{

@@ -10,11 +10,11 @@
 //   nothing happens, and the app shows the chat.
 // - **Later** and **Not now** do not open the app. They post the answer to
 //   the server the invitation came from, as a `MessageActionSelectedEvent`
-//   that names it (the card's tap posts the label as a message, which a
-//   server takes as the answer only while the invitation is open; a late
-//   button press must not become a message Laika replies to). The server
-//   keeps the first answer only. If the post fails, the invitation is still
-//   open in the chat.
+//   that names the invitation and the button (`buttonId`: `snooze` or
+//   `decline`, the ids of its prompt's buttons, `@laika/shared/message.prompt`),
+//   as the card's buttons do. A late button press must never become a
+//   message Laika replies to. The server keeps the first answer only. If the
+//   post fails, the invitation is still open in the chat.
 //
 // The app may be running (Swift calls `__laikaNotificationAction`) or not
 // (Answer: the action waits in Swift until the app has mounted and takes it,
@@ -24,16 +24,15 @@
 
 import { MessageActionSelectedEvent } from '@laika/shared/events';
 import { uuidv7 } from '@laika/shared/uuid-v7';
-import {
-  callInviteOf,
-  openInviteDeadlines,
-} from '@laika/client/client-core/call-invite';
+import { messagePromptOf } from '@laika/client/client-core/message-prompt';
 import { Message } from '@laika/client/view/chat.model';
 import type { IosNativeRuntimeHandle } from '@laika/client/view/chat.ios-runtime';
 
 /** The categories the server sends and Swift registers. */
-export const CALL_INVITE_CATEGORY = 'LAIKA_CALL_INVITE';
-export const CALL_INVITE_NO_SNOOZE_CATEGORY = 'LAIKA_CALL_INVITE_NO_SNOOZE';
+export {
+  CALL_INVITE_CATEGORY,
+  CALL_INVITE_NO_SNOOZE_CATEGORY,
+} from '@laika/shared/message.prompt';
 
 /** The buttons' identifiers (`UNNotificationAction`). */
 export const NOTIFICATION_ACTIONS = {
@@ -46,6 +45,7 @@ export type InviteActionKind = keyof typeof NOTIFICATION_ACTIONS;
 
 /** A button pressed on an invitation's notification. */
 export interface InviteNotificationAction {
+  /** The button, also its id and its role in the invitation's prompt. */
   readonly kind: InviteActionKind;
   /** The invitation's message. */
   readonly messageId: string;
@@ -143,7 +143,11 @@ export const answerRequest = (
     causationId: action.messageId,
     timestamp: wire.now,
     source: 'client',
-    data: { messageId: action.messageId, selected: action.option },
+    data: {
+      messageId: action.messageId,
+      selected: action.option,
+      buttonId: action.kind,
+    },
   }),
 });
 
@@ -212,17 +216,17 @@ export const handleNotificationAction = async (
     const message = deps.app
       .getModel()
       .messages.find((m) => m.id === action.messageId);
-    const state = message ? callInviteOf(message) : null;
-    if (message && state) {
+    const state = message ? messagePromptOf(message) : null;
+    const answer = state?.prompt.buttons.find((b) => b.role === 'answer');
+    if (message && state && answer) {
       // Missed by now, even if the chat has not marked it yet.
-      const deadline = openInviteDeadlines([message])[0]?.deadline;
-      if (state.outcome !== 'open' || (deadline !== undefined && Date.now() >= deadline)) {
+      if (state.answered || (state.deadline !== null && Date.now() >= state.deadline)) {
         return 'not-open';
       }
       deps.app.dispatchMessage(
         Message.TappedQuestionOption({
           messageId: action.messageId,
-          option: state.invite.answer,
+          option: answer.label,
         }),
       );
       return 'answered';

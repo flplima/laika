@@ -38,6 +38,7 @@ test('iOS Native runtime drives IosNativeNode re-renders and native tap/input di
           posted.push(queued.content);
         }),
       postCancellation: () => Effect.void,
+      postSelection: () => Effect.void,
       postThreadCancel: () => Effect.void,
       postFollowupCancel: () => Effect.void,
       postThreadMessage: () => Effect.void,

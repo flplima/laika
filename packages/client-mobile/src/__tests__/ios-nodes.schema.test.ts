@@ -204,6 +204,7 @@ describe('IosNativeNode schema', () => {
           ),
         postMessage: () => Effect.void,
         postCancellation: () => Effect.void,
+        postSelection: () => Effect.void,
         postThreadCancel: () => Effect.void,
         postFollowupCancel: () => Effect.void,
         postThreadMessage: () => Effect.void,

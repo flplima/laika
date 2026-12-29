@@ -115,14 +115,6 @@ export interface Events {
       readonly data: unknown;
     }
   >;
-  CONFIRM_OPTION_SELECTED: AppEventOf<
-    "CONFIRM_OPTION_SELECTED",
-    { readonly confirmId: string; readonly selectedOption: string }
-  >;
-  CONFIRM_TIMEOUT: AppEventOf<
-    "CONFIRM_TIMEOUT",
-    { readonly confirmId: string }
-  >;
   MESSAGE_ACTION_SELECTED: AppEventOf<
     "MESSAGE_ACTION_SELECTED",
     { readonly messageId: string; readonly selected: string | null }

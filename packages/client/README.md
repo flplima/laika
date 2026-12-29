@@ -23,6 +23,7 @@ client-core/
   thread-cards.ts, thread-followups.ts, thread-hashtags.ts
   thread-sidebar.ts         the threads drawer: the cards by group, with a dot and a line
   call-card.ts              the call_ended event → its card in the chat
+  message-prompt.ts         a stored message's prompt and answer, and which prompt is active
   call-invite.ts            an invitation to a call: its state, the tap that answers it
   scenarios.ts              a fake server as data, shared by the web and iOS tests
   journey/                  journey.machine.ts: a test model both clients walk
@@ -153,21 +154,48 @@ idle → inCall { connecting → live ⇄ reconnecting, live → ending } → id
   unusual reason and the bookmarks, and a link chip for the transcript. So it
   belongs to the app machine, is stored and replayed like any message, and iOS
   and macOS draw it as a bubble with no Swift change.
+- **A question is a prompt.** What an assistant message asks is one typed
+  `MessagePrompt` (`@laika/shared/message.prompt`: buttons `{ id, label,
+  role? }` and the rules its answer follows). `ServerEvents` keeps in the
+  message's metadata what `promptOf` needs (`actions`, `prompt`,
+  `callInvite`, `answerTimeoutMs`) beside its answer (`answered`,
+  `selected`), and `messagePromptOf(message)` (`message-prompt.ts`) reads
+  it back: the prompt, whether it is answered and with which button, its
+  deadline. A message from an old server or an old log has no `prompt`: it
+  is derived from `callInvite` or `actions`. Nothing else parses a
+  question's metadata.
+- **One rule for which prompt is active.** `activePromptOf(ordered,
+  serverInitializedAt)`: the newest unanswered prompt that
+  `capturesComposer`, asked in this session unless it is
+  `answerableAfterReload`. `computeComposerMode` (the machine's
+  `AnsweringQuestion`) and the view's `findActiveQuestion` both read it.
+- **An answer follows the prompt's `match`.** A button of a `loose` prompt
+  (a question) is posted as its label, a user message whose `causationId` is
+  the question's id, so the server answers the question tapped. A button of
+  an `exact` prompt (an invitation) is answered by name: the machine marks
+  it answered and posts `MessageActionSelectedEvent { messageId, selected,
+  buttonId }` (`postSelection`), and no message goes with it. Offline, an
+  exact answer is queued as its label, like a loose one. The iPhone's
+  notification buttons post the same event, with `buttonId` `answer`,
+  `snooze` or `decline`.
 - **An invitation is a question that can start a call.** An assistant message
   with `callInvite` (`@laika/shared/call`) carries it in its metadata beside
-  its `actions` (answer, snooze when there is one, decline). `call-invite.ts`
-  reads it; `viewChat` draws it as a bubble (📞, the mode's title, the text,
-  then how it ended: answered, snoozed, declined or missed) and titles the
-  options bar with it. The server handles snooze, decline and expiry.
+  its `actions`; its prompt's buttons have the roles `answer`, `snooze` (when
+  there is one) and `decline`, and every call-specific step reads the role,
+  never the label. `call-invite.ts` reads it; `viewChat` draws it as a bubble
+  (📞, the mode's title, the text, then how it ended: answered, snoozed,
+  declined or missed) and titles the options bar with it. The server handles
+  snooze, decline and expiry.
 - **Answer starts the call at the host seam.** `linkCallInvites(app, call)`
-  wraps the app host: a tap on the answer of an open invitation goes to the
-  app actor as any answer (the server records the reply) and, in the same
+  wraps the app host: a tap on the button of an open invitation whose role
+  is `answer` goes to the app actor as any answer (posted by name) and, in the same
   tap, to the call actor as `AnsweredCallInvite` (`INVITE_ANSWERED`). That
   starts a call in the invitation's mode by id, even one the modes list
   lacks (a failure is the usual `failed`); in a call it does nothing. Only
   a tap does this: a replayed invitation never starts a call.
 - **An invitation from history stays answerable while it is open.** The app
-  is usually opened from the push of one, so unlike other questions it is
+  is usually opened from the push of one, so unlike other questions
+  (its prompt is `answerableAfterReload`) it is
   not cut off at the session's first catch-up: the newest open invitation
   owns the options bar, replayed or not. It is open until an answer event
   for it or its deadline: its time plus `answerTimeoutMs` (60 min without
@@ -244,7 +272,8 @@ on fake Web Audio and sockets, `client-mobile/src/__tests__/call.platform.test.t
 on a fake native module; `client-mobile/src/__tests__/call.app.test.tsx` runs
 a call through the iOS runtime and its node tree. The card in
 `call-card.test.ts` and the `call-ended` scenario. Invitations:
-`call-invite.test.ts` (the outcome, the tap, the seam), the `call-invite`
+`message-prompt.test.ts` (the active prompt), `app/__tests__/app.prompt.test.ts`
+(an answer by name or by label), `call-invite.test.ts` (the outcome, the tap, the seam), the `call-invite`
 scenario, `client-web/src/__tests__/call.view.test.tsx`, the mobile
 `call.app.test.tsx` (Answer starts the call) and `scenarios.test.tsx` (no
 calls on the device: Answer says why).

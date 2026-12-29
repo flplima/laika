@@ -116,7 +116,9 @@ export const callInvitePrompt = (invite: CallInvite, timeoutMs?: number): Messag
   firstAnswerWins: true,
   lateAnswersIgnored: true,
   cancelledByHandlerFailure: false,
-  capturesComposer: false,
+  // Its buttons take the message field's place, as a question's do: the
+  // app is usually opened from its push, to answer it.
+  capturesComposer: true,
   answerableAfterReload: true,
   timeoutMs: timeoutOr(timeoutMs, DEFAULT_CALL_INVITE_TIMEOUT_MS),
   pushCategory: invite.snooze ? CALL_INVITE_CATEGORY : CALL_INVITE_NO_SNOOZE_CATEGORY,

@@ -17,6 +17,7 @@
  * ignoring the bits.
  */
 
+import type { CallInvite } from "@laika/shared/call";
 import { vi } from "vitest";
 import { Effect, Layer } from "effect";
 
@@ -260,6 +261,22 @@ export class Fakes {
         ),
       postCancellation: (messageId) =>
         this.record({ kind: "cancellation", messageId }),
+      // An answer by name: the server sends it back as it stored it.
+      postSelection: (answer) =>
+        this.record({ kind: "selection", ...answer }).pipe(
+          Effect.tap(() =>
+            Effect.sync(() => {
+              this.replies.push({
+                id: `${answer.messageId}-answer`,
+                type: "MessageActionSelectedEvent",
+                causationId: answer.messageId,
+                timestamp: Date.now(),
+                source: "client",
+                data: { ...answer },
+              });
+            }),
+          ),
+        ),
       postThreadCancel: (threadId) =>
         this.record({ kind: "threadCancel", threadId }),
       postFollowupCancel: (followupId) =>
@@ -544,6 +561,7 @@ export const liveAssistant = (
     readonly actions?: string[];
     readonly type?: string;
     readonly metadata?: Record<string, unknown>;
+    readonly callInvite?: CallInvite;
   } = {},
 ): WireEvent => ({
   ...wireMessage(0, { content, role: "assistant", ...extra }),

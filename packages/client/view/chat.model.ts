@@ -256,13 +256,6 @@ export const Message = taggedUnion({
     timestamp: Schema.Number,
     data: Schema.Unknown,
   },
-  SelectedConfirmOption: {
-    confirmId: Schema.String,
-    selectedOption: Schema.String,
-  },
-  TimedOutConfirm: {
-    confirmId: Schema.String,
-  },
   SelectedMessageAction: {
     messageId: Schema.String,
     selected: Schema.NullOr(Schema.String),

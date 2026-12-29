@@ -11,8 +11,13 @@
 
 import { uuidv7 } from "@laika/shared/uuid-v7";
 import { isCallCard } from "../call-card";
-import { callInviteOf, openInviteDeadlines } from "../call-invite";
 import { autoRoutedCandidate, CLASSIFY_MIN_CHARS } from "../classify";
+import {
+  activePromptOf,
+  buttonLabelled,
+  messagePromptOf,
+  openPromptDeadlines,
+} from "../message-prompt";
 import type { Message as LegacyMessage } from "../message";
 import { orderMessagesForDisplay } from "../order-messages";
 import {
@@ -162,42 +167,15 @@ export const computeComposerMode = (
     }
   }
 
-  for (let i = ordered.length - 1; i >= 0; i--) {
-    const msg = ordered[i];
-    if (!msg || msg.role !== "assistant" || !msg.metadata) continue;
-    // An invitation to a call stays answerable from history while it is
-    // open: it is what the user opened the app for. It closes when the
-    // server answers it or its time is up (`expireInvites`).
-    const invite = callInviteOf(msg);
-    if (invite) {
-      if (invite.outcome !== "open") continue;
-    } else {
-      const createdMs = Date.parse(msg.createdAt);
-      if (Number.isFinite(createdMs) && createdMs < serverInitializedAt) {
-        continue;
-      }
-    }
-    try {
-      const meta = JSON.parse(msg.metadata) as {
-        actions?: unknown;
-        answered?: boolean;
-      };
-      if (
-        !meta.answered &&
-        Array.isArray(meta.actions) &&
-        meta.actions.length > 0 &&
-        meta.actions.every((a): a is string => typeof a === "string")
-      ) {
-        return {
-          _tag: "AnsweringQuestion",
-          messageId: msg.id,
-          prompt: msg.content,
-          actions: meta.actions,
-        };
-      }
-    } catch {
-      continue;
-    }
+  // The one rule for which prompt owns the composer (message-prompt.ts).
+  const active = activePromptOf(ordered, serverInitializedAt);
+  if (active) {
+    return {
+      _tag: "AnsweringQuestion",
+      messageId: active.messageId,
+      prompt: active.text,
+      actions: active.labels,
+    };
   }
 
   return ComposingText;
@@ -760,19 +738,11 @@ export const actions: AppActions = {
     };
   },
 
-  markConfirmSelected: ({ context, event }) =>
-    synced(context, {
-      messages: updateMetadata(context.messages, event.data.confirmId, (meta) => {
-        meta.status = "selected";
-        meta.selectedOption = event.data.selectedOption;
-      }),
-    }),
-
   // Missed: the invitations whose time is up, with no answer from the server
   // yet. The same mark as a question answered with nothing.
   expireInvites: ({ context, event }) => {
     const due = new Set(
-      openInviteDeadlines(context.messages)
+      openPromptDeadlines(context.messages)
         .filter((d) => d.deadline <= event.data.now)
         .map((d) => d.id),
     );
@@ -798,13 +768,6 @@ export const actions: AppActions = {
     synced(context, {
       messages: updateMetadata(context.messages, event.data.messageId, (meta) => {
         meta.callUnavailable = true;
-      }),
-    }),
-
-  markConfirmTimedOut: ({ context, event }) =>
-    synced(context, {
-      messages: updateMetadata(context.messages, event.data.confirmId, (meta) => {
-        meta.status = "timeout";
       }),
     }),
 
@@ -876,6 +839,15 @@ export const actions: AppActions = {
   // Offline the question stays open; the reply waits in the outbox.
   queueAnswerOffline: answerQuestion(false),
   postAnswerOnline: answerQuestion(true),
+  // A button of an exact prompt: answered here at once, and posted by name
+  // (`postSelection`); no message goes with it.
+  selectPromptButton: ({ context, event }) =>
+    synced(context, {
+      messages: updateMetadata(context.messages, event.data.messageId, (meta) => {
+        meta.answered = true;
+        meta.selected = event.data.option;
+      }),
+    }),
 
   openAttachmentSheet: ({ event }) => ({
     activeSheet: {
@@ -1001,6 +973,17 @@ export const guards: AppGuards = {
 
   // Never while the server waits for a secret: the row's text would be taken
   // for it.
+  // The tap is on a button of an open prompt whose answers name a button.
+  tappedExactPrompt: ({ context, event }) => {
+    const target = context.messages.find((m) => m.id === event.data.messageId);
+    const state = target ? messagePromptOf(target) : null;
+    return (
+      state !== null &&
+      !state.answered &&
+      state.prompt.match === "exact" &&
+      buttonLabelled(state.prompt, event.data.option) !== null
+    );
+  },
   canSendPanelRow: ({ context, event }) =>
     event.data.text.trim() !== "" &&
     context.composerMode._tag !== "AwaitingSecret",
