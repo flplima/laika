@@ -1,4 +1,6 @@
-import { Effect } from "effect";
+import { Effect, Fiber } from "effect";
+import * as TestClock from "effect/testing/TestClock";
+import type { AgentTool } from "../core/agent.tool";
 import { buildCallTools, runCallTool } from "../calls/calls.tools";
 import { registerPlugin } from "./make-plugin";
 import { collectPluginTools } from "./plugin-tools";
@@ -123,6 +125,34 @@ describe("resolveInviteMode (ctx.call.invite)", () => {
     expect(resolveInviteMode("demo", "other__drill", offered)).toHaveProperty("error");
     expect(resolveInviteMode("third", "chat", offered)).toEqual({
       error: 'call.invite: plugin "third" has no call mode "chat" on this server',
+    });
+  });
+});
+
+describe("runCallTool", () => {
+  const hangs: AgentTool = { name: "hangs", description: "Never answers.", execute: () => Effect.never };
+  const crashes: AgentTool = { name: "crashes", description: "Dies.", execute: () => Effect.die(new Error("boom")) };
+
+  it("names a tool the call does not have", async () => {
+    expect(await Effect.runPromise(runCallTool([], "nope", {}))).toEqual({
+      ok: false,
+      error: 'no tool "nope" on this call',
+    });
+  });
+  it("answers that it took too long after 30 seconds", async () => {
+    const out = await Effect.runPromise(
+      Effect.gen(function* () {
+        const fiber = yield* Effect.forkChild(runCallTool([hangs], "hangs", {}));
+        yield* TestClock.adjust("31 seconds");
+        return yield* Fiber.join(fiber);
+      }).pipe(Effect.provide(TestClock.layer())),
+    );
+    expect(out).toEqual({ ok: false, error: "it took too long" });
+  });
+  it("turns a crash into an outcome", async () => {
+    expect(await Effect.runPromise(runCallTool([crashes], "crashes", {}))).toEqual({
+      ok: false,
+      error: "it crashed",
     });
   });
 });

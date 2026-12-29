@@ -647,6 +647,10 @@ export default registerPlugin("units", handlers, {
 - With `requires`, a server that lacks them doesn't offer the tools.
 - `readOnly: true` says the tool changes nothing, here or anywhere else. It is your promise; live voice calls take only tools that make it.
 - Past 12 shared tools in a run, they are found (`find_skills`) and called through one `use_tool`, rather than sent with every message. See `plugins/plugin-tools.ts` and `docs/agent-threads.md` §8.
+- `visibility: "plugin"` keeps a tool for the plugin itself. It is registered as `<plugin>__<tool>` like the others, but the main agent, threads, `use_tool`, `find_skills` and call modes never see it. The default is `"shared"`.
+- `ctx.ownTools()` gives a handler its plugin's registered tools, both visibilities, under their bare names and already bound to its context, ready for `ctx.agent.run({ goal, tools: ctx.ownTools() })`.
+
+Every tool call goes through one function, `runToolCall` in `core/agent.tool.ts`: it finds the tool, decodes the args against its `parameters` (skipped when it has `inputSchemaJSON`), runs it, and returns an outcome that never fails (`ok` with the output, or a `kind`: `unknown`, `invalid_args` or `failed`). The agent loop, live calls (`calls/calls.tools.ts`, which add a 30 s timeout) and `use_tool` word that outcome their own way. A plugin's tool becomes an agent tool in one place, `bindPluginTool` (`plugins/plugin-tool.binding.ts`), which keeps its `owner` (the plugin) and `readOnly`; the registry's `registeredTools` lists every registered tool by id, shared or not.
 
 A plugin that needs its own npm packages ships a `package.json` in its folder (no `main` needed: the plugin is still `<name>.plugin.ts`). The root `npm install` installs it (`scripts/install-plugins.sh`, for `plugins/` and `~/.config/laika/`), and Node resolves the plugin's imports from its own folder first, then `NODE_PATH`, then the root tree.
 

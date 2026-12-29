@@ -1,4 +1,5 @@
-import { fromPromiseTool, type AgentTool } from "../core/agent.tool";
+import type { AgentTool } from "../core/agent.tool";
+import { bindPluginTool } from "./plugin-tool.binding";
 import { makeSkillDocTools, type SkillDoc } from "./plugin-docs";
 import { makePluginToolbox, type ExportedPluginTool } from "./plugin-tools";
 import type { HandlerContextBase } from "./plugins.context";
@@ -52,6 +53,6 @@ export const makeToolbox = (
     .filter(
       (t) => !wanted || wanted.has(t.name) || (box.search && t.name === "find_skills"),
     )
-    .map(fromPromiseTool);
+    .map((t) => bindPluginTool(undefined, t));
   return [...docTools, ...box.tools];
 };

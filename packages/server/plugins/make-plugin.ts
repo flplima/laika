@@ -90,7 +90,9 @@ export interface PluginOptions {
    * plugin), its description prefixed with the plugin's name. `execute(args,
    * ctx)` gets the plugin's capabilities; a thrown error becomes the tool's
    * error result. A server without this plugin's `requires` does not offer
-   * them. See plugins/plugin-tools.ts.
+   * them. A tool with `visibility: "plugin"` is offered to no one else:
+   * the plugin's own handlers get it from `ctx.ownTools()`. See
+   * plugins/plugin-tools.ts.
    */
   readonly tools?: ReadonlyArray<SharedPluginTool>;
   /**
@@ -188,6 +190,15 @@ export function registerPlugin(
     }
     if (toolNames.has(tool.name)) {
       throw new Error(`Skill "${name}" has two tools named "${tool.name}"`);
+    }
+    if (
+      tool.visibility !== undefined &&
+      tool.visibility !== "shared" &&
+      tool.visibility !== "plugin"
+    ) {
+      throw new Error(
+        `Skill "${name}" tool "${tool.name}" visibility must be "shared" or "plugin"`,
+      );
     }
     toolNames.add(tool.name);
   }

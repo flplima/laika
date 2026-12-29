@@ -35,7 +35,12 @@ laptop's apps) declares it: `registerPlugin(name, handlers, { requires:
 
 A plugin can also share tools with Laika and her threads:
 `registerPlugin(name, handlers, { tools: [...] })`. Each is offered as
-`<plugin>__<tool>` to the main agent and to every thread it spawns.
+`<plugin>__<tool>` to the main agent and to every thread it spawns. A tool
+with `visibility: "plugin"` is kept for the plugin itself: no one else is
+offered it, and the plugin's handlers get it, with its shared tools, from
+`ctx.ownTools()` (bare names, bound to the handler's context) to pass to
+`ctx.agent.run({ tools })`. Every call of every tool, shared or not, goes
+through one function (`runToolCall`, see the server README).
 
 And it can add a panel to the apps' drawer, under the conversation and its
 threads: `registerPlugin(name, handlers, { sidebar })`, where `sidebar` is an

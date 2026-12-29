@@ -2,7 +2,8 @@
  * Tools a code plugin shares with the main agent and her threads
  * (`registerPlugin(..., { tools })`, ./plugin-tools.ts).
  */
-import { Effect, Layer, Schema } from "effect";
+import { Context, Effect, Layer, Schema } from "effect";
+import { getCausation } from "../runtime/runtime.causation";
 import { Assets } from "../core/assets.service";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -17,12 +18,17 @@ import { TestConfigLayer } from "../tests/test-runtime";
 import { Threads } from "../threads/threads.service";
 import { ThreadsHandle } from "../threads/threads.handle";
 import { registerPlugin } from "./make-plugin";
+import { buildCallTools } from "../calls/calls.tools";
 import {
+  bindOwnTools,
   collectPluginTools,
+  collectRegisteredTools,
   makePluginToolbox,
   PLUGIN_TOOLS_INLINE,
+  searchPluginTools,
   sharedToolName,
 } from "./plugin-tools";
+import { bindPluginTool } from "./plugin-tool.binding";
 import type { HandlerContextBase, SharedPluginTool } from "./plugins.context";
 import { SkillRegistry } from "./plugins.registry";
 import { makeToolbox, toolboxNames } from "./plugins.toolbox";
@@ -260,5 +266,146 @@ describe("a thread uses a plugin's tool", () => {
     } finally {
       for (const f of [db, `${db}-wal`, `${db}-shm`]) fs.rmSync(f, { force: true });
     }
+  });
+});
+
+describe("a shared tool called from a thread", () => {
+  /**
+   * The registry's capabilities run on the context they were built with
+   * (`buildBaseContext(plugin, runtime)`), so an event a tool emits takes
+   * its cause from that context. This fake does what the registry does.
+   */
+  const causeOf: SharedPluginTool = {
+    name: "cause_of",
+    description: "Says what an event it emitted would be caused by.",
+    execute: (_args, ctx) => (ctx as unknown as { cause: () => Promise<string | null> }).cause(),
+  };
+  const exported = collectPluginTools(
+    [registerPlugin("demo", handlers, { tools: [causeOf] })],
+    [],
+  ).tools;
+  const Registry = Layer.succeed(SkillRegistry)({
+    docs: [],
+    rankDocs: () => Effect.succeed([]),
+    searchDocs: () => () => Promise.resolve([]),
+    pluginTools: exported,
+    buildBaseContext: (_plugin: string, runtime: Context.Context<never>) => ({
+      cause: () => Effect.runPromise(Effect.provideContext(getCausation, runtime)),
+    }),
+  } as unknown as typeof SkillRegistry.Service);
+
+  const agentLayer = Layer.succeed(Agent)({
+    run: (opts: AgentRunOptions) =>
+      Effect.gen(function* () {
+        const tool = opts.tools.find((t) => t.name === "demo__cause_of")!;
+        const r = yield* Effect.orDie(tool.execute({}));
+        return { answer: String(r), steps: [], stopReason: "completed" as const };
+      }),
+    description: "cause-reading",
+  } as unknown as typeof Agent.Service);
+
+  it("has the thread's run as the cause of what it emits", async () => {
+    const db = path.join(os.tmpdir(), `laika-plugin-cause-${Date.now()}-${Math.random()}.sqlite`);
+    const Base = Layer.mergeAll(agentLayer, Registry, ThreadsHandle.Default, Assets.Default).pipe(
+      Layer.provideMerge(LanguageModel.Default),
+    );
+    const TestLayer = Threads.Default.pipe(
+      Layer.provideMerge(Events.Default),
+      Layer.provideMerge(EventLog.Default),
+      Layer.provideMerge(Base),
+      Layer.provide(TestConfigLayer({ EVENTS_DB_PATH: db, AI_PROVIDER: "fake" })),
+    );
+    try {
+      const out = await Effect.runPromise(
+        Effect.gen(function* () {
+          const threads = yield* Threads;
+          const t = yield* threads.spawn({ title: "Cause", goal: "Emit", name: "cause" });
+          return { threadId: t.threadId, view: yield* threads.wait(t.threadId) };
+        }).pipe(Effect.scoped, Effect.provide(TestLayer)),
+      );
+      expect(out.view.answer).toBe(out.threadId);
+    } finally {
+      for (const f of [db, `${db}-wal`, `${db}-shm`]) fs.rmSync(f, { force: true });
+    }
+  });
+});
+
+describe("use_tool's errors", () => {
+  const many: SharedPluginTool[] = Array.from({ length: PLUGIN_TOOLS_INLINE + 1 }, (_, i) => ({
+    ...echo,
+    name: `echo_${i}`,
+  }));
+  const all = collectPluginTools([registerPlugin("demo", handlers, { tools: [...many, broken] })], []).tools;
+  const use = makePluginToolbox(all, fakeCtx).tools.find((t) => t.name === "use_tool")!;
+
+  it("are worded as before", async () => {
+    expect(await run(use, { name: "nope__nothing" })).toMatchObject({
+      _tag: "Failure",
+      failure: { _tag: "AgentToolError", tool: "use_tool", message: 'No plugin tool "nope__nothing". find_skills lists them.' },
+    });
+    expect(await run(use, { name: "demo__echo_1", args: { text: 1 } })).toMatchObject({
+      _tag: "Failure",
+      failure: { _tag: "AgentToolError", tool: "demo__echo_1", message: expect.stringMatching(/^invalid args: /) },
+    });
+    expect(await run(use, { name: "demo__broken" })).toMatchObject({
+      _tag: "Failure",
+      failure: { _tag: "AgentToolError", tool: "demo__broken", message: "the device is offline" },
+    });
+  });
+});
+
+describe("a bound plugin tool", () => {
+  it("keeps its owner and whether it only reads", () => {
+    const exported = collectPluginTools(
+      [registerPlugin("demo", handlers, { tools: [{ ...echo, readOnly: true }, broken] })],
+      [],
+    ).tools;
+    const [reads, writes] = makePluginToolbox(exported, fakeCtx).tools;
+    expect(reads).toMatchObject({ name: "demo__echo", owner: "demo", readOnly: true });
+    expect(writes).toMatchObject({ name: "demo__broken", owner: "demo" });
+    expect(writes!.readOnly).toBeUndefined();
+  });
+  it("binds a handler's agent.run tools to the handler's plugin", () => {
+    const bound = bindPluginTool("demo", { name: "t", description: "T.", readOnly: true, execute: async () => 1 });
+    expect(bound).toMatchObject({ owner: "demo", readOnly: true });
+    expect("owner" in bindPluginTool(undefined, { name: "t", description: "T.", execute: async () => 1 })).toBe(false);
+  });
+});
+
+describe("visibility: \"plugin\"", () => {
+  const secret: SharedPluginTool<{ text: string }> = { ...echo, name: "secret", visibility: "plugin" };
+  const plugin = registerPlugin("demo", handlers, { tools: [echo, secret] });
+
+  it("is validated by registerPlugin", () => {
+    expect(registerPlugin("demo", handlers, { tools: [secret] }).tools).toEqual([secret]);
+    expect(() =>
+      registerPlugin("demo", handlers, { tools: [{ ...echo, visibility: "public" as never }] }),
+    ).toThrow(/visibility must be "shared" or "plugin"/);
+  });
+  it("is registered by id but not offered to the agent, threads, use_tool or find_skills", async () => {
+    expect(collectRegisteredTools([plugin], []).tools.map((t) => t.name)).toEqual(["demo__echo", "demo__secret"]);
+    const shared = collectPluginTools([plugin], []).tools;
+    expect(shared.map((t) => t.name)).toEqual(["demo__echo"]);
+    expect(toolboxNames({ pluginTools: shared })).not.toContain("demo__secret");
+    expect(searchPluginTools(shared, "echo text")).toHaveLength(1);
+  });
+  it("is not offered to a call mode", () => {
+    const reads = { ...secret, readOnly: true };
+    const p = registerPlugin("demo", handlers, { tools: [reads] });
+    const box = buildCallTools({
+      wanted: ["demo__secret"],
+      pluginTools: collectPluginTools([p], []).tools,
+      ctxFor: fakeCtx,
+      timer: Effect.succeed({ elapsedSec: 0, remainingSec: 0, limitSec: 0, phase: null }),
+      bookmark: () => Effect.void,
+    });
+    expect(box.left).toEqual(["demo__secret: no such tool on this server"]);
+  });
+  it("is offered to its own plugin's handlers, bare-named and bound to their ctx", async () => {
+    const ctx = fakeCtx("demo");
+    const own = bindOwnTools(plugin.tools!, ctx);
+    expect(own.map((t) => t.name)).toEqual(["echo", "secret"]);
+    expect(own[1]!.description).toBe(echo.description);
+    expect(await own[1]!.execute({ text: "hi" })).toEqual({ echoed: "hi", ctx: "demo" });
   });
 });

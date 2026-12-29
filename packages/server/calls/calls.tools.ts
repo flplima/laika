@@ -1,5 +1,5 @@
 import { Cause, Effect, Schema } from "effect";
-import { toJSONSchema, type AgentTool } from "../core/agent.tool";
+import { runToolCall, toJSONSchema, type AgentTool } from "../core/agent.tool";
 import type { RealtimeVoiceTool } from "../core/realtime-voice.service";
 import { AgentToolError } from "../runtime/runtime.errors";
 import type { ExportedPluginTool } from "../plugins/plugin-tools";
@@ -103,17 +103,13 @@ export const runCallTool = (
 ): Effect.Effect<CallToolOutcome> =>
   Effect.gen(function* () {
     const failed = (error: string): CallToolOutcome => ({ ok: false, error });
-    const tool = tools.find((t) => t.name === name);
-    if (!tool) return failed(`no tool "${name}" on this call`);
-    let decoded = args ?? {};
-    if (tool.parameters && !tool.inputSchemaJSON) {
-      const r = Schema.decodeUnknownResult(tool.parameters)(decoded);
-      if (r._tag === "Failure") return failed(`invalid args: ${r.failure.message}`);
-      decoded = r.success as object;
-    }
-    return yield* tool.execute(decoded).pipe(
-      Effect.map((output): CallToolOutcome => ({ ok: true, output: output ?? null })),
-      Effect.catch((e) => Effect.succeed(failed(e.message))),
+    return yield* runToolCall((n) => tools.find((t) => t.name === n), name, args ?? {}).pipe(
+      Effect.map(
+        (ran): CallToolOutcome =>
+          ran.ok
+            ? { ok: true, output: ran.output ?? null }
+            : failed(ran.kind === "unknown" ? `no tool "${name}" on this call` : ran.message),
+      ),
       Effect.timeoutOrElse({
         duration: TOOL_TIMEOUT,
         orElse: () => Effect.succeed(failed("it took too long")),

@@ -8,7 +8,7 @@ import {
   Introspection,
   type SkillCatalogueEntry,
 } from "../core/introspection.service";
-import { fromPromiseTool, type AgentTool } from "../core/agent.tool";
+import type { AgentTool } from "../core/agent.tool";
 import { Bash } from "../core/bash.service";
 import { Browser } from "../core/browser.service";
 import { Mcp } from "../core/mcp.service";
@@ -45,7 +45,8 @@ import type {
   Trigger,
 } from "./triggers";
 import { discoverAll } from "./plugins.loader";
-import { collectPluginTools } from "./plugin-tools";
+import { bindOwnTools, collectRegisteredTools, isSharedTool } from "./plugin-tools";
+import { bindPluginTool } from "./plugin-tool.binding";
 import { collectSidebarProviders } from "./plugin-sidebar";
 import { collectCallModes, resolveInviteMode } from "./plugins.call";
 import type { SkillDoc } from "./plugin-docs";
@@ -211,13 +212,16 @@ const makeSkillRegistry = Effect.gen(function* () {
         }
       };
 
-      // Tools plugins share with the main agent and her threads; see
-      // ./plugin-tools. Not offered when this server lacks their `requires`.
-      const shared = collectPluginTools(skills, capabilities);
-      for (const note of shared.notes) {
+      // Tools plugins register, by id; the shared ones go to the main agent
+      // and her threads (./plugin-tools). None when this server lacks their
+      // plugin's `requires`.
+      const registered = collectRegisteredTools(skills, capabilities);
+      for (const note of registered.notes) {
         yield* Effect.log(`SkillRegistry: ${note}`);
       }
-      const pluginTools = shared.tools;
+      const registeredTools = registered.tools;
+      const pluginTools = registeredTools.filter(isSharedTool);
+      const toolsBySkill = new Map(skills.map((s) => [s.name, s.tools ?? []]));
 
       // Kinds of live voice call; see ./plugins.call. One that lists a tool
       // able to write is refused here, now that every plugin has loaded.
@@ -254,7 +258,7 @@ const makeSkillRegistry = Effect.gen(function* () {
       ): HandlerContextBase => {
         const run = <A, E>(eff: Effect.Effect<A, E>): Promise<A> =>
           Effect.runPromise(Effect.provideContext(eff, runtime));
-        return {
+        const ctx: HandlerContextBase = {
           ai: {
             // Any AI op shows the default "Thinking..." status first (unless a
             // skill already set custom text via `thinking(...)`).
@@ -305,8 +309,9 @@ const makeSkillRegistry = Effect.gen(function* () {
           },
           agent: {
             run: (skillOpts) => {
-              const agentTools: AgentTool[] =
-                skillOpts.tools.map(fromPromiseTool);
+              const agentTools: AgentTool[] = skillOpts.tools.map((t) =>
+                bindPluginTool(skillName, t),
+              );
               const userOnStep = skillOpts.onStep;
               return run(
                 thinking.begin().pipe(
@@ -450,7 +455,9 @@ const makeSkillRegistry = Effect.gen(function* () {
           thinking: (text) => run(thinking.set(text)),
           storage: storage.forSkill(skillName),
           logger: makeLogger(skillName),
+          ownTools: () => bindOwnTools(toolsBySkill.get(skillName) ?? [], ctx),
         };
+        return ctx;
       };
 
       const buildMsgContext = async (
@@ -555,6 +562,11 @@ const makeSkillRegistry = Effect.gen(function* () {
         searchDocs,
         /** Tools plugins share with the main agent and threads (./plugin-tools). */
         pluginTools,
+        /**
+         * Every tool a plugin registered, shared or its own, by id
+         * (`<plugin>__<tool>`): to run a stored call by id.
+         */
+        registeredTools,
         /** Kinds of live voice call plugins define (./plugins.call). */
         callModes,
         /** Drawer panel providers, in plugin order (./plugin-sidebar). */

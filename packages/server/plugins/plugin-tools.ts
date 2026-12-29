@@ -1,11 +1,8 @@
-import { Effect, Schema } from "effect";
-import {
-  fromPromiseTool,
-  toJSONSchema,
-  type AgentTool,
-} from "../core/agent.tool";
+import { Effect } from "effect";
+import { runToolCall, toJSONSchema, type AgentTool } from "../core/agent.tool";
 import { AgentToolError } from "../runtime/runtime.errors";
-import type { HandlerContextBase, SharedPluginTool } from "./plugins.context";
+import { bindPluginTool } from "./plugin-tool.binding";
+import type { HandlerContextBase, PluginTool, SharedPluginTool } from "./plugins.context";
 import type { Plugin } from "./make-plugin";
 
 /**
@@ -20,6 +17,10 @@ import type { Plugin } from "./make-plugin";
  * - **`requires`**: a plugin whose capabilities this server lacks offers no
  *   tools here. Calling a tool on the peer that has them is not done (yet).
  * - **Collisions**: the first plugin to claim a name keeps it, as with routes.
+ * - **`visibility: "plugin"`**: registered under its id like the others, but
+ *   offered to no one else (not the main agent, threads, `use_tool`,
+ *   `find_skills` or call modes). Its plugin's handlers get it, with the
+ *   shared ones, from `ctx.ownTools()`.
  * - **Many tools**: up to {@link PLUGIN_TOOLS_INLINE} go to the model as
  *   tools of their own. Past that, the model gets one `use_tool` instead and
  *   finds the rest with `find_skills`, which then also returns tools with
@@ -47,10 +48,12 @@ export interface ExportedPluginTool {
 }
 
 /**
- * Every tool the loaded plugins share that this server can offer. `notes`
- * says what was left out and why, for the boot log.
+ * Every tool the loaded plugins register that this server can run, shared
+ * or for their own plugin only (`visibility: "plugin"`), each under its id
+ * `<plugin>__<tool>`. `notes` says what was left out and why, for the boot
+ * log.
  */
-export const collectPluginTools = (
+export const collectRegisteredTools = (
   plugins: ReadonlyArray<Pick<Plugin, "name" | "tools" | "requires">>,
   capabilities: ReadonlyArray<string>,
 ): { tools: ExportedPluginTool[]; notes: string[] } => {
@@ -83,6 +86,39 @@ export const collectPluginTools = (
   }
   return { tools: [...byName.values()], notes };
 };
+
+/** Whether a registered tool is offered beyond its own plugin. */
+export const isSharedTool = (t: ExportedPluginTool): boolean =>
+  (t.tool.visibility ?? "shared") === "shared";
+
+/**
+ * Every tool the loaded plugins share that this server can offer: the
+ * registered ones minus those a plugin keeps for itself.
+ */
+export const collectPluginTools = (
+  plugins: ReadonlyArray<Pick<Plugin, "name" | "tools" | "requires">>,
+  capabilities: ReadonlyArray<string>,
+): { tools: ExportedPluginTool[]; notes: string[] } => {
+  const { tools, notes } = collectRegisteredTools(plugins, capabilities);
+  return { tools: tools.filter(isSharedTool), notes };
+};
+
+/**
+ * A plugin's own registered tools, shared and `visibility: "plugin"` alike,
+ * under their bare names and bound to `ctx`: what `ctx.ownTools()` returns.
+ */
+export const bindOwnTools = (
+  tools: ReadonlyArray<SharedPluginTool>,
+  ctx: HandlerContextBase,
+): PluginTool[] =>
+  tools.map((t) => ({
+    name: t.name,
+    description: t.description,
+    parameters: t.parameters,
+    inputSchemaJSON: t.inputSchemaJSON,
+    ...(t.readOnly !== undefined ? { readOnly: t.readOnly } : {}),
+    execute: (args) => t.execute(args, ctx),
+  }));
 
 const words = (text: string): string[] =>
   text
@@ -124,11 +160,12 @@ const bridge = (
   t: ExportedPluginTool,
   ctxFor: (plugin: string) => HandlerContextBase,
 ): AgentTool =>
-  fromPromiseTool({
+  bindPluginTool(t.plugin, {
     name: t.name,
     description: t.description,
     parameters: t.tool.parameters,
     inputSchemaJSON: t.tool.inputSchemaJSON,
+    ...(t.tool.readOnly !== undefined ? { readOnly: t.tool.readOnly } : {}),
     execute: (args) => t.tool.execute(args, ctxFor(t.plugin)),
   });
 
@@ -168,25 +205,19 @@ export const makePluginToolbox = (
     },
     execute: ({ name, args }) =>
       Effect.gen(function* () {
-        const target = bridged.get(name);
-        if (!target) {
-          return yield* new AgentToolError({
-            tool: "use_tool",
-            message: `No plugin tool "${name}". find_skills lists them.`,
-          });
-        }
-        let decoded: unknown = args ?? {};
-        if (target.parameters && !target.inputSchemaJSON) {
-          const r = Schema.decodeUnknownResult(target.parameters)(decoded);
-          if (r._tag === "Failure") {
+        const ran = yield* runToolCall((n) => bridged.get(n), name, args ?? {});
+        if (ran.ok) return ran.output;
+        switch (ran.kind) {
+          case "unknown":
             return yield* new AgentToolError({
-              tool: name,
-              message: `invalid args: ${r.failure.message}`,
+              tool: "use_tool",
+              message: `No plugin tool "${name}". find_skills lists them.`,
             });
-          }
-          decoded = r.success;
+          case "invalid_args":
+            return yield* new AgentToolError({ tool: name, message: ran.message });
+          case "failed":
+            return yield* ran.error;
         }
-        return yield* target.execute(decoded);
       }),
   };
   return {

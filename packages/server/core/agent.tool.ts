@@ -24,6 +24,10 @@ export interface AgentTool<A = unknown> {
    */
   readonly inputSchemaJSON?: Record<string, unknown>;
   readonly execute: (args: A) => Effect.Effect<unknown, AgentToolError>;
+  /** The plugin the tool belongs to, when it is a plugin's. */
+  readonly owner?: string;
+  /** True when the tool only reads: a promise its author makes. */
+  readonly readOnly?: boolean;
 }
 
 /**
@@ -36,14 +40,21 @@ export interface PromiseTool<A = any> {
   readonly parameters?: Schema.Codec<A>;
   readonly inputSchemaJSON?: Record<string, unknown>;
   readonly execute: (args: A) => Promise<unknown>;
+  readonly owner?: string;
+  readonly readOnly?: boolean;
 }
 
-/** Bridge a Promise-based tool into the agent loop. */
+/**
+ * Bridge a Promise-based tool into the agent loop. A plugin's tool goes
+ * through `plugins/plugin-tool.binding.ts` instead, which calls this.
+ */
 export const fromPromiseTool = (tool: PromiseTool): AgentTool => ({
   name: tool.name,
   description: tool.description,
   parameters: tool.parameters,
   inputSchemaJSON: tool.inputSchemaJSON,
+  ...(tool.owner !== undefined ? { owner: tool.owner } : {}),
+  ...(tool.readOnly !== undefined ? { readOnly: tool.readOnly } : {}),
   execute: (args) =>
     Effect.tryPromise({
       try: () => tool.execute(args),
@@ -55,6 +66,55 @@ export const fromPromiseTool = (tool: PromiseTool): AgentTool => ({
         }),
     }),
 });
+
+/**
+ * How one tool call went. Never a failure: each caller words the outcome
+ * its own way (the agent loop, a live call, `use_tool`).
+ */
+export type ToolCallOutcome =
+  | { readonly ok: true; readonly output: unknown }
+  | { readonly ok: false; readonly kind: "unknown"; readonly message: string }
+  | { readonly ok: false; readonly kind: "invalid_args"; readonly message: string }
+  | {
+      readonly ok: false;
+      readonly kind: "failed";
+      readonly message: string;
+      readonly error: AgentToolError;
+    };
+
+/**
+ * Run one tool call: find the tool by `name`, decode `args` against its
+ * `parameters`, execute it. The one place every tool call goes through.
+ *
+ * A tool with `inputSchemaJSON` (MCP, for one) is not decoded: its args pass
+ * through and the upstream validates them. Args that are not decoded default
+ * to `{}`. A defect in the tool is not caught here.
+ */
+export const runToolCall = (
+  find: (name: string) => AgentTool | undefined,
+  name: string,
+  args: unknown,
+): Effect.Effect<ToolCallOutcome> =>
+  Effect.gen(function* () {
+    const tool = find(name);
+    if (!tool) return { ok: false, kind: "unknown", message: `unknown tool "${name}"` } as const;
+    let decoded: unknown = args ?? {};
+    if (tool.parameters && !tool.inputSchemaJSON) {
+      const r = Schema.decodeUnknownResult(tool.parameters)(args);
+      if (r._tag === "Failure") {
+        return {
+          ok: false,
+          kind: "invalid_args",
+          message: `invalid args: ${r.failure.message}`,
+        } as const;
+      }
+      decoded = r.success;
+    }
+    const ran = yield* Effect.result(tool.execute(decoded));
+    return ran._tag === "Success"
+      ? ({ ok: true, output: ran.success } as const)
+      : ({ ok: false, kind: "failed", message: ran.failure.message, error: ran.failure } as const);
+  });
 
 const NAME_RE = /^[a-z][a-z0-9_]{0,63}$/;
 

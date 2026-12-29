@@ -931,21 +931,24 @@ const makeThreads: Effect.Effect<
   const timeZone = yield* Config.withDefault(Config.String("TZ"), "UTC");
   const handle = yield* ThreadsHandle;
   const scope = yield* Effect.scope;
-  const runtime = yield* Effect.context<never>();
 
   // ── The toolbox: what the main thread has, so what a thread may get. ─────
   // The instruction-skill tools and the tools code plugins share
   // (plugins/plugins.toolbox.ts). A thread gets a fresh set, so
-  // `run_script`'s "load the skill first" rule holds per run.
-  const toolbox: ToolboxSource = {
+  // `run_script`'s "load the skill first" rule holds per run. It is built on
+  // the run's own context, not the boot one, so an event a tool emits has
+  // the run as its cause.
+  const toolboxOn = (context: Context.Context<never>): ToolboxSource => ({
     docs: registry.docs.filter((d) => d.available),
-    search: registry.searchDocs(runtime),
+    search: registry.searchDocs(context),
     pluginTools: registry.pluginTools,
-    ctxFor: (plugin) => registry.buildBaseContext(plugin, runtime),
-  };
-  const freshTools = (only: ReadonlyArray<string>): ReadonlyArray<AgentTool> =>
-    makeToolbox(toolbox, only);
-  const toolNames: ReadonlyArray<string> = toolboxNames(toolbox);
+    ctxFor: (plugin) => registry.buildBaseContext(plugin, context),
+  });
+  const freshTools = (
+    only: ReadonlyArray<string>,
+  ): Effect.Effect<ReadonlyArray<AgentTool>> =>
+    Effect.map(Effect.context<never>(), (context) => makeToolbox(toolboxOn(context), only));
+  const toolNames: ReadonlyArray<string> = toolboxNames({ pluginTools: registry.pluginTools });
 
   // ── State: fold the log, then follow the bus. ───────────────────────────
   // Subscribe BEFORE reading the log, so an event appended in between is in
@@ -1139,7 +1142,7 @@ const makeThreads: Effect.Effect<
     const notifiedFlag = () => (notified ? { notified: true } : {});
 
     return Effect.gen(function* () {
-      const tools = freshTools(d.tools);
+      const tools = yield* freshTools(d.tools);
       const ranked = yield* registry.rankDocs(`${d.title}: ${d.goal}`);
       // Run 0's user turn is the goal; a resumed run's is the last user turn
       // of the rebuilt conversation, and everything before it is history.

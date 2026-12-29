@@ -137,6 +137,12 @@ export interface PluginTool<A = any> {
    */
   inputSchemaJSON?: Record<string, unknown>;
   execute: (args: A) => Promise<unknown>;
+  /**
+   * True when the tool only reads: it changes nothing, here or in any service
+   * it talks to. A promise the plugin's author makes. Live voice calls
+   * (`registerPlugin(..., { calls })`) are given read-only tools and no others.
+   */
+  readOnly?: boolean;
 }
 
 export type SkillTool<A = any> = PluginTool<A>;
@@ -151,11 +157,11 @@ export type SkillTool<A = any> = PluginTool<A>;
 export interface SharedPluginTool<A = any> extends Omit<PluginTool<A>, "execute"> {
   execute: (args: A, ctx: HandlerContextBase) => Promise<unknown>;
   /**
-   * True when the tool only reads: it changes nothing, here or in any service
-   * it talks to. A promise the plugin's author makes. Live voice calls
-   * (`registerPlugin(..., { calls })`) are given read-only tools and no others.
+   * Who may call it. `"shared"` (the default): the main agent, her threads
+   * and call modes. `"plugin"`: only this plugin's own handlers, through
+   * `ctx.ownTools()`. Either way it is registered as `<plugin>__<name>`.
    */
-  readOnly?: boolean;
+  visibility?: "shared" | "plugin";
 }
 
 /** Read access to the event log, for walking a causation chain. */
@@ -463,6 +469,12 @@ export interface HandlerContextBase {
   thinking: (text: string | null) => Promise<void>;
   storage: KVStore;
   logger: SkillLogger;
+  /**
+   * This plugin's own registered tools (`registerPlugin(..., { tools })`),
+   * shared and `visibility: "plugin"` alike, under their bare names and
+   * already bound to this context: ready for `agent.run({ tools })`.
+   */
+  ownTools: () => PluginTool[];
 }
 
 export interface MsgCtx extends HandlerContextBase {

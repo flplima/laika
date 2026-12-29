@@ -1,4 +1,4 @@
-import { Context, Duration, Effect, Layer, Schema } from "effect";
+import { Context, Duration, Effect, Layer } from "effect";
 import { AgentError } from "../runtime/runtime.errors";
 import { LanguageModel, type LanguageModelShape } from "./language-model.service";
 import type {
@@ -9,7 +9,7 @@ import type {
 } from "./language-model.types";
 import type { AgentTool } from "./agent.tool";
 import { BRIEF_REPLY } from "./reply-style";
-import { toJSONSchema } from "./agent.tool";
+import { runToolCall, toJSONSchema } from "./agent.tool";
 import {
   WRITTEN_CALL_FAILURE,
   WRITTEN_CALL_NUDGE,
@@ -127,60 +127,24 @@ const makeAgent = Effect.gen(function* () {
         tc: AiToolCall,
       ): Effect.Effect<{ message: AiMessage; record: AgentStepToolCall }> =>
         Effect.gen(function* () {
-          const tool = toolMap.get(tc.name);
-          if (!tool) {
-            const err = `unknown tool "${tc.name}"`;
+          const ran = yield* runToolCall((name) => toolMap.get(name), tc.name, tc.args);
+          if (!ran.ok) {
             return {
               message: {
                 role: "tool",
                 toolCallId: tc.id,
-                content: encodeToolError(err),
+                content: encodeToolError(ran.message),
               },
-              record: { name: tc.name, args: tc.args, error: err },
-            };
-          }
-          // Tools carrying a raw `inputSchemaJSON` (e.g. MCP) skip effect/Schema
-          // decoding — args pass through and the upstream validates them.
-          let decodedArgs: unknown = tc.args ?? {};
-          if (tool.parameters && !tool.inputSchemaJSON) {
-            const decoded = Schema.decodeUnknownResult(tool.parameters)(
-              tc.args,
-            );
-            if (decoded._tag === "Failure") {
-              const err = `invalid args: ${decoded.failure.message}`;
-              return {
-                message: {
-                  role: "tool",
-                  toolCallId: tc.id,
-                  content: encodeToolError(err),
-                },
-                record: { name: tc.name, args: tc.args, error: err },
-              };
-            }
-            decodedArgs = decoded.success;
-          }
-          const ran = yield* Effect.result(tool.execute(decodedArgs));
-          if (ran._tag === "Failure") {
-            return {
-              message: {
-                role: "tool",
-                toolCallId: tc.id,
-                content: encodeToolError(ran.failure.message),
-              },
-              record: {
-                name: tc.name,
-                args: tc.args,
-                error: ran.failure.message,
-              },
+              record: { name: tc.name, args: tc.args, error: ran.message },
             };
           }
           return {
             message: {
               role: "tool",
               toolCallId: tc.id,
-              content: encodeToolResult(ran.success),
+              content: encodeToolResult(ran.output),
             },
-            record: { name: tc.name, args: tc.args, result: ran.success },
+            record: { name: tc.name, args: tc.args, result: ran.output },
           };
         });
 
