@@ -54,6 +54,7 @@ vi.mock("@laika/shared/uuid-v7", async (importOriginal) => {
   };
 });
 
+import { questionPrompt } from "@laika/shared/message.prompt";
 import { Message } from "../../../view/chat.model";
 import {
   SCENARIOS,
@@ -652,6 +653,49 @@ test("flow: a question tapped while offline queues the answer and leaves the que
       { kind: "replies" },
     ],
   );
+  assert.equal(model.outbox._tag, "Idle");
+});
+
+test("flow: a card answers a prompt that leaves the message field alone; offline it queues", async () => {
+  const cardPrompt = (match: "exact" | "loose") => ({
+    ...questionPrompt(["Approve", "Decline"]),
+    kind: "approval",
+    match,
+    capturesComposer: false,
+    buttons: [
+      { id: "ok", label: "Approve" },
+      { id: "no", label: "Decline", role: "decline" },
+    ],
+  });
+  const asking = (content: string, match: "exact" | "loose") => {
+    const m = liveAssistant(content, { actions: ["Approve", "Decline"] });
+    return { ...m, data: { ...m.data, prompt: cardPrompt(match) } };
+  };
+  const exact = asking("Deploy web now?", "exact");
+  const loose = asking("Rotate the logs?", "loose");
+  const offline = asking("Restart the worker?", "loose");
+  const model = await run(
+    "flow: a card answers a prompt that leaves the message field alone; offline it queues",
+    EMPTY,
+    [
+      { kind: "open" },
+      goneLive,
+      frame(exact),
+      msg(Message.PressedCardButton({ cardId: exact.id, buttonId: "no" })),
+      msg(Message.PressedCardButton({ cardId: exact.id, buttonId: "ok" })),
+      frame(loose),
+      msg(Message.PressedCardButton({ cardId: loose.id, buttonId: "maybe" })),
+      msg(Message.PressedCardButton({ cardId: loose.id, buttonId: "ok" })),
+      { kind: "replies" },
+      msg(Message.SubmittedCardInput({ cardId: loose.id, text: "ignored" })),
+      frame(offline),
+      { kind: "drop" },
+      msg(Message.PressedCardButton({ cardId: offline.id, buttonId: "ok" })),
+      ...reconnect,
+      { kind: "replies" },
+    ],
+  );
+  assert.equal(model.composerMode._tag, "ComposingText");
   assert.equal(model.outbox._tag, "Idle");
 });
 

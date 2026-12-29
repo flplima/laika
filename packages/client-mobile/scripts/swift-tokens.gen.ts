@@ -56,6 +56,8 @@ export const SWIFT_COLORS: ReadonlySet<string> = new Set([
   'primary',
   'positive',
   'negative',
+  'info',
+  'warning',
 ]);
 
 /** The colours Swift also needs as a `UIColor` / `NSColor`. */

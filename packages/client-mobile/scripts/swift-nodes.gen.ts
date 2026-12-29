@@ -311,6 +311,12 @@ const generateEnum = (
       description: descriptionOf(v),
     };
   });
+  if (options.unknownTagAs !== undefined && options.unknownCase !== undefined) {
+    fail(`${name}: unknownTagAs and unknownCase are exclusive`);
+  }
+  if (options.unknownCase !== undefined && cases.some((c) => c.caseName === options.unknownCase)) {
+    fail(`${name}: unknownCase "${options.unknownCase}" is already a variant`);
+  }
   const fallback =
     options.unknownTagAs === undefined
       ? undefined
@@ -350,6 +356,13 @@ const generateEnum = (
     }
   }
 
+  if (options.unknownCase !== undefined) {
+    lines.push(
+      `${IND}/// A tag this app does not know (a newer bundle): it draws nothing.`,
+      `${IND}case ${ident(options.unknownCase)}`,
+    );
+  }
+
   const keys = [discriminator];
   for (const c of cases) {
     for (const f of c.fields) if (!keys.includes(f.name)) keys.push(f.name);
@@ -387,7 +400,9 @@ const generateEnum = (
     lines.push(`${IND}${IND}case ${JSON.stringify(c.tag)}:`, ...body(c));
   }
   lines.push(`${IND}${IND}default:`);
-  if (fallback) {
+  if (options.unknownCase !== undefined) {
+    lines.push(`${IND}${IND}${IND}self = .${ident(options.unknownCase)}`);
+  } else if (fallback) {
     lines.push(...body(fallback));
   } else {
     lines.push(

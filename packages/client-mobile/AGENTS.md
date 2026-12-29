@@ -24,7 +24,11 @@ The call actor (`startCallHost`) runs beside the app actor where the native call
 `npm run gen:swift`; `bin/ios-bundle` runs it too, so Xcode and
 `bin/macos-app` always build fresh ones, and `test:mobile` fails while a
 committed file is stale. Swift-only code (font registration, `Identifiable`,
-`nsRange`) stays in `NativeViewBridge.swift`. To decode real trees without a
+`nsRange`) stays in `NativeViewBridge.swift`. Prefer a new `Card` body part
+(`NativeCardBodyPart`) over a new node: a union annotated
+`swiftEnum: { unknownCase: "unknown" }` (`IosNativeNode`,
+`NativeCardBodyPart`) decodes an unknown tag as `.unknown`, which draws
+nothing, so an older app survives a newer bundle. To decode real trees without a
 Mac, `SWIFT_GEN_DUMP_DIR=<dir> npx vitest run src/__tests__/ios-nodes.schema.test.ts`
 writes every tree the scenarios render as JSON, for a `swiftc` build of
 `NativeViewNodes.swift` (the `swift` Docker image works).

@@ -18,7 +18,9 @@ import { ServerEvents } from '@laika/client/client-core/services/server-events.s
 import {
   SCENARIO_IDS,
   SCENARIOS_BY_ID,
+  liveMessage,
 } from '@laika/client/client-core/scenarios';
+import { questionPrompt } from '@laika/shared/message.prompt';
 import {
   startIosNativeRuntime,
   type IosNativeRuntimeHandle,
@@ -269,6 +271,65 @@ describe('IosNativeNode schema', () => {
     await new Promise((r) => setTimeout(r, 20));
   });
 
+  test('a card for a prompt that leaves the message field alone, open then answered', async () => {
+    collect('card');
+    handle = await mountScenario({
+      ...SCENARIOS_BY_ID['empty']!,
+      // Minted after the live marker, so it is open in this session.
+      push: () => {
+        const m = liveMessage({
+          content: 'Deploy **web** now?',
+          role: 'assistant',
+          actions: ['Approve', 'Decline'],
+        });
+        return [
+          {
+            ...m,
+            data: {
+              ...(m.data as object),
+              prompt: {
+                ...questionPrompt(['Approve', 'Decline']),
+                kind: 'approval',
+                capturesComposer: false,
+              },
+            },
+          },
+        ];
+      },
+    });
+    runtime = await mountIosApp();
+    const app = runtime;
+    await vi.waitFor(() => expect(app.tapByLabel('Approve')).toBe(true));
+    await vi.waitFor(() =>
+      expect(app.getScreenText()).toContain('Answered: Approve'),
+    );
+    await new Promise((r) => setTimeout(r, 20));
+  });
+
+  test('every card body part decodes', () => {
+    const card = {
+      _tag: 'Card',
+      id: 'c1',
+      tone: 'warning',
+      icon: '⚠️',
+      title: 'Run it?',
+      subtitle: 'bash',
+      status: null,
+      parts: [
+        { kind: 'text', markdownBlocks: [], displayText: 'Plain' },
+        { kind: 'code', text: 'ls -la', language: 'sh', maxLines: 4 },
+        { kind: 'diff', text: '@@ -1 +1 @@\n-old\n+new' },
+        { kind: 'keyValue', rows: [{ key: 'cwd', value: '/tmp' }] },
+      ],
+      buttons: [
+        { id: 'run', label: 'Run', style: 'destructive', disabled: false, onPressHandlerId: 1 },
+      ],
+      input: { placeholder: 'Why?', submitLabel: 'Send', onSubmitHandlerId: 2 },
+      busy: true,
+    };
+    expect(decodeNode(card)).toEqual(card);
+  });
+
   afterAll(() => {
     const dir = process.env['SWIFT_GEN_DUMP_DIR'];
     if (dir) mkdirSync(dir, { recursive: true });
@@ -304,6 +365,7 @@ const IosNativeNodeTags = [
   'AddButton',
   'AttributedComposer',
   'Bubble',
+  'Card',
   'EmptyNotice',
   'IntentRail',
   'MenuButton',

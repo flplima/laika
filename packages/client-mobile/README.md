@@ -34,7 +34,7 @@ ios/
 
 - JS: `xstate@6.0.0-beta.3` + `@xstate/effect@1.0.0-beta.2` (state), `effect@4.1.0` (side effects), built with `vite@^6.4.3` and `typescript@~5.9.3`, tested with `vitest@^3.2.4`.
 - Native: Swift, SwiftUI + UIKit, Apple's JavaScriptCore, [XcodeGen](https://github.com/yonaskolb/XcodeGen).
-- No React here. `chat.ios-binding.ts` turns the view into `IosNativeNode` JSON, and `NativeViewBridge.swift` draws it.
+- No React here. `chat.ios-binding.ts` turns the view into `IosNativeNode` JSON, and `NativeViewBridge.swift` draws it. A new kind of card needs no Swift: it is the generic `Card` node, drawn by one `CardView` (see [`@laika/client`](../client/README.md#one-card-made-of-parts)). A node or card part this app does not know decodes as `.unknown` and draws nothing.
 
 You need Xcode and `brew install xcodegen`.
 

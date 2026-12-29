@@ -209,6 +209,59 @@ idle → inCall { connecting → live ⇄ reconnecting, live → ending } → id
   goes to the server, the invitation stays open (snooze and decline work),
   and the card says `Calls aren't available on this device yet.`
 
+## one card made of parts
+
+`UiBuilder.card` (`view/chat.ui.ts`) is the one card every client draws
+with one view: React on the web (`card` in `chat.react-binding.ts`, styled
+in `client-web/src/index.css`), the `Card` node on iOS and macOS
+(`chat.ios-binding.ts`, drawn by `CardView` in `NativeViewBridge.swift`).
+**A new card needs no Swift**: it is a new use of `CardProps` in `viewChat`.
+
+- **The props**: `id` (stable, its React key and SwiftUI identity), `tone`
+  (`neutral`, `info`, `success`, `warning`, `danger`: the edge and icon
+  colour, from `design/tokens.css`), `icon`, `title`, `subtitle`, `status`
+  (a short line: `Answered: Yes`), `body`, `buttons` (`{ id, label, style:
+  primary | secondary | destructive, disabled, onPress }`), an optional
+  one-line `input` (`{ placeholder, submitLabel, onSubmit(text) }`) and
+  `busy` (a spinner; buttons and input disabled).
+- **The body is parts** (`CardBodyPart`): `text` (markdown, drawn like a
+  bubble's), `code` (monospaced, `language`, clipped to `maxLines`), `diff`
+  (a unified diff, `+` lines green and `-` lines red) and `keyValue` (rows of
+  a muted key and a value). A binding skips a kind it does not know: the web
+  draws nothing for it, and Swift decodes it as `NativeCardBodyPart.unknown`.
+- **Two Msgs**: `PressedCardButton { cardId, buttonId }` and
+  `SubmittedCardInput { cardId, text }`. The input's text while it is typed
+  lives in the field itself (the DOM input, the SwiftUI `TextField`); only
+  the submit is a Msg.
+- **Add a part, not a node.** Something new inside a card (a progress bar,
+  a list of files) is a new `CardBodyPart` kind, and an old app skips it.
+  A new node type is for what is not a card at all: chrome, a sheet, a new
+  place on the screen. A node an app does not know decodes as
+  `IosNativeNode.unknown` and draws nothing, so an old app on a new bundle
+  keeps rendering the rest of the screen (`swiftEnum: { unknownCase }` in
+  `chat.ios-nodes.schema.ts`).
+- **Its first user: a prompt that leaves the message field alone.** A
+  message whose prompt has `capturesComposer: false` is drawn as a card at
+  its place in the transcript, not as a bubble (`promptCardOf`): the
+  message's content as `text` (the content stays the readable fallback),
+  the prompt's buttons while it is open (`isPromptOpen`, the rule
+  `activePromptOf` reads too; the first button `primary` unless its role
+  declines), then `Answered: <label>` or `No answer`. A prompt that
+  captures the composer keeps the options bar.
+- **The machine answers it as the options bar would.** `CARD_BUTTON_PRESSED`
+  resolves the button by id (`promptTapOf`) and runs the options bar's own
+  actions and effects: an exact prompt is answered by name
+  (`selectPromptButton` + `postSelection`, with the `buttonId`), a loose one
+  posts the label caused by the message (`postAnswerOnline`), offline it is
+  queued (`queueAnswerOffline`). A press for a card that is no open prompt,
+  or a button it lacks, is ignored. `CARD_INPUT_SUBMITTED` is accepted and
+  ignored until a card has an input.
+- **On the server** the prompt is an open question like any other: the
+  gate does not read `capturesComposer`. A loose prompt takes the next
+  typed message as its answer (or closes on it), so a card that should not
+  swallow typed chat asks with an `exact` prompt and
+  `closedByOtherMessages: false`.
+
 ## several servers
 
 A client may hold an ordered list of up to three servers (priority order).
@@ -277,6 +330,12 @@ a call through the iOS runtime and its node tree. The card in
 scenario, `client-web/src/__tests__/call.view.test.tsx`, the mobile
 `call.app.test.tsx` (Answer starts the call) and `scenarios.test.tsx` (no
 calls on the device: Answer says why).
+
+The card: `view/chat.ui.test.ts` (open, answered and closed prompts, and
+the options bar for one that captures the composer), `app/__tests__/app.prompt.test.ts`
+(a card's press, exact and loose, ignored when unknown or answered), a
+golden flow, `client-web/src/__tests__/card.view.test.tsx` and
+`client-mobile/src/__tests__/card.app.test.ts`.
 
 Several servers: `app/__tests__/server-directory.service.test.ts` (the
 directory's choice, on a fake fetch and a TestClock),

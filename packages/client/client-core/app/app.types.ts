@@ -155,6 +155,22 @@ export interface Events {
     "QUESTION_OPTION_TAPPED",
     { readonly messageId: string; readonly option: string }
   >;
+  /**
+   * A card's button (`viewChat`'s card for a prompt that leaves the message
+   * field alone): answered like the options bar's button of that prompt.
+   */
+  CARD_BUTTON_PRESSED: AppEventOf<
+    "CARD_BUTTON_PRESSED",
+    { readonly cardId: string; readonly buttonId: string }
+  >;
+  /**
+   * A card's input submitted. No card has an input yet: the machine accepts
+   * it and does nothing, so the wiring is there for the first that does.
+   */
+  CARD_INPUT_SUBMITTED: AppEventOf<
+    "CARD_INPUT_SUBMITTED",
+    { readonly cardId: string; readonly text: string }
+  >;
   /** The app's clock passed the deadline of an open call invitation. */
   CALL_INVITES_DUE: AppEventOf<"CALL_INVITES_DUE", { readonly now: number }>;
   /** Answer on a call invitation, where this device cannot make calls. */

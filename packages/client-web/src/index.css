@@ -291,6 +291,176 @@ p {
   color: var(--laika-negative);
 }
 
+/* ── A card: header, body parts, status, buttons, input (UiBuilder.card) ── */
+.card {
+  align-self: flex-start;
+  width: 100%;
+  max-width: 28rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid var(--laika-line);
+  border-left: 3px solid var(--card-tone);
+  border-radius: 0.75rem;
+  background: var(--laika-bubble-dim);
+  color: var(--laika-foreground);
+  --card-tone: var(--laika-line);
+}
+
+.card--info {
+  --card-tone: var(--laika-info);
+}
+.card--success {
+  --card-tone: var(--laika-positive);
+}
+.card--warning {
+  --card-tone: var(--laika-warning);
+}
+.card--danger {
+  --card-tone: var(--laika-negative);
+}
+
+.card__head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.card__icon {
+  flex: none;
+  color: var(--card-tone);
+}
+
+.card__titles {
+  flex: 1;
+  min-width: 0;
+}
+
+.card__title {
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.card__subtitle,
+.card__status {
+  font-size: 11px;
+  color: var(--laika-muted);
+}
+
+.card__status {
+  font-style: italic;
+}
+
+.card__spinner {
+  flex: none;
+  width: 0.875rem;
+  height: 0.875rem;
+  border: 2px solid var(--laika-line);
+  border-top-color: var(--card-tone);
+  border-radius: 50%;
+  animation: card-spin 0.8s linear infinite;
+}
+
+@keyframes card-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.card__code {
+  margin: 0;
+  padding: 0.5rem;
+  overflow-x: auto;
+  border-radius: 0.5rem;
+  background: var(--laika-background);
+  font-family: var(--laika-font-mono);
+  font-size: 12px;
+  white-space: pre;
+}
+
+.card__diff-line {
+  display: block;
+}
+
+.card__diff-line--add {
+  color: var(--laika-positive);
+}
+.card__diff-line--del {
+  color: var(--laika-negative);
+}
+.card__diff-line--meta {
+  color: var(--laika-muted);
+}
+
+.card__rows {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 0.75rem;
+  margin: 0;
+  font-size: 12px;
+}
+
+.card__rows dt {
+  color: var(--laika-muted);
+}
+.card__rows dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.card__buttons,
+.card__input {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.card__button {
+  min-height: 2.25rem;
+  padding: 0 1rem;
+  border: 1px solid var(--laika-line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--laika-foreground);
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+.card__button--primary {
+  border-color: var(--laika-primary);
+  color: var(--laika-primary);
+}
+
+.card__button--destructive {
+  border-color: var(--laika-negative);
+  color: var(--laika-negative);
+}
+
+.card__button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.card__field {
+  flex: 1;
+  min-width: 0;
+  padding: 0.375rem 0.75rem;
+  border: 1px solid var(--laika-line);
+  border-radius: 999px;
+  background: var(--laika-background);
+  color: var(--laika-foreground);
+  font: inherit;
+  font-size: 0.8125rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card__spinner {
+    animation: none;
+  }
+}
+
 /* ── Bubbles ───────────────────────────────────────────────────────────── */
 .bubble-row {
   display: flex;

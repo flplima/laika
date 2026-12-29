@@ -34,6 +34,7 @@ import type {
   AttributedHighlightSpan,
   IosNativeNode,
   NativeAttachmentChip,
+  NativeCardBodyPart,
 } from "./chat.ios-nodes.schema";
 import { CallMessage, type CallModel } from "./call.model";
 import { makeIosCallPieces } from "./call.ios-binding";
@@ -579,6 +580,60 @@ const makeIosUiBuilder = <Msg>(
       };
     },
 
+    card: ({ id, tone, icon, title, subtitle, status, body, buttons, input, busy }) => ({
+      _tag: "Card",
+      id,
+      tone,
+      icon: icon ?? null,
+      title,
+      subtitle: subtitle ?? null,
+      status: status ?? null,
+      parts: body.flatMap((part): ReadonlyArray<NativeCardBodyPart> => {
+        switch (part.kind) {
+          case "text": {
+            const parsed = getCachedAssistantMarkdown(part.markdown);
+            return [
+              {
+                kind: "text",
+                markdownBlocks: parsed.markdownBlocks,
+                displayText: parsed.displayText,
+              },
+            ];
+          }
+          case "code":
+            return [
+              {
+                kind: "code",
+                text: part.text,
+                language: part.language ?? null,
+                maxLines: part.maxLines ?? null,
+              },
+            ];
+          case "diff":
+            return [{ kind: "diff", text: part.text }];
+          case "keyValue":
+            return [{ kind: "keyValue", rows: part.rows }];
+          default:
+            return [];
+        }
+      }),
+      buttons: buttons.map((b) => ({
+        id: b.id,
+        label: b.label,
+        style: b.style,
+        disabled: busy || b.disabled,
+        onPressHandlerId: registerTap(b.onPress),
+      })),
+      input: input
+        ? {
+            placeholder: input.placeholder,
+            submitLabel: input.submitLabel,
+            onSubmitHandlerId: registerInput(input.onSubmit),
+          }
+        : null,
+      busy,
+    }),
+
     threadNote: ({ text, role, tone }) => ({
       _tag: "ThreadNote",
       text,
@@ -748,6 +803,8 @@ export const extractIosScreenText = (
       } else if (item._tag === "ThreadNote") {
         // A note in the chat itself (the microphone was refused).
         parts.push(item.text);
+      } else if (item._tag === "Card") {
+        parts.push(...cardText(item));
       }
     }
     if (root.transcript.thinkingIndicator?._tag === "ThinkingIndicator") {
@@ -784,6 +841,22 @@ export const extractIosScreenText = (
   }
 
   return parts.join("\n");
+};
+
+/** A card's visible text: its header, body, status and buttons. */
+const cardText = (
+  card: Extract<IosNativeNode, { readonly _tag: "Card" }>,
+): ReadonlyArray<string> => {
+  const parts = [card.icon ? `${card.icon} ${card.title}` : card.title];
+  if (card.subtitle) parts.push(card.subtitle);
+  for (const part of card.parts) {
+    if (part.kind === "text") parts.push(part.displayText);
+    else if (part.kind === "code" || part.kind === "diff") parts.push(part.text);
+    else for (const row of part.rows) parts.push(`${row.key}: ${row.value}`);
+  }
+  if (card.status) parts.push(card.status);
+  for (const button of card.buttons) parts.push(button.label);
+  return parts;
 };
 
 /** The Call button's label, then the call bar's lines and buttons. */
@@ -958,6 +1031,9 @@ export const findIosTapHandlerByLabel = (
             return att.onOpenHandlerId;
           }
         }
+      } else if (item._tag === "Card") {
+        const button = item.buttons.find((b) => b.label === label && !b.disabled);
+        if (button) return button.onPressHandlerId;
       } else if (item._tag === "ThreadCard") {
         // A thread card: its ✕ by the label VoiceOver reads (`Stop <title>`),
         // and the card itself by its title or `🧵 #name` (opens its sheet).

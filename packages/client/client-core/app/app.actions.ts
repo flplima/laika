@@ -15,6 +15,7 @@ import { autoRoutedCandidate, CLASSIFY_MIN_CHARS } from "../classify";
 import {
   activePromptOf,
   buttonLabelled,
+  isPromptOpen,
   messagePromptOf,
   openPromptDeadlines,
 } from "../message-prompt";
@@ -41,7 +42,13 @@ import {
   nameThreadCards,
   pruneThreadCards,
 } from "../thread-cards";
-import type { AppActions, AppGuards, AppInputs, AppContextPatch } from "./app.machine";
+import type {
+  AppActions,
+  AppGuards,
+  AppInputs,
+  AppContextPatch,
+  PromptTapEvent,
+} from "./app.machine";
 import type { actors } from "./app.effects";
 import type { Context, Events } from "./app.types";
 
@@ -313,6 +320,38 @@ const submitDraft =
     });
   };
 
+/** A press on a prompt's button, whichever view drew it. */
+export interface PromptTap {
+  readonly messageId: string;
+  /** The button's label: what a loose answer posts. */
+  readonly option: string;
+  /** The button's id, when the press named it (a card's). */
+  readonly buttonId?: string;
+}
+
+/** The message a prompt tap is about, the options bar's or a card's. */
+export const promptTapMessageId = (event: PromptTapEvent): string =>
+  event.type === "CARD_BUTTON_PRESSED" ? event.data.cardId : event.data.messageId;
+
+/**
+ * What a prompt tap answers: the options bar's tap as it came; a card's
+ * press resolved to its button's label, or null when the card is no message
+ * with an open prompt (`isPromptOpen`) or the prompt has no such button.
+ */
+export const promptTapOf = (
+  context: Context,
+  event: PromptTapEvent,
+): PromptTap | null => {
+  if (event.type === "QUESTION_OPTION_TAPPED") return event.data;
+  const { cardId, buttonId } = event.data;
+  const target = context.messages.find((m) => m.id === cardId);
+  const state = target ? messagePromptOf(target) : null;
+  if (!target || !state) return null;
+  if (!isPromptOpen(target, state, context.serverInitializedAt)) return null;
+  const button = state.prompt.buttons.find((b) => b.id === buttonId);
+  return button ? { messageId: cardId, option: button.label, buttonId } : null;
+};
+
 const answerQuestion =
   (connected: boolean) =>
   ({
@@ -320,9 +359,11 @@ const answerQuestion =
     event,
   }: {
     readonly context: Context;
-    readonly event: { readonly data: { messageId: string; option: string } };
+    readonly event: PromptTapEvent;
   }): AppContextPatch => {
-    const { messageId, option } = event.data;
+    const tap = promptTapOf(context, event);
+    if (!tap) return;
+    const { messageId, option } = tap;
     const messages = connected
       ? updateMetadata(context.messages, messageId, (meta) => {
           meta.answered = true;
@@ -841,13 +882,16 @@ export const actions: AppActions = {
   postAnswerOnline: answerQuestion(true),
   // A button of an exact prompt: answered here at once, and posted by name
   // (`postSelection`); no message goes with it.
-  selectPromptButton: ({ context, event }) =>
-    synced(context, {
-      messages: updateMetadata(context.messages, event.data.messageId, (meta) => {
+  selectPromptButton: ({ context, event }) => {
+    const tap = promptTapOf(context, event);
+    if (!tap) return;
+    return synced(context, {
+      messages: updateMetadata(context.messages, tap.messageId, (meta) => {
         meta.answered = true;
-        meta.selected = event.data.option;
+        meta.selected = tap.option;
       }),
-    }),
+    });
+  },
 
   openAttachmentSheet: ({ event }) => ({
     activeSheet: {
@@ -983,6 +1027,15 @@ export const guards: AppGuards = {
       state.prompt.match === "exact" &&
       buttonLabelled(state.prompt, event.data.option) !== null
     );
+  },
+  // A card's button: its card is a message whose prompt is open, and the
+  // prompt has the button.
+  pressedOpenCard: ({ context, event }) => promptTapOf(context, event) !== null,
+  // …and the prompt's answers name a button (an exact prompt).
+  pressedExactCard: ({ context, event }) => {
+    if (promptTapOf(context, event) === null) return false;
+    const target = context.messages.find((m) => m.id === event.data.cardId);
+    return target ? messagePromptOf(target)?.prompt.match === "exact" : false;
   },
   canSendPanelRow: ({ context, event }) =>
     event.data.text.trim() !== "" &&

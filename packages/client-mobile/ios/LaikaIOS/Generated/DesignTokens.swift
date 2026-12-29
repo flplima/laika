@@ -29,6 +29,8 @@ public enum Gruvbox {
     public static let primary = Color(red: 254.0 / 255.0, green: 128.0 / 255.0, blue: 25.0 / 255.0) // #fe8019 bright_orange — accent only, never a surface
     public static let positive = Color(red: 184.0 / 255.0, green: 187.0 / 255.0, blue: 38.0 / 255.0) // #b8bb26 bright_green
     public static let negative = Color(red: 251.0 / 255.0, green: 73.0 / 255.0, blue: 52.0 / 255.0) // #fb4934 bright_red
+    public static let info = Color(red: 131.0 / 255.0, green: 165.0 / 255.0, blue: 152.0 / 255.0) // #83a598 bright_blue — a card that asks
+    public static let warning = Color(red: 250.0 / 255.0, green: 189.0 / 255.0, blue: 47.0 / 255.0) // #fabd2f bright_yellow — a card that warns
 
     // Platform equivalents for UITextView / NSTextView / VisualEffectView / HostingController
     public static let uiBackground = LaikaPlatformColor(red: 20.0 / 255.0, green: 22.0 / 255.0, blue: 23.0 / 255.0, alpha: 1.0)

@@ -181,6 +181,25 @@ export const buttonLabelled = (
   label: string,
 ): PromptButton | null => prompt.buttons.find((b) => b.label === label) ?? null;
 
+/**
+ * Whether a message's prompt still takes an answer on this client: it is
+ * unanswered, the session's first catch-up is done (`serverInitializedAt`),
+ * and it was asked in this session unless it is `answerableAfterReload`.
+ * Its deadline closes it through the log (the server's answer event, or the
+ * app machine's `expireInvites` for one that outlives a reload), never
+ * through a clock read here.
+ */
+export const isPromptOpen = (
+  message: PromptedMessage,
+  state: MessagePromptState,
+  serverInitializedAt: number | null,
+): boolean => {
+  if (serverInitializedAt === null || state.answered) return false;
+  if (state.prompt.answerableAfterReload) return true;
+  const createdMs = message.createdAt ? Date.parse(message.createdAt) : NaN;
+  return !(Number.isFinite(createdMs) && createdMs < serverInitializedAt);
+};
+
 /** The prompt that owns the composer, see {@link activePromptOf}. */
 export interface ActivePrompt {
   readonly messageId: string;
@@ -203,18 +222,12 @@ export const activePromptOf = (
   ordered: ReadonlyArray<PromptedMessage>,
   serverInitializedAt: number | null,
 ): ActivePrompt | null => {
-  if (serverInitializedAt === null) return null;
   for (let i = ordered.length - 1; i >= 0; i--) {
     const msg = ordered[i];
     if (!msg) continue;
     const state = messagePromptOf(msg);
-    if (!state || state.answered || !state.prompt.capturesComposer) continue;
-    if (!state.prompt.answerableAfterReload) {
-      const createdMs = msg.createdAt ? Date.parse(msg.createdAt) : NaN;
-      if (Number.isFinite(createdMs) && createdMs < serverInitializedAt) {
-        continue;
-      }
-    }
+    if (!state || !state.prompt.capturesComposer) continue;
+    if (!isPromptOpen(msg, state, serverInitializedAt)) continue;
     return {
       messageId: msg.id,
       text: msg.content ?? "",

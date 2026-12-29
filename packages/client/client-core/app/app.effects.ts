@@ -28,9 +28,26 @@ import {
   openPromptDeadlines,
 } from "../message-prompt";
 import { lastPendingThreadMessage } from "../thread-cards";
-import { olderPageRequest } from "./app.actions";
+import { olderPageRequest, promptTapMessageId, type PromptTap } from "./app.actions";
 import { translateServerEvent, type ServerStreamEvent } from "./app.events";
 import type { AppEffects, AppEvent } from "./app.machine";
+
+/**
+ * A card's press as the selection it posts: the button looked up by id on
+ * the prompt alone, not through `promptTapOf`'s open check, which the
+ * action that marks it answered would fail.
+ */
+const cardSelection = (
+  context: { readonly messages: ReadonlyArray<ChatMessage> },
+  cardId: string,
+  buttonId: string,
+): PromptTap | null => {
+  const target = context.messages.find((m) => m.id === cardId);
+  const button = target
+    ? messagePromptOf(target)?.prompt.buttons.find((b) => b.id === buttonId)
+    : undefined;
+  return button ? { messageId: cardId, option: button.label, buttonId } : null;
+};
 
 const send = (self: AnyActorRef, event: AppEvent) =>
   Effect.sync(() => self.send(event));
@@ -202,7 +219,11 @@ export const effects = {
   // Persist the message the preceding action just updated, so a resolved
   // question stays resolved across reloads (the save upserts).
   saveTouchedMessage: ({ context, event, self }) => {
-    const touched = context.messages.find((m) => m.id === event.data.messageId);
+    const id =
+      event.type === "CARD_BUTTON_PRESSED"
+        ? promptTapMessageId(event)
+        : event.data.messageId;
+    const touched = context.messages.find((m) => m.id === id);
     return touched ? saveAndAnnounce(self, touched) : Effect.void;
   },
 
@@ -280,11 +301,22 @@ export const effects = {
 
   // A button of an exact prompt, answered by name: a
   // `MessageActionSelectedEvent` with its label and its id.
+  // The options bar's tap names the label; a card's press names the id.
   postSelection: ({ context, event, self }) => {
-    const { messageId, option } = event.data;
+    const tap: PromptTap | null =
+      event.type === "CARD_BUTTON_PRESSED"
+        ? cardSelection(context, event.data.cardId, event.data.buttonId)
+        : event.data;
+    if (!tap) return Effect.void;
+    const { messageId, option } = tap;
     const target = context.messages.find((m) => m.id === messageId);
     const state = target ? messagePromptOf(target) : null;
-    const button = state ? buttonLabelled(state.prompt, option) : null;
+    const button =
+      tap.buttonId !== undefined
+        ? { id: tap.buttonId }
+        : state
+          ? buttonLabelled(state.prompt, option)
+          : null;
     return ServerEvents.use((server) =>
       server.postSelection({
         messageId,

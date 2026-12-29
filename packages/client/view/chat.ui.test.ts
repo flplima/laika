@@ -342,3 +342,108 @@ test("the drawer's live call row brings a minimized call's screen back", () => {
     null,
   );
 });
+
+// ── A prompt that leaves the message field alone: a card ─────────────────
+
+const ASKED_AT = Date.UTC(2026, 6, 2, 12, 0, 0);
+
+const approvalPrompt = (capturesComposer: boolean) => ({
+  kind: "approval",
+  buttons: [
+    { id: "ok", label: "Approve" },
+    { id: "no", label: "Decline", role: "decline" },
+  ],
+  match: "exact",
+  closedByOtherMessages: false,
+  firstAnswerWins: true,
+  lateAnswersIgnored: true,
+  cancelledByHandlerFailure: false,
+  capturesComposer,
+  answerableAfterReload: false,
+  timeoutMs: 600_000,
+  pushCategory: null,
+});
+
+const asked = (
+  meta: Record<string, unknown>,
+  capturesComposer = false,
+  createdAt = ASKED_AT,
+) => ({
+  id: "m1",
+  role: "assistant" as const,
+  content: "Deploy **web** now?",
+  createdAt: new Date(createdAt).toISOString(),
+  type: "text",
+  metadata: JSON.stringify({
+    actions: ["Approve", "Decline"],
+    prompt: approvalPrompt(capturesComposer),
+    ...meta,
+  }),
+});
+
+test("an open prompt that leaves the message field alone is a card with its buttons", () => {
+  const screen = screenOf({ messages: [asked({})], serverInitializedAt: ASKED_AT });
+  assert.equal((screen.footer as Rec).kind, "composer");
+  const [item] = (screen.transcript as Rec).props.items as Rec[];
+  assert.equal(item!.kind, "card");
+  assert.deepEqual(item!.props, {
+    id: "m1",
+    tone: "info",
+    icon: "❓",
+    title: "Approval",
+    body: [{ kind: "text", markdown: "Deploy **web** now?" }],
+    buttons: [
+      {
+        id: "ok",
+        label: "Approve",
+        style: "primary",
+        disabled: false,
+        onPress: Message.PressedCardButton({ cardId: "m1", buttonId: "ok" }),
+      },
+      {
+        id: "no",
+        label: "Decline",
+        style: "secondary",
+        disabled: false,
+        onPress: Message.PressedCardButton({ cardId: "m1", buttonId: "no" }),
+      },
+    ],
+    busy: false,
+  });
+});
+
+test("an answered card has no buttons and says the answer", () => {
+  const [item] = itemsOf({
+    messages: [asked({ answered: true, selected: "Decline" })],
+    serverInitializedAt: ASKED_AT,
+  });
+  assert.equal(item!.kind, "card");
+  assert.deepEqual(item!.props.buttons, []);
+  assert.equal(item!.props.status, "Answered: Decline");
+  assert.equal(item!.props.tone, "success");
+});
+
+test("a card closed with no answer, or from before this session, says No answer", () => {
+  for (const model of [
+    // The server closed it at its deadline (`selected: null`).
+    { messages: [asked({ answered: true, selected: null })], serverInitializedAt: ASKED_AT },
+    // Asked before this session's first catch-up, and not answerable after a reload.
+    { messages: [asked({})], serverInitializedAt: ASKED_AT + 1 },
+  ]) {
+    const [item] = itemsOf(model);
+    assert.equal(item!.kind, "card");
+    assert.deepEqual(item!.props.buttons, []);
+    assert.equal(item!.props.status, "No answer");
+    assert.equal(item!.props.tone, "neutral");
+  }
+});
+
+test("a prompt that takes the message field still gets the options bar, and no card", () => {
+  const screen = screenOf({
+    messages: [asked({}, true)],
+    serverInitializedAt: ASKED_AT,
+  });
+  assert.equal((screen.footer as Rec).kind, "questionOptionsBar");
+  const [item] = (screen.transcript as Rec).props.items as Rec[];
+  assert.equal(item!.kind, "bubble");
+});

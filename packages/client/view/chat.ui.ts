@@ -34,6 +34,7 @@ import {
 import {
   activePromptOf,
   buttonLabelled,
+  isPromptOpen,
   messagePromptOf,
 } from "../client-core/message-prompt";
 import { orderMessagesForDisplay } from "../client-core/order-messages";
@@ -470,6 +471,73 @@ export interface SidebarProps<Msg> {
   readonly onClose: Msg;
 }
 
+// ── The generic card ──────────────────────────────────────────────────────
+
+/** A card's colour: its edge and its icon. */
+export type CardTone = "neutral" | "info" | "success" | "warning" | "danger";
+
+/**
+ * One part of a card's body. A binding draws the kinds it knows and skips
+ * any other (an older app, a newer bundle): add a kind here before adding a
+ * node, so a new card needs no Swift.
+ */
+export type CardBodyPart =
+  | { readonly kind: "text"; readonly markdown: string }
+  | {
+      readonly kind: "code";
+      readonly text: string;
+      readonly language?: string;
+      /** Clip it to this many lines (the rest is cut, with an ellipsis). */
+      readonly maxLines?: number;
+    }
+  /** A unified diff: `+` lines green, `-` lines red, `@@` muted. */
+  | { readonly kind: "diff"; readonly text: string }
+  | {
+      readonly kind: "keyValue";
+      readonly rows: ReadonlyArray<{ readonly key: string; readonly value: string }>;
+    };
+
+export interface CardButtonItem<Msg> {
+  /** Stable within its card. */
+  readonly id: string;
+  readonly label: string;
+  readonly style: "primary" | "secondary" | "destructive";
+  readonly disabled: boolean;
+  readonly onPress: Msg;
+}
+
+export interface CardInputProps<Msg> {
+  readonly placeholder: string;
+  readonly submitLabel: string;
+  /**
+   * The text typed in the field. The field keeps it while it is typed (the
+   * DOM input, the native text field); only the submit is a Msg.
+   */
+  readonly onSubmit: (text: string) => Msg;
+}
+
+/**
+ * One card made of parts: a header (icon, title, subtitle), a status line, a
+ * body of parts, buttons and an optional one-line input. Every client draws
+ * it with one view, so a new kind of card is a new use of these props.
+ */
+export interface CardProps<Msg> {
+  /** Stable: the card's identity in React and SwiftUI. */
+  readonly id: string;
+  readonly tone: CardTone;
+  /** An emoji or a short glyph. */
+  readonly icon?: string;
+  readonly title: string;
+  readonly subtitle?: string;
+  /** A short line under the body: `Answered: Yes`. */
+  readonly status?: string;
+  readonly body: ReadonlyArray<CardBodyPart>;
+  readonly buttons: ReadonlyArray<CardButtonItem<Msg>>;
+  readonly input?: CardInputProps<Msg>;
+  /** A spinner; the buttons and the input are disabled. */
+  readonly busy: boolean;
+}
+
 // ── The UI-Agnostic Builder Contract (Tagless Final) ──────────────────────
 
 export interface UiBuilder<Node, Msg> {
@@ -483,6 +551,7 @@ export interface UiBuilder<Node, Msg> {
   readonly threadSheet: (props: ThreadSheetProps<Node, Msg>) => Node;
   readonly threadStep: (props: ThreadStepProps<Msg>) => Node;
   readonly threadNote: (props: ThreadNoteProps) => Node;
+  readonly card: (props: CardProps<Msg>) => Node;
   readonly questionOptionsBar: (props: QuestionOptionsBarProps<Msg>) => Node;
   readonly intentRail: (props: IntentRailProps<Msg>) => Node;
   readonly composer: (props: ComposerProps<Node, Msg>) => Node;
@@ -611,6 +680,59 @@ const inviteContent = (state: CallInviteState, text: string): string => {
   ]
     .filter((part): part is string => Boolean(part))
     .join("\n\n");
+};
+
+// ── A prompt that leaves the message field alone ──────────────────────────
+
+/** A role that says no: its button is never the primary one. */
+const DECLINE_ROLES = new Set(["decline", "deny", "reject", "cancel", "dismiss", "no"]);
+
+/** `approval` → `Approval`: the card's title, from the prompt's kind. */
+const kindTitle = (kind: string): string =>
+  kind ? kind.charAt(0).toUpperCase() + kind.slice(1) : "Question";
+
+/**
+ * The card of a message whose prompt does not take the message field
+ * (`capturesComposer: false`), or null for any other message. Its body is
+ * the message's content, which stays the readable fallback; its buttons are
+ * the prompt's while it is open (`isPromptOpen`); then its status says how it
+ * ended.
+ */
+export const promptCardOf = (
+  message: ChatMessage,
+  serverInitializedAt: number | null,
+): CardProps<Message> | null => {
+  const state = messagePromptOf(message);
+  if (!state || state.prompt.capturesComposer) return null;
+  const open = isPromptOpen(message, state, serverInitializedAt);
+  const answeredWith = state.answered ? state.selected : null;
+  const status = open
+    ? undefined
+    : answeredWith !== null
+      ? `Answered: ${answeredWith}`
+      : state.answered || serverInitializedAt !== null
+        ? "No answer"
+        : undefined;
+  const isDecline = (role: string | undefined): boolean =>
+    role !== undefined && DECLINE_ROLES.has(role);
+  return {
+    id: message.id,
+    tone: open ? "info" : answeredWith !== null ? "success" : "neutral",
+    icon: "❓",
+    title: kindTitle(state.prompt.kind),
+    ...(status ? { status } : {}),
+    body: message.content.trim() ? [{ kind: "text", markdown: message.content }] : [],
+    buttons: open
+      ? state.prompt.buttons.map((b, i) => ({
+          id: b.id,
+          label: b.label,
+          style: i === 0 && !isDecline(b.role) ? "primary" : "secondary",
+          disabled: false,
+          onPress: Message.PressedCardButton({ cardId: message.id, buttonId: b.id }),
+        }))
+      : [],
+    busy: false,
+  };
 };
 
 // ── A thread's conversation, in its sheet ─────────────────────────────────
@@ -966,9 +1088,13 @@ export const viewChat = <Node>(
     // Bubbles group only with an adjacent bubble: a card between two breaks
     // the run, a thread's or a call's.
     const m = entry.message;
+    const card = promptCardOf(m, model.serverInitializedAt);
+    if (card) return ui.card(card);
     const invite = callInviteOf(m);
     const standsAlone = (message: ChatMessage): boolean =>
-      isCallCard(message) || callInviteOf(message) !== null;
+      isCallCard(message) ||
+      callInviteOf(message) !== null ||
+      promptCardOf(message, null) !== null;
     const groupsWith = (other: (typeof entries)[number] | undefined): boolean =>
       other?.kind === "message" &&
       other.message.role === m.role &&

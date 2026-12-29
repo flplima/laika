@@ -302,6 +302,16 @@ export const Message = taggedUnion({
   TappedUnavailableCall: {
     messageId: Schema.String,
   },
+  /** A button of a card (`UiBuilder.card`), by the card's and the button's ids. */
+  PressedCardButton: {
+    cardId: Schema.String,
+    buttonId: Schema.String,
+  },
+  /** A card's input submitted, with what the field held. */
+  SubmittedCardInput: {
+    cardId: Schema.String,
+    text: Schema.String,
+  },
   ClickedCancelThread: {
     threadId: Schema.String,
   },

@@ -69,6 +69,8 @@
   --laika-primary: #fe8019; /* bright_orange — accent only, never a surface */
   --laika-positive: #b8bb26; /* bright_green */
   --laika-negative: #fb4934; /* bright_red */
+  --laika-info: #83a598; /* bright_blue — a card that asks */
+  --laika-warning: #fabd2f; /* bright_yellow — a card that warns */
 
   /* ── Visualizer ────────────────────────────────────────────────────────────
      One hue per node kind in @laika/client-web's service graph, plus the colour an

@@ -63,6 +63,12 @@ const swiftNilIfInvalid = {
 export interface SwiftEnumAnnotation {
   readonly unlabeledSingleValue?: boolean;
   readonly unknownTagAs?: string;
+  /**
+   * The name of an extra case, with no fields, that an unknown tag decodes
+   * as (a newer bundle on an older app): Swift draws nothing for it. Not
+   * with `unknownTagAs`.
+   */
+  readonly unknownCase?: string;
 }
 
 // ── Leaf structs ──────────────────────────────────────────────────────────
@@ -400,6 +406,84 @@ export const NativeMarkdownBlock: Schema.Codec<NativeMarkdownBlock> =
     } satisfies SwiftEnumAnnotation,
   });
 
+// ── The generic card's parts ──────────────────────────────────────────────
+
+export const NativeCardRow = Schema.Struct({
+  key: Schema.String.annotate(swiftOr('""')),
+  value: Schema.String.annotate(swiftOr('""')),
+}).annotate({ identifier: "NativeCardRow" });
+export type NativeCardRow = typeof NativeCardRow.Type;
+
+const CardText = Schema.Struct({
+  kind: Schema.tag("text"),
+  markdownBlocks: Schema.Array(NativeMarkdownBlock).annotate(swiftOr("[]")),
+  displayText: Schema.String.annotate(swiftOr('""')),
+}).annotate({ description: "Markdown, parsed by the bundle as a bubble's is." });
+const CardCode = Schema.Struct({
+  kind: Schema.tag("code"),
+  text: Schema.String.annotate(swiftOr('""')),
+  language: Schema.NullOr(Schema.String).annotate(swiftNilIfInvalid),
+  maxLines: Schema.NullOr(Schema.Int).annotate({
+    ...swiftNilIfInvalid,
+    description: "Clip it to this many lines; null: all of it.",
+  }),
+}).annotate({ description: "Monospaced text." });
+const CardDiff = Schema.Struct({
+  kind: Schema.tag("diff"),
+  text: Schema.String.annotate(swiftOr('""')),
+}).annotate({ description: "A unified diff: `+` lines green, `-` lines red." });
+const CardKeyValue = Schema.Struct({
+  kind: Schema.tag("keyValue"),
+  rows: Schema.Array(NativeCardRow).annotate(swiftOr("[]")),
+}).annotate({ description: "Rows of a muted key and its value." });
+
+export interface NativeCardText extends Schema.Struct.Type<typeof CardText.fields> {}
+export interface NativeCardCode extends Schema.Struct.Type<typeof CardCode.fields> {}
+export interface NativeCardDiff extends Schema.Struct.Type<typeof CardDiff.fields> {}
+export interface NativeCardKeyValue extends Schema.Struct.Type<
+  typeof CardKeyValue.fields
+> {}
+export type NativeCardBodyPart =
+  | NativeCardText
+  | NativeCardCode
+  | NativeCardDiff
+  | NativeCardKeyValue;
+
+export const NativeCardBodyPart: Schema.Codec<NativeCardBodyPart> = Schema.Union([
+  CardText,
+  CardCode,
+  CardDiff,
+  CardKeyValue,
+]).annotate({
+  identifier: "NativeCardBodyPart",
+  description: "One part of a card's body. A kind this app does not know draws nothing.",
+  swiftEnum: { unknownCase: "unknown" } satisfies SwiftEnumAnnotation,
+});
+
+export const NativeCardButton = Schema.Struct({
+  id: Schema.String,
+  label: Schema.String,
+  style: Schema.Literals(["primary", "secondary", "destructive"]).annotate({
+    ...swiftOr('"secondary"'),
+    description: "`primary` filled with the accent, `destructive` red.",
+  }),
+  disabled: Schema.Boolean.annotate(swiftOr("false")),
+  onPressHandlerId: Schema.Int,
+}).annotate({ identifier: "NativeCardButton" });
+export type NativeCardButton = typeof NativeCardButton.Type;
+
+export const NativeCardInput = Schema.Struct({
+  placeholder: Schema.String.annotate(swiftOr('""')),
+  submitLabel: Schema.String.annotate(swiftOr('"Send"')),
+  onSubmitHandlerId: Schema.Int.annotate({
+    description: "An input handler: Swift sends it the field's text.",
+  }),
+}).annotate({
+  identifier: "NativeCardInput",
+  description: "A one-line field; Swift keeps its text until the submit.",
+});
+export type NativeCardInput = typeof NativeCardInput.Type;
+
 // ── The node tree ─────────────────────────────────────────────────────────
 
 const node: Schema.Codec<IosNativeNode> = Schema.suspend(
@@ -660,6 +744,35 @@ const ThreadNote = Schema.Struct({
   }),
 });
 
+const Card = Schema.Struct({
+  _tag: Schema.tag("Card"),
+  id: Schema.String.annotate({ description: "Stable: the view's identity." }),
+  tone: Schema.Literals(["neutral", "info", "success", "warning", "danger"]).annotate({
+    ...swiftOr('"neutral"'),
+    description: "The colour of its edge and icon.",
+  }),
+  icon: Schema.NullOr(Schema.String).annotate(swiftNilIfInvalid),
+  title: Schema.String,
+  subtitle: Schema.NullOr(Schema.String).annotate(swiftNilIfInvalid),
+  status: Schema.NullOr(Schema.String).annotate({
+    ...swiftNilIfInvalid,
+    description: "A short line under the body: `Answered: Yes`.",
+  }),
+  parts: Schema.Array(NativeCardBodyPart).annotate({
+    ...swiftOr("[]"),
+    description: "The body, in order.",
+  }),
+  buttons: Schema.Array(NativeCardButton).annotate(swiftOr("[]")),
+  input: Schema.NullOr(NativeCardInput).annotate(swiftNilIfInvalid),
+  busy: Schema.Boolean.annotate({
+    ...swiftOr("false"),
+    description: "A spinner; the buttons and the input are disabled.",
+  }),
+}).annotate({
+  description:
+    "One card made of parts (`UiBuilder.card`): a new card is new props, not new Swift.",
+});
+
 const QuestionOptionsBar = Schema.Struct({
   _tag: Schema.tag("QuestionOptionsBar"),
   messageId: Schema.String,
@@ -800,6 +913,7 @@ export interface IosNativeThreadStep extends Schema.Struct.Type<
 export interface IosNativeThreadNote extends Schema.Struct.Type<
   typeof ThreadNote.fields
 > {}
+export interface IosNativeCard extends Schema.Struct.Type<typeof Card.fields> {}
 export interface IosNativeQuestionOptionsBar extends Schema.Struct.Type<
   typeof QuestionOptionsBar.fields
 > {}
@@ -840,6 +954,7 @@ export type IosNativeNode =
   | IosNativeThreadSheet
   | IosNativeThreadStep
   | IosNativeThreadNote
+  | IosNativeCard
   | IosNativeQuestionOptionsBar
   | IosNativeIntentRail
   | IosNativeAttributedComposer
@@ -862,6 +977,7 @@ export const IosNativeNode: Schema.Codec<IosNativeNode> = Schema.Union([
   ThreadSheet,
   ThreadStep,
   ThreadNote,
+  Card,
   QuestionOptionsBar,
   IntentRail,
   AttributedComposer,
@@ -871,7 +987,12 @@ export const IosNativeNode: Schema.Codec<IosNativeNode> = Schema.Union([
   AddButton,
   Sidebar,
   Fab,
-]).annotate({ identifier: "IosNativeNode" });
+]).annotate({
+  identifier: "IosNativeNode",
+  // A node this app does not know (a newer bundle) draws nothing, instead
+  // of failing the whole tree and freezing the screen on its last state.
+  swiftEnum: { unknownCase: "unknown" } satisfies SwiftEnumAnnotation,
+});
 
 /** The named types the Swift generator writes, in file order. */
 export const SWIFT_NODE_TYPES: ReadonlyArray<Schema.Top> = [
@@ -890,7 +1011,11 @@ export const SWIFT_NODE_TYPES: ReadonlyArray<Schema.Top> = [
   NativeThreadFollowup,
   NativeCallLine,
   NativeCallControl,
+  NativeCardRow,
+  NativeCardButton,
+  NativeCardInput,
   NativeMarkdownInline,
   NativeMarkdownBlock,
+  NativeCardBodyPart,
   IosNativeNode,
 ];

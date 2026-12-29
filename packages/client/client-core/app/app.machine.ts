@@ -214,6 +214,15 @@ export const appMachineSpec: StatechartSpec<
     // an answer to that message, never as a message of its own. Offline, it
     // is queued as its label, like a loose answer.
     QUESTION_OPTION_TAPPED: { actions: ["queueAnswerOffline"] },
+    // A card's button is a tap on its prompt's button, by id: the same
+    // actions and effects as the options bar's. A press for a card or a
+    // button the transcript does not have open is ignored.
+    CARD_BUTTON_PRESSED: {
+      guard: "pressedOpenCard",
+      actions: ["queueAnswerOffline"],
+    },
+    // No card has an input yet: accepted, and nothing to do.
+    CARD_INPUT_SUBMITTED: {},
     // Answer, on a device that cannot make calls: nothing goes to the
     // server (the invitation stays open), the card says why.
     CALL_INVITE_UNAVAILABLE: { actions: ["markCallUnavailable"] },
@@ -413,6 +422,18 @@ export const appMachineSpec: StatechartSpec<
                 effects: ["saveTouchedMessage", "postInFlightMessage"],
               },
             ],
+            CARD_BUTTON_PRESSED: [
+              {
+                guard: "pressedExactCard",
+                actions: ["selectPromptButton"],
+                effects: ["saveTouchedMessage", "postSelection"],
+              },
+              {
+                guard: "pressedOpenCard",
+                actions: ["postAnswerOnline"],
+                effects: ["saveTouchedMessage", "postInFlightMessage"],
+              },
+            ],
             // The transcript, sent as the message with its recording.
             VOICE_TRANSCRIBED: {
               guard: "voiceMessageIsPending",
@@ -574,6 +595,11 @@ type Args<E> = { readonly context: Context; readonly event: E };
 export type AppContextPatch = Partial<Context> | void;
 type On<K extends AppEventType> = (args: Args<Events[K]>) => AppContextPatch;
 type OnAny = (args: Args<AppAnyEvent>) => AppContextPatch;
+/** A press on a prompt's button: the options bar's, or a card's. */
+export type PromptTapEvent =
+  | Events["QUESTION_OPTION_TAPPED"]
+  | Events["CARD_BUTTON_PRESSED"];
+type OnPromptTap = (args: Args<PromptTapEvent>) => AppContextPatch;
 
 export type AppActions = {
   // The connection step (the old `foldConnection`)
@@ -610,9 +636,9 @@ export type AppActions = {
   readonly toggleIntentRail: On<"INTENT_RAIL_TOGGLED">;
   readonly queueDraftOffline: On<"DRAFT_SUBMITTED">;
   readonly postDraftOnline: On<"DRAFT_SUBMITTED">;
-  readonly queueAnswerOffline: On<"QUESTION_OPTION_TAPPED">;
-  readonly postAnswerOnline: On<"QUESTION_OPTION_TAPPED">;
-  readonly selectPromptButton: On<"QUESTION_OPTION_TAPPED">;
+  readonly queueAnswerOffline: OnPromptTap;
+  readonly postAnswerOnline: OnPromptTap;
+  readonly selectPromptButton: OnPromptTap;
   readonly markThreadCancelling: On<"CANCEL_THREAD">;
   readonly markFollowupCancelling: On<"CANCEL_FOLLOWUP">;
   readonly openThreadSheet: On<"THREAD_SHEET_OPENED">;
@@ -659,6 +685,12 @@ export type AppGuards = {
   readonly tappedExactPrompt: (
     args: Args<Events["QUESTION_OPTION_TAPPED"]>,
   ) => boolean;
+  readonly pressedOpenCard: (
+    args: Args<Events["CARD_BUTTON_PRESSED"]>,
+  ) => boolean;
+  readonly pressedExactCard: (
+    args: Args<Events["CARD_BUTTON_PRESSED"]>,
+  ) => boolean;
   readonly canSendPanelRow: (
     args: Args<Events["SIDEBAR_PANEL_ROW_TAPPED"]>,
   ) => boolean;
@@ -693,13 +725,13 @@ export type AppEffects = {
   readonly saveTouchedMessage: Fx<
     | Events["MESSAGE_ACTION_SELECTED"]
     | Events["CANCEL_PENDING_QUESTION"]
-    | Events["QUESTION_OPTION_TAPPED"]
+    | PromptTapEvent
   >;
   readonly watchInviteDeadlines: Fx<AppAnyEvent>;
   readonly postQueuedMessage: Fx<AppAnyEvent>;
   readonly postInFlightMessage: Fx<AppAnyEvent>;
   readonly postCancellation: Fx<Events["CANCEL_PENDING_QUESTION"]>;
-  readonly postSelection: Fx<Events["QUESTION_OPTION_TAPPED"]>;
+  readonly postSelection: Fx<PromptTapEvent>;
   readonly postThreadCancel: Fx<Events["CANCEL_THREAD"]>;
   readonly postFollowupCancel: Fx<Events["CANCEL_FOLLOWUP"]>;
   readonly postThreadMessage: Fx<Events["THREAD_DRAFT_SUBMITTED"]>;

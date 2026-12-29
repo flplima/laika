@@ -1569,6 +1569,226 @@ public struct NativeChatView: View {
         }
     }
 
+    /// The one card (`UiBuilder.card`): a header, body parts, a status line,
+    /// buttons and an optional field. A new kind of card is new props from
+    /// the bundle, not new Swift; a part of a kind this app does not know
+    /// decodes as `.unknown` and draws nothing. The field keeps its own text
+    /// until the submit, which sends it through an input handler.
+    private struct CardView: View {
+        let tone: String
+        let icon: String?
+        let title: String
+        let subtitle: String?
+        let status: String?
+        let parts: [NativeCardBodyPart]
+        let buttons: [NativeCardButton]
+        let input: NativeCardInput?
+        let busy: Bool
+        let tap: (Int) -> Void
+        let submit: (Int, String) -> Void
+
+        @State private var text: String = ""
+
+        private var toneColor: Color {
+            switch tone {
+            case "info": return Gruvbox.info
+            case "success": return Gruvbox.positive
+            case "warning": return Gruvbox.warning
+            case "danger": return Gruvbox.negative
+            default: return Gruvbox.line
+            }
+        }
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    if let icon = icon {
+                        Text(icon)
+                            .font(Gruvbox.font(size: 14))
+                            .foregroundColor(toneColor)
+                            .accessibilityHidden(true)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title)
+                            .font(Gruvbox.font(size: 13, weight: .semibold))
+                            .foregroundColor(Gruvbox.foreground)
+                        if let subtitle = subtitle {
+                            Text(subtitle)
+                                .font(Gruvbox.font(size: 11))
+                                .foregroundColor(Gruvbox.muted)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    if busy {
+                        ProgressView()
+                            .controlSize(.small)
+                            .accessibilityLabel("Working")
+                    }
+                }
+                ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
+                    partView(part)
+                }
+                if let status = status {
+                    Text(status)
+                        .font(Gruvbox.font(size: 11).italic())
+                        .foregroundColor(Gruvbox.muted)
+                }
+                if !buttons.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(buttons, id: \.id) { button in
+                                buttonView(button)
+                            }
+                        }
+                    }
+                }
+                if let input = input {
+                    inputRow(input)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: 340, alignment: .leading)
+            .background(Gruvbox.bubbleDim)
+            .overlay(alignment: .leading) {
+                Rectangle().fill(toneColor).frame(width: 3)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Gruvbox.line, lineWidth: 1))
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(title)
+        }
+
+        @ViewBuilder
+        private func partView(_ part: NativeCardBodyPart) -> some View {
+            switch part {
+            case let .text(markdownBlocks, displayText):
+                if !markdownBlocks.isEmpty {
+                    NativeMarkdownBlocksView(blocks: markdownBlocks)
+                } else if !displayText.isEmpty {
+                    Text(displayText)
+                        .font(Gruvbox.font(size: 14))
+                        .foregroundColor(Gruvbox.foreground)
+                        .textSelection(.enabled)
+                }
+            case let .code(text, _, maxLines):
+                codeBlock(Text(text).foregroundColor(Gruvbox.foreground), lineLimit: maxLines)
+            case let .diff(text):
+                codeBlock(diffText(text), lineLimit: nil)
+            case let .keyValue(rows):
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(row.key)
+                                .font(Gruvbox.font(size: 12))
+                                .foregroundColor(Gruvbox.muted)
+                            Text(row.value)
+                                .font(Gruvbox.font(size: 12))
+                                .foregroundColor(Gruvbox.foreground)
+                                .textSelection(.enabled)
+                        }
+                    }
+                }
+            case .unknown:
+                EmptyView()
+            }
+        }
+
+        /// Paper Mono is already monospaced: a code part only gets its own
+        /// background, and scrolls sideways instead of wrapping.
+        private func codeBlock(_ text: Text, lineLimit: Int?) -> some View {
+            ScrollView(.horizontal, showsIndicators: false) {
+                text
+                    .font(Gruvbox.font(size: 12))
+                    .lineLimit(lineLimit)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .textSelection(.enabled)
+                    .padding(8)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Gruvbox.background)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+        }
+
+        /// A unified diff: `+` lines green, `-` lines red, headers muted.
+        private func diffText(_ text: String) -> Text {
+            let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+            var result = Text("")
+            for (i, sub) in lines.enumerated() {
+                let line = String(sub)
+                let color: Color =
+                    line.hasPrefix("+++") || line.hasPrefix("---") || line.hasPrefix("@@")
+                        ? Gruvbox.muted
+                        : line.hasPrefix("+") ? Gruvbox.positive
+                        : line.hasPrefix("-") ? Gruvbox.negative
+                        : Gruvbox.foreground
+                if i > 0 { result = result + Text("\n") }
+                result = result + Text(line).foregroundColor(color)
+            }
+            return result
+        }
+
+        private func buttonView(_ button: NativeCardButton) -> some View {
+            let color: Color =
+                button.style == "destructive" ? Gruvbox.negative
+                    : button.style == "primary" ? Gruvbox.primary
+                    : Gruvbox.foreground
+            let off = busy || button.disabled
+            return Button {
+                tap(button.onPressHandlerId)
+            } label: {
+                Text(button.label)
+                    .font(Gruvbox.font(size: 13, weight: .medium))
+                    .foregroundColor(color)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 36)
+                    .background(button.style == "secondary" ? Color.clear : color.opacity(0.16))
+                    .clipShape(Capsule())
+                    .overlay(Capsule().stroke(button.style == "secondary" ? Gruvbox.line : color, lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .disabled(off)
+            .opacity(off ? 0.5 : 1)
+        }
+
+        private func inputRow(_ input: NativeCardInput) -> some View {
+            let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            return HStack(spacing: 8) {
+                TextField(input.placeholder, text: $text)
+                    .font(Gruvbox.font(size: 13))
+                    .foregroundColor(Gruvbox.foreground)
+                    .textFieldStyle(.plain)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 36)
+                    .background(Gruvbox.background)
+                    .clipShape(Capsule())
+                    .disabled(busy)
+                    .onSubmit { send(input) }
+                Button {
+                    send(input)
+                } label: {
+                    Text(input.submitLabel)
+                        .font(Gruvbox.font(size: 13, weight: .medium))
+                        .foregroundColor(Gruvbox.primary)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 36)
+                        .background(Gruvbox.primary.opacity(0.16))
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(busy || empty)
+                .opacity(busy || empty ? 0.5 : 1)
+            }
+        }
+
+        private func send(_ input: NativeCardInput) {
+            let value = text
+            guard !busy, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            submit(input.onSubmitHandlerId, value)
+            text = ""
+        }
+    }
+
     private struct NativeMarkdownBlocksView: View, Equatable {
         let blocks: [NativeMarkdownBlock]
         let isMuted: Bool
@@ -3194,6 +3414,8 @@ public struct NativeChatView: View {
             return id
         case let .threadCard(id, _, _, _, _, _, _, _):
             return "thread-\(id)"
+        case let .card(id, _, _, _, _, _, _, _, _, _):
+            return "card-\(id)"
         default:
             return "idx-\(fallbackIndex)"
         }
@@ -3241,6 +3463,9 @@ public struct NativeChatView: View {
                                     }
                                 )
                                 .equatable()
+                            } else if case .card = item.node {
+                                renderNode(item.node)
+                                    .padding(.top, 12)
                             } else if case .threadCard = item.node {
                                 renderNode(item.node)
                                     .padding(.top, 12)
@@ -3510,6 +3735,32 @@ public struct NativeChatView: View {
 
         case .threadSheet, .threadStep, .threadNote:
             // Drawn by ThreadSheetView, over the screen.
+            EmptyView()
+
+        case let .card(id, tone, icon, title, subtitle, status, parts, buttons, input, busy):
+            CardView(
+                tone: tone,
+                icon: icon,
+                title: title,
+                subtitle: subtitle,
+                status: status,
+                parts: parts,
+                buttons: buttons,
+                input: input,
+                busy: busy,
+                tap: { handlerId in
+                    runtime.composerTextView?.dismissKeyboardByGesture()
+                    runtime.dispatchTap(handlerId)
+                },
+                submit: { handlerId, text in
+                    runtime.dispatchInput(handlerId, text: text)
+                }
+            )
+            // Its own identity, so its field keeps its text as messages arrive.
+            .id("card-\(id)")
+
+        case .unknown:
+            // A node this app does not know (a newer bundle): nothing.
             EmptyView()
 
         case .callScreen, .callPill:

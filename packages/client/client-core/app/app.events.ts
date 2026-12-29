@@ -47,6 +47,8 @@ export const MESSAGE_EVENT_TYPES = {
   SubmittedDraft: "DRAFT_SUBMITTED",
   TappedQuestionOption: "QUESTION_OPTION_TAPPED",
   TappedUnavailableCall: "CALL_INVITE_UNAVAILABLE",
+  PressedCardButton: "CARD_BUTTON_PRESSED",
+  SubmittedCardInput: "CARD_INPUT_SUBMITTED",
   DismissedQuestion: "CANCEL_PENDING_QUESTION",
   ClickedCancelThread: "CANCEL_THREAD",
   ClickedCancelFollowup: "CANCEL_FOLLOWUP",

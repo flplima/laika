@@ -6313,6 +6313,123 @@
     "thinking": null
    }
   },
+  "flow: a card answers a prompt that leaves the message field alone; offline it queues": {
+   "steps": [
+    "open",
+    "frame live {\"at\":1782909999000}",
+    "frame event {\"causationId\":null,\"data\":{\"actions\":[\"Approve\",\"Decline\"],\"content\":\"Deploy web now?\",\"metadata\":n",
+    "msg {\"_tag\":\"PressedCardButton\",\"buttonId\":\"no\",\"cardId\":\"#0\"}",
+    "msg {\"_tag\":\"PressedCardButton\",\"buttonId\":\"ok\",\"cardId\":\"#0\"}",
+    "frame event {\"causationId\":null,\"data\":{\"actions\":[\"Approve\",\"Decline\"],\"content\":\"Rotate the logs?\",\"metadata\":",
+    "msg {\"_tag\":\"PressedCardButton\",\"buttonId\":\"maybe\",\"cardId\":\"#1\"}",
+    "msg {\"_tag\":\"PressedCardButton\",\"buttonId\":\"ok\",\"cardId\":\"#1\"}",
+    "replies",
+    "msg {\"_tag\":\"SubmittedCardInput\",\"cardId\":\"#1\",\"text\":\"ignored\"}",
+    "frame event {\"causationId\":null,\"data\":{\"actions\":[\"Approve\",\"Decline\"],\"content\":\"Restart the worker?\",\"metadat",
+    "drop",
+    "msg {\"_tag\":\"PressedCardButton\",\"buttonId\":\"ok\",\"cardId\":\"#2\"}",
+    "tick 3000ms",
+    "open",
+    "frame replay {\"total\":0}",
+    "frame live {\"at\":1782909999000}",
+    "replies"
+   ],
+   "hashes": [
+    "0673fc0bb4f53b05",
+    "d4620a2fce146e81",
+    "0c8ec6bb025db026",
+    "cb7533399cfb88bc",
+    "bf0d7389930dbeae",
+    "bf0d7389930dbeae",
+    "8ef389a42d79bd5d",
+    "8ef389a42d79bd5d",
+    "393631cb0dfec5ef",
+    "8d0f66b46d430418",
+    "8d0f66b46d430418",
+    "58b1939d91b53d28",
+    "b62bd5554d7eb752",
+    "9b2f68ca0927335c",
+    "4265dd0f39cd5c5a",
+    "4784aa03ceb25532",
+    "4784aa03ceb25532",
+    "eed9e9b65dd6d072",
+    "99bec6b1a08eb658"
+   ],
+   "final": {
+    "classifyResult": {
+     "available": false,
+     "candidates": [],
+     "text": "",
+     "threshold": 1
+    },
+    "composerMode": {
+     "_tag": "ComposingText"
+    },
+    "connection": {
+     "_tag": "Connected"
+    },
+    "connectionPhase": {
+     "_tag": "Live",
+     "initializedAt": 1782993600000
+    },
+    "draft": "",
+    "draftIntent": {
+     "_tag": "Untyped"
+    },
+    "intentOverride": null,
+    "lastMessageId": "#4",
+    "messages": [
+     {
+      "content": "Approve",
+      "createdAt": "2026-07-02T12:00:03.000Z",
+      "id": "#4",
+      "role": "user",
+      "type": "text"
+     },
+     {
+      "content": "Approve",
+      "createdAt": "2026-07-02T12:00:00.000Z",
+      "id": "#2",
+      "role": "user",
+      "type": "text"
+     },
+     {
+      "content": "Restart the worker?",
+      "createdAt": "2026-07-02T12:00:00.000Z",
+      "id": "#3",
+      "metadata": "{\"actions\":[\"Approve\",\"Decline\"],\"answered\":false,\"selected\":null,\"prompt\":{\"kind\":\"approval\",\"buttons\":[{\"id\":\"ok\",\"label\":\"Approve\"},{\"id\":\"no\",\"label\":\"Decline\",\"role\":\"decline\"}],\"match\":\"loose\",\"closedByOtherMessages\":true,\"firstAnswerWins\":false,\"lateAnswersIgnored\":false,\"cancelledByHandlerFailure\":true,\"capturesComposer\":false,\"answerableAfterReload\":false,\"timeoutMs\":600000,\"pushCategory\":null}}",
+      "role": "assistant",
+      "type": "text"
+     },
+     {
+      "content": "Rotate the logs?",
+      "createdAt": "2026-07-02T12:00:00.000Z",
+      "id": "#1",
+      "metadata": "{\"actions\":[\"Approve\",\"Decline\"],\"answered\":true,\"selected\":\"Approve\",\"prompt\":{\"kind\":\"approval\",\"buttons\":[{\"id\":\"ok\",\"label\":\"Approve\"},{\"id\":\"no\",\"label\":\"Decline\",\"role\":\"decline\"}],\"match\":\"loose\",\"closedByOtherMessages\":true,\"firstAnswerWins\":false,\"lateAnswersIgnored\":false,\"cancelledByHandlerFailure\":true,\"capturesComposer\":false,\"answerableAfterReload\":false,\"timeoutMs\":600000,\"pushCategory\":null}}",
+      "role": "assistant",
+      "type": "text"
+     },
+     {
+      "content": "Deploy web now?",
+      "createdAt": "2026-07-02T12:00:00.000Z",
+      "id": "#0",
+      "metadata": "{\"actions\":[\"Approve\",\"Decline\"],\"answered\":true,\"selected\":\"Decline\",\"prompt\":{\"kind\":\"approval\",\"buttons\":[{\"id\":\"ok\",\"label\":\"Approve\"},{\"id\":\"no\",\"label\":\"Decline\",\"role\":\"decline\"}],\"match\":\"exact\",\"closedByOtherMessages\":true,\"firstAnswerWins\":false,\"lateAnswersIgnored\":false,\"cancelledByHandlerFailure\":true,\"capturesComposer\":false,\"answerableAfterReload\":false,\"timeoutMs\":600000,\"pushCategory\":null}}",
+      "role": "assistant",
+      "type": "text"
+     }
+    ],
+    "nextDraftId": null,
+    "outbox": {
+     "_tag": "Idle"
+    },
+    "pendingMessages": [],
+    "queuedMessage": null,
+    "railOpen": false,
+    "replay": null,
+    "serverInitializedAt": 1782993600000,
+    "thinking": null
+   }
+  },
   "flow: cold start rehydrates, resumes from the cursor and round-trips a message (chat-flow)": {
    "steps": [
     "open",

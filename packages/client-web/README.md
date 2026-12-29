@@ -58,6 +58,11 @@ The root `eslint.config.mjs` keeps the three apart (pinned by `packages/shared/s
   `host.send(msg, { userInput: true })`, which applies it to `model()` at
   once, and React re-renders before the browser paints. The composer is a
   controlled `<textarea>`, and that is what keeps its caret where it was.
+- **A card's field is the DOM's.** The generic card (`UiBuilder.card`, see
+  [`@laika/client`](../client/README.md#one-card-made-of-parts)) has an
+  uncontrolled `<input>`: the form's submit reads it and sends
+  `SubmittedCardInput`, so no keystroke goes through the machine. Its
+  styles are the `.card*` rules in `src/index.css`.
 - **Keys.** Bubbles are keyed by message id and the intent options by id;
   every other child list is passed spread, so React never sees an unkeyed
   array.

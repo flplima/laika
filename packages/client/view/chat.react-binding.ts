@@ -40,6 +40,7 @@ import {
   viewChat,
   VOICE_CANCEL_SLIDE,
   type CallChrome,
+  type CardBodyPart,
   type ComposerVoiceProps,
   type UiBuilder,
 } from "./chat.ui";
@@ -241,6 +242,60 @@ const sheetDrag = (
     onPointerUp: (event: PointerEvent<HTMLElement>) => end(event, true),
     onPointerCancel: (event: PointerEvent<HTMLElement>) => end(event, false),
   };
+};
+
+/** A code part's text, clipped to `maxLines` with an ellipsis line. */
+const clipLines = (text: string, maxLines: number | undefined): string => {
+  if (maxLines === undefined || maxLines <= 0) return text;
+  const lines = text.split("\n");
+  return lines.length > maxLines ? [...lines.slice(0, maxLines), "…"].join("\n") : text;
+};
+
+/** A diff line's class: added, removed, a hunk header, or context. */
+const diffLineClass = (line: string): string =>
+  line.startsWith("+++") || line.startsWith("---") || line.startsWith("@@")
+    ? "card__diff-line card__diff-line--meta"
+    : line.startsWith("+")
+      ? "card__diff-line card__diff-line--add"
+      : line.startsWith("-")
+        ? "card__diff-line card__diff-line--del"
+        : "card__diff-line";
+
+/** One part of a card's body; a kind this binding does not know draws nothing. */
+const cardPart = (part: CardBodyPart, index: number): ReactNode => {
+  switch (part.kind) {
+    case "text":
+      return el("div", { key: index, className: "card__text" }, renderAssistantMarkdown(part.markdown));
+    case "code":
+      return el(
+        "pre",
+        {
+          key: index,
+          className: "card__code",
+          ...(part.language ? { "data-language": part.language } : {}),
+        },
+        el("code", null, clipLines(part.text, part.maxLines)),
+      );
+    case "diff":
+      return el(
+        "pre",
+        { key: index, className: "card__code card__diff" },
+        ...part.text.split("\n").map((line, i) =>
+          el("span", { key: i, className: diffLineClass(line) }, `${line}\n`),
+        ),
+      );
+    case "keyValue":
+      return el(
+        "dl",
+        { key: index, className: "card__rows" },
+        ...part.rows.flatMap((row, i) => [
+          el("dt", { key: `k${i}` }, row.key),
+          el("dd", { key: `v${i}` }, row.value),
+        ]),
+      );
+    default:
+      return null;
+  }
 };
 
 /** Generic in the Msg: the chat's view and the call's each have their own. */
@@ -985,6 +1040,85 @@ export const makeReactUiBuilder = <Msg = Message>(
               : null,
           ),
         ),
+      ),
+
+    card: ({ id, tone, icon, title, subtitle, status, body, buttons, input, busy }) =>
+      el(
+        "section",
+        {
+          key: id,
+          className: `card card--${tone}${busy ? " card--busy" : ""}`,
+          "data-card-id": id,
+          "aria-label": title,
+          "aria-busy": busy || undefined,
+        },
+        el(
+          "div",
+          { className: "card__head" },
+          icon ? el("span", { className: "card__icon", "aria-hidden": true }, icon) : null,
+          el(
+            "div",
+            { className: "card__titles" },
+            el("div", { className: "card__title" }, title),
+            subtitle ? el("div", { className: "card__subtitle" }, subtitle) : null,
+          ),
+          busy
+            ? el("span", { className: "card__spinner", role: "status", "aria-label": "Working" })
+            : null,
+        ),
+        ...body.map((part, i) => cardPart(part, i)),
+        status ? el("div", { className: "card__status" }, status) : null,
+        buttons.length > 0
+          ? el(
+              "div",
+              { className: "card__buttons" },
+              ...buttons.map((b) =>
+                el(
+                  "button",
+                  {
+                    key: b.id,
+                    type: "button",
+                    className: `card__button card__button--${b.style}`,
+                    "data-button-id": b.id,
+                    disabled: busy || b.disabled,
+                    onClick: on(b.onPress),
+                  },
+                  b.label,
+                ),
+              ),
+            )
+          : null,
+        input
+          ? el(
+              "form",
+              {
+                className: "card__input",
+                // The field keeps its own text; only the submit is a Msg.
+                onSubmit: (event: FormEvent<HTMLFormElement>) => {
+                  event.preventDefault();
+                  const field = event.currentTarget.elements.namedItem("text");
+                  if (!(field instanceof HTMLInputElement)) return;
+                  const text = field.value;
+                  if (text.trim() === "") return;
+                  dispatch(input.onSubmit(text));
+                  field.value = "";
+                },
+              },
+              el("input", {
+                name: "text",
+                type: "text",
+                className: "card__field",
+                placeholder: input.placeholder,
+                "aria-label": input.placeholder,
+                disabled: busy,
+              }),
+              el(
+                "button",
+                { type: "submit", className: "card__button card__button--primary", disabled: busy },
+                input.submitLabel,
+              ),
+            )
+          : null,
       ),
 
     threadNote: ({ text, role, tone }) =>

@@ -99,3 +99,107 @@ test("a press on a loose prompt's button posts its label, caused by the question
     await driver.dispose();
   }
 });
+
+// ── A card's button: the same answer as the options bar's ────────────────
+
+/** A prompt that leaves the message field alone, so it is drawn as a card. */
+const cardPrompt = (match: "exact" | "loose") => ({
+  ...questionPrompt(["Approve", "Decline"]),
+  kind: "approval",
+  match,
+  capturesComposer: false,
+  buttons: [
+    { id: "ok", label: "Approve" },
+    { id: "no", label: "Decline", role: "decline" },
+  ],
+});
+
+const askCard = async (
+  driver: Awaited<ReturnType<typeof boot>>,
+  match: "exact" | "loose",
+) => {
+  const asked = liveAssistant("Deploy web now?", { actions: ["Approve", "Decline"] });
+  await driver.apply(frame({ ...asked, data: { ...asked.data, prompt: cardPrompt(match) } }));
+  // A card never takes the message field.
+  assert.equal(driver.model().composerMode._tag, "ComposingText");
+  return asked;
+};
+
+const metaOf = (driver: Awaited<ReturnType<typeof boot>>, id: string) =>
+  JSON.parse(driver.model().messages.find((m) => m.id === id)!.metadata ?? "{}");
+
+test("a card's button on an exact prompt posts the answer by name, with its button id", async () => {
+  const driver = await boot();
+  try {
+    const asked = await askCard(driver, "exact");
+    await driver.apply(msg(Message.PressedCardButton({ cardId: asked.id, buttonId: "no" })));
+    assert.deepEqual(driver.fakes.posts as Posted[], [
+      { kind: "selection", messageId: asked.id, selected: "Decline", buttonId: "no" },
+    ]);
+    assert.equal(driver.model().pendingMessages.length, 0);
+    assert.equal(metaOf(driver, asked.id).answered, true);
+    assert.equal(metaOf(driver, asked.id).selected, "Decline");
+  } finally {
+    await driver.dispose();
+  }
+});
+
+test("a card's button on a loose prompt posts its label, caused by the message", async () => {
+  const driver = await boot();
+  try {
+    const asked = await askCard(driver, "loose");
+    await driver.apply(msg(Message.PressedCardButton({ cardId: asked.id, buttonId: "ok" })));
+    const posts = driver.fakes.posts as Posted[];
+    assert.equal(posts.length, 1);
+    assert.equal(posts[0]!.kind, "message");
+    assert.equal(posts[0]!.content, "Approve");
+    assert.equal(posts[0]!.causationId, asked.id);
+    assert.equal(metaOf(driver, asked.id).selected, "Approve");
+  } finally {
+    await driver.dispose();
+  }
+});
+
+test("a press for an unknown card or an unknown button is ignored", async () => {
+  const driver = await boot();
+  try {
+    const asked = await askCard(driver, "exact");
+    const before = driver.model();
+    await driver.apply(msg(Message.PressedCardButton({ cardId: "nope", buttonId: "ok" })));
+    await driver.apply(msg(Message.PressedCardButton({ cardId: asked.id, buttonId: "maybe" })));
+    assert.deepEqual(driver.fakes.posts, []);
+    assert.deepEqual(driver.model().messages, before.messages);
+    assert.deepEqual(driver.model().outbox, before.outbox);
+  } finally {
+    await driver.dispose();
+  }
+});
+
+test("a press on a card already answered is ignored", async () => {
+  const driver = await boot();
+  try {
+    for (const match of ["exact", "loose"] as const) {
+      const asked = await askCard(driver, match);
+      await driver.apply(msg(Message.PressedCardButton({ cardId: asked.id, buttonId: "ok" })));
+      const posted = (driver.fakes.posts as Posted[]).length;
+      await driver.apply(msg(Message.PressedCardButton({ cardId: asked.id, buttonId: "no" })));
+      assert.equal((driver.fakes.posts as Posted[]).length, posted, match);
+      assert.equal(metaOf(driver, asked.id).selected, "Approve", match);
+    }
+  } finally {
+    await driver.dispose();
+  }
+});
+
+test("a card's input is accepted and does nothing yet", async () => {
+  const driver = await boot();
+  try {
+    const asked = await askCard(driver, "loose");
+    const before = driver.model();
+    await driver.apply(msg(Message.SubmittedCardInput({ cardId: asked.id, text: "later" })));
+    assert.deepEqual(driver.fakes.posts, []);
+    assert.deepEqual(driver.model(), before);
+  } finally {
+    await driver.dispose();
+  }
+});

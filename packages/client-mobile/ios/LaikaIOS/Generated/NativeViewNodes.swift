@@ -170,6 +170,72 @@ public struct NativeCallControl: Decodable, Equatable {
     public let onSelectHandlerId: Int
 }
 
+public struct NativeCardRow: Decodable, Equatable {
+    public let key: String
+    public let value: String
+
+    private enum CodingKeys: String, CodingKey {
+        case key, value
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let key = (try? c.decode(String.self, forKey: .key)) ?? ""
+        let value = (try? c.decode(String.self, forKey: .value)) ?? ""
+        self.key = key
+        self.value = value
+    }
+}
+
+public struct NativeCardButton: Decodable, Equatable {
+    public let id: String
+    public let label: String
+    /// `primary` filled with the accent, `destructive` red.
+    public let style: String
+    public let disabled: Bool
+    public let onPressHandlerId: Int
+
+    private enum CodingKeys: String, CodingKey {
+        case id, label, style, disabled, onPressHandlerId
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let id = try c.decode(String.self, forKey: .id)
+        let label = try c.decode(String.self, forKey: .label)
+        let style = (try? c.decode(String.self, forKey: .style)) ?? "secondary"
+        let disabled = (try? c.decode(Bool.self, forKey: .disabled)) ?? false
+        let onPressHandlerId = try c.decode(Int.self, forKey: .onPressHandlerId)
+        self.id = id
+        self.label = label
+        self.style = style
+        self.disabled = disabled
+        self.onPressHandlerId = onPressHandlerId
+    }
+}
+
+/// A one-line field; Swift keeps its text until the submit.
+public struct NativeCardInput: Decodable, Equatable {
+    public let placeholder: String
+    public let submitLabel: String
+    /// An input handler: Swift sends it the field's text.
+    public let onSubmitHandlerId: Int
+
+    private enum CodingKeys: String, CodingKey {
+        case placeholder, submitLabel, onSubmitHandlerId
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let placeholder = (try? c.decode(String.self, forKey: .placeholder)) ?? ""
+        let submitLabel = (try? c.decode(String.self, forKey: .submitLabel)) ?? "Send"
+        let onSubmitHandlerId = try c.decode(Int.self, forKey: .onSubmitHandlerId)
+        self.placeholder = placeholder
+        self.submitLabel = submitLabel
+        self.onSubmitHandlerId = onSubmitHandlerId
+    }
+}
+
 public indirect enum NativeMarkdownInline: Decodable, Equatable {
     case text(String)
     case strong([NativeMarkdownInline])
@@ -254,6 +320,49 @@ public indirect enum NativeMarkdownBlock: Decodable, Equatable {
             self = .list(ordered: ordered, start: start, items: items)
         default:
             self = .thematicBreak
+        }
+    }
+}
+
+/// One part of a card's body. A kind this app does not know draws nothing.
+public indirect enum NativeCardBodyPart: Decodable, Equatable {
+    /// Markdown, parsed by the bundle as a bubble's is.
+    case text(markdownBlocks: [NativeMarkdownBlock], displayText: String)
+    /// Monospaced text.
+    /// - `maxLines`: Clip it to this many lines; null: all of it.
+    case code(text: String, language: String?, maxLines: Int?)
+    /// A unified diff: `+` lines green, `-` lines red.
+    case diff(text: String)
+    /// Rows of a muted key and its value.
+    case keyValue(rows: [NativeCardRow])
+    /// A tag this app does not know (a newer bundle): it draws nothing.
+    case unknown
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, markdownBlocks, displayText, text, language, maxLines, rows
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let tag = try c.decode(String.self, forKey: .kind)
+        switch tag {
+        case "text":
+            let markdownBlocks = (try? c.decode([NativeMarkdownBlock].self, forKey: .markdownBlocks)) ?? []
+            let displayText = (try? c.decode(String.self, forKey: .displayText)) ?? ""
+            self = .text(markdownBlocks: markdownBlocks, displayText: displayText)
+        case "code":
+            let text = (try? c.decode(String.self, forKey: .text)) ?? ""
+            let language = try? c.decodeIfPresent(String.self, forKey: .language)
+            let maxLines = try? c.decodeIfPresent(Int.self, forKey: .maxLines)
+            self = .code(text: text, language: language, maxLines: maxLines)
+        case "diff":
+            let text = (try? c.decode(String.self, forKey: .text)) ?? ""
+            self = .diff(text: text)
+        case "keyValue":
+            let rows = (try? c.decode([NativeCardRow].self, forKey: .rows)) ?? []
+            self = .keyValue(rows: rows)
+        default:
+            self = .unknown
         }
     }
 }
@@ -374,6 +483,24 @@ public indirect enum IosNativeNode: Decodable, Equatable {
     /// - `role`: Which side it sits on; `system` in the middle.
     /// - `tone`: `warning` stands out: a call running out of time, or what broke it.
     case threadNote(text: String, role: String, tone: String?)
+    /// One card made of parts (`UiBuilder.card`): a new card is new props, not new Swift.
+    /// - `id`: Stable: the view's identity.
+    /// - `tone`: The colour of its edge and icon.
+    /// - `status`: A short line under the body: `Answered: Yes`.
+    /// - `parts`: The body, in order.
+    /// - `busy`: A spinner; the buttons and the input are disabled.
+    case card(
+        id: String,
+        tone: String,
+        icon: String?,
+        title: String,
+        subtitle: String?,
+        status: String?,
+        parts: [NativeCardBodyPart],
+        buttons: [NativeCardButton],
+        input: NativeCardInput?,
+        busy: Bool
+    )
     /// - `dismissText`: What the dismiss button says instead of "×" (a call's "End").
     case questionOptionsBar(
         messageId: String,
@@ -445,6 +572,8 @@ public indirect enum IosNativeNode: Decodable, Equatable {
     /// - `icon`: Which icon: `phone` (an SF Symbol in Swift).
     /// - `isExpanded`: What it opens is open (the call picker).
     case fab(id: String, icon: String, label: String, isExpanded: Bool, onTapHandlerId: Int)
+    /// A tag this app does not know (a newer bundle): it draws nothing.
+    case unknown
 
     private enum CodingKeys: String, CodingKey {
         case _tag, connectionStatus, isReplaying, transcript, footer, modalSheet, threadSheet
@@ -455,13 +584,13 @@ public indirect enum IosNativeNode: Decodable, Equatable {
         case status, error, onCloseHandlerId, name, meta, isStopping, onCancelHandlerId
         case onOpenHandlerId, threadId, description, isFull, followups, followupsEnded
         case runningIndicator, draft, placeholder, canSubmit, onInputHandlerId, onSubmitHandlerId
-        case onExpandHandlerId, onCollapseHandlerId, toolCalls, tone, messageId, prompt, options
-        case dismissText, onDismissHandlerId, candidates, highlightSpans, predictedIntentSkill
-        case predictedIntentLabel, predictedIntentScorePercent, predictedIntentIsPicked, intentRail
-        case showRailToggle, onToggleRailHandlerId, threadSuggestions, showSend, focused
-        case onFocusHandlerId, onBlurHandlerId, voice, time, timeWarning, details, detailsWarning
-        case figure, notice, failure, lines, controls, onMinimizeHandlerId, warning, badge
-        case onTapHandlerId, sections, icon, isExpanded
+        case onExpandHandlerId, onCollapseHandlerId, toolCalls, tone, icon, subtitle, parts, buttons
+        case input, busy, messageId, prompt, options, dismissText, onDismissHandlerId, candidates
+        case highlightSpans, predictedIntentSkill, predictedIntentLabel, predictedIntentScorePercent
+        case predictedIntentIsPicked, intentRail, showRailToggle, onToggleRailHandlerId
+        case threadSuggestions, showSend, focused, onFocusHandlerId, onBlurHandlerId, voice, time
+        case timeWarning, details, detailsWarning, figure, notice, failure, lines, controls
+        case onMinimizeHandlerId, warning, badge, onTapHandlerId, sections, isExpanded
     }
 
     public init(from decoder: Decoder) throws {
@@ -645,6 +774,29 @@ public indirect enum IosNativeNode: Decodable, Equatable {
             let role = try c.decode(String.self, forKey: .role)
             let tone = try? c.decodeIfPresent(String.self, forKey: .tone)
             self = .threadNote(text: text, role: role, tone: tone)
+        case "Card":
+            let id = try c.decode(String.self, forKey: .id)
+            let tone = (try? c.decode(String.self, forKey: .tone)) ?? "neutral"
+            let icon = try? c.decodeIfPresent(String.self, forKey: .icon)
+            let title = try c.decode(String.self, forKey: .title)
+            let subtitle = try? c.decodeIfPresent(String.self, forKey: .subtitle)
+            let status = try? c.decodeIfPresent(String.self, forKey: .status)
+            let parts = (try? c.decode([NativeCardBodyPart].self, forKey: .parts)) ?? []
+            let buttons = (try? c.decode([NativeCardButton].self, forKey: .buttons)) ?? []
+            let input = try? c.decodeIfPresent(NativeCardInput.self, forKey: .input)
+            let busy = (try? c.decode(Bool.self, forKey: .busy)) ?? false
+            self = .card(
+                id: id,
+                tone: tone,
+                icon: icon,
+                title: title,
+                subtitle: subtitle,
+                status: status,
+                parts: parts,
+                buttons: buttons,
+                input: input,
+                busy: busy
+            )
         case "QuestionOptionsBar":
             let messageId = try c.decode(String.self, forKey: .messageId)
             let prompt = try c.decode(String.self, forKey: .prompt)
@@ -760,11 +912,7 @@ public indirect enum IosNativeNode: Decodable, Equatable {
                 onTapHandlerId: onTapHandlerId
             )
         default:
-            throw DecodingError.dataCorruptedError(
-                forKey: ._tag,
-                in: c,
-                debugDescription: "Unknown IosNativeNode _tag: \(tag)"
-            )
+            self = .unknown
         }
     }
 }
