@@ -2,6 +2,7 @@ import type { Redacted, Schema } from "effect";
 import type { ProjectedMessage } from "@laika/shared/message.class";
 import type { BaseEvent, BaseEventJSON, EventClass } from "@laika/shared/base-event.class";
 import type { Attachment } from "@laika/shared/attachment";
+import type { MessagePrompt } from "@laika/shared/message.prompt";
 import type {
   AgentResult,
   AgentStep,
@@ -440,9 +441,21 @@ export interface HandlerContextBase {
       /**
        * Action-button labels to render under this assistant message. The next
        * user message is matched against these labels server-side (no skill
-       * runs); pressing a button submits its label.
+       * runs); pressing a button submits its label. The loose preset
+       * (`questionPrompt` in `@laika/shared/message.prompt`): labels, then the
+       * model; any other reply closes it. Ignored when `prompt` is given.
        */
       actions?: string[];
+      /**
+       * What this message asks, with its own rules: buttons, how a reply is
+       * matched, whether a second or late answer counts, its timeout. Start
+       * from a preset and change what differs, e.g.
+       * `{ ...questionPrompt(["Approve", "Reject"]), match: "exact" }`. The
+       * answer arrives as `MessageActionSelectedEvent` (`selected` is the
+       * label, `buttonId` the id when the client sent it). Takes the place of
+       * `actions` and `answerTimeoutMs`.
+       */
+      prompt?: MessagePrompt;
       /**
        * How long (ms) to wait for an answer to `actions` before the server
        * auto-cancels the question (emits `MessageActionSelectedEvent` with

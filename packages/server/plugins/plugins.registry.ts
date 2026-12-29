@@ -54,6 +54,7 @@ import { splitPluginDirs } from "./plugins.watcher";
 import { Classifier, cosine } from "../core/classifier.service";
 import { MessageCreatedEvent } from "@laika/shared/events";
 import type { ProjectedMessage } from "@laika/shared/message.class";
+import type { MessagePrompt } from "@laika/shared/message.prompt";
 
 export interface SkillEntry {
   readonly skill: string;
@@ -76,6 +77,32 @@ export interface SkillEntry {
 export type SkillRuntime = Context.Context<never>;
 
 /** Coerce an MCP tool name into a provider-accepted identifier. */
+/**
+ * The question fields of a `ctx.reply` message. An explicit `prompt` rides as
+ * itself and also as `actions` + `answerTimeoutMs`, for clients that read only
+ * those; plain `actions` stay as they were (the loose preset). Either way the
+ * message names the plugin that asked, so only that plugin's failure cancels it.
+ */
+const replyPromptFields = (
+  opts: { actions?: string[]; answerTimeoutMs?: number; prompt?: MessagePrompt },
+  plugin: string,
+): { actions?: string[]; answerTimeoutMs?: number; prompt?: MessagePrompt; askedBy?: string } => {
+  if (opts.prompt && opts.prompt.buttons.length > 0) {
+    return {
+      actions: opts.prompt.buttons.map((b) => b.label),
+      answerTimeoutMs: opts.prompt.timeoutMs,
+      prompt: opts.prompt,
+      askedBy: plugin,
+    };
+  }
+  if (!opts.actions || opts.actions.length === 0) return {};
+  return {
+    actions: opts.actions,
+    ...(typeof opts.answerTimeoutMs === "number" ? { answerTimeoutMs: opts.answerTimeoutMs } : {}),
+    askedBy: plugin,
+  };
+};
+
 const sanitizeToolName = (name: string): string => {
   let safe = name.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64);
   if (!/^[a-zA-Z_]/.test(safe)) safe = `t_${safe}`.slice(0, 64);
@@ -431,14 +458,7 @@ const makeSkillRegistry = Effect.gen(function* () {
                     role: "assistant" as const,
                     type: opts.type ?? "text",
                     metadata: opts.metadata ?? null,
-                    ...(opts.actions && opts.actions.length > 0
-                      ? { actions: opts.actions }
-                      : {}),
-                    ...(opts.actions &&
-                    opts.actions.length > 0 &&
-                    typeof opts.answerTimeoutMs === "number"
-                      ? { answerTimeoutMs: opts.answerTimeoutMs }
-                      : {}),
+                    ...replyPromptFields(opts, skillName),
                     ...(opts.attachments && opts.attachments.length > 0
                       ? { attachments: opts.attachments }
                       : {}),

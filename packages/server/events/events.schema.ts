@@ -32,6 +32,10 @@ export const MessageCreatedDataSchema = Schema.Struct({
   // Answer-timeout override (ms) for this message's `actions`. Absent → the
   // conversation gate (statecharts/conversation-gate.machine.json) applies its 10-minute default.
   answerTimeoutMs: Schema.optional(Schema.Number),
+  // An explicit prompt (see @laika/shared/message.prompt). Checked loosely:
+  // a client never posts one, and the server only reads its known fields.
+  prompt: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+  askedBy: Schema.optional(Schema.String),
   // User-chosen routing from the composer's intention chip (optional).
   intent: Schema.optional(
     Schema.NullOr(
@@ -54,6 +58,7 @@ export const MessageCreatedDataSchema = Schema.Struct({
 export const MessageActionSelectedDataSchema = Schema.Struct({
   messageId: Schema.String,
   selected: Schema.NullOr(Schema.String),
+  buttonId: Schema.optional(Schema.String),
 });
 
 export const IntentionMatchedDataSchema = Schema.Struct({

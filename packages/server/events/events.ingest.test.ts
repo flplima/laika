@@ -251,4 +251,48 @@ describe("EventIngest", () => {
     expect(result.other2.accepted).toEqual([{ id: id(13), isNew: true }]);
     expect(result.other2Stored).toBe(true);
   });
+
+  it("rejects an answer naming none of an exact prompt's buttons; a loose question takes it", async () => {
+    const id = (n: number) => `0192e3f4-aaaa-7234-8000-0000000002${String(n).padStart(2, "0")}`;
+    const result = await run(
+      Effect.gen(function* () {
+        const ingest = yield* EventIngest;
+        const log = yield* EventLog;
+        yield* log.append({
+          id: id(1),
+          type: MessageCreatedEvent.type,
+          causationId: null,
+          timestamp: Date.now(),
+          source: "server",
+          data: {
+            content: "Weekly review: ready when you are.",
+            role: "assistant",
+            type: "text",
+            actions: ["Answer", "Later", "Not now"],
+            callInvite: { mode: "p__review", title: "Weekly review", answer: "Answer", snooze: "Later", decline: "Not now" },
+          },
+        });
+        yield* log.append({
+          id: id(2),
+          type: MessageCreatedEvent.type,
+          causationId: null,
+          timestamp: Date.now(),
+          source: "server",
+          data: { content: "Pick one", role: "assistant", type: "text", actions: ["A", "B"] },
+        });
+        const select = (n: number, messageId: string, data: Record<string, unknown>) =>
+          ingest.ingest({ id: id(n), type: MessageActionSelectedEvent.type, data: { messageId, ...data } });
+        const unknownLabel = yield* select(10, id(1), { selected: "Maybe" });
+        const unknownId = yield* select(11, id(1), { selected: null, buttonId: "nope" });
+        const loose = yield* select(12, id(2), { selected: "Z" });
+        const byId = yield* select(13, id(1), { selected: "Later", buttonId: "snooze" });
+        return { unknownLabel, unknownId, loose, byId, stored: yield* log.has(id(10)) };
+      }),
+    );
+    expect(result.unknownLabel.rejected).toMatchObject([{ id: id(10), reason: "unknown_button" }]);
+    expect(result.unknownId.rejected).toMatchObject([{ id: id(11), reason: "unknown_button" }]);
+    expect(result.stored).toBe(false);
+    expect(result.loose.accepted).toEqual([{ id: id(12), isNew: true }]);
+    expect(result.byId.accepted).toEqual([{ id: id(13), isNew: true }]);
+  });
 });

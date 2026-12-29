@@ -13,6 +13,7 @@ import { Events, subscribeWithCausation } from "../events/events.service";
 import { SkillRegistry } from "./plugins.registry";
 import { MessagesRead } from "../projections/messages.read";
 import { ConversationGate } from "../gate/gate.service";
+import type { OpenQuestion } from "../gate/gate.types";
 import { Agent } from "../core/agent.service";
 import { endReportsToMain, reportsToMain, Threads } from "../threads/threads.service";
 import { makeThreadTools, THREADS_PROMPT } from "../threads/threads.tools";
@@ -111,6 +112,18 @@ const replyError = (
  * its context, runs it. On error, emits SkillFailedEvent and a user-facing
  * apology message.
  */
+/**
+ * The open questions a failing handler of `plugin` takes with it: those the
+ * plugin asked itself, whose prompt is `cancelledByHandlerFailure`. Pure.
+ */
+export const cancelledByFailureOf = (
+  open: ReadonlyArray<OpenQuestion>,
+  plugin: string,
+): ReadonlyArray<OpenQuestion> =>
+  open.filter(
+    (q) => q.prompt.cancelledByHandlerFailure && q.askedBy === plugin && q.actions.length > 0,
+  );
+
 export const SkillDispatcherLive = Layer.effectDiscard(
   Effect.gen(function* () {
     const registry = yield* SkillRegistry;
@@ -300,21 +313,22 @@ export const SkillDispatcherLive = Layer.effectDiscard(
     );
 
     // Error-reply subscriber: surface failures as a user-facing apology, and
-    // clear any action-button question the failing handler left outstanding —
-    // otherwise its Stop/Snooze buttons stick with no way back to the composer,
-    // and the pending-question gate hijacks every later message. Emitting
-    // `selected: null` marks it answered (composer returns) and lets the skill's
-    // own MessageActionSelectedEvent handler treat it as "no response".
-    // An invitation to a call is left open: it never hijacks the composer, and
-    // a failing handler is no reason to withdraw it.
+    // clear the action-button questions the failing plugin left outstanding —
+    // otherwise their Stop/Snooze buttons stick with no way back to the
+    // composer, and the pending-question gate hijacks every later message.
+    // Emitting `selected: null` marks each answered (composer returns) and
+    // lets the plugin's own MessageActionSelectedEvent handler treat it as
+    // "no response". Only questions this plugin asked, and only those whose
+    // prompt is `cancelledByHandlerFailure`: an invitation to a call stays
+    // open, and so does another plugin's question.
     yield* Effect.forkScoped(
       subscribeWithCausation(SkillFailedEvent, (event) =>
         Effect.gen(function* () {
-          const pending = (yield* gate.openQuestions()).find((q) => !q.callInvite);
-          if (pending && pending.actions.length > 0) {
+          const stale = cancelledByFailureOf(yield* gate.openQuestions(), event.data.skill);
+          for (const q of stale) {
             yield* events.emit({
               type: MessageActionSelectedEvent.type,
-              data: { messageId: pending.id, selected: null },
+              data: { messageId: q.id, selected: null },
             });
           }
           yield* replyError(events, assets, {

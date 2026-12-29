@@ -7,6 +7,12 @@ import {
   MessageCreatedEvent,
   type MessageCreatedData,
 } from "@laika/shared/events";
+import {
+  acceptAnswer,
+  promptDeadline,
+  promptOf,
+  type AnswerVerdict,
+} from "@laika/shared/message.prompt";
 import { isUuidV7 } from "@laika/shared/uuid-v7";
 import { EventLogError } from "../runtime/runtime.errors";
 import { EventLog } from "./events.log";
@@ -29,9 +35,6 @@ const minimalShape = Schema.Struct({
 });
 
 const decodeMinimal = Schema.decodeUnknownResult(minimalShape);
-
-/** An invitation without `answerTimeoutMs` waits this long (as the clients). */
-const DEFAULT_INVITE_TIMEOUT_MS = 60 * 60_000;
 
 const normalizeBatch = (raw: unknown): unknown[] =>
   Array.isArray(raw) ? raw : [raw];
@@ -76,24 +79,35 @@ const makeEventIngest = Effect.gen(function* () {
       );
     };
 
-    const isLateInviteAnswer = (
+    /**
+     * What the answer's prompt says of a posted `MessageActionSelectedEvent`
+     * (`acceptAnswer`), or null when it is no answer to a prompt. The same
+     * check the gate makes, with what only the log knows: whether the prompt
+     * already has an answer, read only when its rules care.
+     */
+    const answerVerdict = (
       type: string,
       data: unknown,
-    ): Effect.Effect<boolean, EventLogError> =>
+    ): Effect.Effect<AnswerVerdict | null, EventLogError> =>
       Effect.gen(function* () {
-        if (type !== MessageActionSelectedEvent.type) return false;
-        const messageId = (data as { messageId?: unknown } | null)?.messageId;
-        if (typeof messageId !== "string") return false;
+        if (type !== MessageActionSelectedEvent.type) return null;
+        const answer = data as { messageId?: unknown; selected?: unknown; buttonId?: unknown } | null;
+        const messageId = answer?.messageId;
+        if (typeof messageId !== "string") return null;
         const target = yield* log.getById(messageId);
-        const invite = target?.data as MessageCreatedData | null | undefined;
-        if (!target || !invite?.callInvite) return false;
-        // Past its deadline it is missed, whether or not the gate has said so.
-        const timeout = invite.answerTimeoutMs;
-        const deadline =
-          target.timestamp +
-          (typeof timeout === "number" && timeout > 0 ? timeout : DEFAULT_INVITE_TIMEOUT_MS);
-        if ((yield* Clock.currentTimeMillis) >= deadline) return true;
-        return yield* log.hasAnswer(messageId);
+        if (!target || target.type !== MessageCreatedEvent.type) return null;
+        const prompt = promptOf((target.data ?? {}) as MessageCreatedData);
+        if (!prompt) return null;
+        const answered = prompt.firstAnswerWins ? yield* log.hasAnswer(messageId) : false;
+        return acceptAnswer(
+          prompt,
+          { answered, deadline: promptDeadline(prompt, target.timestamp) },
+          {
+            selected: typeof answer?.selected === "string" ? answer.selected : null,
+            ...(typeof answer?.buttonId === "string" ? { buttonId: answer.buttonId } : {}),
+          },
+          yield* Clock.currentTimeMillis,
+        );
       });
 
     const ingest = (raw: unknown): Effect.Effect<IngestResult, EventLogError> =>
@@ -189,15 +203,26 @@ const makeEventIngest = Effect.gen(function* () {
             continue;
           }
 
-          // An invitation to a call takes its first answer only, while it is
-          // open, as the gate and the invitations' fold do. A late one (a
-          // notification's button pressed after the card was answered, or
-          // after the invitation expired) would still reach every client and
-          // change how the card says it ended, and a late "Later" would bring
-          // a missed invitation back.
-          if (yield* isLateInviteAnswer(minimal.type, minimal.data)) {
+          // An answer is checked against its prompt's rules (acceptAnswer),
+          // as the gate does. An invitation to a call takes its first answer
+          // only, while it is open: a late one (a notification's button
+          // pressed after the card was answered, or after the invitation
+          // expired) would still reach every client and change how the card
+          // says it ended, and a late "Later" would bring a missed invitation
+          // back. Such an answer is taken as a no-op. One naming none of an
+          // exact prompt's buttons is rejected.
+          const verdict = yield* answerVerdict(minimal.type, minimal.data);
+          if (verdict && !verdict.accepted) {
+            if (verdict.reason === "unknown_button") {
+              rejected.push({
+                id: minimal.id,
+                reason: "unknown_button",
+                details: { data: minimal.data },
+              });
+              continue;
+            }
             yield* Effect.logInfo(
-              `Ingest: ${minimal.id} answers an invitation already answered; ignored`,
+              `Ingest: ${minimal.id} answers a prompt ${verdict.reason === "late" ? "past its deadline" : "already answered"}; ignored`,
             );
             accepted.push({ id: minimal.id, isNew: false });
             continue;

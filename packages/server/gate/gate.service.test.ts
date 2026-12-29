@@ -145,7 +145,7 @@ describe("ConversationGate with replicated events", () => {
         });
         const after = yield* gate.openQuestions(answer.id);
         return {
-          both: both.map((x) => [x.id, x.callInvite ?? false]),
+          both: both.map((x) => [x.id, x.prompt.kind === "callInvite"]),
           after: after.map((x) => x.id),
           ids: { invite: invite.id, q: q.id },
         };
@@ -156,5 +156,68 @@ describe("ConversationGate with replicated events", () => {
       [out.ids.invite, true],
     ]);
     expect(out.after).toEqual([out.ids.invite]);
+  });
+
+  it("times every open question, not only the newest", async () => {
+    const out = await run(
+      Effect.gen(function* () {
+        const events = yield* Events;
+        const log = yield* EventLog;
+        const gate = yield* ConversationGate;
+        // Asked first, expires almost at once.
+        const early = yield* events.emit({
+          type: MessageCreatedEvent.type,
+          data: question("early", { answerTimeoutMs: 50 }),
+        });
+        // Asked on top of it, waits an hour.
+        const late = yield* events.emit({
+          type: MessageCreatedEvent.type,
+          data: question("late", { answerTimeoutMs: 3_600_000 }),
+        });
+        yield* gate.openQuestions(late.id);
+        yield* Effect.sleep("300 millis");
+        const cancels = yield* Stream.runCollect(
+          log.streamFrom(null).pipe(
+            Stream.filter((e) => e.type === MessageActionSelectedEvent.type),
+          ),
+        );
+        const open = yield* gate.openQuestions();
+        return {
+          cancelled: cancels.map((e) => (e.data as { messageId: string }).messageId),
+          open: open.map((q) => q.id),
+          ids: { early: early.id, late: late.id },
+        };
+      }),
+    );
+    expect(out.cancelled).toEqual([out.ids.early]);
+    expect(out.open).toEqual([out.ids.late]);
+  });
+
+  it("an answer naming none of an exact prompt's buttons leaves it open", async () => {
+    const out = await run(
+      Effect.gen(function* () {
+        const events = yield* Events;
+        const gate = yield* ConversationGate;
+        const invite = yield* events.emit({
+          type: MessageCreatedEvent.type,
+          data: question("call?", {
+            actions: ["Answer", "Not now"],
+            callInvite: { mode: "p__t", title: "T", answer: "Answer", snooze: null, decline: "Not now" },
+          }),
+        });
+        const bogus = yield* events.emit({
+          type: MessageActionSelectedEvent.type,
+          data: { messageId: invite.id, selected: "Maybe" },
+        });
+        const afterBogus = yield* gate.openQuestions(bogus.id);
+        const real = yield* events.emit({
+          type: MessageActionSelectedEvent.type,
+          data: { messageId: invite.id, selected: null, buttonId: "decline" },
+        });
+        const afterReal = yield* gate.openQuestions(real.id);
+        return { afterBogus: afterBogus.length, afterReal: afterReal.length };
+      }),
+    );
+    expect(out).toEqual({ afterBogus: 1, afterReal: 0 });
   });
 });

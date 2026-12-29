@@ -80,7 +80,7 @@ export const conversationGateMachineSpec: StatechartSpec<
               invoke: {
                 id: "answerDeadline",
                 src: "answerDeadline",
-                input: "currentDeadline",
+                input: "openDeadlines",
                 onDone: {
                   target: "cancellingExpired",
                   effects: ["cancelUnanswered"],
@@ -298,7 +298,7 @@ export type ConversationGateGuards<
 export type ConversationGateInputs<
   A extends ConversationGateActorSources = ConversationGateActorSources,
 > = {
-  readonly currentDeadline: (
+  readonly openDeadlines: (
     args: Args<ConversationGateAnyEvent<A>>,
   ) => InputFrom<A["answerDeadline"]>;
 };

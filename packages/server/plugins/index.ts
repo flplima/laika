@@ -2,7 +2,7 @@ export { registerPlugin, makePlugin, makeSkill } from "./make-plugin";
 export type { Plugin, PluginOptions, Skill, SkillOptions } from "./make-plugin";
 export { onMessage, onCommand, onEvent, onSchedule } from "./triggers";
 // Event classes a plugin hands to `onEvent`.
-export { CallEndedEvent } from "@laika/shared/events";
+export { CallEndedEvent, MessageActionSelectedEvent } from "@laika/shared/events";
 /**
  * Time parsing, shared so a plugin does not hand-roll its own.
  *
@@ -77,6 +77,9 @@ export type {
   EndedCall,
 } from "./plugins.call";
 export type { CallEndReason } from "@laika/shared/call";
+/** A question with its own rules, for `ctx.reply(text, { prompt })`. */
+export { questionPrompt } from "@laika/shared/message.prompt";
+export type { MessagePrompt, PromptButton } from "@laika/shared/message.prompt";
 export type {
   Attachment,
   AttachmentKind,

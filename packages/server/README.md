@@ -578,7 +578,51 @@ Two layers:
   });
   ```
 
-The `CLIENT_EMITTABLE` allowlist rejects any client-posted event whose type isn't whitelisted. It defaults to `MessageCreatedEvent` + `AppStateResetRequestedEvent`; plugins add their own via `registerPlugin(name, handlers, { clientEmittable: [...] })`.
+The `CLIENT_EMITTABLE` allowlist (`packages/shared/events.ts`) rejects any client-posted event whose type isn't whitelisted. It holds `MessageCreatedEvent`, `AppStateResetRequestedEvent`, `MessageActionSelectedEvent` (a button pressed, in the app or on a notification, or the × that dismisses a question), `ThreadCancelRequestedEvent`, `ThreadMessageSentEvent` and `ThreadFollowupCancelRequestedEvent`; plugins add their own via `registerPlugin(name, handlers, { clientEmittable: [...] })`.
+
+### questions: one prompt, checked in one place
+
+An assistant message that asks something has a **prompt**
+(`packages/shared/message.prompt.ts`): its buttons (`{ id, label, role? }`)
+and the rules its answer follows. `promptOf(data)` gives it: the message's
+explicit `prompt`, else the strict preset from `callInvite`, else the loose
+preset from `actions`, else null. Every server site reads these rules, never
+the kind of message:
+
+| rule | loose (`actions`) | strict (`callInvite`) | read by |
+| --- | --- | --- | --- |
+| `match` | `loose`: labels, then the model | `exact`: its own label only; an answer naming no button is rejected | classifier (`answerTarget`), `acceptAnswer` |
+| `closedByOtherMessages` | yes: a reply matching no button closes it (`selected: null`) | no: the reply goes on as a message, the prompt stays open | classifier |
+| `firstAnswerWins` | no | yes | `acceptAnswer` (ingest) |
+| `lateAnswersIgnored` | no | yes | `acceptAnswer` (ingest) |
+| `cancelledByHandlerFailure` | yes, by its own plugin's failure | no | dispatcher |
+| `timeoutMs` | `answerTimeoutMs`, else 10 min | `answerTimeoutMs`, else 60 min | gate, ingest |
+| `pushCategory` | none | `LAIKA_CALL_INVITE` (or `_NO_SNOOZE`) | push |
+| `capturesComposer`, `answerableAfterReload` | yes, no | no, yes | the clients |
+
+- **One check.** `acceptAnswer(prompt, { answered, deadline }, { selected,
+  buttonId? }, now)` accepts an answer or rejects it as `unknown_button`,
+  `late` or `already_answered`. Ingest runs it on every posted
+  `MessageActionSelectedEvent`: `unknown_button` is rejected, the other two
+  are taken as a no-op (`isNew: false`). The gate runs it too, so an answer
+  naming no button of an exact prompt never closes it.
+- **The gate** (`gate/`) holds every open question, oldest first, with its
+  prompt, deadline (`promptDeadline`: the message's timestamp plus
+  `timeoutMs`), origin and the plugin that asked it (`askedBy`). Its timer
+  waits for the earliest deadline among the questions this server asked,
+  and expires each one past due with `selected: null`; another server's
+  question is left to that server.
+- **Which question a reply answers.** Newest first, by each prompt's rules;
+  a reply whose `causationId` names an open question (a button pressed on
+  that message) answers that question alone.
+- **A failing handler** cancels only the open questions its own plugin
+  asked whose prompt is `cancelledByHandlerFailure`.
+- **Wire compatibility.** A message with an explicit `prompt` also carries
+  `actions` (its labels) and `answerTimeoutMs`, so clients that read only
+  those still draw it. `MessageActionSelectedEvent` takes an optional
+  `buttonId`; an old client sends `selected` alone, and the button is found
+  by its label. Derived button ids: `"0"`, `"1"`, … by position for
+  `actions`; `answer`, `snooze`, `decline` for `callInvite`.
 
 ---
 
@@ -747,7 +791,7 @@ standup: onSchedule({ cron: "0 9 * * 1-5" }, async ({ call, logger }) => {
 ```
 
 - It sends one assistant message with `callInvite` set (`packages/shared/call.ts`) and three buttons: answer, snooze, decline (defaults "Answer", "Later", "Not now"; pass your own labels in another language). The usual push for assistant messages notifies the user; there is no quiet-hours gate, so pick the schedule's hours yourself. On the iPhone its notification has the buttons Answer, Later (while a snooze is left) and Not now: the push carries an APNs category (`LAIKA_CALL_INVITE`, or `LAIKA_CALL_INVITE_NO_SNOOZE`) and, in `data`, the message id, the three labels and the node that sent it (`pushPayloadFor`, `plugins/push-subscriber.ts`). It is still an ordinary alert.
-- **An open invitation never takes the composer.** Only its exact label (trimmed, any case) answers it; anything else the user types goes on as an ordinary message (commands, classifier, plugins), or to an ordinary question beneath it, and the invitation stays open. A question asked after it is answered first, as usual, and the invitation is back on top once that one closes (`answerTarget`, `plugins/classifier-subscriber.ts`). A failing handler withdraws the newest ordinary question, never an invitation.
+- **An open invitation never takes the composer.** Only its exact label (trimmed, any case) answers it; anything else the user types goes on as an ordinary message (commands, classifier, plugins), or to an ordinary question beneath it, and the invitation stays open. A question asked after it is answered first, as usual, and the invitation is back on top once that one closes (`answerTarget`, `plugins/classifier-subscriber.ts`). A failing handler withdraws its own plugin's ordinary questions, never an invitation. These are the strict prompt's rules: see [questions](#questions-one-prompt-checked-in-one-place).
 - **Answer**: the client starts the call. **Not now**, or no answer within `expiresMinutes` (default 60): nothing more. Laika never invites again on her own.
 - **Later**: Laika says when she'll ask again (`snoozeReply`, `{when}` is "at 18:45" when `TZ` is set, else "in 15 minutes"; `null` says nothing) and the invitation comes back after `snoozeMinutes` (default 15) as a new message, with one snooze less. `maxSnoozes` (default 2) is how many; the last one has no snooze button (`callInvite.snooze: null`); 0 means none at all.
 - It resolves `{ sent: true, messageId }`, or `{ sent: false, reason }` without sending: `call_live` (a call is on this server), `open` (an invitation to this mode is unanswered) or `snoozed` (one will come back by itself).
@@ -783,7 +827,7 @@ Triggers available (`plugins/triggers/`):
 
 Handler context (`plugins/plugins.context.ts`):
 
-- `reply(text, opts?)`: emits a `MessageCreatedEvent` with role `"assistant"`, causation auto-propagated. `opts.attachments` sends files below the message (build descriptors with `assets`).
+- `reply(text, opts?)`: emits a `MessageCreatedEvent` with role `"assistant"`, causation auto-propagated. `opts.attachments` sends files below the message (build descriptors with `assets`). `opts.actions` (+ `opts.answerTimeoutMs`) asks a loose question; `opts.prompt` asks one with its own rules (see [questions](#questions-one-prompt-checked-in-one-place)). The answer arrives as `MessageActionSelectedEvent` (`selected`: the label, or `null` for no response).
 - `emit(event)`: emits any event.
 - `ai.generateText(prompt)`: a completion from the configured `AI_PROVIDER`. Throws `LanguageModelError` on a missing key; handle it or let FallbackResponder cover.
 - `bash.run(cmd)`: safe shell execution; throws `BashError` on non-zero exit.

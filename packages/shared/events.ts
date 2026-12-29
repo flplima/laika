@@ -2,6 +2,7 @@ import { BaseEvent, globalEventRegistry } from "./base-event.class";
 import type { EventClass } from "./base-event.class";
 import type { Attachment } from "./attachment";
 import type { CallEndReason, CallInvite } from "./call";
+import type { MessagePrompt } from "./message.prompt";
 
 export {
   BaseEvent,
@@ -69,6 +70,20 @@ export interface MessageCreatedData {
    * `actions` are the invitation's labels. See {@link CallInvite}.
    */
   callInvite?: CallInvite;
+  /**
+   * What this assistant message asks, stated explicitly: its buttons and the
+   * rules its answer follows. Absent, it is derived from `callInvite` or
+   * `actions` (see `promptOf` in ./message.prompt). A message that carries
+   * one also carries `actions` (its labels) and `answerTimeoutMs`, for
+   * clients that read only those.
+   */
+  prompt?: MessagePrompt;
+  /**
+   * The plugin whose handler wrote this assistant message (`ctx.reply`).
+   * Set when the message asks something, so a failing handler of that
+   * plugin can cancel its own questions and no one else's.
+   */
+  askedBy?: string;
 }
 
 /**
@@ -88,12 +103,22 @@ export interface MessageActionSelectedData {
    * buttons and highlight the chosen one.
    */
   selected: string | null;
+  /**
+   * The id of the button picked (`PromptButton.id`, see ./message.prompt),
+   * when the sender knows it. Older clients send `selected` alone.
+   */
+  buttonId?: string;
 }
 
 /**
- * Records the user's answer to an action-button question. Server-emitted only;
- * the messages projection folds it to mark the question answered, and the
- * client folds it to render the buttons as disabled/selected.
+ * Records the user's answer to an action-button question. The server emits
+ * it when a typed reply answers a question, or when a question goes
+ * unanswered (`selected: null`); a client posts it when a button (or the ×
+ * that dismisses the question) is pressed, in the app or on a notification.
+ * The server checks a posted one against the question's rules
+ * (`acceptAnswer`) before it enters the log. The messages projection folds it
+ * to mark the question answered, and the client folds it to render the
+ * buttons as disabled/selected.
  */
 export class MessageActionSelectedEvent extends BaseEvent<MessageActionSelectedData> {
   static readonly type = "MessageActionSelectedEvent";

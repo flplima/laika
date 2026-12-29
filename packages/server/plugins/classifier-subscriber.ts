@@ -12,6 +12,7 @@ import { Router } from "../core/router.service";
 import { LanguageModel } from "../core/language-model.service";
 import { MessagesRead } from "../projections/messages.read";
 import { ConversationGate } from "../gate/gate.service";
+import type { OpenQuestion } from "../gate/gate.types";
 import { Threads } from "../threads/threads.service";
 import { routeHashtags, unknownHashtags } from "../threads/threads.hashtags";
 import { parseThreadHashtags } from "@laika/shared/thread-names";
@@ -31,24 +32,46 @@ const exactLabel = (text: string, labels: ReadonlyArray<string>): string | undef
   labels.find((l) => norm(l) === norm(text));
 
 /**
- * Which open question a user's reply answers, newest first. An ordinary
- * question takes any reply (`match`: the labels, then the model). An
- * invitation to a call takes only an exact label (`exact`); any other reply
- * passes it by, to the next question down, or to no question at all
- * (`none`), and goes on as an ordinary message. The invitation stays open.
+ * Which open question a user's reply answers, newest first, by each
+ * question's prompt rules. A `loose` prompt takes any reply (`match`: the
+ * labels, then the model). An `exact` one takes only its own label
+ * (`exact`); any other reply closes it unanswered when its prompt is
+ * `closedByOtherMessages` (`dismiss`), and otherwise passes it by, to the
+ * next question down or to no question at all (`none`), going on as an
+ * ordinary message while the prompt stays open.
+ *
+ * A reply whose `causationId` names an open question (a button pressed on
+ * that message) answers that question alone, wherever it sits in the list.
  */
 export const answerTarget = (
   text: string,
-  questions: ReadonlyArray<{ readonly id: string; readonly actions: readonly string[]; readonly callInvite?: boolean }>,
+  open: ReadonlyArray<Pick<OpenQuestion, "id" | "actions" | "prompt">>,
+  causationId?: string | null,
 ):
   | { readonly kind: "exact"; readonly id: string; readonly label: string }
-  | { readonly kind: "match"; readonly id: string; readonly actions: readonly string[] }
+  | {
+      readonly kind: "match";
+      readonly id: string;
+      readonly actions: readonly string[];
+      readonly closedByOtherMessages: boolean;
+    }
+  | { readonly kind: "dismiss"; readonly id: string }
   | { readonly kind: "none" } => {
+  const named = causationId ? open.find((q) => q.id === causationId) : undefined;
+  const questions = named ? [named] : open;
   for (const q of questions) {
     if (q.actions.length === 0) return { kind: "none" };
-    if (!q.callInvite) return { kind: "match", id: q.id, actions: q.actions };
+    if (q.prompt.match === "loose") {
+      return {
+        kind: "match",
+        id: q.id,
+        actions: q.actions,
+        closedByOtherMessages: q.prompt.closedByOtherMessages,
+      };
+    }
     const label = exactLabel(text, q.actions);
     if (label !== undefined) return { kind: "exact", id: q.id, label };
+    if (q.prompt.closedByOtherMessages) return { kind: "dismiss", id: q.id };
   }
   return { kind: "none" };
 };
@@ -160,6 +183,7 @@ export const ClassifierSubscriberLive = Layer.effectDiscard(
 
     const handle = (event: {
       id: string;
+      causationId?: string | null;
       data: {
         content: string;
         role: string;
@@ -201,26 +225,35 @@ export const ClassifierSubscriberLive = Layer.effectDiscard(
           return;
         }
 
-        // 0b) action-button gate — if the most recent assistant message offered
-        // buttons and is still unanswered, this user message may be the answer.
-        // Match it against the labels (exact, then AI) and record the
-        // selection; a match skips the classifier/skills entirely, a reply
-        // that matches no label closes the question and is routed as usual.
-        // An invitation to a call is the exception: only its exact label
-        // answers it, and anything else carries on below (see answerTarget).
+        // 0b) action-button gate — if an assistant message offered buttons
+        // and is still unanswered, this user message may be the answer. Each
+        // open question's prompt says how (see answerTarget): a loose one
+        // matches the labels (exact, then AI), and a reply that matches none
+        // closes it and is routed as usual; an exact one takes only its own
+        // label, and anything else carries on below. A match skips the
+        // classifier/skills entirely.
         const target = fromUser
-          ? answerTarget(text, yield* gate.openQuestions(event.id))
+          ? answerTarget(text, yield* gate.openQuestions(event.id), event.causationId)
           : ({ kind: "none" } as const);
         if (target.kind !== "none") {
           const selected =
-            target.kind === "exact" ? target.label : yield* matchAction(text, target.actions, ai);
-          yield* events.emit({
-            type: MessageActionSelectedEvent.type,
-            data: { messageId: target.id, selected },
-          });
+            target.kind === "exact"
+              ? target.label
+              : target.kind === "dismiss"
+                ? null
+                : yield* matchAction(text, target.actions, ai);
+          const closes =
+            selected !== null || target.kind === "dismiss" || (target.kind === "match" && target.closedByOtherMessages);
+          if (closes) {
+            yield* events.emit({
+              type: MessageActionSelectedEvent.type,
+              data: { messageId: target.id, selected },
+            });
+          }
           if (selected !== null) return;
-          // It answers none of the buttons: the question closes unanswered,
-          // and the message is a message like any other, so it gets a reply.
+          // It answers none of the buttons: the question closes unanswered
+          // (or stays open, if its prompt says so), and the message is a
+          // message like any other, so it gets a reply.
         }
 
         // 1) command-prefix match (zero threshold)

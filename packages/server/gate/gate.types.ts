@@ -7,11 +7,13 @@ import type {
   MessageActionSelectedData,
   MessageCreatedData,
 } from "@laika/shared/events";
+import type { MessagePrompt } from "@laika/shared/message.prompt";
 import type { ServerEvent } from "../events/events.service";
 
 /** An assistant message with action buttons, waiting for its answer. */
 export interface OpenQuestion {
   readonly id: string;
+  /** The buttons' labels, in order (`prompt.buttons`). */
   readonly actions: readonly string[];
   /** Epoch ms after which the server answers it with "no response". */
   readonly deadline: number;
@@ -20,12 +22,10 @@ export interface OpenQuestion {
    * response"; the others follow along through replication.
    */
   readonly origin?: string;
-  /**
-   * True when the question is an invitation to a call (its message has
-   * `callInvite`). Only an exact label answers it: any other reply goes on
-   * as an ordinary message, and the invitation stays open.
-   */
-  readonly callInvite?: boolean;
+  /** What it asks and the rules its answer follows (`promptOf` its message). */
+  readonly prompt: MessagePrompt;
+  /** The plugin that asked it (`MessageCreatedData.askedBy`), when known. */
+  readonly askedBy?: string;
 }
 
 /** An assistant message asking for a secret reply (say, an OAuth code). */

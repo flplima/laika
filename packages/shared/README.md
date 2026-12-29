@@ -10,6 +10,7 @@ What the server and every client need alike: the events that cross the wire, the
 | `base-event.class.ts` | `BaseEvent<D>` (`id`, `type`, `causationId`, `timestamp`, `source`, `data`) and the `EventRegistry`                                                            |
 | `message.class.ts`    | message roles and types, and the projected message shape                                                                                                       |
 | `attachment.ts`       | what a `MessageCreatedEvent` can carry: an image, a markdown document, audio or a link                                                                         |
+| `message.prompt.ts`   | what an assistant message asks: `MessagePrompt` (buttons and the rules its answer follows), `promptOf` and the one answer check, `acceptAnswer` |
 | `schedules.ts`        | schedules as `/api/schedules` hands them to the clients                                                                                                        |
 | `uuid-v7.ts`          | `uuidv7()` and `isUuidV7()`. Event ids are UUIDv7, so they sort by time and double as the sync cursor                                                          |
 | `statecharts/`        | the `StatechartSpec` schema and runtime, transition recording and replay, and the tests that guard the ESLint rules. See [its README](./statecharts/README.md) |
@@ -30,7 +31,7 @@ What the server and every client need alike: the events that cross the wire, the
 ## tests
 
 ```bash
-npm run test:shared   # from the repo root: the statechart runtime and the ESLint guard tests
+npm run test:shared   # from the repo root: the statechart runtime, the ESLint guard tests and the prompt rules
 ```
 
 They run on Node's test runner through `tsx --test`.

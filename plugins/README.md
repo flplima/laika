@@ -93,6 +93,25 @@ another one to the same mode is still open or snoozed; the result says so
 (`{ sent: false, reason }`). There are no quiet hours: the schedule decides
 when.
 
+A plugin can ask the user something with buttons. `ctx.reply(text, {
+actions: ["Yes", "No"] })` asks a loose question: a typed reply is matched to
+a label (exactly, then by the model), and a reply that matches none closes
+it. For other rules, pass a `prompt`: start from `questionPrompt(labels)`
+(from `"laika/plugins"`) and change what differs.
+
+```typescript
+await reply("Deploy to production?", {
+  prompt: { ...questionPrompt(["Deploy", "Cancel"]), match: "exact", firstAnswerWins: true },
+});
+```
+
+The answer arrives as `MessageActionSelectedEvent`: listen with
+`onEvent(MessageActionSelectedEvent, ...)` (also from `"laika/plugins"`);
+`selected` is the label, or
+`null` when the user did not answer in time (`timeoutMs`, 10 minutes by
+default) or your handler failed. Every rule is listed in
+[the server README](../packages/server/README.md#questions-one-prompt-checked-in-one-place).
+
 A plugin can keep its own copy of a call's transcript: import `CallEndedEvent`
 from `"laika/plugins"`, listen with `onEvent(CallEndedEvent, ...)`, and read the
 JSON with `ctx.assets.read(event.data.transcriptAssetId)` (bytes, or `null` when

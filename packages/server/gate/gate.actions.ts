@@ -10,17 +10,16 @@ import type {
   ConversationGateInputs,
 } from "./gate.machine";
 import type { actors } from "./gate.effects";
-import type { Context, OpenQuestion } from "./gate.types";
-
-/** How long a question waits for an answer unless it says otherwise. */
-export const DEFAULT_ANSWER_TIMEOUT_MS = 10 * 60 * 1000;
+import {
+  acceptAnswer,
+  promptDeadline,
+  promptOf,
+} from "@laika/shared/message.prompt";
+import type { Context, Events, OpenQuestion } from "./gate.types";
 
 type Actors = typeof actors;
 
 export const emptyContext: Context = { openQuestions: [], openSecrets: [] };
-
-const currentQuestion = (context: Context): OpenQuestion | undefined =>
-  context.openQuestions.at(-1);
 
 const secretRequestOf = (
   metadata: Record<string, unknown> | null | undefined,
@@ -33,9 +32,33 @@ const secretRequestOf = (
     : null;
 };
 
+/**
+ * The open question this selection closes, if any. Any answer the question's
+ * rules take closes it, and so does a late one: past its deadline it is over
+ * either way. Only an answer naming none of an exact prompt's buttons leaves
+ * it open. The log is what ingest let in, so this agrees with it.
+ */
+const closedBy = (
+  context: Context,
+  event: Events["MessageActionSelectedEvent"],
+): OpenQuestion | undefined => {
+  const question = context.openQuestions.find((q) => q.id === event.data.messageId);
+  if (!question) return undefined;
+  const verdict = acceptAnswer(
+    question.prompt,
+    { answered: false, deadline: question.deadline },
+    {
+      selected: event.data.selected,
+      ...(event.data.buttonId !== undefined ? { buttonId: event.data.buttonId } : {}),
+    },
+    event.timestamp,
+  );
+  return verdict.accepted || verdict.reason !== "unknown_button" ? question : undefined;
+};
+
 export const guards: ConversationGateGuards<Actors> = {
   isQuestion: ({ event }) =>
-    event.data.role === "assistant" && (event.data.actions?.length ?? 0) > 0,
+    event.data.role === "assistant" && (promptOf(event.data)?.buttons.length ?? 0) > 0,
 
   isSecretRequest: ({ event }) =>
     event.data.role === "assistant" && secretRequestOf(event.data.metadata) !== null,
@@ -43,11 +66,9 @@ export const guards: ConversationGateGuards<Actors> = {
   hasOpenQuestion: ({ context }) => context.openQuestions.length > 0,
   hasOpenSecret: ({ context }) => context.openSecrets.length > 0,
 
-  answersOpenQuestion: ({ context, event }) =>
-    context.openQuestions.some((q) => q.id === event.data.messageId),
+  answersOpenQuestion: ({ context, event }) => closedBy(context, event) !== undefined,
   answersOnlyOpenQuestion: ({ context, event }) =>
-    context.openQuestions.length === 1 &&
-    context.openQuestions[0]!.id === event.data.messageId,
+    context.openQuestions.length === 1 && closedBy(context, event) !== undefined,
 
   resolvesOpenSecret: ({ context, event }) =>
     context.openSecrets.some((s) => s.id === event.data.messageId),
@@ -58,17 +79,17 @@ export const guards: ConversationGateGuards<Actors> = {
 
 export const actions: ConversationGateActions<Actors> = {
   openQuestion: ({ context, event }) => {
-    const timeout = event.data.answerTimeoutMs;
+    // isQuestion guards this transition: the message has a prompt.
+    const prompt = promptOf(event.data)!;
     const question: OpenQuestion = {
       id: event.id,
-      actions: event.data.actions ?? [],
+      actions: prompt.buttons.map((b) => b.label),
       // From the message's own timestamp, not from "now": a fold at boot (or
       // a replay) computes the same deadline the live server did.
-      deadline:
-        event.timestamp +
-        (typeof timeout === "number" && timeout > 0 ? timeout : DEFAULT_ANSWER_TIMEOUT_MS),
+      deadline: promptDeadline(prompt, event.timestamp),
       ...(event.origin ? { origin: event.origin } : {}),
-      ...(event.data.callInvite ? { callInvite: true } : {}),
+      prompt,
+      ...(event.data.askedBy ? { askedBy: event.data.askedBy } : {}),
     };
     return {
       openQuestions: [
@@ -98,9 +119,13 @@ export const actions: ConversationGateActions<Actors> = {
 };
 
 export const inputs: ConversationGateInputs<Actors> = {
-  currentDeadline: ({ context }) => ({
-    deadline: currentQuestion(context)?.deadline ?? 0,
+  // Every open question's deadline, not only the newest one's: the timer
+  // (gate.effects) waits for the earliest one this server expires.
+  openDeadlines: ({ context }) => ({
+    questions: context.openQuestions.map((q) => ({
+      id: q.id,
+      deadline: q.deadline,
+      ...(q.origin !== undefined ? { origin: q.origin } : {}),
+    })),
   }),
 };
-
-export { currentQuestion };

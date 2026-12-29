@@ -30,6 +30,8 @@ import { TestConfigLayer } from "../tests/test-runtime";
 import { Threads } from "../threads/threads.service";
 import type { OpenQuestion } from "../gate/gate.types";
 import { answerTarget, ClassifierSubscriberLive } from "./classifier-subscriber";
+import { callInvitePrompt, questionPrompt } from "@laika/shared/message.prompt";
+import { withCausation } from "../runtime/runtime.causation";
 import { registerPlugin } from "./make-plugin";
 import { collectPluginTools } from "./plugin-tools";
 import type { HandlerContextBase } from "./plugins.context";
@@ -58,6 +60,8 @@ const harness = (
   existing: ReadonlyArray<string>,
   /** Open questions, oldest first, as the gate holds them. */
   open: ReadonlyArray<OpenQuestion> = [],
+  /** The user message's causationId: the question whose button was pressed. */
+  causedBy: string | null = null,
 ) => {
   const db = path.join(os.tmpdir(), `laika-hashtags-${Date.now()}-${Math.random()}.sqlite`);
   const sent: Array<{ threadId: string; content: string }> = [];
@@ -175,10 +179,13 @@ const harness = (
         const log = yield* EventLog;
         // The layers fork their subscriptions: let them register first.
         yield* Effect.sleep("50 millis");
-        const msg = yield* events.emit({
-          type: MessageCreatedEvent.type,
-          data: { content, role: "user", type: "text", metadata: null },
-        });
+        const msg = yield* withCausation(
+          causedBy,
+          events.emit({
+            type: MessageCreatedEvent.type,
+            data: { content, role: "user", type: "text", metadata: null },
+          }),
+        );
         lastUser = { ...lastUser, id: msg.id };
         // Settled: an intention, a thread hand-off, or a main-agent reply.
         for (let i = 0; i < 400; i++) {
@@ -267,12 +274,13 @@ const invitation: OpenQuestion = {
   id: "invite-1",
   actions: ["Answer", "Later", "Not now"],
   deadline: Date.now() + 3_600_000,
-  callInvite: true,
+  prompt: callInvitePrompt({ mode: "p__t", title: "T", answer: "Answer", snooze: "Later", decline: "Not now" }),
 };
 const question: OpenQuestion = {
   id: "question-1",
   actions: ["Yes", "No"],
   deadline: Date.now() + 600_000,
+  prompt: questionPrompt(["Yes", "No"]),
 };
 const selections = (all: ReadonlyArray<{ type: string; data: unknown }>) =>
   all.filter((e) => e.type === MessageActionSelectedEvent.type).map((e) => e.data);
@@ -306,6 +314,12 @@ describe("a reply while a question is open", () => {
     expect(types(all)).toContain(IntentionMatchedEvent.type);
   });
 
+  it("a reply caused by the invitation answers it, though a question was asked after it", async () => {
+    const h = harness("Later", [], [invitation, question], "invite-1");
+    const all = await h.go();
+    expect(selections(all)).toEqual([{ messageId: "invite-1", selected: "Later" }]);
+  });
+
   it("a question asked after the invitation is answered first; the invitation waits under it", async () => {
     const h = harness("Answer", [], [invitation, question]);
     const all = await h.go();
@@ -323,5 +337,25 @@ describe("answerTarget", () => {
   });
   it("an ordinary question under an invitation gets what the invitation passes by", () => {
     expect(answerTarget("yes", [invitation, question])).toMatchObject({ kind: "match", id: "question-1" });
+  });
+  it("a reply caused by an open question answers that one, not the newest", () => {
+    expect(answerTarget("Later", [question, invitation], "invite-1")).toEqual({
+      kind: "exact",
+      id: "invite-1",
+      label: "Later",
+    });
+    // Named, it is the only one asked: what it passes by goes nowhere.
+    expect(answerTarget("hello", [question, invitation], "invite-1")).toEqual({ kind: "none" });
+    expect(answerTarget("No", [question, invitation], "unknown-id")).toMatchObject({ kind: "match", id: "question-1" });
+  });
+  it("an exact prompt closed by other messages is dismissed by a reply naming none of its buttons", () => {
+    const strictClosing: OpenQuestion = {
+      ...question,
+      id: "approval-1",
+      prompt: { ...questionPrompt(["Approve", "Reject"]), match: "exact" },
+      actions: ["Approve", "Reject"],
+    };
+    expect(answerTarget("what is this?", [strictClosing])).toEqual({ kind: "dismiss", id: "approval-1" });
+    expect(answerTarget("approve", [strictClosing])).toEqual({ kind: "exact", id: "approval-1", label: "Approve" });
   });
 });
