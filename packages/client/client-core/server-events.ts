@@ -289,8 +289,9 @@ export class ServerEventsConnection {
   private deps: ServerEventsDeps;
   private lastSeenId: string | null = null;
   /**
-   * The call invitations this connection delivered, newest last, so their
-   * answer can be delivered with them (see `MessageActionSelectedEvent`).
+   * The call invitations and prompt cards this connection delivered, newest
+   * last, so their answer can be delivered with them (see
+   * `MessageActionSelectedEvent`).
    */
   private readonly invites = new Map<string, Record<string, unknown>>();
   private stream: EventStreamHandle | null = null;
@@ -553,9 +554,12 @@ export class ServerEventsConnection {
           createdAt: new Date(event.timestamp).toISOString(),
           metadata,
         };
-        // A prompt that outlives a reload (an invitation) is kept, so its
-        // answer in a replay can come back with it (below).
-        if (metaObj && promptOfMetadata(metaObj)?.answerableAfterReload) {
+        // A prompt whose answer the transcript shows is kept, so its answer
+        // in a replay can come back with it (below): one that outlives a
+        // reload (an invitation), and one drawn as a card
+        // (`capturesComposer: false`), which says how it was answered.
+        const asked = metaObj ? promptOfMetadata(metaObj) : null;
+        if (asked && (asked.answerableAfterReload || !asked.capturesComposer)) {
           this.invites.set(message.id, message);
           if (this.invites.size > 50) {
             this.invites.delete(this.invites.keys().next().value!);

@@ -98,3 +98,37 @@ test("a prompt that leaves the message field alone is a card; its button answers
   );
   expect(card.textContent).toContain("Answered: Approve");
 });
+
+test("replayed: a card answered before the app opened says its answer", async () => {
+  handle = await mountScenario({
+    ...SCENARIOS_BY_ID["empty"]!,
+    // The question and its answer come back to back, as a server replays
+    // them: the answer must not be lost to the message still being stored.
+    replay: () => {
+      const m = liveMessage({
+        content: "Deploy **web** now?",
+        role: "assistant",
+        actions: ["Approve", "Decline"],
+      });
+      return [
+        {
+          ...m,
+          data: { ...(m.data as object), prompt: approval },
+        } as WireEvent,
+        {
+          ...liveMessage({ content: "", role: "assistant" }),
+          type: "MessageActionSelectedEvent",
+          data: { messageId: m.id, selected: "Approve", buttonId: "ok" },
+        } as WireEvent,
+      ];
+    },
+  });
+  mountWebApp();
+
+  const card = await screen.findByRole("region", { name: "Approval" }, WAIT);
+  await waitFor(
+    () => expect(card.textContent).toContain("Answered: Approve"),
+    WAIT,
+  );
+  expect(within(card).queryByRole("button", { name: "Approve" })).toBeNull();
+});
