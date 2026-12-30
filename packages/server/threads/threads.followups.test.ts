@@ -904,7 +904,7 @@ describe("Threads, follow-ups", () => {
     const out = await run(
       Effect.gen(function* () {
         const threads = yield* Threads;
-        for (const n of [1, 2, 3]) {
+        for (const n of [1, 2, 3, 4, 5]) {
           yield* threads.spawn({ name: `busy-${n}`, title: "Busy", goal: "x" });
         }
         const later = yield* Effect.result(

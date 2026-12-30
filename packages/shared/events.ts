@@ -491,6 +491,13 @@ export interface ThreadInputRequestedData {
   messageId: string;
   /** For `kind: "approval"`: the parked call (ActionRequestedEvent id). */
   actionId?: string;
+  /**
+   * Server-only: the run stopped at one of the thread's limits, and asks
+   * whether to go on (`options` Continue / Stop). `work`: its total work
+   * time across runs (THREAD_WORK_LIMIT_MS). "Continue" grants as much
+   * again; anything else ends the thread with a last, tool-less answer.
+   */
+  limit?: "work";
 }
 
 /**
@@ -518,6 +525,13 @@ export interface ThreadCompletedData {
    * main-thread turn: the news is posted once. Absent = false.
    */
   notified?: boolean;
+  /**
+   * Up to 3 short labels the thread offers as what to do next
+   * (`offer_next_steps`). When the run reports to main, its report is a card
+   * with one button per label (`threadNextPrompt`); a tap sends the label to
+   * the thread. Absent: none.
+   */
+  nextSteps?: string[];
 }
 
 export class ThreadCompletedEvent extends BaseEvent<ThreadCompletedData> {
@@ -590,6 +604,12 @@ export interface ThreadMessageSentData {
    * ended (approved and ran, failed, denied, expired, unknown).
    */
   actionId?: string;
+  /**
+   * Server-only: this message carries how a background job of the thread
+   * ended (ThreadJobStartedEvent id): its exit code, the tail of its output
+   * and the files it wrote, or that it failed, timed out or was cut off.
+   */
+  jobId?: string;
 }
 
 /**
@@ -632,6 +652,14 @@ export interface ThreadResumedData {
    * conversation when the run that asked did.
    */
   answers?: string;
+  /**
+   * True: the run did not end. Messages that came while it worked were
+   * handed to it between two model steps (`Agent.run`'s `moreInput`), and
+   * from here on it is run `run`. Its steps and its end carry the new
+   * number; nothing was interrupted. A message is taken by exactly one
+   * ThreadResumedEvent, this kind or the other, so it is answered once.
+   */
+  continued?: boolean;
 }
 
 /**
@@ -738,6 +766,103 @@ export interface ThreadFollowupCancelRequestedData {
 export class ThreadFollowupCancelRequestedEvent extends BaseEvent<ThreadFollowupCancelRequestedData> {
   static readonly type = "ThreadFollowupCancelRequestedEvent";
 }
+
+// ---------------------------------------------------------------------------
+// Background jobs (docs/agent-threads.md, "Background jobs"): a thread starts
+// a skill script that may run for hours (`start_job`) and may end its run to
+// wait for it (`wait_for_job`), holding no slot and spending no model turn.
+// The ThreadJobStartedEvent's id IS the job id. Only the server that started
+// a job runs it, so only it emits its progress and its end. Server-only, and
+// not in THREAD_EVENT_TYPES: the apps draw nothing from them.
+// ---------------------------------------------------------------------------
+
+export interface ThreadJobStartedData {
+  threadId: string;
+  /** The run that started it. */
+  run: number;
+  kind: "script";
+  /** The skill whose `scripts/` holds it. */
+  skill: string;
+  script: string;
+  /** The argument list, one string each: there is no shell. */
+  args: string[];
+  /** A few words for the thread and the logs. */
+  title: string;
+  /** Where its stdout and stderr go, as they come (a path, not the content). */
+  outputPath: string;
+  /** The folder it may write its files to (`JOB_OUTPUT_DIR` in its env). */
+  filesDir: string;
+  /** It is killed after this long. */
+  timeoutMs: number;
+}
+
+export class ThreadJobStartedEvent extends BaseEvent<ThreadJobStartedData> {
+  static readonly type = "ThreadJobStartedEvent";
+}
+
+export interface ThreadJobProgressData {
+  jobId: string;
+  threadId: string;
+  /** The last non-empty line it printed to stdout, clipped. */
+  line: string;
+}
+
+/** What a running job last printed. At most one every 10 s per job. */
+export class ThreadJobProgressEvent extends BaseEvent<ThreadJobProgressData> {
+  static readonly type = "ThreadJobProgressEvent";
+}
+
+/**
+ * How a job ended. `ok`: exit code 0. `failed`: another exit code, or it
+ * could not start. `timeout`: killed at its limit. `cancelled`: killed
+ * because its thread was cancelled (the thread is not told). `unknown`: the
+ * server restarted while it ran; processes do not survive that.
+ */
+export type ThreadJobOutcome = "ok" | "failed" | "timeout" | "cancelled" | "unknown";
+
+export interface ThreadJobAwaitedData {
+  threadId: string;
+  /** The run that ended to wait. */
+  run: number;
+  jobId: string;
+  /** The thread's own note for the run its result starts. */
+  handoff: string;
+}
+
+/**
+ * A thread's run ended to wait for one of its jobs (`wait_for_job`): the
+ * thread is `needs_input` until the job's result comes, in a
+ * ThreadMessageSentEvent with `jobId`. Like a question, it holds no slot.
+ */
+export class ThreadJobAwaitedEvent extends BaseEvent<ThreadJobAwaitedData> {
+  static readonly type = "ThreadJobAwaitedEvent";
+}
+
+export interface ThreadJobFinishedData {
+  jobId: string;
+  threadId: string;
+  outcome: ThreadJobOutcome;
+  /** For `ok` and `failed` when it ran: its exit code. */
+  exitCode?: number;
+  /** The end of its output (stdout and stderr, as they came), clipped. */
+  tail: string;
+  /** The files it left in its `filesDir`, as paths. */
+  files: string[];
+  durationMs: number;
+  /** Why it failed to start, when it did. */
+  error?: string;
+}
+
+export class ThreadJobFinishedEvent extends BaseEvent<ThreadJobFinishedData> {
+  static readonly type = "ThreadJobFinishedEvent";
+}
+
+export const THREAD_JOB_EVENT_TYPES: ReadonlySet<string> = new Set([
+  ThreadJobStartedEvent.type,
+  ThreadJobProgressEvent.type,
+  ThreadJobAwaitedEvent.type,
+  ThreadJobFinishedEvent.type,
+]);
 
 export const THREAD_FOLLOWUP_EVENT_TYPES: ReadonlySet<string> = new Set([
   ThreadFollowupScheduledEvent.type,

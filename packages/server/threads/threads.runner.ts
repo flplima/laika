@@ -5,6 +5,7 @@ import {
   ThreadCompletedEvent,
   ThreadFailedEvent,
   ThreadInputRequestedEvent,
+  ThreadJobAwaitedEvent,
   ThreadMessageSentEvent,
   ThreadResumedEvent,
   ThreadStepEvent,
@@ -14,6 +15,7 @@ import {
   type MessageCreatedData,
   type ThreadFailedData,
   type ThreadInputRequestedData,
+  type ThreadJobAwaitedData,
   type ThreadMessageSentData,
   type ThreadModel,
   type ThreadResumedData,
@@ -42,16 +44,19 @@ import { ThreadError } from "../runtime/runtime.errors";
 import { readCallTranscript, withCallTranscript } from "./threads.calls";
 import { encode, messageTurnText, threadConversation, type ThreadTurn } from "./threads.conversation";
 import { messageContent, messageFrom, truncate, type ThreadView } from "./threads.fold";
+import { jobResultText, type JobView, type StartJobInput } from "./threads.jobs";
+import type { SkillDoc } from "../plugins/plugin-docs";
 import {
   followupHeader,
   FOLLOWUP_ROUNDS_KEPT,
+  formatDuration,
   nowLine,
   type FollowupFires,
   type FollowupView,
 } from "./threads.followups";
 import type { makeFollowupTimer } from "./threads.followup-timer";
 import { runSystemPrompt } from "./threads.prompts";
-import { makeThreadRunTools, type AskUserInput } from "./threads.tools";
+import { JOB_TOOL_NAMES, makeThreadRunTools, type AskUserInput } from "./threads.tools";
 
 /**
  * The runner: one run of a thread. It rebuilds the thread's conversation from
@@ -64,6 +69,22 @@ const MAX_STEP_RESULT_CHARS = 2_000;
 
 /** How many skills the thread sees up front; find_skills has the rest. */
 const SKILL_INDEX_SIZE = 5;
+
+/** How long the last, tool-less answer of a thread stopped at its limit may take. */
+const WRAP_UP_TIMEOUT_MS = 2 * 60_000;
+
+/** How a message handed to a run between two steps is headed. */
+export const MID_RUN_HEADER = "[A message that came while you were working]";
+
+/** "4 hours", or the duration as the follow-ups write it when not whole hours. */
+const hoursText = (ms: number): string => {
+  const hours = ms / 3_600_000;
+  return Number.isInteger(hours) ? `${hours} hour${hours === 1 ? "" : "s"}` : formatDuration(ms);
+};
+
+/** The question a thread asks at its work limit. */
+export const workLimitQuestion = (allowedMs: number): string =>
+  `I have used my ${hoursText(allowedMs)}; continue?`;
 
 /**
  * The model a run uses: a run woken only by follow-ups takes `fast` (it is
@@ -96,6 +117,27 @@ export interface RunnerDeps {
     data: unknown;
     id?: string;
   }) => Effect.Effect<void>;
+  /**
+   * Hand the run the messages queued since it started, between two of its
+   * steps: logs a `continued` ThreadResumedEvent and returns the run's new
+   * number and those messages, or null when nothing is queued.
+   */
+  readonly takeMidRun: (
+    threadId: string,
+    run: number,
+  ) => Effect.Effect<{ run: number; messageIds: ReadonlyArray<string> } | null>;
+  /** The thread's background jobs (threads.jobs.ts). */
+  readonly jobs: {
+    readonly start: (
+      threadId: string,
+      run: number,
+      doc: SkillDoc,
+      input: StartJobInput,
+    ) => Effect.Effect<JobView, ThreadError>;
+    readonly get: (jobId: string) => JobView | undefined;
+  };
+  /** Work time a thread may spend over all its runs before it asks to go on. */
+  readonly workLimitMs: number;
   /** What a run's own follow-up tools call. */
   readonly followupTools: Pick<
     FollowupTimer,
@@ -106,7 +148,7 @@ export interface RunnerDeps {
 export const makeRunner = (deps: RunnerDeps) => {
   const { events, log, agent, models, registry, assets, timeZone, threads, followups, fires } =
     deps;
-  const { fibers, emitTerminal } = deps;
+  const { fibers, emitTerminal, takeMidRun, jobs, workLimitMs } = deps;
   const { stopFromThread, scheduleFromThread, ownFollowups, cancelFromThread } =
     deps.followupTools;
 
@@ -155,7 +197,7 @@ export const makeRunner = (deps: RunnerDeps) => {
           if (d.callId === callId) callEnded = d;
           continue;
         }
-        if (!THREAD_EVENT_TYPES.has(e.type)) continue;
+        if (!THREAD_EVENT_TYPES.has(e.type) && e.type !== ThreadJobAwaitedEvent.type) continue;
         if ((e.data as { threadId?: string } | null)?.threadId !== threadId) continue;
         if (e.type === ThreadMessageSentEvent.type) {
           sent.set(e.id, e);
@@ -282,7 +324,10 @@ export const makeRunner = (deps: RunnerDeps) => {
   ): Effect.Effect<void> => {
     const threadId = started.id;
     const d = started.data;
-    const runNo = resumed?.data.run ?? 0;
+    const startRun = resumed?.data.run ?? 0;
+    // Messages handed over between two steps renumber the run (a
+    // `continued` resume); its steps and its end carry the new number.
+    let runNo = startRun;
     // Step indexes go on across runs.
     const offset = resumed ? (threads.get(threadId)?.steps ?? 0) : 0;
     const emitStep = (step: AgentStep) =>
@@ -311,6 +356,44 @@ export const makeRunner = (deps: RunnerDeps) => {
     // the user's approval. The first of each counts.
     let asked: AskUserInput | null = null;
     let parked: WaitingForApproval | null = null;
+    // The job this run ended to wait for (`wait_for_job`).
+    let awaiting: { jobId: string; handoff: string } | null = null;
+    // What the thread offers to do next (`offer_next_steps`).
+    let nextSteps: ReadonlyArray<string> | null = null;
+    // Skills loaded in this run: `start_job`, like `run_script`, runs only
+    // their scripts.
+    const loaded = new Set<string>();
+    const tracksLoads = (tool: AgentTool): AgentTool =>
+      tool.name !== "load_skill"
+        ? tool
+        : {
+            ...tool,
+            execute: (args) =>
+              tool.execute(args).pipe(
+                Effect.tap(() =>
+                  Effect.sync(() => {
+                    const name = (args as { name?: unknown } | null)?.name;
+                    if (typeof name === "string") loaded.add(name);
+                  }),
+                ),
+              ),
+          };
+    /** Messages queued since the run started, for its next step. */
+    const moreInput = (): Effect.Effect<ReadonlyArray<string>> =>
+      Effect.gen(function* () {
+        const took = yield* takeMidRun(threadId, runNo);
+        if (!took) return [];
+        const entry = fibers.get(threadId);
+        if (entry && entry.run === runNo) fibers.set(threadId, { run: took.run, fiber: entry.fiber });
+        runNo = took.run;
+        const texts: string[] = [];
+        for (const id of took.messageIds) {
+          const e = yield* log.getById(id).pipe(Effect.orElseSucceed(() => null));
+          const text = e ? turnText(e) : "";
+          if (text) texts.push(`${MID_RUN_HEADER}\n${text}`);
+        }
+        return texts;
+      });
     /** A tool whose call parked for approval ends the run, waiting on it. */
     const endsWhenParked = (tool: AgentTool): AgentTool => ({
       ...tool,
@@ -325,7 +408,19 @@ export const makeRunner = (deps: RunnerDeps) => {
     });
 
     return Effect.gen(function* () {
-      const tools = yield* freshTools(d.tools);
+      // The work limit (THREAD_WORK_LIMIT_MS, over every run, waiting not
+      // counted): a run past it asks whether to go on; one the user told to
+      // stop gives a last answer without tools.
+      const view = threads.get(threadId);
+      const wrapUp = view?.limitAnswer === "stop";
+      const allowedMs = workLimitMs * (1 + (view?.workGrants ?? 0));
+      const leftMs = allowedMs - (view?.workMs ?? 0);
+      if (!wrapUp && leftMs <= 0) {
+        yield* requestLimit(threadId, runNo, allowedMs, "");
+        return;
+      }
+      const capped = !wrapUp && leftMs < d.budget.timeoutMs;
+      const tools = wrapUp ? [] : (yield* freshTools(d.tools)).map(tracksLoads);
       const ranked = yield* registry.rankDocs(`${d.title}: ${d.goal}`);
       // Run 0's user turn is the goal; a resumed run's is the last user turn
       // of the rebuilt conversation, and everything before it is history.
@@ -357,6 +452,8 @@ export const makeRunner = (deps: RunnerDeps) => {
         reportsToMain: resumed?.data.reportsToMain === true,
         quiet: resumed?.data.quiet === true,
         answered: typeof resumed?.data.answers === "string",
+        wrapUp,
+        jobs: tools.some((t) => t.name === "run_script"),
         skills: tools.some((t) => t.name === "load_skill")
           ? skillSystemPrompt({ index: ranked.slice(0, SKILL_INDEX_SIZE) })
           : "",
@@ -388,6 +485,64 @@ export const makeRunner = (deps: RunnerDeps) => {
         schedule: (input) => scheduleFromThread(threadId, input),
         list: () => ownFollowups(threadId),
         cancel: (id) => cancelFromThread(threadId, id),
+        startJob: (input) =>
+          Effect.gen(function* () {
+            const doc = registry.docs.find((x) => x.name === input.skill);
+            if (!doc || !doc.available) {
+              return yield* Effect.fail(
+                new ThreadError({ message: `No skill named "${input.skill}" here. Use find_skills.` }),
+              );
+            }
+            if (!loaded.has(doc.name)) {
+              return yield* Effect.fail(
+                new ThreadError({ message: `Load ${doc.name} with load_skill first.` }),
+              );
+            }
+            const job = yield* jobs.start(threadId, runNo, doc, input);
+            return {
+              jobId: job.id,
+              status: "running",
+              outputPath: job.outputPath,
+              filesDir: job.filesDir,
+              limit: formatDuration(job.timeoutMs),
+              note:
+                "It runs in the background. Call wait_for_job to end this run until it " +
+                "ends (that costs nothing while it runs), or go on with other work: its " +
+                "result comes to you as a message either way.",
+            };
+          }),
+        waitJob: (jobId, handoff) =>
+          Effect.gen(function* () {
+            const job = jobs.get(jobId);
+            if (!job || job.threadId !== threadId) {
+              return yield* Effect.fail(new ThreadError({ message: `No job ${jobId} of this thread.` }));
+            }
+            if (job.state === "finished" && job.finished) {
+              return {
+                status: "finished",
+                result: jobResultText(job, job.finished),
+                note: "It had ended already; this is its result. Go on.",
+              };
+            }
+            if (awaiting) {
+              return yield* Effect.fail(
+                new ThreadError({ message: "This run already waits for a job: one wait per run." }),
+              );
+            }
+            awaiting = { jobId, handoff };
+            return endRun({
+              status: "waiting",
+              note: "This run ends now; you run again with the job's result when it ends.",
+            });
+          }),
+        offerNextSteps: (steps) =>
+          Effect.sync(() => {
+            nextSteps = steps;
+            return {
+              offered: steps,
+              note: "They show as buttons under your report; a tap sends you that label. Now give your answer.",
+            };
+          }),
       });
       const last = turns.length > 0 ? turns[turns.length - 1] : undefined;
       const history: AiMessage[] =
@@ -406,19 +561,48 @@ export const makeRunner = (deps: RunnerDeps) => {
         agent.run({
           goal,
           ...(history.length > 0 ? { history } : {}),
-          tools: [...tools.map(endsWhenParked), ...runTools],
+          tools: wrapUp
+            ? []
+            : [
+                ...tools.map(endsWhenParked),
+                ...runTools.filter(
+                  (t) =>
+                    !JOB_TOOL_NAMES.includes(t.name) || tools.some((x) => x.name === "run_script"),
+                ),
+              ],
           system,
-          maxSteps: d.budget.maxSteps,
-          timeoutMs: d.budget.timeoutMs,
+          maxSteps: wrapUp ? 1 : d.budget.maxSteps,
+          timeoutMs: wrapUp ? WRAP_UP_TIMEOUT_MS : capped ? leftMs : d.budget.timeoutMs,
           brief: false,
           languageModel: models.get(model),
           onStep: emitStep,
+          ...(wrapUp ? {} : { moreInput }),
         }),
       );
-      if (result.stopReason === "needs_input" && (asked || parked)) {
+      if (result.stopReason === "needs_input" && (asked || parked || awaiting)) {
+        // A question wins; then a job; a parked call's end comes as a message anyway.
+        if (!asked && awaiting) {
+          const wait: { jobId: string; handoff: string } = awaiting;
+          yield* emitTerminal({
+            type: ThreadJobAwaitedEvent.type,
+            data: {
+              threadId,
+              run: runNo,
+              jobId: wait.jobId,
+              handoff: wait.handoff.trim() || result.answer.trim(),
+            } satisfies ThreadJobAwaitedData,
+          });
+          return;
+        }
         yield* requestInput(threadId, runNo, asked, parked, result.answer);
         return;
       }
+      // Its time ran out at the work limit, not at the run's own cap: it asks.
+      if (capped && result.stopReason === "timeout") {
+        yield* requestLimit(threadId, runNo, allowedMs, result.answer);
+        return;
+      }
+      const offered: ReadonlyArray<string> | null = nextSteps;
       yield* emitTerminal({
         type: ThreadCompletedEvent.type,
         data: {
@@ -429,6 +613,9 @@ export const makeRunner = (deps: RunnerDeps) => {
           stopReason: result.stopReason === "needs_input" ? "completed" : result.stopReason,
           run: runNo,
           ...notifiedFlag(),
+          ...(offered && offered.length > 0 && result.stopReason === "completed"
+            ? { nextSteps: [...offered] }
+            : {}),
         } satisfies ThreadCompletedData,
       });
     }).pipe(
@@ -449,7 +636,8 @@ export const makeRunner = (deps: RunnerDeps) => {
       Effect.ignore,
       Effect.ensuring(
         Effect.sync(() => {
-          if (fibers.get(threadId)?.run === runNo) fibers.delete(threadId);
+          const entry = fibers.get(threadId);
+          if (entry && (entry.run === runNo || entry.run === startRun)) fibers.delete(threadId);
         }),
       ),
       Effect.withSpan("Thread.run", {
@@ -458,7 +646,7 @@ export const makeRunner = (deps: RunnerDeps) => {
           "thread.title": d.title,
           "thread.model": d.model,
           "thread.quiet": resumed?.data.quiet === true,
-          "thread.run": runNo,
+          "thread.run": startRun,
         },
       }),
       // Run 0's events trace back to the start, a resumed run's to its resume
@@ -473,12 +661,37 @@ export const makeRunner = (deps: RunnerDeps) => {
    * happens) and, for a question, post its card. A question wins over a
    * parked call: that call's end comes to the thread as a message anyway.
    */
+  /**
+   * The run stopped at the work limit: it asks, as `ask_user` does, whether
+   * to go on (Continue / Stop), and assumes Stop if no answer comes.
+   */
+  const requestLimit = (
+    threadId: string,
+    runNo: number,
+    allowedMs: number,
+    said: string,
+  ): Effect.Effect<void> =>
+    requestInput(
+      threadId,
+      runNo,
+      {
+        question: workLimitQuestion(allowedMs),
+        options: ["Continue", "Stop"],
+        assumption: "Stop here and report what I have",
+        handoff: said.trim(),
+      },
+      null,
+      said,
+      "work",
+    );
+
   const requestInput = (
     threadId: string,
     runNo: number,
     asked: AskUserInput | null,
     parked: WaitingForApproval | null,
     said: string,
+    limit?: "work",
   ): Effect.Effect<void> =>
     Effect.gen(function* () {
       const now = Date.now();
@@ -500,6 +713,7 @@ export const makeRunner = (deps: RunnerDeps) => {
             handoff: asked.handoff,
             expiresAt: now + waitMs,
             messageId,
+            ...(limit ? { limit } : {}),
           } satisfies ThreadInputRequestedData,
         });
         yield* postQuestion(threadId, requestId, messageId, asked, waitMs);

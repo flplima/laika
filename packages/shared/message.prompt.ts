@@ -169,6 +169,34 @@ export const threadQuestionPrompt = (
   input: { placeholder: THREAD_QUESTION_PLACEHOLDER },
 });
 
+/** How long a thread's next-step buttons stay answerable: 7 days. */
+export const THREAD_NEXT_TIMEOUT_MS = 7 * 24 * 3_600_000;
+
+/**
+ * A finished thread's report, with what it offers to do next as buttons
+ * (ids `"0"`, `"1"`, … by position): a tap sends that label to the thread,
+ * which runs again on it. Only the user's own first tap counts. It never
+ * takes the message field (`capturesComposer: false`), other messages pass
+ * it by, and after a week it just closes, with nothing said. Its push is
+ * plain: its buttons change with every report.
+ */
+export const threadNextPrompt = (
+  labels: ReadonlyArray<string>,
+  timeoutMs?: number,
+): MessagePrompt => ({
+  kind: "threadNext",
+  buttons: labels.map((label, i) => ({ id: String(i), label })),
+  match: "exact",
+  closedByOtherMessages: false,
+  firstAnswerWins: true,
+  lateAnswersIgnored: true,
+  cancelledByHandlerFailure: false,
+  capturesComposer: false,
+  answerableAfterReload: true,
+  timeoutMs: timeoutOr(timeoutMs, THREAD_NEXT_TIMEOUT_MS),
+  pushCategory: null,
+});
+
 /**
  * What a message asks, or null when it asks nothing: its explicit `prompt`
  * (when it has a button or a text field);

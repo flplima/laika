@@ -472,6 +472,9 @@ describe("thread run tools", () => {
       cancel: () => Effect.succeed({ cancelled: [] }),
       notify: () => Effect.void,
       stop: () => Effect.succeed({ followupId: "f", stopped: true }),
+      startJob: () => Effect.void,
+      waitJob: () => Effect.void,
+      offerNextSteps: () => Effect.void,
     }).map((t) => t.name);
     expect([...names].sort()).toEqual([...THREAD_RUN_TOOL_NAMES].sort());
   });

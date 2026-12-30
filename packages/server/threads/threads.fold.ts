@@ -5,12 +5,17 @@ import {
   ThreadFailedEvent,
   ThreadInputRequestedEvent,
   ThreadInterruptedEvent,
+  ThreadJobAwaitedEvent,
+  ThreadJobProgressEvent,
   ThreadMessageSentEvent,
   ThreadResumedEvent,
   ThreadStartedEvent,
   ThreadStepEvent,
   THREAD_EVENT_TYPES,
+  THREAD_JOB_EVENT_TYPES,
   type ThreadDescribedData,
+  type ThreadJobAwaitedData,
+  type ThreadJobProgressData,
   type ThreadInputKind,
   type ThreadInputRequestedData,
   type ThreadMessageSentData,
@@ -98,14 +103,33 @@ export interface ThreadView {
   readonly lastActivityAt: number;
   /** While `needs_input`: what it waits for. */
   readonly input?: PendingInput;
+  /**
+   * Work time over every ended run, ms: from a run's start (the thread's
+   * start, or a resume that is not `continued`) to its end (a terminal
+   * event, or the run stopping to wait). Waiting is not work. A run cut off
+   * by a restart counts up to its last event.
+   */
+  readonly workMs: number;
+  /** While a run goes: when it started. */
+  readonly runStartedAt?: number;
+  /** How often the user said Continue at the work limit. */
+  readonly workGrants: number;
+  /**
+   * The run answering a limit question, and how the user answered:
+   * `continue` (a grant) or `stop` (a last answer, no tools).
+   */
+  readonly limitAnswer?: "continue" | "stop";
 }
+
+/** What a `needs_input` thread waits for: the wire's kinds, or its own job. */
+export type PendingInputKind = ThreadInputKind | "job";
 
 /** A `needs_input` thread's question (its ThreadInputRequestedEvent). */
 export interface PendingInput {
   /** The ThreadInputRequestedEvent's id. */
   readonly id: string;
   readonly run: number;
-  readonly kind: ThreadInputKind;
+  readonly kind: PendingInputKind;
   readonly question: string;
   readonly options: ReadonlyArray<string>;
   readonly assumption: string;
@@ -114,6 +138,10 @@ export interface PendingInput {
   /** The card the user answers. */
   readonly messageId: string;
   readonly actionId?: string;
+  /** For `kind: "job"`: the job it waits on. */
+  readonly jobId?: string;
+  /** It asks whether to go on past a limit (ThreadInputRequestedData.limit). */
+  readonly limit?: "work";
   /**
    * The ThreadMessageSentEvent that answered it (a button, text, a sheet
    * message, the expiry, the parked call's end). Once set, a second answer
@@ -134,6 +162,8 @@ export interface QueuedMessage {
   readonly followupId?: string;
   /** It answers the thread's question (ThreadInputRequestedEvent id). */
   readonly answers?: string;
+  /** It carries how one of the thread's jobs ended (server-only). */
+  readonly jobId?: string;
 }
 
 export type MessageFrom = "user" | "main" | "schedule";
@@ -166,6 +196,17 @@ const answerOf = (event: ServerEvent): ThreadMessageSentData["answer"] | undefin
   event.source === "client"
     ? undefined
     : (event.data as Partial<ThreadMessageSentData> | null)?.answer;
+
+/** The job whose end this ThreadMessageSentEvent carries (server-only). */
+const jobOf = (event: ServerEvent): string | undefined => {
+  if (event.source === "client") return undefined;
+  const jobId = (event.data as Partial<ThreadMessageSentData> | null)?.jobId;
+  return typeof jobId === "string" && jobId ? jobId : undefined;
+};
+
+/** Is this answer to a limit question a "go on"? The Continue button, or the word. */
+export const isContinue = (content: string): boolean =>
+  /^(continue|go on|yes|keep going)\b/i.test(content.trim());
 
 /** A ThreadMessageSentEvent's content, trimmed; "" when blank or not text. */
 export const messageContent = (data: unknown): string => {
@@ -214,7 +255,7 @@ export const applyThreadEvent = (
   event: ServerEvent,
   names?: ReadonlyMap<string, string>,
 ): void => {
-  if (!THREAD_EVENT_TYPES.has(event.type)) return;
+  if (!THREAD_EVENT_TYPES.has(event.type) && !THREAD_JOB_EVENT_TYPES.has(event.type)) return;
   if (event.type === ThreadStartedEvent.type) {
     const d = event.data as ThreadStartedData;
     threads.set(event.id, {
@@ -244,6 +285,10 @@ export const applyThreadEvent = (
       mainRuns: d.parentId === "main" && d.deferred !== true ? [0] : [],
       startedAt: event.timestamp,
       lastActivityAt: event.timestamp,
+      workMs: 0,
+      workGrants: 0,
+      // A call is no agent's work; a thread for later has not started.
+      ...(d.deferred !== true && d.kind !== "call" ? { runStartedAt: event.timestamp } : {}),
     });
     return;
   }
@@ -255,6 +300,15 @@ export const applyThreadEvent = (
     lastActivityAt: Math.max(found.lastActivityAt, event.timestamp),
   };
   threads.set(current.id, current);
+  /** The work time with the current run closed at `at`. */
+  const worked = (at: number): Pick<ThreadView, "workMs"> => ({
+    workMs:
+      current.workMs +
+      (current.runStartedAt !== undefined ? Math.max(0, at - current.runStartedAt) : 0),
+  });
+  // A run cut off by a restart worked until its last event, not until boot.
+  const endAt =
+    event.type === ThreadInterruptedEvent.type ? found.lastActivityAt : event.timestamp;
   const end = (patch: Partial<ThreadView>): void => {
     // An ended run stays ended: a late cancel can't revive or relabel it.
     // Only a ThreadResumedEvent starts the thread again.
@@ -264,8 +318,8 @@ export const applyThreadEvent = (
     const run = (event.data as { run?: number }).run ?? current.run;
     if (run !== current.run) return;
     // A thread that waited for the user and is cancelled waits no more.
-    const { input: _input, ...rest } = current;
-    threads.set(current.id, { ...rest, ...patch, endedAt: event.timestamp });
+    const { input: _input, runStartedAt: _r, ...rest } = current;
+    threads.set(current.id, { ...rest, ...worked(endAt), ...patch, endedAt: event.timestamp });
   };
   switch (event.type) {
     case ThreadMessageSentEvent.type: {
@@ -274,16 +328,19 @@ export const applyThreadEvent = (
       const from = messageFrom(event);
       const followupId = (event.data as Partial<ThreadMessageSentData>).followupId;
       const answer = answerOf(event);
+      const jobId = jobOf(event);
       // While it waits, anything but a follow-up's fire answers it: the
       // answer to its question, a sheet message, the main conversation, the
-      // parked call's end, the expiry. The first one does.
+      // parked call's end, the expiry. The first one does. A job's end
+      // answers only the wait for that job.
       const input = current.input;
       const answers =
         current.state === "needs_input" &&
         input !== undefined &&
         input.answeredBy === undefined &&
         from !== "schedule" &&
-        (answer === undefined || answer.requestId === input.id);
+        (answer === undefined || answer.requestId === input.id) &&
+        (jobId === undefined || (input.kind === "job" && input.jobId === jobId));
       threads.set(current.id, {
         ...current,
         queued: [
@@ -294,6 +351,7 @@ export const applyThreadEvent = (
             from,
             ...(from === "schedule" && followupId ? { followupId } : {}),
             ...(answers ? { answers: input.id } : {}),
+            ...(jobId ? { jobId } : {}),
           },
         ],
         ...(answers ? { input: { ...input, answeredBy: event.id } } : {}),
@@ -305,8 +363,10 @@ export const applyThreadEvent = (
       if (current.state !== "running") return;
       const d = event.data as ThreadInputRequestedData;
       if ((d.run ?? 0) !== current.run) return;
+      const { runStartedAt: _r, ...rest } = current;
       threads.set(current.id, {
-        ...current,
+        ...rest,
+        ...worked(event.timestamp),
         state: "needs_input",
         endedAt: event.timestamp,
         input: {
@@ -320,8 +380,48 @@ export const applyThreadEvent = (
           expiresAt: d.expiresAt,
           messageId: d.messageId,
           ...(d.actionId ? { actionId: d.actionId } : {}),
+          ...(d.limit === "work" ? { limit: "work" as const } : {}),
         },
       });
+      return;
+    }
+    case ThreadJobAwaitedEvent.type: {
+      // The run ended to wait for its job; the job's end resumes it.
+      if (current.state !== "running") return;
+      const d = event.data as ThreadJobAwaitedData;
+      if ((d.run ?? 0) !== current.run) return;
+      // The job may have ended while the run was still going: its result is
+      // queued already, and answers the wait at once.
+      const done = current.queued.find((m) => m.jobId === d.jobId && !m.answers);
+      const { runStartedAt: _r, ...rest } = current;
+      threads.set(current.id, {
+        ...rest,
+        ...worked(event.timestamp),
+        state: "needs_input",
+        endedAt: event.timestamp,
+        queued: done
+          ? current.queued.map((m) => (m === done ? { ...m, answers: event.id } : m))
+          : current.queued,
+        input: {
+          id: event.id,
+          run: current.run,
+          kind: "job",
+          question: "",
+          options: [],
+          assumption: "",
+          handoff: d.handoff ?? "",
+          expiresAt: Number.MAX_SAFE_INTEGER,
+          messageId: "",
+          jobId: d.jobId,
+          ...(done ? { answeredBy: done.id } : {}),
+        },
+      });
+      return;
+    }
+    case ThreadJobProgressEvent.type: {
+      const line = (event.data as Partial<ThreadJobProgressData>).line;
+      if (typeof line !== "string" || !line.trim()) return;
+      threads.set(current.id, { ...current, lastProgress: truncate(line.trim(), 120) });
       return;
     }
     case ThreadDescribedEvent.type: {
@@ -331,11 +431,35 @@ export const applyThreadEvent = (
       return;
     }
     case ThreadResumedEvent.type: {
-      if (!isIdle(current.state)) return;
       const d = event.data as ThreadResumedData;
+      if (d.continued === true) {
+        // Messages handed to a run between two of its steps: the run goes
+        // on, numbered anew, and they leave the queue.
+        if (current.state !== "running" || d.run !== current.run + 1) return;
+        const taken = new Set(d.messageIds);
+        threads.set(current.id, {
+          ...current,
+          run: d.run,
+          queued: current.queued.filter((m) => !taken.has(m.id)),
+          mainRuns: d.reportsToMain ? [...current.mainRuns, d.run] : current.mainRuns,
+        });
+        return;
+      }
+      if (!isIdle(current.state)) return;
       // A waiting thread's first run is run 0; an ended one's is the next.
       if (current.state === "waiting" ? d.run !== 0 : d.run <= current.run) return;
       const taken = new Set(d.messageIds);
+      // An answer to the work-limit question: Continue grants as much again.
+      const input = current.input;
+      const limitReply =
+        input?.limit === "work" && d.answers === input.id
+          ? current.queued.find((m) => m.answers === input.id)
+          : undefined;
+      const limitAnswer = limitReply
+        ? isContinue(limitReply.content)
+          ? ("continue" as const)
+          : ("stop" as const)
+        : undefined;
       // Drop what the last run ended with: it describes that run.
       const {
         answer: _a,
@@ -343,10 +467,14 @@ export const applyThreadEvent = (
         error: _e,
         endedAt: _t,
         input: _i,
+        limitAnswer: _l,
         ...rest
       } = current;
       threads.set(current.id, {
         ...rest,
+        ...(limitAnswer ? { limitAnswer } : {}),
+        workGrants: current.workGrants + (limitAnswer === "continue" ? 1 : 0),
+        runStartedAt: event.timestamp,
         state: "running",
         run: d.run,
         queued: current.queued.filter((m) => !taken.has(m.id)),

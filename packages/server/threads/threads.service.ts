@@ -7,12 +7,16 @@ import {
   ThreadInputRequestedEvent,
   ThreadInterruptedEvent,
   MessageActionSelectedEvent,
+  MessageCreatedEvent,
+  ThreadJobAwaitedEvent,
   ThreadMessageSentEvent,
   ThreadResumedEvent,
   ThreadStartedEvent,
   THREAD_EVENT_TYPES,
   THREAD_FOLLOWUP_EVENT_TYPES,
+  THREAD_JOB_EVENT_TYPES,
   type MessageActionSelectedData,
+  type MessageCreatedData,
   type ThreadAnswerHow,
   type ThreadDescribedData,
   type ThreadMessageSentData,
@@ -54,6 +58,7 @@ import { withCausation } from "../runtime/runtime.causation";
 import { makeFollowupTimer } from "./threads.followup-timer";
 import { ThreadsHandle, type ThreadsApi } from "./threads.handle";
 import { makeRunner } from "./threads.runner";
+import { foldJobs, jobResultText, makeJobRunner, type JobView } from "./threads.jobs";
 
 // The thread modules, re-exported: what other modules import from here.
 export * from "./threads.fold";
@@ -65,7 +70,8 @@ export {
   type StartCallOptions,
 } from "./threads.calls";
 export type { ScheduleFollowupOptions } from "./threads.followup-timer";
-export { runModel } from "./threads.runner";
+export { runModel, MID_RUN_HEADER, workLimitQuestion } from "./threads.runner";
+export { jobResultText, type JobView } from "./threads.jobs";
 
 /**
  * Agent threads: long tasks the main conversation hands off.
@@ -136,6 +142,8 @@ export interface SendOptions {
   readonly followupId?: string;
   /** It answers the thread's question (the server's own answer path). */
   readonly answer?: { readonly requestId: string; readonly how: ThreadAnswerHow };
+  /** It carries how one of the thread's jobs ended (the job runner's). */
+  readonly jobId?: string;
 }
 
 const makeThreads: Effect.Effect<
@@ -159,6 +167,10 @@ const makeThreads: Effect.Effect<
   const maxThreads = yield* AppConfig.threadsMax;
   const defaultMaxSteps = yield* AppConfig.threadMaxSteps;
   const defaultTimeoutMs = yield* AppConfig.threadTimeoutMs;
+  const workLimitMs = yield* AppConfig.threadWorkLimitMs;
+  const jobTimeoutMs = yield* AppConfig.threadJobTimeoutMs;
+  const jobsDir = yield* AppConfig.threadJobsDir;
+  const jobProgressMs = yield* AppConfig.threadJobProgressMs;
   // The user's time zone: follow-up times they say ("at 23:20") are in it.
   const timeZone = yield* Config.withDefault(Config.String("TZ"), "UTC");
   const handle = yield* ThreadsHandle;
@@ -203,6 +215,25 @@ const makeThreads: Effect.Effect<
   // ── Follow-ups: only this server's threads', since only it fires them. ──
   const ownsThread = (threadId: string): boolean => threads.has(threadId);
   const { followups, fires } = foldFollowups(everything, ownsThread);
+  // ── Background jobs: this server's own, since only it runs them. ────────
+  const jobs = foldJobs(history);
+  const jobRunner = makeJobRunner({
+    events,
+    dir: jobsDir,
+    timeoutMs: jobTimeoutMs,
+    progressMs: jobProgressMs,
+    jobs,
+    scope,
+    report: (job, data) =>
+      send(job.threadId, jobResultText(job, data), { jobId: job.id }).pipe(
+        Effect.tapError((cause) =>
+          Effect.logWarning(`Threads: could not tell ${job.threadId} its job ended: ${String(cause)}`),
+        ),
+        Effect.ignore,
+      ),
+  });
+  // A job's process does not outlive the server: at the next boot it ends `unknown`.
+  yield* Effect.addFinalizer(() => jobRunner.killAll);
   // The fiber of each thread's current run, tagged with the run, so the end
   // of run N can't drop the fiber of run N+1 that its own end started.
   const fibers = new Map<string, { run: number; fiber: Fiber.Fiber<void> }>();
@@ -243,6 +274,40 @@ const makeThreads: Effect.Effect<
   });
   const { onFollowupEvent, cancelFollowupNow, nextFollowupFire } = followupTimer;
 
+  /**
+   * Messages queued for a running thread, handed to its run between two
+   * steps: one `continued` ThreadResumedEvent takes them all, so neither
+   * the drain nor a later run delivers them again.
+   */
+  const takeMidRun = (threadId: string, runNo: number) =>
+    drainLock.withPermit(
+      Effect.gen(function* () {
+        const view = threads.get(threadId);
+        if (!view || view.state !== "running" || view.run !== runNo || view.queued.length === 0) {
+          return null;
+        }
+        const messageIds = view.queued.map((m) => m.id);
+        // It went to main already, or it does now: a hand-off, a loud fire.
+        const toMain = view.mainRuns.includes(runNo) || view.queued.some((m) => reportsBack(view, m));
+        const resumed = yield* events
+          .emit({
+            type: ThreadResumedEvent.type,
+            data: {
+              threadId,
+              run: runNo + 1,
+              messageIds,
+              continued: true,
+              ...(toMain ? { reportsToMain: true } : {}),
+            } satisfies ThreadResumedData,
+            causationId: messageIds[messageIds.length - 1]!,
+          })
+          .pipe(Effect.option);
+        if (resumed._tag === "None") return null;
+        yield* onEvent(resumed.value);
+        return { run: runNo + 1, messageIds };
+      }),
+    );
+
   const { run } = makeRunner({
     events,
     log,
@@ -256,8 +321,27 @@ const makeThreads: Effect.Effect<
     fires,
     fibers,
     emitTerminal,
+    takeMidRun,
+    jobs: {
+      start: (threadId, runNo, doc, input) => jobRunner.start(threadId, runNo, doc, input),
+      get: (jobId) => jobs.get(jobId),
+    },
+    workLimitMs,
     followupTools: followupTimer,
   });
+
+  /** A quiet follow-up's fire: its run doesn't report. */
+  const isQuiet = (m: QueuedMessage) =>
+    m.from === "schedule" && !!m.followupId && followups.get(m.followupId)?.quiet !== false;
+  /**
+   * Does this message make its run report to main: a hand-off, a loud
+   * fire, or the end of a job a run that reports to main started.
+   */
+  const reportsBack = (view: ThreadView, m: QueuedMessage): boolean => {
+    if (m.from === "main" || (m.from === "schedule" && !isQuiet(m))) return true;
+    const job = m.jobId ? jobs.get(m.jobId) : undefined;
+    return job !== undefined && view.mainRuns.includes(job.run);
+  };
 
   // A live call's thread runs no agent: it takes no slot.
   const running = (): number =>
@@ -283,16 +367,12 @@ const makeThreads: Effect.Effect<
         const messageIds = view.queued.map((m) => m.id);
         // A quiet follow-up's fire doesn't report; a loud one does, like a
         // hand-off. A run of quiet fires only is quiet.
-        const isQuiet = (m: QueuedMessage) =>
-          m.from === "schedule" &&
-          !!m.followupId &&
-          followups.get(m.followupId)?.quiet !== false;
         const quiet = view.queued.every(isQuiet);
         // An answer to the thread's question goes where the run that asked
         // reported: its run inherits "report to main".
         const answered = view.state === "needs_input" ? view.input : undefined;
         const toMain =
-          view.queued.some((m) => m.from === "main" || (m.from === "schedule" && !isQuiet(m))) ||
+          view.queued.some((m) => reportsBack(view, m)) ||
           (answered !== undefined && view.mainRuns.includes(answered.run));
         const resumed = yield* events
           .emit({
@@ -362,6 +442,69 @@ const makeThreads: Effect.Effect<
   /** Selections already turned into a thread message (boot and live). */
   const answeredSelections = new Set<string>();
 
+  // ── Next steps (docs/agent-threads.md, "Next steps") ────────────────────
+  /**
+   * The report cards of this server's threads that offer next steps
+   * (`prompt.kind: "threadNext"`), by message id: a tap on one sends its
+   * label to the thread. Folded from every server's events (the card is
+   * posted here, the tap may come through a peer); answered once a
+   * ThreadMessageSentEvent names the card as its `messageId`.
+   */
+  const nextCards = new Map<
+    string,
+    { threadId: string; labels: ReadonlyArray<string>; deadline: number; answered: boolean }
+  >();
+  const onNextCardEvent = (e: ServerEvent): void => {
+    if (e.type === MessageCreatedEvent.type) {
+      const d = e.data as Partial<MessageCreatedData> | null;
+      const threadId = (d?.metadata as { threadId?: unknown } | null | undefined)?.threadId;
+      if (d?.prompt?.kind !== "threadNext" || typeof threadId !== "string") return;
+      if (!threads.has(threadId) || nextCards.has(e.id)) return;
+      nextCards.set(e.id, {
+        threadId,
+        labels: d.prompt.buttons.map((b) => b.label),
+        deadline: e.timestamp + d.prompt.timeoutMs,
+        answered: false,
+      });
+      return;
+    }
+    if (e.type === ThreadMessageSentEvent.type && e.source !== "client") {
+      const card = nextCards.get((e.data as Partial<ThreadMessageSentData>).messageId ?? "");
+      if (card) card.answered = true;
+    }
+  };
+  for (const e of everything) onNextCardEvent(e);
+
+  /**
+   * A tap on a report's next-step button: the label goes to the thread as
+   * the main conversation's hand-off, so the run it starts reports back
+   * there. The user's own first tap counts, before the card's deadline; a
+   * dismissal or the gate closing it says nothing to the thread.
+   */
+  const onNextStep = (selection: ServerEvent<MessageActionSelectedData>): Effect.Effect<boolean> =>
+    Effect.gen(function* () {
+      const messageId = selection.data?.messageId;
+      const card = messageId ? nextCards.get(messageId) : undefined;
+      if (!card || !messageId) return false;
+      if (selection.source !== "client" || card.answered) return true;
+      if (selection.timestamp >= card.deadline) return true;
+      const { selected, buttonId } = selection.data;
+      const label =
+        typeof buttonId === "string" && /^\d+$/.test(buttonId)
+          ? card.labels[Number(buttonId)]
+          : typeof selected === "string"
+            ? card.labels.find((l) => l === selected)
+            : undefined;
+      if (label === undefined) return true;
+      card.answered = true;
+      answeredSelections.add(selection.id);
+      yield* withCausation(
+        selection.id,
+        send(card.threadId, label, { from: "main", messageId }),
+      ).pipe(Effect.ignore);
+      return true;
+    });
+
   /**
    * A press on a thread's question card (or its text field). Read from every
    * server's events: the user may answer through a peer. Only the server
@@ -371,6 +514,7 @@ const makeThreads: Effect.Effect<
    */
   const onAnswer = (selection: ServerEvent<MessageActionSelectedData>): Effect.Effect<void> =>
     Effect.gen(function* () {
+      if (yield* onNextStep(selection)) return;
       if (selection.source !== "client" || answeredSelections.has(selection.id)) return;
       const messageId = selection.data?.messageId;
       const view = [...threads.values()].find(
@@ -451,9 +595,16 @@ const makeThreads: Effect.Effect<
 
   const onEvent = (event: ServerEvent): Effect.Effect<void> =>
     Effect.gen(function* () {
-      if (seen.has(event.id) || !THREAD_EVENT_TYPES.has(event.type)) return;
+      const jobEvent = THREAD_JOB_EVENT_TYPES.has(event.type);
+      if (seen.has(event.id) || (!THREAD_EVENT_TYPES.has(event.type) && !jobEvent)) return;
       seen.add(event.id);
       applyThreadEvent(threads, event);
+      if (jobEvent) {
+        // The run ended to wait for its job: the slot is free, and the job
+        // may have ended already (its result then answers the wait).
+        if (event.type === ThreadJobAwaitedEvent.type) yield* drain;
+        return;
+      }
       // Follow-ups have their own path (onFollowupEvent, over every server's
       // events); here they only count as the thread's activity.
       if (THREAD_FOLLOWUP_EVENT_TYPES.has(event.type)) return;
@@ -503,6 +654,8 @@ const makeThreads: Effect.Effect<
       }
       if (event.type === ThreadResumedEvent.type) {
         const resumed = event as ServerEvent<ThreadResumedData>;
+        // Handed to a run that goes on: nothing to start.
+        if (resumed.data.continued === true) return;
         const started = starts.get(threadId);
         if (!started || threads.get(threadId)?.run !== resumed.data.run) return;
         // A fresh waiter: the last one resolved when the previous run ended.
@@ -521,6 +674,8 @@ const makeThreads: Effect.Effect<
         // and the call's end ends the thread (endCall), once.
         const current = threads.get(threadId);
         if (current && isLiveCall(current)) return;
+        // Its background jobs die with it, and their end tells it nothing.
+        yield* jobRunner.killThread(threadId);
         const fiber = fibers.get(threadId)?.fiber;
         if (fiber) yield* Fiber.interrupt(fiber);
         const state = threads.get(threadId)?.state;
@@ -744,6 +899,7 @@ const makeThreads: Effect.Effect<
               ? { followupId: opts.followupId }
               : {}),
             ...(opts.answer ? { answer: { ...opts.answer } } : {}),
+            ...(opts.jobId ? { jobId: opts.jobId } : {}),
           } satisfies ThreadMessageSentData,
         })
         .pipe(
@@ -804,6 +960,12 @@ const makeThreads: Effect.Effect<
   for (const e of everything) {
     if (e.type === ThreadFollowupCancelRequestedEvent.type) yield* onFollowupEvent(e);
   }
+  // Jobs the log shows running were cut off by the restart: each ends
+  // `unknown`, and its thread is told (never started again behind its back).
+  const orphanJobs = yield* jobRunner.finishOrphans;
+  if (orphanJobs.length > 0) {
+    yield* Effect.logInfo(`Threads: ${orphanJobs.length} job(s) cut off by the restart`);
+  }
   // Answers the log shows given to a question while this server was down
   // (or on a peer, replicated since) become the thread's message now.
   for (const e of everything) {
@@ -818,7 +980,7 @@ const makeThreads: Effect.Effect<
     Stream.runForEach(Stream.fromSubscription(answerSubscription), (e) =>
       e.type === MessageActionSelectedEvent.type
         ? onAnswer(e as ServerEvent<MessageActionSelectedData>)
-        : Effect.void,
+        : Effect.sync(() => onNextCardEvent(e)),
     ),
   );
 
@@ -831,6 +993,9 @@ const makeThreads: Effect.Effect<
     describe,
     wait,
     get: (threadId: string): ThreadView | null => threads.get(threadId) ?? null,
+    jobs: (threadId?: string): ReadonlyArray<JobView> =>
+      [...jobs.values()].filter((j) => !threadId || j.threadId === threadId),
+    workLimitMs,
     scheduleFollowup: followupTimer.scheduleFollowup,
     cancelFollowup: (followupId, by) =>
       Effect.gen(function* () {

@@ -256,6 +256,39 @@ export interface ScriptResult {
 }
 
 /**
+ * How to run one of a skill's scripts here: the executable and its argument
+ * list (an interpreter for a script that is not executable), never a shell
+ * command line. `run_script` and a thread's background job (`start_job`)
+ * both go through it, so they run the same file the same way.
+ */
+export type ResolvedScript =
+  | { readonly ok: true; readonly cmd: string; readonly argv: ReadonlyArray<string>; readonly file: string }
+  | { readonly ok: false; readonly reason: string };
+
+export const resolveSkillScript = (
+  doc: SkillDoc,
+  script: string,
+  args: ReadonlyArray<string>,
+): ResolvedScript => {
+  const rel = script.replace(/^scripts\//, "");
+  const file = confined(path.join(doc.dir, "scripts"), rel);
+  if (!file || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+    return {
+      ok: false,
+      reason: `"${script}" is not a script of ${doc.name}. Its scripts: ${doc.scripts.join(", ") || "none"}`,
+    };
+  }
+  try {
+    fs.accessSync(file, fs.constants.X_OK);
+    return { ok: true, cmd: file, argv: [...args], file };
+  } catch {
+    const interpreter = INTERPRETERS[path.extname(file)];
+    if (!interpreter) return { ok: false, reason: `${script} is not executable` };
+    return { ok: true, cmd: interpreter, argv: [file, ...args], file };
+  }
+};
+
+/**
  * Run one of the skill's own `scripts/` with `args` as argv — no shell, so
  * nothing in an argument is ever interpreted. cwd is the skill folder.
  */
@@ -265,27 +298,12 @@ export const runSkillScript = (
   args: ReadonlyArray<string>,
 ): Promise<ScriptResult> => {
   const rel = script.replace(/^scripts\//, "");
-  const file = confined(path.join(doc.dir, "scripts"), rel);
-  if (file && doc.remote) return runRemoteScript(doc, doc.remote, args);
-  if (!file || !fs.statSync(file).isFile()) {
-    return Promise.reject(
-      new Error(
-        `"${script}" is not a script of ${doc.name}. Its scripts: ${doc.scripts.join(", ") || "none"}`,
-      ),
-    );
-  }
-  let cmd = file;
-  let argv = [...args];
-  try {
-    fs.accessSync(file, fs.constants.X_OK);
-  } catch {
-    const interpreter = INTERPRETERS[path.extname(file)];
-    if (!interpreter) {
-      return Promise.reject(new Error(`${script} is not executable`));
-    }
-    cmd = interpreter;
-    argv = [file, ...args];
-  }
+  const confinedFile = confined(path.join(doc.dir, "scripts"), rel);
+  if (confinedFile && doc.remote) return runRemoteScript(doc, doc.remote, args);
+  const resolved = resolveSkillScript(doc, script, args);
+  if (!resolved.ok) return Promise.reject(new Error(resolved.reason));
+  const cmd = resolved.cmd;
+  const argv = [...resolved.argv];
   return new Promise((resolve) => {
     execFile(
       cmd,

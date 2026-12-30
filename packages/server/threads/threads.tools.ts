@@ -13,6 +13,7 @@ import {
   type FollowupView,
 } from "./threads.followups";
 import type { ThreadsApi } from "./threads.handle";
+import type { StartJobInput } from "./threads.jobs";
 import type { Threads, ThreadView } from "./threads.service";
 
 /**
@@ -81,6 +82,10 @@ const nextFollowupOf = (
 
 const summary = (t: ThreadView, threads: typeof Threads.Service) => {
   const next = nextFollowupOf(t, threads);
+  const jobs = threads
+    .jobs(t.id)
+    .filter((j) => j.state === "running")
+    .map((j) => ({ jobId: j.id, title: j.title, ...(j.lastLine ? { lastLine: j.lastLine } : {}) }));
   return {
     name: t.name,
     threadId: t.id,
@@ -92,6 +97,7 @@ const summary = (t: ThreadView, threads: typeof Threads.Service) => {
     ...(t.queued.length > 0 ? { queuedMessages: t.queued.length } : {}),
     ...(t.lastProgress ? { lastProgress: t.lastProgress } : {}),
     ...(next ? { nextFollowup: next } : {}),
+    ...(jobs.length > 0 ? { runningJobs: jobs } : {}),
   };
 };
 
@@ -576,7 +582,45 @@ export interface ThreadRunToolDeps {
   readonly stop: (
     followupId: string | undefined,
   ) => Effect.Effect<{ followupId: string; stopped: boolean }, ThreadError>;
+  /** Start a skill script in the background (`start_job`). */
+  readonly startJob: (input: StartJobInput) => Effect.Effect<unknown, ThreadError>;
+  /**
+   * Wait for a job (`wait_for_job`): what it returns ends the run (`endRun`)
+   * unless the job has ended already.
+   */
+  readonly waitJob: (jobId: string, handoff: string) => Effect.Effect<unknown, ThreadError>;
+  /** Record what the thread offers to do next, for its final report. */
+  readonly offerNextSteps: (steps: ReadonlyArray<string>) => Effect.Effect<unknown, ThreadError>;
 }
+
+/** The background-job tools: only a run that has `run_script` gets them. */
+export const JOB_TOOL_NAMES: ReadonlyArray<string> = ["start_job", "wait_for_job"];
+
+/** Most next steps a thread may offer, and the longest label. */
+export const MAX_NEXT_STEPS = 3;
+export const MAX_NEXT_STEP_CHARS = 40;
+
+/** `offer_next_steps`' labels, checked: the labels, or why not. */
+export const checkNextSteps = (
+  steps: ReadonlyArray<string>,
+): { ok: true; value: string[] } | { ok: false; reason: string } => {
+  const labels = steps.map((x) => x.trim()).filter(Boolean);
+  if (labels.length === 0) return { ok: false, reason: "Give 1 to 3 short labels." };
+  if (labels.length > MAX_NEXT_STEPS) {
+    return { ok: false, reason: `At most ${MAX_NEXT_STEPS} next steps.` };
+  }
+  if (new Set(labels.map((l) => l.toLowerCase())).size !== labels.length) {
+    return { ok: false, reason: "The next steps must differ." };
+  }
+  const long = labels.find((l) => l.length > MAX_NEXT_STEP_CHARS);
+  if (long) {
+    return {
+      ok: false,
+      reason: `Next steps are short labels (at most ${MAX_NEXT_STEP_CHARS} chars): "${long}".`,
+    };
+  }
+  return { ok: true, value: labels };
+};
 
 /** The names of {@link makeThreadRunTools}' tools. */
 export const THREAD_RUN_TOOL_NAMES: ReadonlyArray<string> = [
@@ -586,6 +630,8 @@ export const THREAD_RUN_TOOL_NAMES: ReadonlyArray<string> = [
   "schedule_followup",
   "list_followups",
   "cancel_followup",
+  ...JOB_TOOL_NAMES,
+  "offer_next_steps",
 ];
 
 /**
@@ -701,5 +747,71 @@ export const makeThreadRunTools = (deps: ThreadRunToolDeps): AgentTool[] => {
     parameters: Schema.Struct({ id: Schema.optional(Schema.String) }),
     execute: ({ id }) => deps.cancel(id).pipe(Effect.mapError(toolError("cancel_followup"))),
   };
-  return [ask, notify, stop, schedule, list, cancel] as AgentTool[];
+  const startJob: AgentTool<{
+    kind: "script";
+    skill: string;
+    script: string;
+    args?: ReadonlyArray<string>;
+    title: string;
+  }> = {
+    name: "start_job",
+    description:
+      "Start a loaded skill's script in the BACKGROUND, for one that may run " +
+      "long (minutes to hours): it returns a job id at once. run_script is " +
+      "for short scripts (it stops them at 60 s and cuts their output). " +
+      "`kind`: \"script\". `skill`, `script`: as for run_script (load the " +
+      "skill first). `args`: the argument list, one string per argument; " +
+      "there is no shell. `title`: a few words on what it does. Its output " +
+      "goes to a file, and the script may write files to $JOB_OUTPUT_DIR. " +
+      "Then call wait_for_job to stop until it ends, or keep working: its " +
+      "result (exit code, the end of its output, the files it wrote) comes " +
+      "to you as a message either way.",
+    parameters: Schema.Struct({
+      kind: Schema.Literal("script"),
+      skill: Schema.String,
+      script: Schema.String,
+      args: Schema.optional(Schema.Array(Schema.String)),
+      title: Schema.String,
+    }),
+    execute: (args) =>
+      deps
+        .startJob({
+          skill: args.skill,
+          script: args.script,
+          args: args.args ?? [],
+          title: args.title.trim() || args.script,
+        })
+        .pipe(Effect.mapError(toolError("start_job"))),
+  };
+  const waitJob: AgentTool<{ jobId: string; handoff: string }> = {
+    name: "wait_for_job",
+    description:
+      "Wait for a background job (start_job) to end. It ENDS this run, and " +
+      "the wait costs nothing: you run again with the job's result, or " +
+      "with how it failed or timed out. `handoff`: what you know so far and " +
+      "what you will do with the result; the next run reads it, since tool " +
+      "results are cut short there. If the job has ended already, you get " +
+      "its result now and go on.",
+    parameters: Schema.Struct({ jobId: Schema.String, handoff: Schema.String }),
+    execute: ({ jobId, handoff }) =>
+      deps.waitJob(jobId.trim(), handoff).pipe(Effect.mapError(toolError("wait_for_job"))),
+  };
+  const offerNextSteps: AgentTool<{ steps: ReadonlyArray<string> }> = {
+    name: "offer_next_steps",
+    description:
+      "Offer the user up to 3 things you could do next, as short labels " +
+      `(at most ${MAX_NEXT_STEP_CHARS} chars, like "Compare prices" or ` +
+      "\"Draft the email\"). Call it once, right before your final answer, " +
+      "only when a follow-up is likely useful. They show as buttons under " +
+      "your report; a tap sends you that label as your next task.",
+    parameters: Schema.Struct({ steps: Schema.Array(Schema.String) }),
+    execute: ({ steps }) => {
+      const checked = checkNextSteps(steps);
+      if (!checked.ok) {
+        return Effect.fail(new AgentToolError({ tool: "offer_next_steps", message: checked.reason }));
+      }
+      return deps.offerNextSteps(checked.value).pipe(Effect.mapError(toolError("offer_next_steps")));
+    },
+  };
+  return [ask, notify, stop, schedule, list, cancel, startJob, waitJob, offerNextSteps] as AgentTool[];
 };

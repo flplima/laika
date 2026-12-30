@@ -252,8 +252,8 @@ describe("a thread uses a plugin's tool", () => {
         { echoed: "from a thread", ctx: "demo" },
         { error: "the device is offline" },
       ]);
-      // The one it asked for, plus the six every thread run gets (asking,
-      // telling, follow-ups).
+      // The one it asked for, plus the seven every thread run gets (asking,
+      // telling, follow-ups, next steps); no job tools without run_script.
       expect(agent.calls[1]!.tools.map((t) => t.name)).toEqual([
         "demo__echo",
         "ask_user",
@@ -262,6 +262,7 @@ describe("a thread uses a plugin's tool", () => {
         "schedule_followup",
         "list_followups",
         "cancel_followup",
+        "offer_next_steps",
       ]);
       expect(out.oneView.state).toBe("completed");
       expect(out.refused._tag).toBe("Failure");

@@ -2,6 +2,7 @@ import { Context, Deferred, Effect, Layer } from "effect";
 import type { ThreadError } from "../runtime/runtime.errors";
 import type { ThreadFollowupBy } from "@laika/shared/events";
 import type { FollowupView } from "./threads.followups";
+import type { JobView } from "./threads.jobs";
 import type {
   CallThreadOutcome,
   ScheduleFollowupOptions,
@@ -55,6 +56,10 @@ export interface ThreadsApi {
   /** Resolves with the thread's final view once its current run has ended. */
   readonly wait: (threadId: string) => Effect.Effect<ThreadView, ThreadError>;
   readonly get: (threadId: string) => ThreadView | null;
+  /** This server's background jobs, ended ones too; of one thread when given. */
+  readonly jobs: (threadId?: string) => ReadonlyArray<JobView>;
+  /** Work time a thread may spend over all its runs before it asks (THREAD_WORK_LIMIT_MS). */
+  readonly workLimitMs: number;
   /**
    * Wake a thread at `at`, once or every `everyMs` (a follow-up). Refused for
    * an unknown thread, a blank message or times past the limits.

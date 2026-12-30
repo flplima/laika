@@ -356,7 +356,7 @@ describe("a thread asks the user", () => {
     const opts = agent.calls[0]!;
     expect(opts.goal).toContain("[The user's answer to your question]\nQNAP");
     expect(JSON.stringify(opts.history)).toContain("Synology: order DS224+");
-    expect(opts.system).toContain("Your last run stopped to wait for the user");
+    expect(opts.system).toContain("Your last run stopped to wait: for the user");
   });
 
   it("takes a typed answer", async () => {

@@ -9,7 +9,9 @@ import {
   ThreadCompletedEvent,
   ThreadFailedEvent,
 } from "@laika/shared/events";
-import type { IntentionMatchedData } from "@laika/shared/events";
+import type { IntentionMatchedData, MessageCreatedData } from "@laika/shared/events";
+import type { MessageCard } from "@laika/shared/message.card";
+import { threadNextPrompt } from "@laika/shared/message.prompt";
 import { Events, subscribeWithCausation } from "../events/events.service";
 import { SkillRegistry } from "./plugins.registry";
 import { MessagesRead } from "../projections/messages.read";
@@ -347,6 +349,37 @@ export const SkillDispatcherLive = Layer.effectDiscard(
   }),
 );
 
+/** A finished thread's report that offers next steps. */
+interface NextStepsCard {
+  readonly threadId: string;
+  readonly name: string;
+  readonly title: string;
+  readonly steps: ReadonlyArray<string>;
+}
+
+/**
+ * The report of a thread that offers next steps: the main turn's reply as a
+ * card (the thread's name, the reply as its body) with the `threadNext`
+ * prompt, one button per step. The Threads service turns a tap into the
+ * thread's next message.
+ */
+export const nextStepsMessage = (reply: string, next: NextStepsCard): MessageCreatedData => {
+  const card: MessageCard = {
+    title: `#${next.name}`,
+    icon: "🧵",
+    subtitle: next.title,
+    tone: "info",
+    body: [{ kind: "text", markdown: reply }],
+  };
+  return {
+    content: reply,
+    role: "assistant",
+    type: "text",
+    metadata: { card, threadId: next.threadId },
+    prompt: threadNextPrompt(next.steps),
+  };
+};
+
 /** How many skills the fallback agent sees up front; find_skills has the rest. */
 const SKILL_INDEX_SIZE = 5;
 
@@ -381,8 +414,10 @@ export const FallbackResponderLive = Layer.effectDiscard(
     /**
      * One main-thread turn. `note` is a system line appended to the
      * transcript: a thread's result, when a thread is why this turn runs.
+     * `next`: the thread offers next steps, so the reply is its report card,
+     * with one button per step (a tap sends that step to the thread).
      */
-    const handle = (note?: string) =>
+    const handle = (note?: string, next?: NextStepsCard) =>
       Effect.gen(function* () {
         yield* Thinking.use((t) => t.begin());
         const history = yield* reads.recent(5);
@@ -470,12 +505,14 @@ export const FallbackResponderLive = Layer.effectDiscard(
 
         yield* events.emit({
           type: MessageCreatedEvent.type,
-          data: {
-            content: generated.success,
-            role: "assistant",
-            type: "text",
-            metadata: null,
-          },
+          data: next
+            ? nextStepsMessage(generated.success, next)
+            : {
+                content: generated.success,
+                role: "assistant",
+                type: "text",
+                metadata: null,
+              },
         });
       }).pipe(Effect.ensuring(Thinking.use((t) => t.clear())));
 
@@ -497,8 +534,16 @@ export const FallbackResponderLive = Layer.effectDiscard(
           event.data.stopReason === "completed"
             ? "completed"
             : `stopped early (${event.data.stopReason})`;
+        const steps = (event.data.nextSteps ?? []).filter((x) => typeof x === "string" && x.trim());
+        const offer =
+          steps.length > 0
+            ? `\nIt offers next steps, shown to the user as buttons under your reply: ${steps.join(" / ")}. Do not list them again.`
+            : "";
         return handle(
-          `thread #${view.name} ("${view.title}") ${how}. Its answer:\n${event.data.answer}`,
+          `thread #${view.name} ("${view.title}") ${how}. Its answer:\n${event.data.answer}${offer}`,
+          steps.length > 0
+            ? { threadId: view.id, name: view.name, title: view.title, steps }
+            : undefined,
         );
       }),
     );

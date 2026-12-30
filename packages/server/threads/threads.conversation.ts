@@ -4,10 +4,12 @@ import {
   ThreadFailedEvent,
   ThreadInputRequestedEvent,
   ThreadInterruptedEvent,
+  ThreadJobAwaitedEvent,
   ThreadResumedEvent,
   ThreadStartedEvent,
   ThreadStepEvent,
   type ThreadInputRequestedData,
+  type ThreadJobAwaitedData,
   type ThreadMessageSentData,
   type ThreadResumedData,
   type ThreadStartedData,
@@ -41,6 +43,7 @@ export const messageTurnText = (event: ServerEvent): string => {
     if (how === "button" || how === "text") return `[The user's answer to your question]\n${content}`;
     if (how === "dismissed" || how === "expired") return `[Your question went unanswered]\n${content}`;
     if (d.actionId) return `[The tool call you waited on]\n${content}`;
+    if (d.jobId) return `[A background job of yours ended]\n${content}`;
   }
   return content;
 };
@@ -296,6 +299,20 @@ export const threadConversation = (
         // the resume that answers it closes it.
         lines.push(inputRequestLine(d));
         answered(`asked: ${d.question}`);
+        asked = true;
+        break;
+      }
+      case ThreadJobAwaitedEvent.type: {
+        const d = event.data as ThreadJobAwaitedData;
+        lines.push(
+          [
+            `[I stopped here to wait for my background job ${d.jobId}; this run ended waiting for it.]`,
+            d.handoff ? `My note for the next run: ${d.handoff}` : "",
+          ]
+            .filter(Boolean)
+            .join("\n"),
+        );
+        answered(`waited for job ${d.jobId}`);
         asked = true;
         break;
       }

@@ -79,6 +79,23 @@ export ANTHROPIC_API_KEY=              # anthropic
 # export ROUTER_FAST_PATH=0.85
 # export ROUTER_MIN_CONFIDENCE=0.5
 
+# ── Agent threads ────────────────────────────────────────────────────────────
+# How many threads may run at once (default 5). One waiting for the user, for
+# a background job or for a later time takes no slot.
+# export THREADS_MAX=5
+# One run's step and wall-clock caps (defaults 40 and 15 min).
+# export THREAD_MAX_STEPS=40
+# export THREAD_TIMEOUT_MS=900000
+# Work time per thread over all its runs, waiting not counted (default 4 h).
+# At the limit the thread asks whether to go on (Continue / Stop).
+# export THREAD_WORK_LIMIT_MS=14400000
+# Background jobs (start_job): killed after this long (default 2 h), at most
+# one progress event per job this often (default 10 s), output and files in
+# one folder per job under THREAD_JOBS_DIR (default storage/thread-jobs).
+# export THREAD_JOB_TIMEOUT_MS=7200000
+# export THREAD_JOB_PROGRESS_MS=10000
+# export THREAD_JOBS_DIR=storage/thread-jobs
+
 # Time zone the schedules you create from chat run in (default UTC).
 # export USER_TIMEZONE=America/New_York
 

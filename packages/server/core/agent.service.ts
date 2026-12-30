@@ -67,6 +67,14 @@ export interface AgentRunOptions {
    */
   readonly brief?: boolean;
   readonly onStep?: (step: AgentStep) => Effect.Effect<void>;
+  /**
+   * More input before the next step: called after every tool round that
+   * did not end the run, right before the next model call. Each string it
+   * returns becomes a user turn the model reads next (several are joined
+   * into one). Not called after the model's final answer: what comes after
+   * that is the caller's to handle (an agent thread runs again on it).
+   */
+  readonly moreInput?: () => Effect.Effect<ReadonlyArray<string>>;
 }
 
 const MAX_CONSECUTIVE_TOOL_ERRORS = 3;
@@ -255,6 +263,13 @@ const makeAgent = Effect.gen(function* () {
             }
           } else {
             consecutiveErrors = 0;
+          }
+
+          // Anything that came in while the round ran goes in before the
+          // model is asked again.
+          if (opts.moreInput && i + 1 < maxSteps) {
+            const more = (yield* opts.moreInput()).filter((m) => m.trim());
+            if (more.length > 0) messages.push({ role: "user", content: more.join("\n\n") });
           }
         }
 

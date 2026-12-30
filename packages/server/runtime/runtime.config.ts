@@ -205,12 +205,36 @@ export const AppConfig = {
     "gemini-decision-1",
   ),
   // ── Agent threads (see threads/threads.service.ts) ──────────────────────
-  // How many may run at once; a spawn past that is refused.
-  threadsMax: Config.withDefault(Config.Number("THREADS_MAX"), 3),
+  // How many may run at once; a spawn past that is refused, a message waits.
+  // A thread waiting (for the user, a job, a later time) takes no slot.
+  threadsMax: Config.withDefault(Config.Number("THREADS_MAX"), 5),
   threadMaxSteps: Config.withDefault(Config.Number("THREAD_MAX_STEPS"), 40),
+  // One run's wall-clock cap.
   threadTimeoutMs: Config.withDefault(
     Config.Number("THREAD_TIMEOUT_MS"),
     15 * 60_000,
+  ),
+  // Work time per thread over all its runs, waiting not counted. At the
+  // limit the thread asks the user whether to go on (Continue / Stop).
+  threadWorkLimitMs: Config.withDefault(
+    Config.Number("THREAD_WORK_LIMIT_MS"),
+    4 * 3_600_000,
+  ),
+  // A background job (start_job) is killed after this long.
+  threadJobTimeoutMs: Config.withDefault(
+    Config.Number("THREAD_JOB_TIMEOUT_MS"),
+    2 * 3_600_000,
+  ),
+  // At most one progress event per job this often.
+  threadJobProgressMs: Config.withDefault(
+    Config.Number("THREAD_JOB_PROGRESS_MS"),
+    10_000,
+  ),
+  // Where a job's output file and the files it writes go, one folder per
+  // job. Relative to the core cwd, beside the sqlite logs.
+  threadJobsDir: Config.withDefault(
+    Config.String("THREAD_JOBS_DIR"),
+    "storage/thread-jobs",
   ),
   // Per Gemini Decision request; then fall back to MiniLM, as with Jev.
   geminiDecisionTimeoutMs: Config.withDefault(

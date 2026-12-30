@@ -141,3 +141,54 @@ describe("Agent.run, a tool that ends the run", () => {
     expect(result.steps[0]!.toolCalls![0]).toMatchObject({ name: "ask_user", result: { status: "asked" } });
   });
 });
+
+describe("Agent.run, more input between steps", () => {
+  const runWith = (
+    responses: ReadonlyArray<AiChatResponse>,
+    moreInput: () => Effect.Effect<ReadonlyArray<string>>,
+  ) => {
+    const ran: string[] = [];
+    const { model, seen } = scripted(responses);
+    const layer = Agent.Default.pipe(
+      Layer.provide(TestConfigLayer({ AI_PROVIDER: "fake", FAKE_AI_RESPONSE: "x" })),
+    );
+    return Effect.runPromise(
+      Effect.gen(function* () {
+        const agent = yield* Agent;
+        return yield* agent.run({
+          goal: "watch the build",
+          tools: [scheduleTool(ran) as AgentTool],
+          languageModel: model,
+          brief: false,
+          moreInput,
+        });
+      }).pipe(Effect.provide(layer)),
+    ).then((result) => ({ result, seen }));
+  };
+
+  it("adds what came in after a tool round as one user turn before the next call", async () => {
+    let asked = 0;
+    const { result, seen } = await runWith(
+      [call("schedule_followup", { in: "5m" }), text("done, and I saw the note")],
+      () =>
+        Effect.sync(() => {
+          asked++;
+          return asked === 1 ? ["also check the tests", "and the lint"] : [];
+        }),
+    );
+    expect(result.stopReason).toBe("completed");
+    // Asked once: after the tool round, never after the final answer.
+    expect(asked).toBe(1);
+    const last = seen[1]!.messages[seen[1]!.messages.length - 1]!;
+    expect(last).toEqual({ role: "user", content: "also check the tests\n\nand the lint" });
+    expect(seen[1]!.messages[seen[1]!.messages.length - 2]!.role).toBe("tool");
+  });
+
+  it("adds nothing when nothing came", async () => {
+    const { seen } = await runWith(
+      [call("schedule_followup", { in: "5m" }), text("done")],
+      () => Effect.succeed([]),
+    );
+    expect(seen[1]!.messages[seen[1]!.messages.length - 1]!.role).toBe("tool");
+  });
+});

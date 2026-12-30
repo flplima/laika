@@ -5,6 +5,7 @@ import {
   ThreadFailedEvent,
   ThreadInputRequestedEvent,
   ThreadInterruptedEvent,
+  ThreadJobAwaitedEvent,
   ThreadMessageSentEvent,
   ThreadResumedEvent,
   ThreadStartedEvent,
@@ -337,5 +338,94 @@ describe("needs_input", () => {
       state: "needs_input",
       input: { kind: "approval", actionId: "act", messageId: "card" },
     });
+  });
+});
+
+describe("long runs in the fold", () => {
+  it("a continued resume takes the queue and renumbers the run, which goes on", () => {
+    const t = foldThreads([
+      started("t"),
+      ev("m1", ThreadMessageSentEvent.type, { threadId: "t", content: "also this" }, "client"),
+      ev("r1", ThreadResumedEvent.type, { threadId: "t", run: 1, messageIds: ["m1"], continued: true }),
+    ]).get("t")!;
+    expect(t).toMatchObject({ state: "running", run: 1, queued: [], mainRuns: [0] });
+    // A continued resume on a thread that is not running is ignored.
+    const ended = foldThreads([
+      started("u"),
+      ev("c", ThreadCompletedEvent.type, { threadId: "u", answer: "x", stopReason: "completed", run: 0 }),
+      ev("m", ThreadMessageSentEvent.type, { threadId: "u", content: "more" }, "client"),
+      ev("r", ThreadResumedEvent.type, { threadId: "u", run: 1, messageIds: ["m"], continued: true }),
+    ]).get("u")!;
+    expect(ended).toMatchObject({ state: "completed", run: 0 });
+    expect(ended.queued).toHaveLength(1);
+  });
+
+  it("a job that ended before its run logged the wait answers the wait at once", () => {
+    const t = foldThreads([
+      started("t"),
+      ev("res", ThreadMessageSentEvent.type, { threadId: "t", content: "job done", jobId: "j1" }),
+      ev("w", ThreadJobAwaitedEvent.type, { threadId: "t", run: 0, jobId: "j1", handoff: "note" }),
+    ]).get("t")!;
+    expect(t.state).toBe("needs_input");
+    expect(t.input).toMatchObject({ kind: "job", jobId: "j1", answeredBy: "res" });
+    expect(canRun(t)).toBe(true);
+  });
+
+  it("another job's end, or a client's claim to be one, does not answer a wait", () => {
+    const t = foldThreads([
+      started("t"),
+      ev("w", ThreadJobAwaitedEvent.type, { threadId: "t", run: 0, jobId: "j1", handoff: "" }),
+      ev("other", ThreadMessageSentEvent.type, { threadId: "t", content: "j2 done", jobId: "j2" }),
+    ]).get("t")!;
+    expect(t.input?.answeredBy).toBeUndefined();
+    expect(canRun(t)).toBe(false);
+    // A client cannot post a job's end: it is the user's message, which answers.
+    const u = foldThreads([
+      started("u"),
+      ev("w", ThreadJobAwaitedEvent.type, { threadId: "u", run: 0, jobId: "j1", handoff: "" }),
+      ev("fake", ThreadMessageSentEvent.type, { threadId: "u", content: "x", jobId: "j1" }, "client"),
+    ]).get("u")!;
+    expect(u.queued[0]!.jobId).toBeUndefined();
+    expect(u.input?.answeredBy).toBe("fake");
+  });
+
+  it("counts work from a run's start to its end, waiting not counted", () => {
+    clock = 1000;
+    const t = foldThreads([
+      started("t"), // 1001
+      ev("w", ThreadJobAwaitedEvent.type, { threadId: "t", run: 0, jobId: "j", handoff: "" }), // 1002
+      ev("m", ThreadMessageSentEvent.type, { threadId: "t", content: "done", jobId: "j" }), // 1003
+      ev("r", ThreadResumedEvent.type, { threadId: "t", run: 1, messageIds: ["m"], answers: "w" }), // 1004
+      ev("c", ThreadCompletedEvent.type, { threadId: "t", answer: "ok", stopReason: "completed", run: 1 }), // 1005
+    ]).get("t")!;
+    expect(t.workMs).toBe(2);
+    expect(t.runStartedAt).toBeUndefined();
+  });
+
+  it("a Continue to the work-limit question is a grant; Stop is not", () => {
+    const limited = (answer: string) =>
+      foldThreads([
+        started("t"),
+        ev("q", ThreadInputRequestedEvent.type, {
+          threadId: "t",
+          run: 0,
+          kind: "question",
+          question: "I have used my 4 hours; continue?",
+          options: ["Continue", "Stop"],
+          assumption: "Stop",
+          handoff: "",
+          expiresAt: 10_000_000,
+          messageId: "card",
+          limit: "work",
+        }),
+        ev("a", ThreadMessageSentEvent.type, {
+          threadId: "t",
+          content: answer,
+          answer: { requestId: "q", how: "button" },
+        }),
+        ev("r", ThreadResumedEvent.type, { threadId: "t", run: 1, messageIds: ["a"], answers: "q" }),
+      ]).get("t")!;
+    expect(limited("Continue")).toMatchObject({ workGrants: 1, limitAnswer: "continue" });
+    expect(limited("Stop")).toMatchObject({ workGrants: 0, limitAnswer: "stop" });
   });
 });
