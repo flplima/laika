@@ -5,7 +5,8 @@
  * message's raw metadata.
  *
  * `ServerEvents` folds a `MessageCreatedEvent` into the message's metadata
- * JSON: `actions`, `answered`, `selected`, and, when the server sent them,
+ * JSON: `actions`, `answered`, `selected` (and `answeredText`, a typed
+ * answer), and, when the server sent them,
  * `prompt`, `callInvite` and `answerTimeoutMs`. That is all `promptOf` needs,
  * so a message stored before the server sent `prompt` (or from an old
  * server) gets the prompt derived from `callInvite` or `actions`.
@@ -28,6 +29,8 @@ export interface MessagePromptState {
   readonly selected: string | null;
   /** The button `selected` names, if one does. */
   readonly button: PromptButton | null;
+  /** The typed answer it was answered with (`MessagePrompt.input`); null otherwise. */
+  readonly text: string | null;
   /** Epoch ms past which it has gone unanswered (`promptDeadline`); null without a valid time. */
   readonly deadline: number | null;
   /** The invitation to a call it carries, for the card that draws one. */
@@ -81,11 +84,21 @@ const asButton = (value: unknown): PromptButton | null => {
     : { id: v.id, label: v.label };
 };
 
-/** An explicit prompt, checked field by field; null when any is off. */
+const asInput = (value: unknown): { readonly placeholder: string } | null => {
+  if (typeof value !== "object" || value === null) return null;
+  const v = value as Record<string, unknown>;
+  return isString(v.placeholder) ? { placeholder: v.placeholder } : null;
+};
+
+/**
+ * An explicit prompt, checked field by field; null when any is off. It asks
+ * something: a button, or a text field (`input`) with no buttons at all.
+ */
 const asPrompt = (value: unknown): MessagePrompt | null => {
   if (typeof value !== "object" || value === null) return null;
   const v = value as Record<string, unknown>;
-  if (!Array.isArray(v.buttons) || v.buttons.length === 0) return null;
+  const input = asInput(v.input);
+  if (!Array.isArray(v.buttons) || (v.buttons.length === 0 && !input)) return null;
   const buttons = v.buttons.map(asButton);
   if (buttons.some((b) => b === null)) return null;
   const flags = [
@@ -117,6 +130,7 @@ const asPrompt = (value: unknown): MessagePrompt | null => {
     answerableAfterReload: v.answerableAfterReload as boolean,
     timeoutMs: v.timeoutMs,
     pushCategory: (v.pushCategory as string | null) ?? null,
+    ...(input ? { input } : {}),
   };
 };
 
@@ -161,6 +175,10 @@ export const messagePromptOf = (
   if (!prompt) return null;
   const answered = meta.answered === true;
   const selected = answered && isString(meta.selected) ? meta.selected : null;
+  const text =
+    answered && selected === null && isString(meta.answeredText) && meta.answeredText
+      ? meta.answeredText
+      : null;
   const askedAt = message.createdAt ? Date.parse(message.createdAt) : NaN;
   return {
     prompt,
@@ -170,6 +188,7 @@ export const messagePromptOf = (
       selected === null
         ? null
         : (prompt.buttons.find((b) => b.label === selected) ?? null),
+    text,
     deadline: Number.isFinite(askedAt) ? promptDeadline(prompt, askedAt) : null,
     callInvite: asCallInvite(meta.callInvite),
   };

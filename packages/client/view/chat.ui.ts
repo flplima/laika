@@ -500,6 +500,8 @@ export interface CardButtonItem<Msg> {
 export interface CardInputProps<Msg> {
   readonly placeholder: string;
   readonly submitLabel: string;
+  /** The field and its submit can't be used (offline). Absent = false. */
+  readonly disabled?: boolean;
   /**
    * The text typed in the field. The field keeps it while it is typed (the
    * DOM input, the native text field); only the submit is a Msg.
@@ -678,6 +680,15 @@ const inviteContent = (state: CallInviteState, text: string): string => {
 /** A role that says no: its button is never the primary one. */
 const DECLINE_ROLES = new Set(["decline", "deny", "reject", "cancel", "dismiss", "no"]);
 
+/** A typed answer, as the card's status shows it: one line, clipped. */
+export const MAX_ANSWER_STATUS_CHARS = 80;
+const clipAnswer = (text: string): string => {
+  const line = text.trim().replace(/\s+/g, " ");
+  return line.length > MAX_ANSWER_STATUS_CHARS
+    ? `${line.slice(0, MAX_ANSWER_STATUS_CHARS)}…`
+    : line;
+};
+
 /** `approval` → `Approval`: the card's title, from the prompt's kind. */
 const kindTitle = (kind: string): string =>
   kind ? kind.charAt(0).toUpperCase() + kind.slice(1) : "Question";
@@ -697,8 +708,9 @@ const parsedMetadata = (metadata: string | null | undefined): unknown => {
  * may describe it (`metadata.card`: title, icon, subtitle, tone, body);
  * without that, the title comes from the prompt's kind and the body is the
  * message's content, which stays the readable fallback. Its buttons are the
- * prompt's while it is open (`isPromptOpen`); then its status says how it
- * ended. `connected` is false while the app cannot reach the server: the
+ * prompt's while it is open (`isPromptOpen`), and a text field when the
+ * prompt takes a typed answer (`input`); then its status says how it ended
+ * (`Answered: <label or text>`). `connected` is false while the app cannot reach the server: the
  * buttons of an `exact` prompt are then disabled, because the server counts
  * such an answer only as a button id, never as typed text.
  */
@@ -711,13 +723,19 @@ export const promptCardOf = (
   if (!state || state.prompt.capturesComposer) return null;
   const described = messageCardOf(parsedMetadata(message.metadata));
   const open = isPromptOpen(message, state, serverInitializedAt);
-  const answeredWith = state.answered ? state.selected : null;
+  // A button's label, or the typed answer (`input`), clipped.
+  const answeredWith = state.answered
+    ? (state.selected ?? (state.text !== null ? clipAnswer(state.text) : null))
+    : null;
   const role = state.button?.role;
   const approved = role === "approve";
   const denied = role === "deny";
   const offlineExact = open && !connected && state.prompt.match === "exact";
+  // A typed answer is never queued (the server counts it only as text on
+  // the prompt), so offline the field is disabled whatever the match.
+  const offlineInput = open && !connected && state.prompt.input !== undefined;
   const status = open
-    ? offlineExact
+    ? offlineExact || offlineInput
       ? "Offline: reconnect to answer"
       : undefined
     : answeredWith !== null
@@ -775,6 +793,17 @@ export const promptCardOf = (
           onPress: Message.PressedCardButton({ cardId: message.id, buttonId: b.id }),
         }))
       : [],
+    ...(open && state.prompt.input
+      ? {
+          input: {
+            placeholder: state.prompt.input.placeholder,
+            submitLabel: "Send",
+            disabled: offlineInput,
+            onSubmit: (text: string) =>
+              Message.SubmittedCardInput({ cardId: message.id, text }),
+          },
+        }
+      : {}),
     busy: false,
   };
 };
@@ -855,6 +884,25 @@ export const viewThreadSheet = <Node>(
       case "ended":
         items.push(ui.threadNote({ text: entry.text, role: "assistant" }));
         break;
+      case "question": {
+        // What the run asked the user; while it waits, how to answer.
+        items.push(bubble(entry.id, "assistant", `❓ ${entry.text}`));
+        if (card.question?.requestId === entry.id) {
+          items.push(
+            ui.threadNote({
+              text:
+                entry.ask === "approval"
+                  ? "waiting for your approval in the chat"
+                  : entry.options.length > 0
+                    ? `needs your answer: ${entry.options.join(" · ")}, or write it below`
+                    : "needs your answer: write it below",
+              role: "assistant",
+              tone: "warning",
+            }),
+          );
+        }
+        break;
+      }
       case "check":
         items.push(
           ui.threadNote({
@@ -919,13 +967,17 @@ export const viewThreadSheet = <Node>(
         })
       : null,
     draft: sheet.draft,
-    // While it runs, a message waits for the run to end ("queued").
-    placeholder: "Write to the thread…",
+    // While it runs, a message waits for the run to end ("queued"); while
+    // it waits for the user, a message answers its question.
+    placeholder:
+      card.state === "needs_input" && card.question?.ask === "question"
+        ? "Type an answer…"
+        : "Write to the thread…",
     canSubmit: sheet.draft.trim().length > 0,
     onInput: (value) => Message.ChangedThreadDraft({ value }),
     onSubmit: Message.SubmittedThreadDraft(),
     onCancel:
-      card.state === "running"
+      card.state === "running" || card.state === "needs_input"
         ? Message.ClickedCancelThread({ threadId: card.id })
         : null,
     onClose: Message.ClosedThreadSheet(),
@@ -1122,8 +1174,9 @@ export const viewChat = <Node>(
         status: card.state,
         meta: threadCardMeta(card),
         line: threadCardLine(card),
+        // ✕ also stops a thread that waits for the user's answer.
         onCancel:
-          card.state === "running"
+          card.state === "running" || card.state === "needs_input"
             ? Message.ClickedCancelThread({ threadId: card.id })
             : null,
         onOpen: Message.OpenedThreadSheet({ threadId: card.id }),
@@ -1257,9 +1310,12 @@ export const viewChat = <Node>(
           ...sidebarGroups(threads).map((group) => ({
             title: group.title,
             rows: group.rows.map((row) => {
-              // The live call's row brings its screen back, not the sheet.
+              // The live call's row brings its screen back, not the sheet
+              // (a thread that needs the user has the orange dot too).
               const restore =
-                row.dot === "call" ? (call?.restore ?? null) : null;
+                row.card.kind === "call" && row.dot === "call"
+                  ? (call?.restore ?? null)
+                  : null;
               return {
                 id: row.card.id,
                 title: row.title,

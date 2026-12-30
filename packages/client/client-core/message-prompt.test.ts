@@ -4,7 +4,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { questionPrompt } from "@laika/shared/message.prompt";
+import { questionPrompt, threadQuestionPrompt } from "@laika/shared/message.prompt";
 import type { CallInvite } from "@laika/shared/call";
 
 import { activePromptOf, messagePromptOf } from "./message-prompt";
@@ -124,4 +124,30 @@ test("an explicit prompt is read as sent; a malformed one falls back to the deri
   assert.equal(messagePromptOf(question("q", 0, { prompt }))?.prompt.kind, "consent");
   const broken = { ...prompt, buttons: [{ label: "yes" }] };
   assert.equal(messagePromptOf(question("q", 0, { prompt: broken }))?.prompt.kind, "question");
+});
+
+test("a prompt with a text field and no buttons is read, with its input", () => {
+  const stored = (meta: Record<string, unknown>) => ({
+    id: "q",
+    role: "assistant",
+    content: "#trip asks: when?",
+    createdAt: at(1),
+    metadata: JSON.stringify({ prompt: threadQuestionPrompt([]), ...meta }),
+  });
+  const open = messagePromptOf(stored({ answered: false, selected: null }))!;
+  assert.deepEqual(open.prompt.buttons, []);
+  assert.deepEqual(open.prompt.input, { placeholder: "Type an answer" });
+  assert.equal(open.text, null);
+  // A typed answer is kept beside `selected: null`.
+  const typed = messagePromptOf(
+    stored({ answered: true, selected: null, answeredText: "Friday" }),
+  )!;
+  assert.equal(typed.text, "Friday");
+  assert.equal(typed.selected, null);
+  // No buttons and no field asks nothing: it is no prompt.
+  const { input: _none, ...noInput } = threadQuestionPrompt([]);
+  assert.equal(
+    messagePromptOf({ ...stored({}), metadata: JSON.stringify({ prompt: noInput }) }),
+    null,
+  );
 });

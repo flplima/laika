@@ -222,7 +222,9 @@ export const effects = {
     const id =
       event.type === "CARD_BUTTON_PRESSED"
         ? promptTapMessageId(event)
-        : event.data.messageId;
+        : event.type === "CARD_INPUT_SUBMITTED"
+          ? event.data.cardId
+          : event.data.messageId;
     const touched = context.messages.find((m) => m.id === id);
     return touched ? saveAndAnnounce(self, touched) : Effect.void;
   },
@@ -303,6 +305,14 @@ export const effects = {
   // `MessageActionSelectedEvent` with its label and its id.
   // The options bar's tap names the label; a card's press names the id.
   postSelection: ({ context, event, self }) => {
+    // A card's typed answer: `{ messageId, selected: null, text }`.
+    if (event.type === "CARD_INPUT_SUBMITTED") {
+      const text = event.data.text.trim();
+      if (!text) return Effect.void;
+      return ServerEvents.use((server) =>
+        server.postSelection({ messageId: event.data.cardId, selected: null, text }),
+      ).pipe(reportingTo(self));
+    }
     const tap: PromptTap | null =
       event.type === "CARD_BUTTON_PRESSED"
         ? cardSelection(context, event.data.cardId, event.data.buttonId)

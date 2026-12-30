@@ -1,7 +1,9 @@
 /**
- * The threads drawer: the thread cards in three groups, each row with a
+ * The threads drawer: the thread cards in four groups, each row with a
  * state dot and one muted line. Pure: the view (`viewChat`) draws it.
  *
+ * - **Needs you**: its run asked the user and waits for the answer
+ *   (`needs_input`). First, above the others.
  * - **Active**: running or stopping, and a live call (a call's thread
  *   runs while the call lasts).
  * - **Waiting**: started for later, until a follow-up wakes it.
@@ -18,9 +20,12 @@ import {
 } from "./thread-cards";
 import { clockTime, nextFollowupAt } from "./thread-followups";
 
-export type SidebarGroup = "active" | "waiting" | "ended";
+export type SidebarGroup = "needsYou" | "active" | "waiting" | "ended";
 
-/** The row's dot: running green, a live call orange, failed red, else grey. */
+/**
+ * The row's dot: running green, a live call and a thread that needs the
+ * user orange, failed red, else grey.
+ */
 export type SidebarDot = "running" | "call" | "failed" | "idle";
 
 export interface SidebarThreadRow {
@@ -34,7 +39,7 @@ export interface SidebarThreadRow {
 
 export interface SidebarThreadGroup {
   readonly group: SidebarGroup;
-  /** `Active`, `Waiting`, `Ended`. */
+  /** `Needs you`, `Active`, `Waiting`, `Ended`. */
   readonly title: string;
   readonly rows: ReadonlyArray<SidebarThreadRow>;
 }
@@ -43,11 +48,13 @@ const isActive = (state: ThreadCardState): boolean =>
   state === "running" || state === "cancelling";
 
 export const sidebarGroupOf = (card: ThreadCard): SidebarGroup =>
-  isActive(card.state)
-    ? "active"
-    : card.state === "waiting"
-      ? "waiting"
-      : "ended";
+  card.state === "needs_input"
+    ? "needsYou"
+    : isActive(card.state)
+      ? "active"
+      : card.state === "waiting"
+        ? "waiting"
+        : "ended";
 
 /** Any thread is active: the menu button shows a dot. */
 export const hasActiveThread = (cards: ReadonlyArray<ThreadCard>): boolean =>
@@ -77,6 +84,7 @@ export const dayAndTime = (ms: number): string => {
 const ENDED_WORD: Record<ThreadCardState, string> = {
   waiting: "waiting",
   running: "running",
+  needs_input: "needs your answer",
   cancelling: "stopping…",
   completed: "done",
   failed: "failed",
@@ -99,6 +107,8 @@ export const sidebarDetail = (card: ThreadCard): string => {
       return stepLine(card.steps);
     case "cancelling":
       return "stopping…";
+    case "needs_input":
+      return "needs your answer";
     case "waiting": {
       const next = (card.followups ?? [])
         .map(nextFollowupAt)
@@ -112,18 +122,21 @@ export const sidebarDetail = (card: ThreadCard): string => {
 };
 
 export const sidebarDot = (card: ThreadCard): SidebarDot =>
-  isActive(card.state)
-    ? card.kind === "call"
-      ? "call"
-      : "running"
-    : card.state === "failed"
-      ? "failed"
-      : "idle";
+  card.state === "needs_input"
+    ? "call"
+    : isActive(card.state)
+      ? card.kind === "call"
+        ? "call"
+        : "running"
+      : card.state === "failed"
+        ? "failed"
+        : "idle";
 
 const GROUPS: ReadonlyArray<{
   readonly group: SidebarGroup;
   readonly title: string;
 }> = [
+  { group: "needsYou", title: "Needs you" },
   { group: "active", title: "Active" },
   { group: "waiting", title: "Waiting" },
   { group: "ended", title: "Ended" },

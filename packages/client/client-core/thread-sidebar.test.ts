@@ -84,3 +84,24 @@ test("the menu's dot: only while a thread is active", () => {
   assert.equal(hasActiveThread([card("a", "waiting", T)]), false);
   assert.equal(hasActiveThread([card("a", "cancelling", T)]), true);
 });
+
+test("a thread that needs the user is first, under Needs you, with an orange dot", () => {
+  const groups = sidebarGroups([
+    card("trip", "running", T + 1, { steps: 2 }),
+    card("ask", "needs_input", T),
+    card("later", "waiting", T + 2),
+  ]);
+  assert.deepEqual(
+    groups.map((g) => [g.group, g.title, g.rows.map((r) => r.card.id)]),
+    [
+      ["needsYou", "Needs you", ["ask"]],
+      ["active", "Active", ["trip"]],
+      ["waiting", "Waiting", ["later"]],
+    ],
+  );
+  const row = groups[0]!.rows[0]!;
+  assert.equal(row.detail, "needs your answer");
+  assert.equal(row.dot, "call");
+  // It does not light the menu button: nothing runs.
+  assert.equal(hasActiveThread([card("ask", "needs_input", T)]), false);
+});

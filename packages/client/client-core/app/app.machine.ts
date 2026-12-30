@@ -234,7 +234,9 @@ export const appMachineSpec: StatechartSpec<
       guard: "pressedOpenLooseCard",
       actions: ["queueAnswerOffline"],
     },
-    // No card has an input yet: accepted, and nothing to do.
+    // A typed answer goes only while connected (`connected` takes it): the
+    // server counts it only as text on the prompt, never as a message, so
+    // offline it is not queued and the field is disabled.
     CARD_INPUT_SUBMITTED: {},
     // Answer, on a device that cannot make calls: nothing goes to the
     // server (the invitation stays open), the card says why.
@@ -451,6 +453,13 @@ export const appMachineSpec: StatechartSpec<
                 effects: ["saveTouchedMessage", "postInFlightMessage"],
               },
             ],
+            // A card's typed answer, answered by name like an exact button:
+            // `{ messageId, selected: null, text }`, no message with it.
+            CARD_INPUT_SUBMITTED: {
+              guard: "submittedOpenInput",
+              actions: ["answerCardInput"],
+              effects: ["saveTouchedMessage", "postSelection"],
+            },
             // The transcript, sent as the message with its recording.
             VOICE_TRANSCRIBED: {
               guard: "voiceMessageIsPending",
@@ -634,6 +643,8 @@ export type PromptTapEvent =
   | Events["QUESTION_OPTION_TAPPED"]
   | Events["CARD_BUTTON_PRESSED"];
 type OnPromptTap = (args: Args<PromptTapEvent>) => AppContextPatch;
+/** An answer to a prompt by name: a button's press, or a card's typed text. */
+export type PromptAnswerEvent = PromptTapEvent | Events["CARD_INPUT_SUBMITTED"];
 
 export type AppActions = {
   // The connection step (the old `foldConnection`)
@@ -673,6 +684,7 @@ export type AppActions = {
   readonly queueAnswerOffline: OnPromptTap;
   readonly postAnswerOnline: OnPromptTap;
   readonly selectPromptButton: OnPromptTap;
+  readonly answerCardInput: On<"CARD_INPUT_SUBMITTED">;
   readonly markThreadCancelling: On<"CANCEL_THREAD">;
   readonly markFollowupCancelling: On<"CANCEL_FOLLOWUP">;
   readonly openThreadSheet: On<"THREAD_SHEET_OPENED">;
@@ -728,6 +740,9 @@ export type AppGuards = {
   readonly pressedExactCard: (
     args: Args<Events["CARD_BUTTON_PRESSED"]>,
   ) => boolean;
+  readonly submittedOpenInput: (
+    args: Args<Events["CARD_INPUT_SUBMITTED"]>,
+  ) => boolean;
   readonly canSendPanelRow: (
     args: Args<Events["SIDEBAR_PANEL_ROW_TAPPED"]>,
   ) => boolean;
@@ -762,13 +777,13 @@ export type AppEffects = {
   readonly saveTouchedMessage: Fx<
     | Events["MESSAGE_ACTION_SELECTED"]
     | Events["CANCEL_PENDING_QUESTION"]
-    | PromptTapEvent
+    | PromptAnswerEvent
   >;
   readonly watchInviteDeadlines: Fx<AppAnyEvent>;
   readonly postQueuedMessage: Fx<AppAnyEvent>;
   readonly postInFlightMessage: Fx<AppAnyEvent>;
   readonly postCancellation: Fx<Events["CANCEL_PENDING_QUESTION"]>;
-  readonly postSelection: Fx<PromptTapEvent>;
+  readonly postSelection: Fx<PromptAnswerEvent>;
   readonly postThreadCancel: Fx<Events["CANCEL_THREAD"]>;
   readonly postFollowupCancel: Fx<Events["CANCEL_FOLLOWUP"]>;
   readonly postThreadMessage: Fx<Events["THREAD_DRAFT_SUBMITTED"]>;

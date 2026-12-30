@@ -237,6 +237,11 @@ p {
   color: var(--laika-negative);
 }
 
+/* Its run asked the user, and waits for the answer. */
+.thread-card--needs_input .thread-card__meta {
+  color: var(--laika-warning);
+}
+
 .thread-card__head {
   display: flex;
   align-items: center;

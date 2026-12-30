@@ -119,7 +119,12 @@ export interface Events {
   >;
   MESSAGE_ACTION_SELECTED: AppEventOf<
     "MESSAGE_ACTION_SELECTED",
-    { readonly messageId: string; readonly selected: string | null }
+    {
+      readonly messageId: string;
+      readonly selected: string | null;
+      /** A typed answer, kept as the message's `answeredText`. */
+      readonly text?: string;
+    }
   >;
 
   // Posts the server acknowledged
@@ -166,8 +171,9 @@ export interface Events {
     { readonly cardId: string; readonly buttonId: string }
   >;
   /**
-   * A card's input submitted. No card has an input yet: the machine accepts
-   * it and does nothing, so the wiring is there for the first that does.
+   * A card's input submitted: a typed answer to the card's prompt, when it
+   * has `input` (a thread's question). Answered by name, as an exact
+   * prompt's button is; ignored when empty, offline or no longer open.
    */
   CARD_INPUT_SUBMITTED: AppEventOf<
     "CARD_INPUT_SUBMITTED",

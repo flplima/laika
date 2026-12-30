@@ -628,6 +628,7 @@ const makeIosUiBuilder = <Msg>(
         ? {
             placeholder: input.placeholder,
             submitLabel: input.submitLabel,
+            disabled: input.disabled === true,
             onSubmitHandlerId: registerInput(input.onSubmit),
           }
         : null,

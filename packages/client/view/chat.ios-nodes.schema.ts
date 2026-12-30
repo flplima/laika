@@ -475,6 +475,10 @@ export type NativeCardButton = typeof NativeCardButton.Type;
 export const NativeCardInput = Schema.Struct({
   placeholder: Schema.String.annotate(swiftOr('""')),
   submitLabel: Schema.String.annotate(swiftOr('"Send"')),
+  disabled: Schema.Boolean.annotate({
+    ...swiftOr("false"),
+    description: "The field and its submit can't be used (offline).",
+  }),
   onSubmitHandlerId: Schema.Int.annotate({
     description: "An input handler: Swift sends it the field's text.",
   }),
@@ -653,6 +657,7 @@ const ThreadCard = Schema.Struct({
   status: Schema.Literals([
     "waiting",
     "running",
+    "needs_input",
     "cancelling",
     "completed",
     "failed",
@@ -660,10 +665,12 @@ const ThreadCard = Schema.Struct({
     "interrupted",
   ]).annotate({
     ...swiftOr('"running"'),
-    description: "How the thread stands; `failed` colours the meta line.",
+    description:
+      "How the thread stands; `failed` colours the meta line, `needs_input` (it waits for the user's answer) accents it.",
   }),
   onCancelHandlerId: Schema.NullOr(Schema.Int).annotate({
-    description: "Only while running: no ✕ once pressed or ended.",
+    description:
+      "Only while running or waiting for an answer: no ✕ once pressed or ended.",
   }),
   onOpenHandlerId: Schema.Int.annotate({
     description: "Tapping the card opens its conversation (`ThreadSheet`).",

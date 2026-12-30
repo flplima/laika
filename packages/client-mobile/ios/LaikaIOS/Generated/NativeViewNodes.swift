@@ -218,20 +218,24 @@ public struct NativeCardButton: Decodable, Equatable {
 public struct NativeCardInput: Decodable, Equatable {
     public let placeholder: String
     public let submitLabel: String
+    /// The field and its submit can't be used (offline).
+    public let disabled: Bool
     /// An input handler: Swift sends it the field's text.
     public let onSubmitHandlerId: Int
 
     private enum CodingKeys: String, CodingKey {
-        case placeholder, submitLabel, onSubmitHandlerId
+        case placeholder, submitLabel, disabled, onSubmitHandlerId
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let placeholder = (try? c.decode(String.self, forKey: .placeholder)) ?? ""
         let submitLabel = (try? c.decode(String.self, forKey: .submitLabel)) ?? "Send"
+        let disabled = (try? c.decode(Bool.self, forKey: .disabled)) ?? false
         let onSubmitHandlerId = try c.decode(Int.self, forKey: .onSubmitHandlerId)
         self.placeholder = placeholder
         self.submitLabel = submitLabel
+        self.disabled = disabled
         self.onSubmitHandlerId = onSubmitHandlerId
     }
 }
@@ -429,8 +433,8 @@ public indirect enum IosNativeNode: Decodable, Equatable {
     case thinkingIndicator(text: String)
     /// An agent thread, running or ended (packages/server/docs/agent-threads.md).
     /// - `meta`: `3 steps · find_skills`, `stopping…` after ✕, or how it ended.
-    /// - `status`: How the thread stands; `failed` colours the meta line.
-    /// - `onCancelHandlerId`: Only while running: no ✕ once pressed or ended.
+    /// - `status`: How the thread stands; `failed` colours the meta line, `needs_input` (it waits for the user's answer) accents it.
+    /// - `onCancelHandlerId`: Only while running or waiting for an answer: no ✕ once pressed or ended.
     /// - `onOpenHandlerId`: Tapping the card opens its conversation (`ThreadSheet`).
     case threadCard(
         id: String,

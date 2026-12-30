@@ -133,6 +133,14 @@ const ThreadEntrySchema = Schema.Union([
     sentAt: Schema.optional(Schema.Number),
   }),
   Schema.Struct({
+    kind: Schema.tag("question"),
+    id: Schema.String,
+    run: Schema.Number,
+    ask: Schema.Literals(["question", "approval"]),
+    text: Schema.String,
+    options: Schema.Array(Schema.String),
+  }),
+  Schema.Struct({
     kind: Schema.tag("resumed"),
     id: Schema.String,
     run: Schema.Number,
@@ -168,6 +176,15 @@ const ThreadFollowupFireSchema = Schema.Struct({
   lateMs: Schema.optional(Schema.Number),
 });
 
+/** What a `needs_input` card waits on; see ../thread-cards.ts. */
+const ThreadQuestionSchema = Schema.Struct({
+  requestId: Schema.String,
+  messageId: Schema.String,
+  ask: Schema.Literals(["question", "approval"]),
+  text: Schema.String,
+  expiresAt: Schema.Number,
+});
+
 /** An agent-thread card; see ../thread-cards.ts. */
 export const ThreadCardSchema = Schema.Struct({
   id: Schema.String,
@@ -175,6 +192,7 @@ export const ThreadCardSchema = Schema.Struct({
   state: Schema.Literals([
     "waiting",
     "running",
+    "needs_input",
     "cancelling",
     "completed",
     "failed",
@@ -198,6 +216,7 @@ export const ThreadCardSchema = Schema.Struct({
   conversation: Schema.optional(ThreadConversationSchema),
   followups: Schema.optional(Schema.Array(ThreadFollowupSchema)),
   fires: Schema.optional(Schema.Array(ThreadFollowupFireSchema)),
+  question: Schema.optional(ThreadQuestionSchema),
 });
 
 /** The thread conversation sheet a card opened, if any. */

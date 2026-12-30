@@ -1767,6 +1767,8 @@ public struct NativeChatView: View {
 
         private func inputRow(_ input: NativeCardInput) -> some View {
             let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            // Offline: the field and its submit wait for the connection.
+            let off = busy || input.disabled
             return HStack(spacing: 8) {
                 TextField(input.placeholder, text: $text)
                     .font(Gruvbox.font(size: 13))
@@ -1776,7 +1778,8 @@ public struct NativeChatView: View {
                     .frame(minHeight: 36)
                     .background(Gruvbox.background)
                     .clipShape(Capsule())
-                    .disabled(busy)
+                    .disabled(off)
+                    .opacity(input.disabled ? 0.5 : 1)
                     .onSubmit { send(input) }
                 Button {
                     send(input)
@@ -1790,14 +1793,14 @@ public struct NativeChatView: View {
                         .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .disabled(busy || empty)
-                .opacity(busy || empty ? 0.5 : 1)
+                .disabled(off || empty)
+                .opacity(off || empty ? 0.5 : 1)
             }
         }
 
         private func send(_ input: NativeCardInput) {
             let value = text
-            guard !busy, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            guard !busy, !input.disabled, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
             submit(input.onSubmitHandlerId, value)
             text = ""
         }
@@ -3714,7 +3717,11 @@ public struct NativeChatView: View {
                             }
                             Text(meta)
                                 .font(Gruvbox.font(size: 11))
-                                .foregroundColor(status == "failed" ? Gruvbox.negative : Gruvbox.muted)
+                                .foregroundColor(
+                                    status == "failed" ? Gruvbox.negative
+                                        : status == "needs_input" ? Gruvbox.warning
+                                        : Gruvbox.muted
+                                )
                                 .lineLimit(1)
                                 .truncationMode(.tail)
                         }

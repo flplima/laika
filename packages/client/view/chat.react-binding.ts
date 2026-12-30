@@ -1099,7 +1099,7 @@ export const makeReactUiBuilder = <Msg = Message>(
                   const field = event.currentTarget.elements.namedItem("text");
                   if (!(field instanceof HTMLInputElement)) return;
                   const text = field.value;
-                  if (text.trim() === "") return;
+                  if (busy || input.disabled === true || text.trim() === "") return;
                   dispatch(input.onSubmit(text));
                   field.value = "";
                 },
@@ -1110,11 +1110,15 @@ export const makeReactUiBuilder = <Msg = Message>(
                 className: "card__field",
                 placeholder: input.placeholder,
                 "aria-label": input.placeholder,
-                disabled: busy,
+                disabled: busy || input.disabled === true,
               }),
               el(
                 "button",
-                { type: "submit", className: "card__button card__button--primary", disabled: busy },
+                {
+                  type: "submit",
+                  className: "card__button card__button--primary",
+                  disabled: busy || input.disabled === true,
+                },
                 input.submitLabel,
               ),
             )

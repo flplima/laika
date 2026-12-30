@@ -324,8 +324,23 @@ describe('IosNativeNode schema', () => {
       buttons: [
         { id: 'run', label: 'Run', style: 'destructive', disabled: false, onPressHandlerId: 1 },
       ],
-      input: { placeholder: 'Why?', submitLabel: 'Send', onSubmitHandlerId: 2 },
+      input: { placeholder: 'Why?', submitLabel: 'Send', disabled: true, onSubmitHandlerId: 2 },
       busy: true,
+    };
+    expect(decodeNode(card)).toEqual(card);
+  });
+
+  test("a thread that waits for the user's answer decodes", () => {
+    const card = {
+      _tag: 'ThreadCard',
+      id: 't1',
+      name: 'trip',
+      title: 'Plan the trip',
+      meta: '❓ needs your answer',
+      isStopping: false,
+      status: 'needs_input',
+      onCancelHandlerId: 3,
+      onOpenHandlerId: 4,
     };
     expect(decodeNode(card)).toEqual(card);
   });

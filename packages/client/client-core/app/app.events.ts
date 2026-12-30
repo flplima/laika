@@ -172,6 +172,9 @@ export const translateServerEvent = (
           messageId: String(event.data?.messageId ?? ""),
           selected:
             typeof event.data?.selected === "string" ? event.data.selected : null,
+          ...(typeof event.data?.text === "string" && event.data.text
+            ? { text: event.data.text }
+            : {}),
         },
       };
     default:

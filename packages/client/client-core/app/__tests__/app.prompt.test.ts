@@ -7,7 +7,7 @@
 import { afterEach, beforeEach, test, vi } from "vitest";
 import assert from "node:assert/strict";
 
-import { questionPrompt } from "@laika/shared/message.prompt";
+import { questionPrompt, threadQuestionPrompt } from "@laika/shared/message.prompt";
 import { Message } from "../../../view/chat.model";
 import { CALL_INVITE, type Scenario } from "../../scenarios";
 import { goneLive, liveAssistant, frame, msg, startDriver } from "./app.golden.harness";
@@ -206,7 +206,7 @@ test("a press on a card already answered is ignored", async () => {
   }
 });
 
-test("a card's input is accepted and does nothing yet", async () => {
+test("a card's input on a prompt that takes no text is ignored", async () => {
   const driver = await boot();
   try {
     const asked = await askCard(driver, "loose");
@@ -214,6 +214,119 @@ test("a card's input is accepted and does nothing yet", async () => {
     await driver.apply(msg(Message.SubmittedCardInput({ cardId: asked.id, text: "later" })));
     assert.deepEqual(driver.fakes.posts, []);
     assert.deepEqual(driver.model(), before);
+  } finally {
+    await driver.dispose();
+  }
+});
+
+// ── A card's text field: a typed answer, by name ─────────────────────────
+
+/** A thread's question: a card with a text field (and maybe buttons). */
+const askThreadQuestion = async (
+  driver: Awaited<ReturnType<typeof boot>>,
+  options: ReadonlyArray<string> = [],
+) => {
+  const asked = liveAssistant("#trip asks: Which dates?", {});
+  await driver.apply(
+    frame({
+      ...asked,
+      data: {
+        ...asked.data,
+        metadata: { threadId: "t1", card: { title: "#trip", icon: "🧵" } },
+        prompt: threadQuestionPrompt(options),
+      },
+    }),
+  );
+  assert.equal(driver.model().composerMode._tag, "ComposingText");
+  return asked;
+};
+
+test("online, a card's typed answer is posted by name with its text, and marks it answered", async () => {
+  const driver = await boot();
+  try {
+    const asked = await askThreadQuestion(driver, ["This week"]);
+    await driver.apply(
+      msg(Message.SubmittedCardInput({ cardId: asked.id, text: "  May 3 to 7 " })),
+    );
+    assert.deepEqual(driver.fakes.posts as Posted[], [
+      { kind: "selection", messageId: asked.id, selected: null, text: "May 3 to 7" },
+    ]);
+    assert.equal(driver.model().pendingMessages.length, 0);
+    const meta = metaOf(driver, asked.id);
+    assert.equal(meta.answered, true);
+    assert.equal(meta.selected, null);
+    assert.equal(meta.answeredText, "May 3 to 7");
+    // The server's copy of the answer, back on the stream, keeps the text.
+    await driver.apply({ kind: "replies" });
+    assert.equal(metaOf(driver, asked.id).answeredText, "May 3 to 7");
+  } finally {
+    await driver.dispose();
+  }
+});
+
+test("offline, a card's typed answer is ignored: never queued, still open", async () => {
+  const driver = await boot();
+  try {
+    const asked = await askThreadQuestion(driver);
+    await driver.apply({ kind: "drop" });
+    assert.equal(driver.model().connection._tag, "Disconnected");
+    const before = driver.model();
+    await driver.apply(msg(Message.SubmittedCardInput({ cardId: asked.id, text: "soon" })));
+    assert.deepEqual(driver.fakes.posts, []);
+    assert.deepEqual(driver.model().messages, before.messages);
+    assert.deepEqual(driver.model().outbox, before.outbox);
+    assert.equal(metaOf(driver, asked.id).answered, false);
+  } finally {
+    await driver.dispose();
+  }
+});
+
+test("an empty typed answer, or one for an unknown card, is ignored", async () => {
+  const driver = await boot();
+  try {
+    const asked = await askThreadQuestion(driver);
+    const before = driver.model();
+    await driver.apply(msg(Message.SubmittedCardInput({ cardId: asked.id, text: "   " })));
+    await driver.apply(msg(Message.SubmittedCardInput({ cardId: "nope", text: "hi" })));
+    assert.deepEqual(driver.fakes.posts, []);
+    assert.deepEqual(driver.model().messages, before.messages);
+  } finally {
+    await driver.dispose();
+  }
+});
+
+test("a typed answer to a question already answered is ignored", async () => {
+  const driver = await boot();
+  try {
+    const asked = await askThreadQuestion(driver, ["This week"]);
+    await driver.apply(msg(Message.PressedCardButton({ cardId: asked.id, buttonId: "0" })));
+    const posted = (driver.fakes.posts as Posted[]).length;
+    await driver.apply(msg(Message.SubmittedCardInput({ cardId: asked.id, text: "no, later" })));
+    assert.equal((driver.fakes.posts as Posted[]).length, posted);
+    assert.equal(metaOf(driver, asked.id).selected, "This week");
+    assert.equal(metaOf(driver, asked.id).answeredText, undefined);
+  } finally {
+    await driver.dispose();
+  }
+});
+
+test("an answer typed elsewhere (the thread's sheet) closes the card with its text", async () => {
+  const driver = await boot();
+  try {
+    const asked = await askThreadQuestion(driver);
+    await driver.apply(
+      frame({
+        id: "srv-answer",
+        type: "MessageActionSelectedEvent",
+        causationId: asked.id,
+        timestamp: Date.now(),
+        source: "server",
+        data: { messageId: asked.id, selected: null, text: "from the sheet" },
+      } as never),
+    );
+    const meta = metaOf(driver, asked.id);
+    assert.equal(meta.answered, true);
+    assert.equal(meta.answeredText, "from the sheet");
   } finally {
     await driver.dispose();
   }

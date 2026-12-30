@@ -202,6 +202,8 @@ export async function postLocalEvent(
         messageId: localEvent.data.messageId,
         selected: localEvent.data.selected,
         ...(localEvent.data.buttonId ? { buttonId: localEvent.data.buttonId } : {}),
+        // A typed answer: `{ messageId, selected: null, text }`, no button.
+        ...(localEvent.data.text ? { text: localEvent.data.text } : {}),
       },
     };
   }
@@ -597,6 +599,11 @@ export class ServerEventsConnection {
         // would be lost, and the invitation shown open (or missed). So the
         // invitation comes again, answered, to be stored that way.
         const invite = this.invites.get(String(event.data?.messageId));
+        // A typed answer (a card's field, or a thread's sheet) is kept too.
+        const text =
+          typeof event.data?.text === "string" && event.data.text.trim()
+            ? event.data.text
+            : undefined;
         if (invite && typeof invite.metadata === "string") {
           const answered = {
             ...invite,
@@ -604,6 +611,7 @@ export class ServerEventsConnection {
               ...JSON.parse(invite.metadata),
               answered: true,
               selected: event.data?.selected ?? null,
+              ...(text ? { answeredText: text } : {}),
             }),
           };
           this.invites.set(String(invite.id), answered);
@@ -619,6 +627,7 @@ export class ServerEventsConnection {
             {
               messageId: event.data?.messageId,
               selected: event.data?.selected ?? null,
+              ...(text ? { text } : {}),
             },
             { causationId: event.causationId ?? undefined },
           ),

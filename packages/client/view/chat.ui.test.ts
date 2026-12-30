@@ -13,6 +13,7 @@ import { initialContext as callInitialContext } from "../client-core/call/call.a
 import { CallMessage } from "./call.model";
 import { viewCall } from "./call.ui";
 import { viewChat, type CallChrome, type UiBuilder } from "./chat.ui";
+import { threadQuestionPrompt } from "@laika/shared/message.prompt";
 
 /** A node: which builder made it, and with what. */
 interface Rec {
@@ -573,4 +574,199 @@ test("offline, the buttons of a loose prompt stay enabled", () => {
     (item!.props.buttons as Rec[]).map((b) => b.disabled),
     [false, false],
   );
+});
+
+// ── A thread's question: a card with a text field ────────────────────────
+
+const threadQuestion = (
+  options: ReadonlyArray<string>,
+  extra: Record<string, unknown> = {},
+) => ({
+  id: "q1",
+  role: "assistant" as const,
+  content: "#trip asks: Which dates?",
+  createdAt: new Date(ASKED_AT).toISOString(),
+  type: "text",
+  metadata: JSON.stringify({
+    threadId: "t1",
+    threadInputId: "r1",
+    card: {
+      title: "#trip",
+      icon: "🧵",
+      subtitle: "needs your answer",
+      tone: "info",
+      body: [{ kind: "text", markdown: "Which dates?" }],
+    },
+    prompt: threadQuestionPrompt(options, 3_600_000),
+    answered: false,
+    selected: null,
+    ...extra,
+  }),
+});
+
+test("a thread's question with no options is a card with only a text field", () => {
+  const [item] = itemsOf({
+    messages: [threadQuestion([])],
+    serverInitializedAt: ASKED_AT,
+  });
+  assert.equal(item!.kind, "card");
+  assert.equal(item!.props.title, "#trip");
+  assert.equal(item!.props.icon, "🧵");
+  assert.equal(item!.props.subtitle, "needs your answer");
+  assert.deepEqual(item!.props.body, [{ kind: "text", markdown: "Which dates?" }]);
+  assert.deepEqual(item!.props.buttons, []);
+  const input = item!.props.input as Record<string, any>;
+  assert.equal(input.placeholder, "Type an answer");
+  assert.equal(input.submitLabel, "Send");
+  assert.equal(input.disabled, false);
+  assert.deepEqual(
+    input.onSubmit("May 3 to 7"),
+    Message.SubmittedCardInput({ cardId: "q1", text: "May 3 to 7" }),
+  );
+  assert.equal(item!.props.status, undefined);
+});
+
+test("a thread's question with options has its buttons and the text field", () => {
+  const [item] = itemsOf({
+    messages: [threadQuestion(["This week", "Next week"])],
+    serverInitializedAt: ASKED_AT,
+  });
+  assert.deepEqual(
+    (item!.props.buttons as Rec[]).map((b) => [b.id, b.label, b.style]),
+    [
+      ["0", "This week", "primary"],
+      ["1", "Next week", "secondary"],
+    ],
+  );
+  assert.ok(item!.props.input);
+});
+
+test("a question answered by text says the answer, clipped, with no field", () => {
+  const [item] = itemsOf({
+    messages: [
+      threadQuestion(["This week"], {
+        answered: true,
+        selected: null,
+        answeredText: "May 3 to 7",
+      }),
+    ],
+    serverInitializedAt: ASKED_AT,
+  });
+  assert.equal(item!.props.status, "Answered: May 3 to 7");
+  assert.equal(item!.props.tone, "success");
+  assert.deepEqual(item!.props.buttons, []);
+  assert.equal(item!.props.input, undefined);
+  const [long] = itemsOf({
+    messages: [
+      threadQuestion([], { answered: true, answeredText: `${"a".repeat(100)}\nb` }),
+    ],
+    serverInitializedAt: ASKED_AT,
+  });
+  assert.equal(long!.props.status, `Answered: ${"a".repeat(80)}…`);
+});
+
+test("offline, a question's text field is disabled and the card says so", () => {
+  const [item] = itemsOf({
+    messages: [threadQuestion([])],
+    serverInitializedAt: ASKED_AT,
+    connection: { _tag: "Disconnected" } as never,
+  });
+  assert.equal(item!.props.status, "Offline: reconnect to answer");
+  assert.equal((item!.props.input as Record<string, any>).disabled, true);
+});
+
+// ── A thread that waits for the user ─────────────────────────────────────
+
+const waitingCard = card("trip", "needs_input", 5, {
+  run: 0,
+  question: {
+    requestId: "r1",
+    messageId: "q1",
+    ask: "question",
+    text: "Which dates?",
+    expiresAt: ASKED_AT + 3_600_000,
+  },
+  conversation: {
+    brief: "Plan the trip",
+    entries: [
+      {
+        kind: "question",
+        id: "r1",
+        run: 0,
+        ask: "question",
+        text: "Which dates?",
+        options: ["This week", "Next week"],
+      },
+    ],
+  },
+});
+
+test("the drawer puts a thread that needs the user first, under Needs you", () => {
+  const threads = [card("busy", "running", 9), waitingCard, card("later", "waiting", 1)];
+  const sidebar = screenOf({ threads, sidebarOpen: true }).sidebar as Rec;
+  const sections = sidebar.props.sections as ReadonlyArray<{
+    title: string | null;
+    rows: ReadonlyArray<Record<string, any>>;
+  }>;
+  assert.deepEqual(
+    sections.map((s) => [s.title, s.rows.map((r) => r.title)]),
+    [
+      [null, ["Laika"]],
+      ["Needs you", ["#trip"]],
+      ["Active", ["#busy"]],
+      ["Waiting", ["#later"]],
+    ],
+  );
+  const row = sections[1]!.rows[0]!;
+  assert.equal(row.detail, "needs your answer");
+  // Orange like a live call, but its row opens the thread's sheet.
+  assert.equal(row.dot, "call");
+  const withCall = screenOf(
+    { threads, sidebarOpen: true },
+    { ...call, restore: CallMessage.RestoredCall() },
+  ).sidebar as Rec;
+  const rowWithCall = (withCall.props.sections as any[])[1].rows[0];
+  assert.deepEqual(rowWithCall.onSelect, Message.OpenedThreadSheet({ threadId: "trip" }));
+  assert.equal(rowWithCall.onSelectCall, null);
+});
+
+test("a waiting thread's card says it needs an answer, keeps ✕ and opens its sheet", () => {
+  const [item] = itemsOf({ threads: [waitingCard] });
+  assert.equal(item!.kind, "threadCard");
+  assert.equal(item!.props.status, "needs_input");
+  assert.equal(item!.props.meta, "❓ needs your answer");
+  assert.deepEqual(item!.props.onCancel, Message.ClickedCancelThread({ threadId: "trip" }));
+  assert.deepEqual(item!.props.onOpen, Message.OpenedThreadSheet({ threadId: "trip" }));
+});
+
+test("the sheet of a waiting thread shows the question; its composer answers it", () => {
+  const screen = screenOf({
+    threads: [waitingCard],
+    threadSheet: { threadId: "trip", detent: "half", draft: "", openToolCalls: [] },
+  });
+  const sheet = screen.threadSheet as Rec;
+  const items = sheet.props.items as Rec[];
+  assert.deepEqual(
+    items.map((i) => [i.kind, i.props.content ?? i.props.text]),
+    [
+      ["bubble", "Plan the trip"],
+      ["bubble", "❓ Which dates?"],
+      ["threadNote", "needs your answer: This week · Next week, or write it below"],
+    ],
+  );
+  assert.equal(sheet.props.placeholder, "Type an answer…");
+  assert.equal(sheet.props.runningIndicator, null);
+  assert.deepEqual(sheet.props.onCancel, Message.ClickedCancelThread({ threadId: "trip" }));
+  // Once a run took the answer, the question stays and the note goes.
+  const resumed = { ...waitingCard, state: "running" as const };
+  delete (resumed as { question?: unknown }).question;
+  const after = screenOf({
+    threads: [resumed],
+    threadSheet: { threadId: "trip", detent: "half", draft: "", openToolCalls: [] },
+  }).threadSheet as Rec;
+  assert.deepEqual(
+    (after.props.items as Rec[]).map((i) => i.kind),
+    ["bubble", "bubble"],
+  );
+  assert.equal(after.props.placeholder, "Write to the thread…");
 });

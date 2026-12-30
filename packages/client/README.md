@@ -60,12 +60,12 @@ The app machine (`client-core/app/`) is the state runtime of the chat; every cli
 - Every Msg the view emits is an event (`MESSAGE_EVENT_TYPES` and `messageToAppEvent` in `app/app.events.ts`, the one mapping both clients use). User input also shows in the same frame: `startAppHost` applies it with XState's pure `transition` until the actor has applied it itself.
 - Every side effect is an effect in `app/app.effects.ts`. The timers are delayed sends in the spec (10 s connect timeout, 3 s reconnect, the 300 ms classify debounce), and foregrounding is a platform event (`APP_FOREGROUNDED`).
 - Only the latest answer lands: a classify result counts only for the draft on screen (so a late one never brings the chip back after a send), and an attachment only for the newest fetch of the open sheet.
-- Agent threads: `thread-cards.ts` folds the `Thread*Event`s into cards, each with its conversation for the sheet a card opens (`threadSheet` in the context: which thread, half or full height, its own draft, the tool calls opened). The sheet's composer posts a `ThreadMessageSentEvent` (`postThreadMessage`) under the id of the pending message it shows at once; the server's copy clears the pending mark. The fold drops a replayed event (by event id, step index and run number), clips tool args and results to 500 characters, keeps 60 entries per card and the conversation of the newest 20 cards only. A card also keeps the thread's follow-ups (`thread-followups.ts`): its status line says when the next one is, the sheet lists them with a ✕ (`postFollowupCancel`) and heads each message one sent with `⏰ check N · HH:MM`. Each card has a `#name` and a description; `thread-hashtags.ts` links the known names in chat bubbles (a `thread` markdown node, which the parser never makes itself) and completes one being typed in the composer. See [`agent-threads.md` §10](../server/docs/agent-threads.md#10-ui).
+- Agent threads: `thread-cards.ts` folds the `Thread*Event`s into cards, each with its conversation for the sheet a card opens (`threadSheet` in the context: which thread, half or full height, its own draft, the tool calls opened). The sheet's composer posts a `ThreadMessageSentEvent` (`postThreadMessage`) under the id of the pending message it shows at once; the server's copy clears the pending mark. The fold drops a replayed event (by event id, step index and run number), clips tool args and results to 500 characters, keeps 60 entries per card and the conversation of the newest 20 cards only. A card also keeps the thread's follow-ups (`thread-followups.ts`): its status line says when the next one is, the sheet lists them with a ✕ (`postFollowupCancel`) and heads each message one sent with `⏰ check N · HH:MM`. A thread whose run asked the user (`ThreadInputRequestedEvent`, applied only to the running card's own run) is `needs_input` until a `ThreadResumedEvent` (back to `running`) or a cancel: meanwhile the card keeps `question` (the request, the card the user answers, the question), is never pruned, says `❓ needs your answer` and keeps its ✕; a restart does not interrupt it. Its sheet shows the question (a `question` entry, kept after the answer) and, while it waits, how to answer; a message typed there answers it (`Type an answer…`), and the server closes the card itself. A tap on the thread's card or its drawer row opens that sheet. Each card has a `#name` and a description; `thread-hashtags.ts` links the known names in chat bubbles (a `thread` markdown node, which the parser never makes itself) and completes one being typed in the composer. See [`agent-threads.md` §10](../server/docs/agent-threads.md#10-ui).
 
 The chrome around the chat is app-machine state too, so the three clients follow one rule:
 
 - **The composer's focus** (`composerFocused`): the platform reports it (`FocusedComposer`, `BlurredComposer`); the composer never takes it on open. Focused, it takes the whole width and two lines, and the Add and Call buttons beside it hide (so do they while a voice message records). The send button is inside the field only while there is text; the empty field has a microphone slot (`ComposerProps.voice`), drawn only when set.
-- **The threads drawer** (`sidebarOpen`, `OpenedSidebar` / `ClosedSidebar`): the round menu button floating at the top left, over the transcript, opens it (on the iPhone, a swipe from the left edge too); it stays up while the composer has the focus, since it no longer shares the dock row. `thread-sidebar.ts` groups the cards: Active (running, stopping, a live call), Waiting, Ended, each newest first, with a dot and one line. A row opens its thread's sheet, which closes the drawer, except the live call's on the client in it while minimized: that row closes the drawer and sends the call actor `RestoredCall` (`CallChrome.restore`, the row's `onSelectCall`; on iOS one handler carries both, so the re-render after the first can't stale the second); the "Laika" row, the scrim and Escape close it. The menu button has a dot while a thread is active.
+- **The threads drawer** (`sidebarOpen`, `OpenedSidebar` / `ClosedSidebar`): the round menu button floating at the top left, over the transcript, opens it (on the iPhone, a swipe from the left edge too); it stays up while the composer has the focus, since it no longer shares the dock row. `thread-sidebar.ts` groups the cards: Needs you (a thread that waits for the user's answer, first), Active (running, stopping, a live call), Waiting (started for later), Ended, each newest first, with a dot and one line (orange for a live call and for Needs you). A row opens its thread's sheet, which closes the drawer, except the live call's on the client in it while minimized: that row closes the drawer and sends the call actor `RestoredCall` (`CallChrome.restore`, the row's `onSelectCall`; on iOS one handler carries both, so the re-render after the first can't stale the second); the "Laika" row, the scrim and Escape close it. The menu button has a dot while a thread is active.
 - **Plugin panels in the drawer** (`sidebarPanels`): each opening of the drawer runs `fetchSidebarPanels` (`ServerEvents.fetchSidebarPanels`, `GET <base>/sidebar`, `SidebarPanelsResponse` from `@laika/shared/sidebar`; an error, a 404 from an older server or a malformed panel is no panels, silently) and `SIDEBAR_PANELS_LOADED` stores the newest answer. The last panels stay on screen while the next ones load; a move to another server and a reset clear them. `viewChat` draws one section per panel after the thread groups (an empty panel draws none), its rows as drawer rows; a `waiting` dot is the orange `call` dot. A row with `send` emits `TappedSidebarPanelRow`, which closes the drawer and sends the text as the user's message (like a typed one, with no intent, never while a secret is asked for, and the draft on screen stays); a row without it is only read (`onSelect: null`, not a button).
 - **The Add button** (`addButton`): a round + left of the composer, where the menu button was, hiding with it. It emits `PressedAdd`, which the machine accepts and ignores; later it will attach files.
 
@@ -265,8 +265,26 @@ in `client-web/src/index.css`), the `Card` node on iOS and macOS
   (`selectPromptButton` + `postSelection`, with the `buttonId`), a loose one
   posts the label caused by the message (`postAnswerOnline`), offline it is
   queued (`queueAnswerOffline`). A press for a card that is no open prompt,
-  or a button it lacks, is ignored. `CARD_INPUT_SUBMITTED` is accepted and
-  ignored until a card has an input.
+  or a button it lacks, is ignored.
+- **A card with a text field.** A prompt with `input: { placeholder }`
+  (possibly no buttons: `messagePromptOf` takes one with a field alone)
+  gets `CardProps.input` (submit label `Send`). Its Msg
+  `SubmittedCardInput { cardId, text }` (`CARD_INPUT_SUBMITTED`) is
+  answered by name, only while connected (`submittedOpenInput`: the prompt
+  is open, takes text, and the text is not blank): `answerCardInput` marks
+  it answered (`selected: null`, `answeredText`), and `postSelection` posts
+  `MessageActionSelectedEvent { messageId, selected: null, text }`, no
+  `buttonId` and no message. Offline it is ignored and the field disabled
+  (`CardInputProps.disabled`, `NativeCardInput.disabled`): the server
+  takes a typed answer only as text on the prompt, so nothing is queued.
+  The card then says `Answered: <text>` (one line, 80 characters).
+  `ServerEvents` keeps the `text` of an answer from the stream (the
+  server's own, when the answer came from a thread's sheet) as the
+  message's `answeredText`, in a replay too.
+- **A thread's question** is such a card, described by the message
+  (`metadata.card`: `#name`, 🧵, `needs your answer`, the question), its
+  options as buttons and always a field. See [the server's contract with
+  the apps](../server/README.md#thread-questions-the-contract-with-the-apps).
 - **On the server** the prompt is an open question like any other: the
   gate does not read `capturesComposer`. A loose prompt takes the next
   typed message as its answer (or closes on it), so a card that should not
@@ -346,7 +364,14 @@ The card: `view/chat.ui.test.ts` (open, answered and closed prompts, and
 the options bar for one that captures the composer), `app/__tests__/app.prompt.test.ts`
 (a card's press, exact and loose, ignored when unknown or answered), a
 golden flow, `client-web/src/__tests__/card.view.test.tsx` and
-`client-mobile/src/__tests__/card.app.test.ts`.
+`client-mobile/src/__tests__/card.app.test.ts`. A thread's question:
+`chat.ui.test.ts` (a field alone, buttons and a field, answered by text,
+offline; the drawer's Needs you, the waiting card and its sheet),
+`app.prompt.test.ts` (a typed answer online, offline, empty, already
+answered, and one from the sheet), `message-prompt.test.ts`,
+`thread-cards.test.ts` and `thread-sidebar.test.ts` (`needs_input`), and
+the scenarios `client-web/src/__tests__/thread-question.view.test.tsx` and
+`client-mobile/src/__tests__/thread-question.app.test.ts`.
 
 Several servers: `app/__tests__/server-directory.service.test.ts` (the
 directory's choice, on a fake fetch and a TestClock),

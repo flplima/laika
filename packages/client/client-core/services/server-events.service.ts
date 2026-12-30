@@ -92,12 +92,14 @@ export class ServerEvents extends Context.Service<
     readonly postCancellation: (messageId: string) => Effect.Effect<void, Error>;
     /**
      * Answer the prompt on `messageId` with one of its buttons, by name
-     * (`MessageActionSelectedEvent` with `selected` and `buttonId`).
+     * (`MessageActionSelectedEvent` with `selected` and `buttonId`), or with
+     * a typed answer (`selected: null` and `text`, no `buttonId`).
      */
     readonly postSelection: (answer: {
       readonly messageId: string;
-      readonly selected: string;
+      readonly selected: string | null;
       readonly buttonId?: string;
+      readonly text?: string;
     }) => Effect.Effect<void, Error>;
     /** Ask the server to stop an agent thread (the ✕ on its card). */
     readonly postThreadCancel: (threadId: string) => Effect.Effect<void, Error>;
@@ -205,10 +207,15 @@ export class ServerEvents extends Context.Service<
 
         postCancellation: (messageId) =>
           post(new CancelPendingQuestionEvent({ messageId })),
-        postSelection: ({ messageId, selected, buttonId }) =>
+        postSelection: ({ messageId, selected, buttonId, text }) =>
           post(
             new SelectPromptButtonEvent(
-              { messageId, selected, ...(buttonId ? { buttonId } : {}) },
+              {
+                messageId,
+                selected,
+                ...(buttonId ? { buttonId } : {}),
+                ...(text ? { text } : {}),
+              },
               { causationId: messageId },
             ),
           ),

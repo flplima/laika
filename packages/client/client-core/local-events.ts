@@ -16,6 +16,8 @@ import type { Attachment } from "@laika/shared/events";
 export class MessageActionSelectedLocalEvent extends BaseEvent<{
   messageId: string;
   selected: string | null;
+  /** A typed answer (`MessagePrompt.input`), with `selected: null`. */
+  text?: string;
 }> {
   static readonly type = "MESSAGE_ACTION_SELECTED";
   declare readonly type: typeof MessageActionSelectedLocalEvent.type;
@@ -39,11 +41,14 @@ export class CancelPendingQuestionEvent extends BaseEvent<{
  * The user pressed a button of an exact prompt (an invitation to a call):
  * posted as a wire `MessageActionSelectedEvent` naming the button by label
  * and id, so the answer goes to that message and is no message of its own.
+ * Or typed an answer in a card's field (`text`, with `selected: null` and
+ * no button).
  */
 export class SelectPromptButtonEvent extends BaseEvent<{
   messageId: string;
-  selected: string;
+  selected: string | null;
   buttonId?: string;
+  text?: string;
 }> {
   static readonly type = "SELECT_PROMPT_BUTTON";
   declare readonly type: typeof SelectPromptButtonEvent.type;

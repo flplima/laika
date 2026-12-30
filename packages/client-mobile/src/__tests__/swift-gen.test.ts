@@ -57,6 +57,16 @@ describe('generated Swift (npm run gen:swift)', () => {
     }
   });
 
+  test("a card's field from an older bundle (no `disabled`) is enabled", () => {
+    const nodes = swiftOutputs().find((o) => basename(o.path) === 'NativeViewNodes.swift')!;
+    const start = nodes.contents.indexOf('public struct NativeCardInput:');
+    const source = nodes.contents.slice(start, nodes.contents.indexOf('\n}\n', start));
+    expect(source).toContain('public let disabled: Bool');
+    expect(source).toContain(
+      'let disabled = (try? c.decode(Bool.self, forKey: .disabled)) ?? false',
+    );
+  });
+
   test('`unknownCase` adds a field-less case that every unknown tag decodes as', () => {
     const Shape = Schema.Union([
       Schema.Struct({ kind: Schema.tag('a'), n: Schema.Int }),

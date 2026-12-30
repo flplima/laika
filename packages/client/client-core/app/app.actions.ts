@@ -820,6 +820,10 @@ export const actions: AppActions = {
         meta.answered = true;
         meta.selected =
           event.type === "MESSAGE_ACTION_SELECTED" ? event.data.selected : null;
+        // A typed answer (a card's field, a thread's sheet): what it said.
+        if (event.type === "MESSAGE_ACTION_SELECTED" && event.data.text) {
+          meta.answeredText = event.data.text;
+        }
       }),
     }),
 
@@ -892,6 +896,17 @@ export const actions: AppActions = {
       }),
     });
   },
+
+  // A card's typed answer: answered here at once with the text, and posted
+  // by name (`postSelection`); `submittedOpenInput` guards it.
+  answerCardInput: ({ context, event }) =>
+    synced(context, {
+      messages: updateMetadata(context.messages, event.data.cardId, (meta) => {
+        meta.answered = true;
+        meta.selected = null;
+        meta.answeredText = event.data.text.trim();
+      }),
+    }),
 
   openAttachmentSheet: ({ event }) => ({
     activeSheet: {
@@ -1044,6 +1059,19 @@ export const guards: AppGuards = {
     if (promptTapOf(context, event) === null) return false;
     const target = context.messages.find((m) => m.id === event.data.cardId);
     return target ? messagePromptOf(target)?.prompt.match === "exact" : false;
+  },
+  // A card's typed answer: not empty, and its card is a message whose
+  // prompt is open and takes text (`input`).
+  submittedOpenInput: ({ context, event }) => {
+    if (event.data.text.trim() === "") return false;
+    const target = context.messages.find((m) => m.id === event.data.cardId);
+    const state = target ? messagePromptOf(target) : null;
+    return (
+      target !== undefined &&
+      state !== null &&
+      state.prompt.input !== undefined &&
+      isPromptOpen(target, state, context.serverInitializedAt)
+    );
   },
   canSendPanelRow: ({ context, event }) =>
     event.data.text.trim() !== "" &&

@@ -21,6 +21,7 @@ import {
   ThreadCancelRequestedEvent,
   ThreadCompletedEvent,
   ThreadFailedEvent,
+  ThreadInputRequestedEvent,
   ThreadInterruptedEvent,
   ThreadMessageSentEvent,
   ThreadResumedEvent,
@@ -30,6 +31,7 @@ import {
   ThreadDescribedEvent,
   type ThreadDescribedData,
   type ThreadFailedData,
+  type ThreadInputRequestedData,
   type ThreadMessageSentData,
   type ThreadResumedData,
   type ThreadStartedData,
@@ -54,6 +56,12 @@ export type ThreadCardState =
   /** Started for later (`deferred`): it runs when a follow-up fires. */
   | "waiting"
   | "running"
+  /**
+   * Its run ended to ask the user (`ThreadInputRequestedEvent`): not done,
+   * it waits for the answer, the user's message in its sheet, or the
+   * question's deadline.
+   */
+  | "needs_input"
   | "cancelling"
   | "completed"
   | "failed"
@@ -110,6 +118,19 @@ export type ThreadEntry =
       readonly firedId?: string;
       readonly sentAt?: number;
     }
+  /**
+   * The run asked the user (`ThreadInputRequestedEvent`): a question (its
+   * card is in the main chat) or a parked tool call's approval.
+   */
+  | {
+      readonly kind: "question";
+      readonly id: string;
+      readonly run: number;
+      readonly ask: "question" | "approval";
+      readonly text: string;
+      /** The buttons' labels; [] = a typed answer only. */
+      readonly options: ReadonlyArray<string>;
+    }
   /** A run that answers these messages starts here. */
   | {
       readonly kind: "resumed";
@@ -161,10 +182,28 @@ export interface ThreadCard {
   /** Their newest fires, to head the messages they sent. */
   readonly fires?: ReadonlyArray<ThreadFollowupFire>;
   /**
+   * What it waits on while `needs_input`: the request's id, the message the
+   * user answers (the question's card, or the approval's) and the question.
+   * Gone once a run resumes it or it is cancelled.
+   */
+  readonly question?: ThreadQuestion;
+  /**
    * For the sheet. Absent on cards saved before it existed, and dropped
    * from all but the newest {@link MAX_CONVERSATIONS} cards.
    */
   readonly conversation?: ThreadConversation;
+}
+
+/** What a `needs_input` card waits on; see {@link ThreadCard.question}. */
+export interface ThreadQuestion {
+  /** The `ThreadInputRequestedEvent`'s id. */
+  readonly requestId: string;
+  /** The card the user answers, in the main chat. */
+  readonly messageId: string;
+  readonly ask: "question" | "approval";
+  readonly text: string;
+  /** Epoch ms: the answer is no longer waited for after this. */
+  readonly expiresAt: number;
 }
 
 /** A sheet keeps this many entries of a thread; older ones scroll off. */
@@ -242,6 +281,13 @@ const briefOf = (data: ThreadStartedData | null): string => {
 
 const isOpen = (state: ThreadCardState): boolean =>
   state === "running" || state === "cancelling";
+
+/** The card with no question: it is not waiting on the user any more. */
+const withoutQuestion = (card: ThreadCard): ThreadCard => {
+  if (card.question === undefined) return card;
+  const { question: _answered, ...rest } = card;
+  return rest;
+};
 
 const hasEntry = (card: ThreadCard, id: string): boolean =>
   card.conversation?.entries.some((e) => e.id === id) ?? false;
@@ -345,6 +391,11 @@ export const applyThreadEvent = (
   if (!card) return cards;
   const patch = (next: Partial<ThreadCard>): ReadonlyArray<ThreadCard> =>
     cards.map((c) => (c.id === card.id ? { ...c, ...next } : c));
+  /** {@link patch}, and the card no longer waits on a question. */
+  const settle = (next: Partial<ThreadCard>): ReadonlyArray<ThreadCard> =>
+    cards.map((c) =>
+      c.id === card.id ? { ...withoutQuestion(c), ...next } : c,
+    );
   const run = card.run ?? 0;
   if (FOLLOWUP_EVENT_TYPES.has(event.eventType)) {
     const next = foldFollowupEvent(card, event, (text) =>
@@ -387,7 +438,42 @@ export const applyThreadEvent = (
       });
     }
     case ThreadCancelRequestedEvent.type:
-      return isOpen(card.state) ? patch({ state: "cancelling" }) : cards;
+      // ✕ still cancels a thread that waits for the user.
+      return isOpen(card.state) || card.state === "needs_input"
+        ? settle({ state: "cancelling" })
+        : cards;
+    case ThreadInputRequestedEvent.type: {
+      const d = event.data as Partial<ThreadInputRequestedData>;
+      // Only the running card's own run asks; a repeat changes nothing.
+      if (card.state !== "running" || (d.run ?? 0) !== run) return cards;
+      if (hasEntry(card, event.eventId)) return cards;
+      const ask = d.kind === "approval" ? "approval" : "question";
+      const text = clip(
+        typeof d.question === "string" ? d.question.trim() : "",
+        MAX_TEXT_CHARS,
+      );
+      const options = Array.isArray(d.options)
+        ? d.options.filter((o): o is string => typeof o === "string")
+        : [];
+      return patch({
+        state: "needs_input",
+        question: {
+          requestId: event.eventId,
+          messageId: typeof d.messageId === "string" ? d.messageId : "",
+          ask,
+          text,
+          expiresAt: typeof d.expiresAt === "number" ? d.expiresAt : 0,
+        },
+        conversation: withEntry(card, {
+          kind: "question",
+          id: event.eventId,
+          run,
+          ask,
+          text,
+          options,
+        }),
+      });
+    }
     case ThreadCompletedEvent.type:
     case ThreadFailedEvent.type: {
       const d = event.data as Partial<ThreadCompletedData & ThreadFailedData>;
@@ -414,21 +500,26 @@ export const applyThreadEvent = (
     case ThreadCancelledEvent.type:
     case ThreadInterruptedEvent.type: {
       const cancelled = event.eventType === ThreadCancelledEvent.type;
-      // A waiting thread (started for later) can be cancelled, not cut off.
-      const waiting = card.state === "waiting" && cancelled;
+      // A waiting thread (started for later, or waiting for the user) can
+      // be cancelled, not cut off: a restart leaves it as it is.
+      const waiting =
+        (card.state === "waiting" || card.state === "needs_input") && cancelled;
       if ((!isOpen(card.state) && !waiting) || hasEntry(card, event.eventId)) {
         return cards;
       }
-      return patch({
+      return settle({
         state: cancelled ? "cancelled" : "interrupted",
         conversation: withEntry(card, {
           kind: "ended",
           id: event.eventId,
-          text: waiting
-            ? "cancelled before it ran"
-            : cancelled
-              ? "stopped"
-              : "interrupted by a restart",
+          text:
+            card.state === "needs_input"
+              ? "stopped while waiting for an answer"
+              : waiting
+                ? "cancelled before it ran"
+                : cancelled
+                  ? "stopped"
+                  : "interrupted by a restart",
         }),
       });
     }
@@ -492,7 +583,8 @@ export const applyThreadEvent = (
         run: next,
         messageIds: ids,
       });
-      return patch({
+      // A thread that waited for the user runs again: the question is over.
+      return settle({
         state: "running",
         run: next,
         conversation: {
@@ -655,8 +747,8 @@ export const markCancelling = (
   threadId: string,
 ): ReadonlyArray<ThreadCard> =>
   cards.map((c) =>
-    c.id === threadId && c.state === "running"
-      ? { ...c, state: "cancelling" as const }
+    c.id === threadId && (c.state === "running" || c.state === "needs_input")
+      ? { ...withoutQuestion(c), state: "cancelling" as const }
       : c,
   );
 
@@ -697,6 +789,8 @@ const threadCardStatus = (card: ThreadCard): string => {
       return waitingStatus(card);
     case "running":
       return [stepCount(card.steps), card.progress].filter(Boolean).join(" · ");
+    case "needs_input":
+      return "❓ needs your answer";
     case "cancelling":
       return "stopping…";
     case "completed":
@@ -771,11 +865,13 @@ export const pruneThreadCards = (
   cards: ReadonlyArray<ThreadCard>,
   keepFinished = 200,
 ): ReadonlyArray<ThreadCard> => {
-  // One a follow-up will wake again is not finished with.
+  // One a follow-up will wake again, or one waiting for the user, is not
+  // finished with.
   const finished = cards.filter(
     (c) =>
       !isOpen(c.state) &&
       c.state !== "waiting" &&
+      c.state !== "needs_input" &&
       !c.followups?.some(isFollowupActive),
   );
   const drop = new Set(

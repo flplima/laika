@@ -862,3 +862,116 @@ test("a stored call card round-trips, and one from before calls still decodes", 
   });
   assert.equal(old.kind, undefined);
 });
+
+// ── A thread that waits for the user (`needs_input`) ─────────────────────
+
+const askedUser = (id: string, run: number, extra: Record<string, unknown> = {}) =>
+  wire(id, "ThreadInputRequestedEvent", {
+    threadId: "t1",
+    run,
+    kind: "question",
+    question: "Which dates?",
+    options: ["This week", "Next week"],
+    assumption: "this week",
+    handoff: "",
+    expiresAt: 5_000,
+    messageId: "q1",
+    ...extra,
+  });
+
+test("a run that asks the user leaves the card waiting for the answer", () => {
+  const [card] = fold([started, askedUser("r1", 0)]);
+  assert.equal(card!.state, "needs_input");
+  assert.equal(threadCardMeta(card!), "❓ needs your answer");
+  assert.deepEqual(card!.question, {
+    requestId: "r1",
+    messageId: "q1",
+    ask: "question",
+    text: "Which dates?",
+    expiresAt: 5_000,
+  });
+  assert.deepEqual(threadSheetEntries(card!).at(-1), {
+    kind: "question",
+    id: "r1",
+    run: 0,
+    ask: "question",
+    text: "Which dates?",
+    options: ["This week", "Next week"],
+  });
+});
+
+test("a question applies only to the running card's own run, once", () => {
+  // Another run's question, an ended thread's, a repeat: nothing changes.
+  const asked = fold([started, askedUser("r1", 0)]);
+  assert.equal(applyThreadEvent(asked, askedUser("r1", 0)), asked);
+  const old = fold([started]);
+  assert.equal(applyThreadEvent(old, askedUser("r2", 3)), old);
+  const ended = fold([started, wire("c", "ThreadCompletedEvent", { threadId: "t1" })]);
+  assert.equal(applyThreadEvent(ended, askedUser("r3", 0)), ended);
+});
+
+test("the answer's resume runs it again, and the question is over", () => {
+  const cards = fold([
+    started,
+    askedUser("r1", 0),
+    wire("a1", "ThreadMessageSentEvent", {
+      threadId: "t1",
+      content: "Next week",
+      answer: { requestId: "r1", how: "button" },
+    }),
+    wire("u1", "ThreadResumedEvent", { threadId: "t1", run: 1, messageIds: ["a1"], answers: "r1" }),
+  ]);
+  const card = cards[0]!;
+  assert.equal(card.state, "running");
+  assert.equal(card.run, 1);
+  assert.equal("question" in card, false);
+  assert.deepEqual(
+    threadSheetEntries(card).map((e) => e.kind),
+    ["question", "message"],
+  );
+});
+
+test("✕ still cancels a waiting thread; a restart does not interrupt it", () => {
+  const asked = fold([started, askedUser("r1", 0)]);
+  assert.equal(
+    applyThreadEvent(asked, wire("i", "ThreadInterruptedEvent", { threadId: "t1" })),
+    asked,
+  );
+  const local = markCancelling(asked, "t1")[0]!;
+  assert.equal(local.state, "cancelling");
+  assert.equal(local.question, undefined);
+  const [cancelled] = fold([
+    started,
+    askedUser("r1", 0),
+    wire("x", "ThreadCancelledEvent", { threadId: "t1" }),
+  ]);
+  assert.equal(cancelled!.state, "cancelled");
+  assert.equal(cancelled!.question, undefined);
+  assert.deepEqual(
+    threadSheetEntries(cancelled!).at(-1),
+    { kind: "ended", id: "x", text: "stopped while waiting for an answer" },
+  );
+  const [requested] = fold([
+    started,
+    askedUser("r1", 0),
+    wire("y", "ThreadCancelRequestedEvent", { threadId: "t1" }),
+  ]);
+  assert.equal(requested!.state, "cancelling");
+});
+
+test("a waiting thread is never pruned, and a stored one decodes as it was", () => {
+  const cards = fold([
+    started,
+    askedUser("r1", 0),
+    ...Array.from({ length: 3 }, (_, i) => [
+      wire(`f${i}`, "ThreadStartedEvent", { title: `f${i}` }),
+      wire(`e${i}`, "ThreadCompletedEvent", { threadId: `f${i}` }),
+    ]).flat(),
+  ]);
+  assert.deepEqual(
+    pruneThreadCards(cards, 1).map((c) => c.id),
+    ["t1", "f2"],
+  );
+  const codec = Schema.fromJsonString(Schema.Array(ThreadCardSchema));
+  assert.deepEqual(Schema.decodeUnknownSync(codec)(Schema.encodeSync(codec)(cards)), cards);
+});
