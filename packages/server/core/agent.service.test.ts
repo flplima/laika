@@ -248,3 +248,46 @@ describe("Agent.run usage", () => {
     expect(seen).toHaveLength(1);
   });
 });
+
+describe("Agent.run, the answer while it is written", () => {
+  /** A model that reports each response's text before returning it. */
+  const writing = (responses: ReadonlyArray<AiChatResponse>) => {
+    let n = 0;
+    return {
+      id: "fake:writing",
+      vendor: "fake",
+      model: "writing",
+      chat: (opts: AiChatOptions) => {
+        const next = responses[n++] ?? text("out of script");
+        if (next.text) opts.onText?.(next.text);
+        return Effect.succeed(next);
+      },
+    } as unknown as LanguageModelShape;
+  };
+  const run = (responses: ReadonlyArray<AiChatResponse>) => {
+    const seen: string[] = [];
+    const layer = Agent.Default.pipe(
+      Layer.provide(TestConfigLayer({ AI_PROVIDER: "fake", FAKE_AI_RESPONSE: "x" })),
+    );
+    return Effect.runPromise(
+      Effect.gen(function* () {
+        const agent = yield* Agent;
+        return yield* agent.run({
+          goal: "what is next?",
+          tools: [scheduleTool([]) as AgentTool],
+          languageModel: writing(responses),
+          onText: (t) => seen.push(t),
+        });
+      }).pipe(Effect.provide(layer)),
+    ).then((result) => ({ result, seen }));
+  };
+
+  it("passes the text on, and takes back what a turn wrote before calling a tool", async () => {
+    const { result, seen } = await run([
+      { text: "Let me look.", toolCalls: [{ id: "c1", name: "schedule_followup", args: { in: "5m" } }], stopReason: "tool_use" },
+      text("Done: in 5 minutes."),
+    ]);
+    expect(seen).toEqual(["Let me look.", "", "Done: in 5 minutes."]);
+    expect(result.answer).toBe("Done: in 5 minutes.");
+  });
+});

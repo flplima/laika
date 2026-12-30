@@ -19,6 +19,7 @@
 
 import {
   createElement,
+  type CSSProperties,
   type FormEvent,
   type KeyboardEvent,
   type PointerEvent,
@@ -33,6 +34,11 @@ import {
   linkPlainThreadHashtags,
   linkThreadHashtags,
 } from "../client-core/thread-hashtags";
+import {
+  type Reveal,
+  revealDelayMs,
+  revealWords,
+} from "../client-core/reveal";
 import type { CallMessage } from "./call.model";
 import type { Message, Model } from "./chat.model";
 import { VoiceWaveform } from "../react/voice-waveform.canvas";
@@ -82,107 +88,184 @@ const keepFocus = (event: { preventDefault: () => void }) =>
 /** Opens the sheet of the thread a tapped `#name` points at. */
 type OpenThread = (name: string) => void;
 
+/**
+ * One drawing of a bubble whose words fade in (`BubbleProps.reveal`): the
+ * renderers below count the words as they draw them, in reading order.
+ */
+interface RevealPass {
+  readonly reveal: Reveal;
+  /** The words of the whole text. */
+  readonly total: number;
+  /** The words drawn so far. */
+  index: number;
+}
+
+/**
+ * The class and delay of something that takes `words` words: nothing for
+ * what was on screen before. A word keeps its class once its fade is over,
+ * so drawing the bubble again never starts it over.
+ */
+const revealProps = (
+  pass: RevealPass | undefined,
+  words: number,
+  className = "",
+): { className?: string; style?: CSSProperties } => {
+  const base = className ? { className } : {};
+  if (!pass) return base;
+  const index = pass.index;
+  pass.index += words;
+  if (index < pass.reveal.settled) return base;
+  return {
+    className: [className, "reveal-word"].filter(Boolean).join(" "),
+    style: {
+      animationDelay: `${revealDelayMs(index, pass.reveal, pass.total)}ms`,
+    },
+  };
+};
+
+/** A text leaf, each word in its own span while the bubble is revealed. */
+const revealText = (
+  value: string,
+  pass: RevealPass | undefined,
+): ReadonlyArray<ReactNode> =>
+  pass
+    ? value.split(/(\s+)/).map((token): ReactNode => {
+        if (!token || /^\s+$/.test(token)) return token;
+        const props = revealProps(pass, 1);
+        return props.className ? el("span", props, token) : token;
+      })
+    : [value];
+
 const renderInlineNodes = (
   nodes: ReadonlyArray<InlineNode>,
   openThread?: OpenThread,
+  pass?: RevealPass,
 ): ReadonlyArray<ReactNode> =>
-  nodes.map((node): ReactNode => {
+  nodes.flatMap((node): ReadonlyArray<ReactNode> => {
     switch (node.type) {
       case "text":
-        return node.value;
+        return revealText(node.value, pass);
       case "strong":
-        return el("strong", null, ...renderInlineNodes(node.children, openThread));
+        return [el("strong", null, ...renderInlineNodes(node.children, openThread, pass))];
       case "emphasis":
-        return el("em", null, ...renderInlineNodes(node.children, openThread));
+        return [el("em", null, ...renderInlineNodes(node.children, openThread, pass))];
       case "delete":
-        return el("del", null, ...renderInlineNodes(node.children, openThread));
+        return [el("del", null, ...renderInlineNodes(node.children, openThread, pass))];
       case "inlineCode":
-        return el("code", { className: "md-inline-code" }, node.value);
+        return [
+          el(
+            "code",
+            revealProps(pass, Math.max(revealWords(node.value), 1), "md-inline-code"),
+            node.value,
+          ),
+        ];
       case "link":
-        return el(
-          "a",
-          {
-            className: "md-link",
-            href: node.url,
-            target: "_blank",
-            rel: "noreferrer noopener",
-          },
-          ...renderInlineNodes(node.children, openThread),
-        );
+        return [
+          el(
+            "a",
+            {
+              className: "md-link",
+              href: node.url,
+              target: "_blank",
+              rel: "noreferrer noopener",
+            },
+            ...renderInlineNodes(node.children, openThread, pass),
+          ),
+        ];
       case "thread":
-        return el(
-          "button",
-          {
-            type: "button",
-            className: "md-thread",
-            title: "Open thread",
-            "aria-haspopup": "dialog",
-            onClick: () => openThread?.(node.name),
-          },
-          node.value,
-        );
+        return [
+          el(
+            "button",
+            {
+              type: "button",
+              ...revealProps(pass, 1, "md-thread"),
+              title: "Open thread",
+              "aria-haspopup": "dialog",
+              onClick: () => openThread?.(node.name),
+            },
+            node.value,
+          ),
+        ];
       case "break":
-        return el("br", null);
+        return [el("br", null)];
     }
   });
 
 const renderBlockNode = (
   node: BlockNode,
   openThread?: OpenThread,
+  pass?: RevealPass,
 ): ReactNode => {
   switch (node.type) {
     case "paragraph":
       return el(
         "p",
         { className: "md-para" },
-        ...renderInlineNodes(node.children, openThread),
+        ...renderInlineNodes(node.children, openThread, pass),
       );
     case "heading": {
       const level = Math.min(Math.max(node.depth, 1), 6);
       return el(
         `h${level}`,
         { className: `md-heading md-heading--h${level}` },
-        ...renderInlineNodes(node.children, openThread),
+        ...renderInlineNodes(node.children, openThread, pass),
       );
     }
     case "code":
-      return el("pre", { className: "md-code" }, el("code", null, node.value));
+      return el(
+        "pre",
+        revealProps(pass, Math.max(revealWords(node.value), 1), "md-code"),
+        el("code", null, node.value),
+      );
     case "blockquote":
       return el(
         "blockquote",
         { className: "md-quote" },
-        ...node.children.map((c) => renderBlockNode(c, openThread)),
+        ...node.children.map((c) => renderBlockNode(c, openThread, pass)),
       );
     case "list": {
-      const items = node.items.map((item) =>
-        el(
+      const items = node.items.map((item) => {
+        // The marker comes in with the item's first word.
+        const marker = pass
+          ? revealProps({ ...pass }, 0)
+          : {};
+        return el(
           "li",
-          { className: "md-list-item" },
-          ...item.map((c) => renderBlockNode(c, openThread)),
-        ),
-      );
+          {
+            className: ["md-list-item", marker.className ? "reveal-item" : ""]
+              .filter(Boolean)
+              .join(" "),
+            ...(marker.style ? { style: marker.style } : {}),
+          },
+          ...item.map((c) => renderBlockNode(c, openThread, pass)),
+        );
+      });
       return node.ordered
         ? el("ol", { className: "md-list", start: node.start }, ...items)
         : el("ul", { className: "md-list" }, ...items);
     }
     case "thematicBreak":
-      return el("hr", { className: "md-rule" });
+      return el("hr", revealProps(pass, 0, "md-rule"));
   }
 };
 
 const renderAssistantMarkdown = (
   content: string,
   threads?: { readonly names: ReadonlySet<string>; readonly open: OpenThread },
+  reveal?: Reveal,
 ): ReactNode => {
   try {
     const parsed = parseMarkdown(content ?? "");
     const blocks = threads
       ? linkThreadHashtags(parsed, threads.names)
       : parsed;
+    const pass: RevealPass | undefined = reveal
+      ? { reveal, total: revealWords(content ?? ""), index: 0 }
+      : undefined;
     return el(
       "div",
       { className: "md" },
-      ...blocks.map((b) => renderBlockNode(b, threads?.open)),
+      ...blocks.map((b) => renderBlockNode(b, threads?.open, pass)),
     );
   } catch {
     return el("span", null, content);
@@ -619,6 +702,7 @@ export const makeReactUiBuilder = <Msg = Message>(
       attachments,
       threadLinks,
       retry,
+      reveal,
     }) => {
       const mine = role === "user";
       const threads = threadLinks
@@ -697,7 +781,7 @@ export const makeReactUiBuilder = <Msg = Message>(
             ? [content]
             : mine && !/https?:\/\/|\[[^\]]+\]\([^)\s]+\)/.test(content)
               ? plain()
-              : [renderAssistantMarkdown(content, threads)]),
+              : [renderAssistantMarkdown(content, threads, reveal)]),
           attachmentNodes,
           retry
             ? el(

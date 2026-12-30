@@ -11,7 +11,7 @@ import type {
 } from "./language-model.types";
 import { tokenCount } from "./language-model.types";
 import type { LanguageModelAdapter } from "./language-model.service";
-import { collectSystem, httpJson } from "./language-model.http";
+import { collectSystem, httpJson, httpSse } from "./language-model.http";
 
 /** The Anthropic adapter: Messages API, native tool_use blocks. */
 
@@ -196,6 +196,94 @@ type AnthropicBlock =
   | { type: "tool_use"; id: string; name: string; input: unknown }
   | { type: "tool_result"; tool_use_id: string; content: string };
 
+interface AnthropicResp {
+  content?: Array<{
+    type: string;
+    text?: string;
+    id?: string;
+    name?: string;
+    input?: unknown;
+  }>;
+  stop_reason?: string;
+  usage?: AnthropicUsage;
+}
+
+/**
+ * A streamed Messages API answer, folded back into the shape the plain call
+ * returns. `onText` gets the text so far each time more of it arrives.
+ */
+const streamAnthropic = (
+  url: string,
+  init: RequestInit,
+  onText: (text: string) => void,
+): Effect.Effect<AnthropicResp, LanguageModelError> =>
+  Effect.gen(function* () {
+    type Block = NonNullable<AnthropicResp["content"]>[number];
+    const blocks: Array<Block & { json?: string }> = [];
+    let stopReason: string | undefined;
+    let usage: AnthropicUsage = {};
+    let failure: string | undefined;
+    let written = "";
+    yield* httpSse(url, init, "Anthropic", (raw) => {
+      const ev = raw as {
+        type?: string;
+        index?: number;
+        message?: { usage?: AnthropicUsage };
+        content_block?: Block;
+        delta?: { type?: string; text?: string; partial_json?: string; stop_reason?: string };
+        usage?: AnthropicUsage;
+        error?: { type?: string; message?: string };
+      };
+      if (ev.type === "message_start") usage = { ...usage, ...ev.message?.usage };
+      else if (ev.type === "content_block_start" && ev.index !== undefined && ev.content_block) {
+        blocks[ev.index] = { ...ev.content_block };
+      } else if (ev.type === "content_block_delta" && ev.index !== undefined) {
+        const block = blocks[ev.index];
+        if (!block) return;
+        if (ev.delta?.type === "text_delta" && ev.delta.text) {
+          block.text = (block.text ?? "") + ev.delta.text;
+          written += ev.delta.text;
+          onText(written);
+        } else if (ev.delta?.type === "input_json_delta") {
+          block.json = (block.json ?? "") + (ev.delta.partial_json ?? "");
+        }
+      } else if (ev.type === "message_delta") {
+        if (ev.delta?.stop_reason) stopReason = ev.delta.stop_reason;
+        usage = { ...usage, ...ev.usage };
+      } else if (ev.type === "error") {
+        failure = `${ev.error?.type ?? "error"}: ${ev.error?.message ?? "the stream failed"}`;
+      }
+    });
+    if (failure !== undefined) {
+      return yield* Effect.fail(
+        new LanguageModelError({ message: `Anthropic API error: ${failure}` }),
+      );
+    }
+    const content: Block[] = [];
+    for (const block of blocks) {
+      if (!block) continue;
+      const { json, ...rest } = block;
+      if (rest.type !== "tool_use") {
+        content.push(rest);
+        continue;
+      }
+      let input: unknown = rest.input ?? {};
+      if (json) {
+        try {
+          input = JSON.parse(json);
+        } catch {
+          return yield* Effect.fail(
+            new LanguageModelError({
+              message: `Anthropic: tool call ${rest.name ?? ""} arrived with broken arguments`,
+            }),
+          );
+        }
+      }
+      content.push({ ...rest, input });
+    }
+    return { content, stop_reason: stopReason, usage };
+  });
+
 const chatAnthropic = (
   auth: AnthropicAuth,
   model: string,
@@ -263,31 +351,21 @@ const chatAnthropic = (
             : { type: "auto" };
     }
 
-    type AnthropicResp = {
-      content?: Array<{
-        type: string;
-        text?: string;
-        id?: string;
-        name?: string;
-        input?: unknown;
-      }>;
-      stop_reason?: string;
-      usage?: AnthropicUsage;
-    };
     const authHeaders = yield* auth;
-    const data = yield* httpJson<AnthropicResp>(
-      "https://api.anthropic.com/v1/messages",
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...authHeaders,
-          "anthropic-version": "2023-06-01",
-        },
-        body: JSON.stringify(body),
+    const init = (payload: Record<string, unknown>) => ({
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...authHeaders,
+        "anthropic-version": "2023-06-01",
       },
-      "Anthropic",
-    );
+      body: JSON.stringify(payload),
+    });
+    const url = "https://api.anthropic.com/v1/messages";
+    const onText = opts.onText;
+    const data: AnthropicResp = onText
+      ? yield* streamAnthropic(url, init({ ...body, stream: true }), onText)
+      : yield* httpJson<AnthropicResp>(url, init(body), "Anthropic");
 
     let text = "";
     const toolCalls: AiToolCall[] = [];

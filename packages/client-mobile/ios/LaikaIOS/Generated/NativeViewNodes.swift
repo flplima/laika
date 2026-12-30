@@ -116,6 +116,12 @@ public struct NativeBubbleRetry: Decodable, Equatable {
     public let onRetryHandlerId: Int
 }
 
+/// The bubble's words fade in one after another: `settled` were on screen before it was drawn, `from` have already started.
+public struct NativeBubbleReveal: Decodable, Equatable {
+    public let settled: Int
+    public let from: Int
+}
+
 public struct NativeSidebarRow: Decodable, Equatable {
     public let id: String
     /// `Laika`, `#trip-plan`.
@@ -419,7 +425,8 @@ public indirect enum IosNativeNode: Decodable, Equatable {
         groupedWithNext: Bool,
         attachments: [NativeAttachmentChip],
         threadLinks: [NativeThreadLink],
-        retry: NativeBubbleRetry?
+        retry: NativeBubbleRetry?,
+        reveal: NativeBubbleReveal?
     )
     case modalSheet(
         title: String,
@@ -592,8 +599,8 @@ public indirect enum IosNativeNode: Decodable, Equatable {
         case serverLabel, callButton, callBar, menuButton, addButton, sidebar, replayNotice
         case emptyNotice, items, thinkingIndicator, loaded, total, remaining, label
         case fractionCompleted, text, id, role, content, displayText, markdownBlocks, isPending
-        case isSecret, groupedWithPrev, groupedWithNext, attachments, threadLinks, retry, title
-        case status, error, onCloseHandlerId, name, meta, isStopping, onCancelHandlerId
+        case isSecret, groupedWithPrev, groupedWithNext, attachments, threadLinks, retry, reveal
+        case title, status, error, onCloseHandlerId, name, meta, isStopping, onCancelHandlerId
         case onOpenHandlerId, threadId, description, isFull, followups, followupsEnded
         case runningIndicator, draft, placeholder, canSubmit, onInputHandlerId, onSubmitHandlerId
         case onExpandHandlerId, onCollapseHandlerId, icon, hasComposer, toolCalls, tone, subtitle
@@ -677,6 +684,7 @@ public indirect enum IosNativeNode: Decodable, Equatable {
             let attachments = (try? c.decode([NativeAttachmentChip].self, forKey: .attachments)) ?? []
             let threadLinks = (try? c.decode([NativeThreadLink].self, forKey: .threadLinks)) ?? []
             let retry = try? c.decodeIfPresent(NativeBubbleRetry.self, forKey: .retry)
+            let reveal = try? c.decodeIfPresent(NativeBubbleReveal.self, forKey: .reveal)
             self = .bubble(
                 id: id,
                 role: role,
@@ -689,7 +697,8 @@ public indirect enum IosNativeNode: Decodable, Equatable {
                 groupedWithNext: groupedWithNext,
                 attachments: attachments,
                 threadLinks: threadLinks,
-                retry: retry
+                retry: retry,
+                reveal: reveal
             )
         case "ModalSheet":
             let title = try c.decode(String.self, forKey: .title)

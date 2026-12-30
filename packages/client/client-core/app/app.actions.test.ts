@@ -324,3 +324,79 @@ test("a panel row's text goes as the user's message, and the draft on screen sta
     false,
   );
 });
+
+// ── The answer while it is written, and the fade of a new message ────────
+
+const live: Context = {
+  ...initialContext,
+  connectionPhase: { _tag: "Live", initializedAt: 1 },
+};
+const streamed = (text: string) => ({ type: "AI_STREAMING", data: { text } }) as const;
+const received = (m: ChatMessage) =>
+  ({ type: "MESSAGE_RECEIVED_FROM_SERVER", data: { message: m, causationId: "c" } }) as const;
+const saved = (m: ChatMessage) =>
+  ({ type: "MESSAGE_SAVED_ON_DATABASE", data: { message: m } }) as const;
+
+test("a draft grows with the stream, and an empty text takes it away", () => {
+  const one = actions.setStreaming({ context: live, event: streamed("Você") }) as Partial<Context>;
+  assert.deepEqual(one.streaming, { text: "Você", shown: 0 });
+  const two = actions.setStreaming({
+    context: { ...live, ...one },
+    event: streamed("Você tem"),
+  }) as Partial<Context>;
+  assert.deepEqual(two.streaming, { text: "Você tem", shown: 4 });
+  const gone = actions.setStreaming({
+    context: { ...live, ...two },
+    event: streamed(""),
+  }) as Partial<Context>;
+  assert.equal(gone.streaming, null);
+  assert.equal(actions.setStreaming({ context: live, event: streamed("") }), undefined);
+});
+
+test("the message that ends a draft goes on from it, and the draft stays until it is on screen", () => {
+  const answer = { ...message("m1"), content: "Você tem duas tarefas." };
+  const drafting: Context = { ...live, streaming: { text: "Você tem ", shown: 4 } };
+  const arrived = actions.revealIncoming({
+    context: drafting,
+    event: received(answer),
+  }) as Partial<Context>;
+  assert.deepEqual(arrived.reveal, { messageId: "m1", from: "Você tem".length });
+  assert.equal("streaming" in arrived, false);
+  const shown = actions.addSavedMessage({
+    context: { ...drafting, ...arrived },
+    event: saved(answer),
+  }) as Partial<Context>;
+  assert.equal(shown.streaming, null);
+  assert.equal(shown.messages![0]!.id, "m1");
+});
+
+test("a live message with no draft fades in from its first word", () => {
+  const patch = actions.revealIncoming({
+    context: live,
+    event: received(message("m2")),
+  }) as Partial<Context>;
+  assert.deepEqual(patch.reveal, { messageId: "m2", from: 0 });
+});
+
+test("a replayed message, the user's own, a secret and one already here do not fade in", () => {
+  const m = message("m3");
+  const none = (context: Context, incoming: ChatMessage) =>
+    assert.equal(actions.revealIncoming({ context, event: received(incoming) }), undefined);
+  none({ ...initialContext, connectionPhase: { _tag: "CatchingUp", replay: null } } as Context, m);
+  none(live, { ...m, role: "user" });
+  none(live, { ...m, type: "secret" });
+  none({ ...live, messages: [m] }, m);
+});
+
+test("a status that clears takes a draft nothing replaced with it", () => {
+  const patch = actions.setThinking({
+    context: { ...live, thinking: "Thinking...", streaming: { text: "half", shown: 0 } },
+    event: { type: "AI_THINKING", data: { thinking: null } },
+  }) as Partial<Context>;
+  assert.deepEqual(patch, { thinking: null, streaming: null });
+  const lit = actions.setThinking({
+    context: { ...live, streaming: { text: "half", shown: 0 } },
+    event: { type: "AI_THINKING", data: { thinking: "Searching" } },
+  }) as Partial<Context>;
+  assert.deepEqual(lit, { thinking: "Searching" });
+});

@@ -386,6 +386,7 @@ const makeIosUiBuilder = <Msg>(
       attachments,
       threadLinks,
       retry,
+      reveal,
     }) => {
       const nativeRetry = retry
         ? { label: retry.label, onRetryHandlerId: registerTap(retry.onRetry) }
@@ -426,6 +427,7 @@ const makeIosUiBuilder = <Msg>(
           attachments: nativeAttachments,
           threadLinks: [],
           retry: nativeRetry,
+          reveal: null,
         };
       }
       if (role === "assistant") {
@@ -446,6 +448,7 @@ const makeIosUiBuilder = <Msg>(
           attachments: nativeAttachments,
           threadLinks: nativeThreadLinks,
           retry: nativeRetry,
+          reveal: reveal ? { settled: reveal.settled, from: reveal.from } : null,
         };
       }
       // The user's text shows as written unless it holds a link; one with a
@@ -473,6 +476,7 @@ const makeIosUiBuilder = <Msg>(
         attachments: nativeAttachments,
         threadLinks: nativeThreadLinks,
         retry: nativeRetry,
+        reveal: null,
       };
     },
 

@@ -25,6 +25,19 @@ import { clockTime } from "@laika/client/client-core/thread-followups";
 import { mountWebApp } from "@/web.app";
 import { mountScenario, type ScenarioHandle } from "@/testing/mount-scenario";
 
+/**
+ * A text matcher for a paragraph's whole text: a message that just arrived
+ * is drawn word by word (each in its own span, to fade in), so its text is
+ * not one text node.
+ */
+const paragraph =
+  (wanted: string | RegExp) =>
+  (_: string, el: Element | null): boolean => {
+    if (!el?.classList.contains("md-para")) return false;
+    const text = el.textContent ?? "";
+    return typeof wanted === "string" ? text === wanted : wanted.test(text);
+  };
+
 let handle: ScenarioHandle | null = null;
 
 const boot = async (id: string) => {
@@ -305,7 +318,9 @@ describe("full-app scenarios", () => {
   test("thread-running: the card sits between the request and the reply", async () => {
     const container = await boot("thread-running");
 
-    await screen.findByText("On it, I'll compare them in the background.");
+    await screen.findByText(
+      paragraph("On it, I'll compare them in the background."),
+    );
     const rows = container.querySelectorAll(".chat__transcript > *");
     expect(
       [...rows].map((row) =>
@@ -382,7 +397,7 @@ describe("full-app scenarios", () => {
   test("thread-hashtags: a known #name in a bubble opens its thread's sheet", async () => {
     const user = userEvent.setup();
     const container = await boot("thread-hashtags");
-    await screen.findByText(/^Handed to/);
+    await screen.findByText(paragraph(/^Handed to/));
 
     // One chip per bubble: the user's and the reply's. Not the unknown name,
     // the code spans or the URL.
@@ -416,7 +431,7 @@ describe("full-app scenarios", () => {
   test("thread-hashtags: typing # offers the thread's name", async () => {
     const user = userEvent.setup();
     await boot("thread-hashtags");
-    await screen.findByText(/^Handed to/);
+    await screen.findByText(paragraph(/^Handed to/));
 
     await user.click(composer());
     await user.keyboard("more on #na");
@@ -577,7 +592,9 @@ describe("full-app scenarios", () => {
     await boot("pending-question");
 
     expect(
-      await screen.findByText("Your alarm is going off. Stop it or snooze?"),
+      await screen.findByText(
+        paragraph("Your alarm is going off. Stop it or snooze?"),
+      ),
     ).toBeInTheDocument();
     // With the shared view (`viewChat`), the web client shares the same
     // declarative questionOptionsBar as iOS Native.
@@ -602,7 +619,9 @@ describe("full-app scenarios", () => {
     handle!.push(dup);
 
     await waitFor(() =>
-      expect(screen.getAllByText("exactly once please")).toHaveLength(1),
+      expect(
+        screen.getAllByText(paragraph("exactly once please")),
+      ).toHaveLength(1),
     );
   });
 

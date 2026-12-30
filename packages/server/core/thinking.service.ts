@@ -12,6 +12,25 @@ import { Events, type ServerEvent } from "../events/events.service";
  */
 export const THINKING_EVENT_TYPE = "ThinkingEvent";
 
+/**
+ * The answer being written, broadcast like the status: `data.text` is the
+ * whole text so far, and an empty one takes the draft off the screen. The
+ * message that ends it is the stored `MessageCreatedEvent`; a client that
+ * never saw a draft shows that message alone.
+ */
+export const MESSAGE_STREAM_EVENT_TYPE = "MessageStreamEvent";
+
+/** The least time between two drafts on the wire. */
+const STREAM_INTERVAL_MS = 50;
+
+/** Where an answer's text goes while it is written (`Thinking.writer`). */
+export interface DraftWriter {
+  /** The whole text so far; `""` takes the draft back. Safe from any callback. */
+  readonly push: (text: string) => void;
+  /** Nothing more is sent, a text still waiting included. */
+  readonly close: Effect.Effect<void>;
+}
+
 const TIMEOUT_MESSAGE =
   "⏱️ This is taking longer than expected, so I stopped waiting. Please try again.";
 
@@ -130,7 +149,52 @@ const makeThinking = Effect.gen(function* () {
     /** Reset back to idle (null). */
     const clear = (): Effect.Effect<void> => set(null);
 
-    return { set, begin, clear };
+    /**
+     * A writer for one answer's draft, under the caller's causation. It
+     * sends at most one draft per `STREAM_INTERVAL_MS`, always the newest.
+     * Close it before the answer's message is emitted, so no draft follows it.
+     */
+    const writer: Effect.Effect<DraftWriter> = Effect.gen(function* () {
+      const causationId = yield* getCausation;
+      let sent = "";
+      let lastAt = 0;
+      let waiting: string | null = null;
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      let closed = false;
+      const send = (text: string) => {
+        sent = text;
+        lastAt = Date.now();
+        const event: ServerEvent<{ text: string }> = {
+          id: uuidv7(),
+          type: MESSAGE_STREAM_EVENT_TYPE,
+          causationId,
+          timestamp: lastAt,
+          source: "server",
+          data: { text },
+        };
+        Effect.runFork(events.publish(event));
+      };
+      const push = (text: string) => {
+        if (closed || text === (waiting ?? sent)) return;
+        const wait = lastAt + STREAM_INTERVAL_MS - Date.now();
+        if (wait <= 0 && timer === null) return send(text);
+        waiting = text;
+        timer ??= setTimeout(() => {
+          timer = null;
+          const next = waiting;
+          waiting = null;
+          if (!closed && next !== null && next !== sent) send(next);
+        }, Math.max(wait, 0));
+      };
+      const close = Effect.sync(() => {
+        closed = true;
+        if (timer !== null) clearTimeout(timer);
+        timer = null;
+      });
+      return { push, close };
+    });
+
+    return { set, begin, clear, writer };
   });
 
 export class Thinking extends Context.Service<

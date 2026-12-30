@@ -98,6 +98,8 @@ export const appMachineSpec: StatechartSpec<
     "pendingMessages",
     "lastMessageId",
     "thinking",
+    "streaming",
+    "reveal",
     "serverInitializedAt",
     "replay",
     "queuedMessage",
@@ -176,6 +178,7 @@ export const appMachineSpec: StatechartSpec<
     // while connected (`connected` handles them); a message is saved anyway.
     MESSAGE_RECEIVED_FROM_SERVER: { effects: ["saveIncomingMessage"] },
     AI_THINKING: { actions: ["setThinking"] },
+    AI_STREAMING: { actions: ["setStreaming"] },
     THREAD_EVENT_RECEIVED: {
       actions: ["applyThreadEvent"],
       effects: ["saveThreadCards"],
@@ -441,7 +444,7 @@ export const appMachineSpec: StatechartSpec<
               effects: ["watchInviteDeadlines"],
             },
             MESSAGE_RECEIVED_FROM_SERVER: {
-              actions: ["countReplayed"],
+              actions: ["countReplayed", "revealIncoming"],
               effects: ["saveIncomingMessage"],
             },
             DRAFT_SUBMITTED: {
@@ -689,7 +692,9 @@ export type AppActions = {
   readonly startReplay: On<"SERVER_REPLAY_STARTED">;
   readonly markLive: On<"SERVER_INITIALIZED_CLIENT">;
   readonly countReplayed: On<"MESSAGE_RECEIVED_FROM_SERVER">;
+  readonly revealIncoming: On<"MESSAGE_RECEIVED_FROM_SERVER">;
   readonly setThinking: On<"AI_THINKING">;
+  readonly setStreaming: On<"AI_STREAMING">;
   readonly applyThreadEvent: On<"THREAD_EVENT_RECEIVED">;
   readonly markCallUnavailable: On<"CALL_INVITE_UNAVAILABLE">;
   readonly expireInvites: On<"CALL_INVITES_DUE">;

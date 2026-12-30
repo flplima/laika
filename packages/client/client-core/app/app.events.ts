@@ -34,6 +34,7 @@ export const MESSAGE_EVENT_TYPES = {
   InitializedClientFromServer: "SERVER_INITIALIZED_CLIENT",
   ReceivedMessageFromServer: "MESSAGE_RECEIVED_FROM_SERVER",
   UpdatedAiThinking: "AI_THINKING",
+  UpdatedAiStreaming: "AI_STREAMING",
   ReceivedThreadEvent: "THREAD_EVENT_RECEIVED",
   SelectedMessageAction: "MESSAGE_ACTION_SELECTED",
   SucceededPostMessage: "MESSAGE_POSTED",
@@ -107,6 +108,7 @@ export type ServerStreamEvent = Events[
   | "SERVER_INITIALIZED_CLIENT"
   | "MESSAGE_RECEIVED_FROM_SERVER"
   | "AI_THINKING"
+  | "AI_STREAMING"
   | "THREAD_EVENT_RECEIVED"
   | "MESSAGE_ACTION_SELECTED"
   | "APPROVALS_CHANGED"];
@@ -159,6 +161,11 @@ export const translateServerEvent = (
           thinking:
             typeof event.data?.thinking === "string" ? event.data.thinking : null,
         },
+      };
+    case "AI_STREAMING":
+      return {
+        type: "AI_STREAMING",
+        data: { text: typeof event.data?.text === "string" ? event.data.text : "" },
       };
     case "THREAD_EVENT_RECEIVED":
       return {

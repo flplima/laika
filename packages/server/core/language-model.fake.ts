@@ -67,6 +67,7 @@ export const makeFakeLanguageModel = (
   chat: (opts) => {
     const last = [...opts.messages].reverse().find((m) => m.role === "user");
     const text = fakeReply(last && "content" in last ? last.content : "", override);
+    opts.onText?.(text);
     return Effect.succeed({
       text,
       toolCalls: [],

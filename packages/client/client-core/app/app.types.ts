@@ -109,6 +109,7 @@ export interface Events {
     { readonly message: ChatMessage; readonly causationId: string }
   >;
   AI_THINKING: AppEventOf<"AI_THINKING", { readonly thinking: string | null }>;
+  AI_STREAMING: AppEventOf<"AI_STREAMING", { readonly text: string }>;
   THREAD_EVENT_RECEIVED: AppEventOf<
     "THREAD_EVENT_RECEIVED",
     {

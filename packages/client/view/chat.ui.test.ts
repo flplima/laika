@@ -965,3 +965,61 @@ test("a date separator starts each day, with the day and the time of its first m
 test("an empty transcript has no date separator", () => {
   assert.deepEqual((screenOf({}).transcript as Rec).props.items, []);
 });
+
+// ── The answer while it is written, and the fade of a new message ────────
+
+const drawnBubbles = (model: Partial<Model>) => {
+  const transcript = (screenOf(model).transcript as Rec).props;
+  return {
+    bubbles: (transcript.items as Rec[]).filter((n) => n.kind === "bubble").map((n) => n.props),
+    thinking: transcript.thinkingIndicator as Rec | null,
+  };
+};
+const spoken = (id: string, content: string) => ({
+  id,
+  type: "text" as const,
+  content,
+  role: "assistant" as const,
+  createdAt: "2026-12-30T12:00:00.000Z",
+});
+
+test("an answer being written is a bubble after the transcript, in place of the status line", () => {
+  const { bubbles, thinking } = drawnBubbles({
+    messages: [spoken("m1", "Antes.")],
+    thinking: "Thinking...",
+    streaming: { text: "Você tem duas", shown: "Você tem".length },
+  });
+  assert.equal(thinking, null);
+  assert.deepEqual(
+    bubbles.map((b) => [b.id, b.content, b.reveal]),
+    [
+      ["m1", "Antes.", undefined],
+      ["streaming-draft", "Você tem duas", { settled: 0, from: 2 }],
+    ],
+  );
+});
+
+test("the message that replaces a draft fades in from where the draft was", () => {
+  const { bubbles } = drawnBubbles({
+    messages: [spoken("m2", "Você tem duas tarefas.")],
+    streaming: { text: "Você tem duas", shown: 8 },
+    reveal: { messageId: "m2", from: "Você tem duas".length },
+  });
+  assert.deepEqual(
+    bubbles.map((b) => [b.id, b.reveal]),
+    [["m2", { settled: 3, from: 3 }]],
+  );
+});
+
+test("only the message marked fades in; with no draft the status line shows", () => {
+  const { bubbles, thinking } = drawnBubbles({
+    messages: [spoken("m4", "Nova."), spoken("m3", "Velha.")],
+    thinking: "Thinking...",
+    reveal: { messageId: "m4", from: 0 },
+  });
+  assert.equal(thinking?.kind, "thinkingIndicator");
+  assert.deepEqual(
+    Object.fromEntries(bubbles.map((b) => [b.id, b.reveal])),
+    { m3: undefined, m4: { settled: 0, from: 0 } },
+  );
+});

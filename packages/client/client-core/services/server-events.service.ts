@@ -26,6 +26,7 @@ import {
   CancelThreadFollowupEvent,
   SendThreadMessageEvent,
   NewUserMessageEvent,
+  type AiStreamingEvent,
   type AiThinkingEvent,
   type MessageActionSelectedLocalEvent,
   type MessageReceivedFromServerEvent,
@@ -79,6 +80,7 @@ export type ServerEvent =
   | Plain<MessageReceivedFromServerEvent>
   | Plain<MessageActionSelectedLocalEvent>
   | Plain<AiThinkingEvent>
+  | Plain<AiStreamingEvent>
   | Plain<ThreadEventReceivedEvent>
   | Plain<ApprovalsChangedEvent>;
 

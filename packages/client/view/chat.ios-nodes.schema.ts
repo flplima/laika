@@ -132,6 +132,16 @@ export const NativeBubbleRetry = Schema.Struct({
 });
 export type NativeBubbleRetry = typeof NativeBubbleRetry.Type;
 
+export const NativeBubbleReveal = Schema.Struct({
+  settled: Schema.Int,
+  from: Schema.Int,
+}).annotate({
+  identifier: "NativeBubbleReveal",
+  description:
+    "The bubble's words fade in one after another: `settled` were on screen before it was drawn, `from` have already started.",
+});
+export type NativeBubbleReveal = typeof NativeBubbleReveal.Type;
+
 export const NativeComposerRecording = Schema.Struct({
   elapsed: Schema.String.annotate({ description: "`0:07`." }),
   starting: Schema.Boolean.annotate({
@@ -626,6 +636,7 @@ const Bubble = Schema.Struct({
       "The threads the content mentions: a `thread` markdown node's name taps its handler.",
   }),
   retry: Schema.NullOr(NativeBubbleRetry).annotate(swiftNilIfInvalid),
+  reveal: Schema.NullOr(NativeBubbleReveal).annotate(swiftNilIfInvalid),
 });
 
 const ModalSheet = Schema.Struct({
@@ -1038,6 +1049,7 @@ export const SWIFT_NODE_TYPES: ReadonlyArray<Schema.Top> = [
   NativeComposerVoice,
   NativeComposerRecording,
   NativeBubbleRetry,
+  NativeBubbleReveal,
   NativeSidebarRow,
   NativeSidebarSection,
   NativeThreadToolCall,

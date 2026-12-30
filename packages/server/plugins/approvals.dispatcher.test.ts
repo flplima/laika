@@ -58,6 +58,7 @@ const run = async (body: (events: typeof Events.Service) => Effect.Effect<void, 
       set: () => Effect.void,
       begin: () => Effect.void,
       clear: () => Effect.void,
+      writer: Effect.succeed({ push: () => {}, close: Effect.void }),
     } as unknown as typeof Thinking.Service),
     Layer.succeed(Agent)({
       run: (opts: AgentRunOptions) =>

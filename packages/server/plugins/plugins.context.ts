@@ -258,6 +258,12 @@ export interface AgentCapability {
     model?: string;
     /** Under 25 words unless asked for more. Default true; see BRIEF_REPLY. */
     brief?: boolean;
+    /**
+     * Show the answer in the chat while it is written. Default: as `brief`
+     * (an answer for the chat). Pass false when the handler replies with
+     * something other than the answer as it comes.
+     */
+    stream?: boolean;
     onStep?: (step: AgentStep) => void;
   }): Promise<AgentResult>;
 }

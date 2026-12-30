@@ -11,7 +11,7 @@ import type {
 } from "./language-model.types";
 import { tokenCount } from "./language-model.types";
 import type { LanguageModelAdapter } from "./language-model.service";
-import { collectSystem, httpJson } from "./language-model.http";
+import { collectSystem, httpJson, httpSse } from "./language-model.http";
 
 /**
  * The Gemini adapter: generateContent, native functionCall parts, and inline
@@ -335,17 +335,53 @@ const chatGemini = (
       }>;
       usageMetadata?: GeminiUsage;
     };
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const data = yield* httpJson<GeminiResp>(
-      url,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      },
-      "Gemini",
-    );
-    const cand = data.candidates?.[0];
+    const base = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}`;
+    const init = {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    };
+    type GeminiCandidate = NonNullable<GeminiResp["candidates"]>[number];
+    let cand: GeminiCandidate | undefined;
+    let usageMetadata: GeminiUsage | undefined;
+    const onText = opts.onText;
+    if (onText) {
+      // The same answer in pieces: each event is a response holding the
+      // parts written since the last one.
+      const parts: NonNullable<NonNullable<GeminiCandidate["content"]>["parts"]> = [];
+      let finishReason: string | undefined;
+      let seen = false;
+      let written = "";
+      yield* httpSse(
+        `${base}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`,
+        init,
+        "Gemini",
+        (raw) => {
+          const chunk = raw as GeminiResp;
+          if (chunk.usageMetadata) usageMetadata = chunk.usageMetadata;
+          const c = chunk.candidates?.[0];
+          if (!c) return;
+          seen = true;
+          if (c.finishReason) finishReason = c.finishReason;
+          for (const part of c.content?.parts ?? []) {
+            parts.push(part);
+            if (typeof part.text === "string" && part.text) {
+              written += part.text;
+              onText(written);
+            }
+          }
+        },
+      );
+      if (seen) cand = { content: { parts }, finishReason };
+    } else {
+      const data = yield* httpJson<GeminiResp>(
+        `${base}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        init,
+        "Gemini",
+      );
+      cand = data.candidates?.[0];
+      usageMetadata = data.usageMetadata;
+    }
     if (!cand) {
       return yield* Effect.fail(
         new LanguageModelError({ message: "No candidates in Gemini response" }),
@@ -374,7 +410,7 @@ const chatGemini = (
           ? "max_tokens"
           : "end_turn";
 
-    const usage = geminiUsage(data.usageMetadata);
+    const usage = geminiUsage(usageMetadata);
     return { text: text.trim(), toolCalls, stopReason, ...(usage ? { usage } : {}) };
   });
 

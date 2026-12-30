@@ -62,6 +62,7 @@ const report = async (data: ThreadCompletedData) => {
       set: () => Effect.void,
       begin: () => Effect.void,
       clear: () => Effect.void,
+      writer: Effect.succeed({ push: () => {}, close: Effect.void }),
     } as unknown as typeof Thinking.Service),
     Layer.succeed(Agent)({
       run: (opts: { goal: string }) =>

@@ -397,10 +397,11 @@ const EMITTERS: Record<string, string> = {
   CronFiredEvent: NODE.cron,
   MemoryNotedEvent: NODE.memorySub,
   ThinkingEvent: serviceNodeId("Thinking"),
+  MessageStreamEvent: serviceNodeId("Thinking"),
 };
 
 /** Broadcast-only types: published on the bus, never written to the log. */
-const EPHEMERAL = new Set(["ThinkingEvent"]);
+const EPHEMERAL = new Set(["ThinkingEvent", "MessageStreamEvent"]);
 
 export interface ActivationInput {
   readonly type: string;

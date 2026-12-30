@@ -345,10 +345,15 @@ const makeSkillRegistry = Effect.gen(function* () {
                 .filter((t) => t.policy !== "never")
                 .map((t) => bindPluginTool(skillName, t));
               const userOnStep = skillOpts.onStep;
+              // An answer for the chat shows while it is written; one that
+              // code reads (`brief: false`) does not.
+              const shown = skillOpts.brief !== false && skillOpts.stream !== false;
               return run(
-                thinking.begin().pipe(
-                  Effect.andThen(
-                    agent.run({
+                Effect.gen(function* () {
+                  yield* thinking.begin();
+                  const draft = shown ? yield* thinking.writer : null;
+                  return yield* agent
+                    .run({
                       goal: skillOpts.goal,
                       tools: agentTools,
                       system: skillOpts.system,
@@ -359,9 +364,10 @@ const makeSkillRegistry = Effect.gen(function* () {
                       onStep: userOnStep
                         ? (step) => Effect.sync(() => userOnStep(step))
                         : undefined,
-                    }),
-                  ),
-                ),
+                      ...(draft ? { onText: draft.push } : {}),
+                    })
+                    .pipe(Effect.ensuring(draft ? draft.close : Effect.void));
+                }),
               );
             },
           },

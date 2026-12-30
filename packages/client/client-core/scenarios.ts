@@ -262,6 +262,19 @@ export const liveMessage = (
   timestamp: Date.now(),
 });
 
+/** A draft of the answer being written: its whole text so far. */
+export const liveStreaming = (
+  text: string,
+  causationId: string | null = null,
+): WireEvent => ({
+  id: uuidv7(),
+  type: "MessageStreamEvent",
+  causationId,
+  timestamp: Date.now(),
+  source: "server",
+  data: { text },
+});
+
 export const liveThinking = (
   text: string | null,
   causationId: string | null = null,

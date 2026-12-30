@@ -34,6 +34,7 @@ import {
 } from "../services/chat-data.schema";
 import { INITIAL_MESSAGE_PAGE_SIZE } from "../services/local-database.service";
 import { VOICE_MIN_MS } from "../services/voice-recorder.service";
+import { nextStreamingDraft, revealFromDraft } from "../reveal";
 import {
   addPendingThreadMessage,
   applyThreadEvent,
@@ -235,6 +236,7 @@ export const recoverOutboxPatch = (context: Context): Partial<Context> => {
   return {
     connectionPhase: Inactive,
     thinking: null,
+    ...(context.streaming ? { streaming: null } : {}),
     replay: null,
     queuedMessage: recovered,
     outbox: recovered ? queuedOffline(recovered) : OutboxIdle,
@@ -610,6 +612,9 @@ export const actions: AppActions = {
         context.visibleCount,
       ),
       pendingMessages: context.pendingMessages.filter((p) => p.id !== saved.id),
+      ...(context.streaming && context.reveal?.messageId === saved.id
+        ? { streaming: null }
+        : {}),
       lastMessageId:
         context.lastMessageId && context.lastMessageId > saved.id
           ? context.lastMessageId
@@ -640,7 +645,38 @@ export const actions: AppActions = {
     });
   },
 
-  setThinking: ({ event }) => ({ thinking: event.data.thinking }),
+  // A status that clears ends the work, so a draft nothing replaced goes too.
+  setThinking: ({ context, event }) => ({
+    thinking: event.data.thinking,
+    ...(event.data.thinking === null && context.streaming ? { streaming: null } : {}),
+  }),
+
+  setStreaming: ({ context, event }) => {
+    const streaming = nextStreamingDraft(context.streaming, event.data.text);
+    if (!streaming && !context.streaming) return;
+    return { streaming };
+  },
+
+  // A message from Laika that arrives live fades in. It goes on from the
+  // draft it replaces; the draft stays until the message is on screen
+  // (`addSavedMessage`). A replayed one, or one already here, is only drawn.
+  revealIncoming: ({ context, event }) => {
+    const message = event.data.message;
+    if (
+      context.connectionPhase._tag !== "Live" ||
+      message.role !== "assistant" ||
+      message.type !== "text" ||
+      context.messages.some((m) => m.id === message.id)
+    ) {
+      return;
+    }
+    return {
+      reveal: {
+        messageId: message.id,
+        from: revealFromDraft(context.streaming, message.content),
+      },
+    };
+  },
 
   applyThreadEvent: ({ context, event }) => ({
     threads: pruneThreadCards(applyThreadEvent(context.threads ?? [], event.data)),

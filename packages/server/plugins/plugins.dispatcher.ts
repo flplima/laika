@@ -475,7 +475,9 @@ export const FallbackResponderLive = Layer.effectDiscard(
             }),
             ...makeThreadTools(threads, lastUser ? { messageId: lastUser.id } : {}),
           ];
+          const draft = yield* Thinking.use((t) => t.writer);
           const r = yield* withToolOrigin({ kind: "chat" }, agent.run({
+            onText: draft.push,
             goal: `
               ${note ? "Something you started just ended (see the last system line); tell the user what matters in it." : "Continue this conversation; reply to the last message."}
               ${memoryBlock}
@@ -484,7 +486,7 @@ export const FallbackResponderLive = Layer.effectDiscard(
             system,
             tools,
             maxSteps: 8,
-          }));
+          })).pipe(Effect.ensuring(draft.close));
           yield* Effect.log(
             `Fallback agent: ${r.stopReason}, tools [${r.steps
               .flatMap((st) => st.toolCalls ?? [])

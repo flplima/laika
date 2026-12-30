@@ -78,6 +78,12 @@ export interface AgentRunOptions {
   readonly brief?: boolean;
   readonly onStep?: (step: AgentStep) => Effect.Effect<void>;
   /**
+   * The text of the turn being written, whole each time, for a caller that
+   * shows the answer while it comes. `""` takes it back: the turn went on
+   * to call tools, or was not an answer.
+   */
+  readonly onText?: (text: string) => void;
+  /**
    * More input before the next step: called after every tool round that
    * did not end the run, right before the next model call. Each string it
    * returns becomes a user turn the model reads next (several are joined
@@ -214,6 +220,7 @@ const makeAgent = Effect.gen(function* () {
             tools: aiTools,
             toolChoice: "auto",
             model: opts.model,
+            ...(opts.onText ? { onText: opts.onText } : {}),
           });
 
           // Always record the assistant turn so subsequent tool messages have
@@ -231,6 +238,7 @@ const makeAgent = Effect.gen(function* () {
             writtenToolCall(resp.text, toolNames)
           ) {
             // Recorded, but never the answer: what it confirms never ran.
+            opts.onText?.("");
             yield* pushStep({ index: i, assistantText: resp.text });
             if (nudged) {
               return {
@@ -260,6 +268,8 @@ const makeAgent = Effect.gen(function* () {
             };
           }
 
+          // What it wrote before the calls was no answer.
+          opts.onText?.("");
           const callRecords: AgentStepToolCall[] = [];
           let anySuccess = false;
           let ended = false;
@@ -325,6 +335,7 @@ const makeAgent = Effect.gen(function* () {
           system,
           toolChoice: "none",
           model: opts.model,
+          ...(opts.onText ? { onText: opts.onText } : {}),
         });
         return {
           answer: wrap.text || lastAssistantText,

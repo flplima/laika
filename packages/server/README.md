@@ -599,6 +599,14 @@ Two layers:
 
 The `CLIENT_EMITTABLE` allowlist (`packages/shared/events.ts`) rejects any client-posted event whose type isn't whitelisted. It holds `MessageCreatedEvent`, `AppStateResetRequestedEvent`, `MessageActionSelectedEvent` (a button pressed, in the app or on a notification, or the × that dismisses a question), `ThreadCancelRequestedEvent`, `ThreadMessageSentEvent` and `ThreadFollowupCancelRequestedEvent`; plugins add their own via `registerPlugin(name, handlers, { clientEmittable: [...] })`.
 
+### the answer while it is written
+
+Two event types are broadcast and never stored (`Events.publish`, `EPHEMERAL_TYPES` in `http/routes/events.ts`): `ThinkingEvent`, the status line, and `MessageStreamEvent`, the draft of the answer being written. Only the clients connected to the server that runs the handler get them; nothing is replayed.
+
+- **Where it comes from.** `LanguageModel.chat({ onText })` reads the vendor's stream (Anthropic and Gemini; the other adapters answer at once and never call it) and returns the same response either way. `Agent.run({ onText })` passes each turn's text on, and `""` when a turn went on to call tools: what it wrote before them was no answer.
+- **Where it goes.** `Thinking.writer` gives a `DraftWriter` under the caller's causation: `push(text)` broadcasts `{ text }`, the whole text so far, at most once per 50 ms, and `close` stops it. The main agent and a plugin's `ctx.agent.run` (unless `brief: false` or `stream: false`) write through one, and close it before the reply is emitted.
+- **How it ends.** The stored `MessageCreatedEvent` is the answer; the apps replace the draft with it and go on from the text they had (`packages/client/README.md`, "words fade in"). A draft nothing replaces goes when the status clears. A client that saw no draft (another server ran the handler, an older app) shows the message alone.
+
 ### questions: one prompt, checked in one place
 
 An assistant message that asks something has a **prompt**
@@ -1010,6 +1018,7 @@ Handler context (`plugins/plugins.context.ts`):
 - `eventLog.getById(id)`: read one event back, e.g. to walk a reply's causation chain to the message that started it.
 - `call.invite(mode, options?)`: invite the user to a call in one of the plugin's own modes (see "live voice calls" above).
 - Also there: `http`, `browser`, `agent`, `mcp`, `secret`, `storage` (a per-plugin KV) and `thinking(text)`. Their shapes are in `plugins/plugins.context.ts`.
+- `agent.run` shows its answer in the chat while the model writes it (see "the answer while it is written"). Pass `stream: false` when the handler replies with something other than that answer as it comes.
 
 ### instruction skills: SKILL.md
 

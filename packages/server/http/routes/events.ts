@@ -29,7 +29,7 @@ const clientVisible = (type: string): boolean => {
 // they MUST bypass the id-based catch-up dedup below — a thinking pulse is
 // published just before the reply but carries a lower id, so the dedup's
 // high-water mark would otherwise swallow it.
-const EPHEMERAL_TYPES = new Set<string>(["ThinkingEvent"]);
+const EPHEMERAL_TYPES = new Set<string>(["ThinkingEvent", "MessageStreamEvent"]);
 
 type Params = Readonly<Record<string, string | ReadonlyArray<string> | undefined>>;
 

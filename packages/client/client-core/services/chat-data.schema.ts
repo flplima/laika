@@ -429,6 +429,14 @@ export const ChatModelSchema = Schema.Struct({
   pendingMessages: Schema.Array(ChatMessageSchema),
   lastMessageId: Schema.NullOr(Schema.String),
   thinking: Schema.NullOr(Schema.String),
+  /** The answer being written, and how many of its characters were there before. */
+  streaming: Schema.optional(
+    Schema.NullOr(Schema.Struct({ text: Schema.String, shown: Schema.Number })),
+  ),
+  /** The message fading in, and the characters a draft had already shown. */
+  reveal: Schema.optional(
+    Schema.NullOr(Schema.Struct({ messageId: Schema.String, from: Schema.Number })),
+  ),
   /** First catch-up timestamp of this session (never overwritten on reconnect). */
   serverInitializedAt: Schema.NullOr(Schema.Number),
   replay: Schema.NullOr(ReplayProgressSchema),

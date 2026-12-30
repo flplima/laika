@@ -20,6 +20,19 @@ import type { ChatJourneyLeafStatePath } from "@laika/client/client-core/journey
 import { mountWebApp } from "@/web.app";
 import { mountScenario, type ScenarioHandle } from "@/testing/mount-scenario";
 
+/**
+ * A text matcher for a paragraph's whole text: a message that just arrived
+ * is drawn word by word (each in its own span, to fade in), so its text is
+ * not one text node.
+ */
+const paragraph =
+  (wanted: string | RegExp) =>
+  (_: string, el: Element | null): boolean => {
+    if (!el?.classList.contains("md-para")) return false;
+    const text = el.textContent ?? "";
+    return typeof wanted === "string" ? text === wanted : wanted.test(text);
+  };
+
 let current: ScenarioHandle | null = null;
 
 const composer = () => screen.queryByPlaceholderText("Type a message...");
@@ -33,7 +46,10 @@ const optionsShown = () => {
   for (const label of OPTIONS) {
     expect(screen.queryByRole("button", { name: label })).not.toBeNull();
   }
-  expect(screen.queryByText(QUESTION) !== null, "question shown").toBe(true);
+  expect(
+    screen.queryByText(paragraph(QUESTION)) !== null,
+    "question shown",
+  ).toBe(true);
 };
 const streamOpen = (open: boolean) =>
   expect(current!.isStreamOpen(), open ? "stream open" : "stream closed").toBe(

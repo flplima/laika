@@ -116,4 +116,10 @@ export interface AiChatOptions {
   readonly toolChoice?: "auto" | "required" | "none";
   readonly model?: string;
   readonly maxTokens?: number;
+  /**
+   * Called while the answer is written, each time with the whole text so
+   * far. An adapter that cannot stream never calls it; the response is the
+   * same either way.
+   */
+  readonly onText?: (text: string) => void;
 }

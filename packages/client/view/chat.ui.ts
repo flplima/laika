@@ -68,6 +68,7 @@ import {
   threadSuggestions,
 } from "../client-core/thread-hashtags";
 import { dateSeparators } from "../client-core/date-separators";
+import { type Reveal, revealWordsBefore } from "../client-core/reveal";
 import type { Message as LegacyMessage } from "../client-core/message";
 import { formatVoiceDuration } from "../client-core/services/voice-recorder.service";
 import {
@@ -194,6 +195,11 @@ export interface BubbleProps<Msg = Message> {
   readonly threadLinks?: ReadonlyArray<ThreadLinkItem<Msg>>;
   /** A voice message that failed to send: its Retry button. */
   readonly retry?: BubbleRetryItem<Msg> | null;
+  /**
+   * The text is appearing: its words fade in one after another. Absent: it
+   * is drawn at once, as history is.
+   */
+  readonly reveal?: Reveal;
 }
 
 export interface BubbleRetryItem<Msg> {
@@ -551,6 +557,15 @@ export interface CardProps<Msg> {
   /** A spinner; the buttons and the input are disabled. */
   readonly busy: boolean;
 }
+
+/** The id of the bubble that shows an answer while it is written. */
+export const STREAMING_BUBBLE_ID = "streaming-draft";
+
+/** A message's reveal: nothing a draft already showed fades in again. */
+const revealOf = (content: string, fromChars: number): Reveal => {
+  const words = revealWordsBefore(content, fromChars);
+  return { settled: words, from: words };
+};
 
 // ── The UI-Agnostic Builder Contract (Tagless Final) ──────────────────────
 
@@ -1405,12 +1420,36 @@ export const viewChat = <Node>(
       groupedWithNext: groupsWith(next),
       ...(attachments.length > 0 ? { attachments } : {}),
       ...(threadLinks.length > 0 ? { threadLinks } : {}),
+      ...(model.reveal?.messageId === m.id && m.type !== "secret" && !invite
+        ? { reveal: revealOf(m.content, model.reveal.from) }
+        : {}),
     });
   });
   const items = entryNodes.flatMap((node, idx) => {
     const separator = separators[idx];
     return separator ? [ui.dateSeparator(separator), node] : [node];
   });
+
+  // The answer being written, until its message takes its place.
+  const streaming = model.streaming ?? null;
+  const replaced =
+    streaming !== null &&
+    visibleOrdered.some((m) => m.id === model.reveal?.messageId);
+  if (streaming && !replaced) {
+    items.push(
+      ui.bubble({
+        id: STREAMING_BUBBLE_ID,
+        role: "assistant",
+        content: streaming.text,
+        isPending: false,
+        isSecret: false,
+        reveal: {
+          settled: 0,
+          from: revealWordsBefore(streaming.text, streaming.shown),
+        },
+      }),
+    );
+  }
 
   // Recorded voice messages on their way, then why the microphone did
   // nothing, after everything else.
@@ -1452,9 +1491,11 @@ export const viewChat = <Node>(
         ? ui.emptyNotice({ text: "Nothing here yet. Say something." })
         : null,
     items,
-    thinkingIndicator: model.thinking
-      ? ui.thinkingIndicator({ text: model.thinking })
-      : null,
+    // The draft shows the work: the status line gives way to it.
+    thinkingIndicator:
+      model.thinking && !(streaming && !replaced)
+        ? ui.thinkingIndicator({ text: model.thinking })
+        : null,
   });
 
   const modalSheetNode =

@@ -1809,13 +1809,188 @@ public struct NativeChatView: View {
         }
     }
 
+    /// How visible each word of a revealed bubble is right now, in reading
+    /// order. A word past the end is fully visible.
+    struct RevealFrame: Equatable {
+        let alphas: [Double]
+
+        func alpha(_ index: Int) -> Double {
+            index >= 0 && index < alphas.count ? alphas[index] : 1
+        }
+    }
+
+    /// When each word of a revealed bubble starts to show. Words that arrive
+    /// later (an answer still being written) queue after the ones before.
+    /// The numbers are `client-core/reveal.ts`'s.
+    final class RevealClock {
+        static let fade: TimeInterval = 0.38
+        static let step: TimeInterval = 0.028
+        static let spread: TimeInterval = 0.9
+
+        private var births: [TimeInterval] = []
+        /// When the last word is fully visible.
+        private(set) var end: TimeInterval = 0
+
+        func sync(total: Int, from: Int, now: TimeInterval) {
+            if total < births.count {
+                births.removeLast(births.count - total)
+                return
+            }
+            guard total > births.count else { return }
+            if births.isEmpty {
+                // What was on screen before this bubble was drawn.
+                births = Array(repeating: -.infinity, count: min(max(from, 0), total))
+            }
+            let appearing = total - births.count
+            guard appearing > 0 else { return }
+            let gap = min(Self.step, Self.spread / Double(appearing))
+            var at = now
+            if let last = births.last, last.isFinite { at = max(now, last + gap) }
+            for _ in 0..<appearing {
+                births.append(at)
+                at += gap
+            }
+            end = (births.last ?? now) + Self.fade
+        }
+
+        func frame(at now: TimeInterval) -> RevealFrame {
+            RevealFrame(alphas: births.map { birth in
+                let t = min(max((now - birth) / Self.fade, 0), 1)
+                return 1 - (1 - t) * (1 - t)
+            })
+        }
+    }
+
+    /// A bubble's markdown, its words fading in while `reveal` is set. Once
+    /// the last word is in, it is the plain view again: nothing redraws.
+    private struct RevealingMarkdownView: View {
+        let blocks: [NativeMarkdownBlock]
+        let reveal: NativeBubbleReveal?
+        @State private var clock = RevealClock()
+        @State private var settledAt: TimeInterval = 0
+
+        var body: some View {
+            if let reveal {
+                let now = Date.timeIntervalSinceReferenceDate
+                let _ = clock.sync(
+                    total: NativeMarkdownBlocksView.wordCount(blocks),
+                    from: reveal.from,
+                    now: now
+                )
+                let end = clock.end
+                if end > now, end > settledAt {
+                    TimelineView(.animation) { timeline in
+                        NativeMarkdownBlocksView(
+                            blocks: blocks,
+                            reveal: clock.frame(at: timeline.date.timeIntervalSinceReferenceDate)
+                        )
+                    }
+                    .task(id: end) {
+                        let wait = end - Date.timeIntervalSinceReferenceDate
+                        if wait > 0 {
+                            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+                        }
+                        if !Task.isCancelled { settledAt = end }
+                    }
+                } else {
+                    NativeMarkdownBlocksView(blocks: blocks)
+                }
+            } else {
+                NativeMarkdownBlocksView(blocks: blocks)
+            }
+        }
+    }
+
     private struct NativeMarkdownBlocksView: View, Equatable {
         let blocks: [NativeMarkdownBlock]
         let isMuted: Bool
+        /// Set while the words fade in; `wordOffset` is this view's first word.
+        let reveal: RevealFrame?
+        let wordOffset: Int
 
-        init(blocks: [NativeMarkdownBlock], isMuted: Bool = false) {
+        init(
+            blocks: [NativeMarkdownBlock],
+            isMuted: Bool = false,
+            reveal: RevealFrame? = nil,
+            wordOffset: Int = 0
+        ) {
             self.blocks = blocks
             self.isMuted = isMuted
+            self.reveal = reveal
+            self.wordOffset = wordOffset
+        }
+
+        // ── Words, as the reveal counts them ──────────────────────────────
+
+        private static func words(in text: String) -> Int {
+            text.split(whereSeparator: { $0.isWhitespace }).count
+        }
+
+        private static func wordCount(_ nodes: [NativeMarkdownInline]) -> Int {
+            nodes.reduce(0) { sum, node in
+                switch node {
+                case let .text(val):
+                    return sum + words(in: val)
+                case let .strong(children), let .emphasis(children), let .delete(children):
+                    return sum + wordCount(children)
+                case let .link(_, children):
+                    return sum + wordCount(children)
+                case let .inlineCode(val):
+                    return sum + max(words(in: val), 1)
+                case .thread:
+                    return sum + 1
+                case .lineBreak:
+                    return sum
+                }
+            }
+        }
+
+        private static func wordCount(_ block: NativeMarkdownBlock) -> Int {
+            switch block {
+            case let .paragraph(children):
+                return wordCount(children)
+            case let .heading(_, children):
+                return wordCount(children)
+            case let .code(value, _):
+                return max(words(in: value), 1)
+            case let .blockquote(children):
+                return wordCount(children)
+            case let .list(_, _, items):
+                return items.reduce(0) { $0 + wordCount($1) }
+            case .thematicBreak:
+                return 0
+            }
+        }
+
+        static func wordCount(_ blocks: [NativeMarkdownBlock]) -> Int {
+            blocks.reduce(0) { $0 + wordCount($1) }
+        }
+
+        /// The first word of each element, given the first word of the first.
+        private static func offsets(_ counts: [Int], from start: Int) -> [Int] {
+            var at = start
+            return counts.map { count in
+                defer { at += count }
+                return at
+            }
+        }
+
+        /// A text leaf as runs of spaces and words, in order.
+        private static func pieces(_ text: String) -> [(text: String, isWord: Bool)] {
+            var out: [(text: String, isWord: Bool)] = []
+            var current = ""
+            var currentIsWord = false
+            for ch in text {
+                let isWord = !ch.isWhitespace
+                if !current.isEmpty, isWord != currentIsWord {
+                    out.append((current, currentIsWord))
+                    current = ""
+                }
+                currentIsWord = isWord
+                current.append(ch)
+            }
+            if !current.isEmpty { out.append((current, currentIsWord)) }
+            return out
         }
 
         private static func buildInlineAttributed(
@@ -1824,19 +1999,36 @@ public struct NativeChatView: View {
             baseWeight: Font.Weight,
             isItalic: Bool = false,
             isStrikethrough: Bool = false,
-            textColor: Color
+            textColor: Color,
+            reveal: RevealFrame? = nil,
+            word: inout Int
         ) -> AttributedString {
             var result = AttributedString()
             for node in nodes {
                 switch node {
                 case let .text(val):
-                    var attr = AttributedString(val)
                     var font = Gruvbox.font(size: baseSize, weight: baseWeight)
                     if isItalic { font = font.italic() }
-                    attr.font = font
-                    attr.foregroundColor = textColor
-                    if isStrikethrough { attr.strikethroughStyle = .single }
-                    result.append(attr)
+                    guard let reveal else {
+                        var attr = AttributedString(val)
+                        attr.font = font
+                        attr.foregroundColor = textColor
+                        if isStrikethrough { attr.strikethroughStyle = .single }
+                        result.append(attr)
+                        continue
+                    }
+                    for piece in pieces(val) {
+                        var attr = AttributedString(piece.text)
+                        attr.font = font
+                        if piece.isWord {
+                            attr.foregroundColor = textColor.opacity(reveal.alpha(word))
+                            word += 1
+                        } else {
+                            attr.foregroundColor = textColor
+                        }
+                        if isStrikethrough { attr.strikethroughStyle = .single }
+                        result.append(attr)
+                    }
 
                 case let .strong(children):
                     result.append(
@@ -1846,7 +2038,9 @@ public struct NativeChatView: View {
                             baseWeight: .bold,
                             isItalic: isItalic,
                             isStrikethrough: isStrikethrough,
-                            textColor: textColor
+                            textColor: textColor,
+                            reveal: reveal,
+                            word: &word
                         )
                     )
 
@@ -1858,7 +2052,9 @@ public struct NativeChatView: View {
                             baseWeight: baseWeight,
                             isItalic: true,
                             isStrikethrough: isStrikethrough,
-                            textColor: textColor
+                            textColor: textColor,
+                            reveal: reveal,
+                            word: &word
                         )
                     )
 
@@ -1870,15 +2066,19 @@ public struct NativeChatView: View {
                             baseWeight: baseWeight,
                             isItalic: isItalic,
                             isStrikethrough: true,
-                            textColor: textColor
+                            textColor: textColor,
+                            reveal: reveal,
+                            word: &word
                         )
                     )
 
                 case let .inlineCode(val):
                     var attr = AttributedString(" \(val) ")
+                    let alpha = reveal?.alpha(word) ?? 1
+                    word += max(words(in: val), 1)
                     attr.font = Gruvbox.font(size: max(baseSize - 1, 12), weight: baseWeight)
-                    attr.foregroundColor = Gruvbox.positive
-                    attr.backgroundColor = Gruvbox.bubbleDim
+                    attr.foregroundColor = Gruvbox.positive.opacity(alpha)
+                    attr.backgroundColor = Gruvbox.bubbleDim.opacity(alpha)
                     result.append(attr)
 
                 case let .link(url, children):
@@ -1888,7 +2088,9 @@ public struct NativeChatView: View {
                         baseWeight: baseWeight,
                         isItalic: isItalic,
                         isStrikethrough: isStrikethrough,
-                        textColor: Gruvbox.primary
+                        textColor: Gruvbox.primary,
+                        reveal: reveal,
+                        word: &word
                     )
                     sub.underlineStyle = .single
                     if let linkURL = NativeChatView.resolveURL(url) {
@@ -1898,9 +2100,11 @@ public struct NativeChatView: View {
 
                 case let .thread(name, value):
                     var attr = AttributedString(value)
+                    let alpha = reveal?.alpha(word) ?? 1
+                    word += 1
                     attr.font = Gruvbox.font(size: baseSize, weight: .bold)
-                    attr.foregroundColor = Gruvbox.primary
-                    attr.backgroundColor = Gruvbox.primary.opacity(0.18)
+                    attr.foregroundColor = Gruvbox.primary.opacity(alpha)
+                    attr.backgroundColor = Gruvbox.primary.opacity(0.18 * alpha)
                     attr.link = URL(string: "\(NativeChatView.threadScheme):\(name)")
                     result.append(attr)
 
@@ -1960,23 +2164,47 @@ public struct NativeChatView: View {
             return lines
         }
 
+        /// One line's text; with a reveal, its words start at `start`.
+        private static func lineAttributed(
+            _ nodes: [NativeMarkdownInline],
+            baseSize: CGFloat,
+            baseWeight: Font.Weight,
+            textColor: Color,
+            reveal: RevealFrame?,
+            start: Int
+        ) -> AttributedString {
+            var word = start
+            return buildInlineAttributed(
+                nodes,
+                baseSize: baseSize,
+                baseWeight: baseWeight,
+                textColor: textColor,
+                reveal: reveal,
+                word: &word
+            )
+        }
+
         @ViewBuilder
         private func renderInlineNodes(
             _ children: [NativeMarkdownInline],
             baseSize: CGFloat,
             baseWeight: Font.Weight,
-            textColor: Color
+            textColor: Color,
+            start: Int
         ) -> some View {
             let lines = Self.splitIntoLines(children)
+            let starts = Self.offsets(lines.map { Self.wordCount($0) }, from: start)
             VStack(alignment: .leading, spacing: 4) {
-                ForEach(Array(lines.enumerated()), id: \.offset) { _, lineNodes in
+                ForEach(Array(lines.enumerated()), id: \.offset) { lineIdx, lineNodes in
                     let links = Self.collectLinkURLs(lineNodes)
                     let textView = Text(
-                        Self.buildInlineAttributed(
+                        Self.lineAttributed(
                             lineNodes,
                             baseSize: baseSize,
                             baseWeight: baseWeight,
-                            textColor: textColor
+                            textColor: textColor,
+                            reveal: reveal,
+                            start: starts[lineIdx]
                         )
                     )
                     .lineSpacing(4)
@@ -2016,15 +2244,19 @@ public struct NativeChatView: View {
         }
 
         var body: some View {
+            let starts = Self.offsets(blocks.map { Self.wordCount($0) }, from: wordOffset)
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(Array(blocks.enumerated()), id: \.offset) { idx, block in
+                    // What is not text comes in with the word it stands before.
+                    let alpha = reveal?.alpha(starts[idx]) ?? 1
                     switch block {
                     case let .paragraph(children):
                         renderInlineNodes(
                             children,
                             baseSize: 14,
                             baseWeight: .regular,
-                            textColor: isMuted ? Gruvbox.muted : Gruvbox.foreground
+                            textColor: isMuted ? Gruvbox.muted : Gruvbox.foreground,
+                            start: starts[idx]
                         )
 
                     case let .heading(depth, children):
@@ -2032,7 +2264,8 @@ public struct NativeChatView: View {
                             children,
                             baseSize: headingSize(for: depth),
                             baseWeight: .bold,
-                            textColor: Gruvbox.foreground
+                            textColor: Gruvbox.foreground,
+                            start: starts[idx]
                         )
                         .padding(.top, 6)
                         .padding(.bottom, 2)
@@ -2052,25 +2285,38 @@ public struct NativeChatView: View {
                         .background(Gruvbox.bubbleDim)
                         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                         .padding(.vertical, 2)
+                        .opacity(alpha)
 
                     case let .blockquote(children):
                         HStack(alignment: .top, spacing: 12) {
                             Rectangle()
                                 .fill(Gruvbox.line)
                                 .frame(width: 3)
-                            NativeMarkdownBlocksView(blocks: children, isMuted: true)
+                            NativeMarkdownBlocksView(
+                                blocks: children,
+                                isMuted: true,
+                                reveal: reveal,
+                                wordOffset: starts[idx]
+                            )
                         }
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.vertical, 2)
 
                     case let .list(ordered, start, items):
+                        let itemStarts = Self.offsets(items.map { Self.wordCount($0) }, from: starts[idx])
                         VStack(alignment: .leading, spacing: 4) {
                             ForEach(Array(items.enumerated()), id: \.offset) { itemIdx, itemBlocks in
                                 HStack(alignment: .top, spacing: 8) {
                                     Text(ordered ? "\(start + itemIdx)." : "•")
                                         .font(Gruvbox.font(size: 14))
                                         .foregroundColor(Gruvbox.muted)
-                                    NativeMarkdownBlocksView(blocks: itemBlocks, isMuted: isMuted)
+                                        .opacity(reveal?.alpha(itemStarts[itemIdx]) ?? 1)
+                                    NativeMarkdownBlocksView(
+                                        blocks: itemBlocks,
+                                        isMuted: isMuted,
+                                        reveal: reveal,
+                                        wordOffset: itemStarts[itemIdx]
+                                    )
                                 }
                             }
                         }
@@ -2080,6 +2326,7 @@ public struct NativeChatView: View {
                             .fill(Gruvbox.line)
                             .frame(height: 1)
                             .padding(.vertical, 6)
+                            .opacity(alpha)
                     }
                 }
             }
@@ -2562,7 +2809,7 @@ public struct NativeChatView: View {
         @ViewBuilder
         private func renderItem(_ node: IosNativeNode) -> some View {
             switch node {
-            case let .bubble(id, role, _, displayText, markdownBlocks, isPending, _, _, _, _, _, _):
+            case let .bubble(id, role, _, displayText, markdownBlocks, isPending, _, _, _, _, _, _, _):
                 BubbleRowView(
                     id: id,
                     role: role,
@@ -3331,6 +3578,8 @@ public struct NativeChatView: View {
         let threadLinks: [NativeThreadLink]
         /// A voice message that failed to send: its Retry.
         let retry: NativeBubbleRetry?
+        /// The words are fading in; nil draws the text at once.
+        var reveal: NativeBubbleReveal? = nil
         /// Taps an attachment's, a thread link's or Retry's handler.
         let onTapAttachment: (Int) -> Void
 
@@ -3344,7 +3593,8 @@ public struct NativeChatView: View {
             lhs.groupedWithNext == rhs.groupedWithNext &&
             lhs.attachments == rhs.attachments &&
             lhs.threadLinks == rhs.threadLinks &&
-            lhs.retry == rhs.retry
+            lhs.retry == rhs.retry &&
+            lhs.reveal == rhs.reveal
         }
 
         /// Only the user's messages sit in a bubble. The assistant's are plain
@@ -3357,7 +3607,7 @@ public struct NativeChatView: View {
                 if mine { Spacer(minLength: 64) }
                 VStack(alignment: .leading, spacing: 0) {
                     if !markdownBlocks.isEmpty {
-                        NativeMarkdownBlocksView(blocks: markdownBlocks)
+                        RevealingMarkdownView(blocks: markdownBlocks, reveal: reveal)
                             .environment(\.openURL, OpenURLAction { url in
                                 guard url.scheme == NativeChatView.threadScheme else {
                                     NativeChatView.openLink(url)
@@ -3457,7 +3707,7 @@ public struct NativeChatView: View {
 
     private func itemIdentity(_ node: IosNativeNode, fallbackIndex: Int) -> String {
         switch node {
-        case let .bubble(id, _, _, _, _, _, _, _, _, _, _, _):
+        case let .bubble(id, _, _, _, _, _, _, _, _, _, _, _, _):
             return id
         case let .threadCard(id, _, _, _, _, _, _, _):
             return "thread-\(id)"
@@ -3494,7 +3744,7 @@ public struct NativeChatView: View {
                     }
                     ForEach(indexedItems) { item in
                         Group {
-                            if case let .bubble(id, role, _, displayText, markdownBlocks, isPending, _, groupedWithPrev, groupedWithNext, attachments, threadLinks, retry) = item.node {
+                            if case let .bubble(id, role, _, displayText, markdownBlocks, isPending, _, groupedWithPrev, groupedWithNext, attachments, threadLinks, retry, reveal) = item.node {
                                 BubbleRowView(
                                     id: id,
                                     role: role,
@@ -3506,6 +3756,7 @@ public struct NativeChatView: View {
                                     attachments: attachments,
                                     threadLinks: threadLinks,
                                     retry: retry,
+                                    reveal: reveal,
                                     onTapAttachment: { handlerId in
                                         runtime.composerTextView?.dismissKeyboardByGesture()
                                         runtime.dispatchTap(handlerId)
@@ -3703,7 +3954,7 @@ public struct NativeChatView: View {
             .padding(.bottom, 4)
             .accessibilityElement(children: .combine)
 
-        case let .bubble(id, role, _, displayText, markdownBlocks, isPending, _, groupedWithPrev, groupedWithNext, attachments, threadLinks, retry):
+        case let .bubble(id, role, _, displayText, markdownBlocks, isPending, _, groupedWithPrev, groupedWithNext, attachments, threadLinks, retry, reveal):
             BubbleRowView(
                 id: id,
                 role: role,
@@ -3715,6 +3966,7 @@ public struct NativeChatView: View {
                 attachments: attachments,
                 threadLinks: threadLinks,
                 retry: retry,
+                reveal: reveal,
                 onTapAttachment: { handlerId in
                     runtime.composerTextView?.dismissKeyboardByGesture()
                     runtime.dispatchTap(handlerId)

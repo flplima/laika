@@ -123,6 +123,12 @@ export class AiThinkingEvent extends BaseEvent<{ thinking: string | null }> {
   declare readonly type: typeof AiThinkingEvent.type;
 }
 
+/** The answer being written: its whole text so far, `""` when taken back. */
+export class AiStreamingEvent extends BaseEvent<{ text: string }> {
+  static readonly type = "AI_STREAMING";
+  declare readonly type: typeof AiStreamingEvent.type;
+}
+
 /**
  * Any agent-thread wire event (`Thread*Event`, see ../events.ts), passed
  * through as-is: `thread-cards.ts` folds it into the thread cards.

@@ -319,6 +319,8 @@ test("every view Message has an event the machine handles, and the context has e
         "voiceRecording",
         "voiceMessages",
         "voiceNotice",
+        "streaming",
+        "reveal",
       ])
       .sort(),
   );

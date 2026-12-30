@@ -134,6 +134,20 @@ export const Model = Schema.Struct({
   pendingMessages: Schema.Array(ChatMessageSchema),
   lastMessageId: Schema.NullOr(Schema.String),
   thinking: Schema.NullOr(Schema.String),
+  /**
+   * The answer being written, shown as a bubble under the transcript until
+   * its message arrives. Absent or null: none.
+   */
+  streaming: Schema.optional(
+    Schema.NullOr(Schema.Struct({ text: Schema.String, shown: Schema.Number })),
+  ),
+  /**
+   * The message whose text is fading in: the newest one from Laika that
+   * arrived live. `from` is the characters a draft had already shown.
+   */
+  reveal: Schema.optional(
+    Schema.NullOr(Schema.Struct({ messageId: Schema.String, from: Schema.Number })),
+  ),
   /** First catch-up timestamp of this session (never overwritten on reconnect). */
   serverInitializedAt: Schema.NullOr(Schema.Number),
   replay: Schema.NullOr(ReplayProgressSchema),
@@ -256,6 +270,9 @@ export const Message = taggedUnion({
   },
   UpdatedAiThinking: {
     thinking: Schema.NullOr(Schema.String),
+  },
+  UpdatedAiStreaming: {
+    text: Schema.String,
   },
   ReceivedThreadEvent: {
     eventId: Schema.String,

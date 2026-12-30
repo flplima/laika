@@ -2,6 +2,7 @@ import { APPROVAL_STREAM_EVENT_TYPES } from "@laika/shared/approvals";
 import {
   ServerConnectionEstablishedEvent,
   MessageReceivedFromServerEvent,
+  AiStreamingEvent,
   AiThinkingEvent,
   ServerInitializedClientEvent,
   ServerReplayStartedEvent,
@@ -426,10 +427,15 @@ export class ServerEventsConnection {
       readonly seq?: unknown;
     };
     // Only an event from the log moves the reconnect cursor: one with a
-    // UUIDv7 id. ThinkingEvent is broadcast-only and its id can be lower than
-    // already-seen events; other broadcast frames carry no id at all, and
-    // storing that would leave the text "undefined" as the cursor.
-    if (event.type !== "ThinkingEvent" && isCursorId(event.id)) {
+    // UUIDv7 id. ThinkingEvent and MessageStreamEvent are broadcast-only and
+    // their ids can be lower than already-seen events; other broadcast frames
+    // carry no id at all, and storing that would leave the text "undefined"
+    // as the cursor.
+    if (
+      event.type !== "ThinkingEvent" &&
+      event.type !== "MessageStreamEvent" &&
+      isCursorId(event.id)
+    ) {
       this.recordSeq(event.seq);
       const repeat = this.memory.seenIds.has(event.id);
       this.memory.seenIds.add(event.id);
@@ -648,6 +654,15 @@ export class ServerEventsConnection {
         this.dispatch(
           new AiThinkingEvent(
             { thinking: typeof event.data === "string" ? event.data : null },
+            { causationId: event.causationId ?? undefined },
+          ),
+        );
+        return;
+      }
+      case "MessageStreamEvent": {
+        this.dispatch(
+          new AiStreamingEvent(
+            { text: typeof event.data?.text === "string" ? event.data.text : "" },
             { causationId: event.causationId ?? undefined },
           ),
         );

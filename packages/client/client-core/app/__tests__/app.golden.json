@@ -595,24 +595,24 @@
     "b2871bbabe7e387b",
     "02ef1f5b59864112",
     "9a2e9f180d676906",
-    "78b5c420d33af82c",
-    "6d5fb209ff408539",
-    "5566902500999ef8",
-    "6d5fb209ff408539",
-    "2c7ba6be204963eb",
-    "9c2ba0b8157d01cf",
-    "9c2ba0b8157d01cf",
-    "a6dd855a13f6bbc4",
-    "aeaa7d79b5d548c1",
-    "70794e2e42140b21",
-    "9759afba1537acf6",
-    "b2b03a7689998877",
-    "1917ec42572048d1",
-    "15c3072686db095d",
-    "77a33d74ee5d5cd8",
-    "e5e6206edc221049",
-    "e5e6206edc221049",
-    "f1120e99bb975fd9"
+    "bfdd3ca467f09464",
+    "ddd850a1153c7441",
+    "37ce5bff36a86593",
+    "ddd850a1153c7441",
+    "3620b30ea18ccbdc",
+    "c5b593d0b4fb24cd",
+    "c5b593d0b4fb24cd",
+    "18a8bb1fd185bed5",
+    "68119d91f010e8f8",
+    "a2249251deb4d48e",
+    "ab7189b6ad77624e",
+    "bed9f6704c69af46",
+    "2f348f6000b2cb6d",
+    "354412566ff91a25",
+    "0bffce71b0bb0895",
+    "3bf7b81755defbcb",
+    "3bf7b81755defbcb",
+    "163caab5bc34c947"
    ],
    "final": {
     "activeSheet": null,
@@ -662,6 +662,10 @@
     "queuedMessage": null,
     "railOpen": false,
     "replay": null,
+    "reveal": {
+     "from": 0,
+     "messageId": "#3"
+    },
     "serverInitializedAt": 1782993600000,
     "thinking": null,
     "threadSheet": null,
@@ -925,14 +929,14 @@
     "830b9892b51bf499",
     "153953bf4a0539aa",
     "fa775d3cd91cc635",
-    "0c2ead895f90b62b",
-    "05e4191e01664b57",
-    "7c38415fb7776234",
-    "30aa293ed9c48e6f",
-    "e62dd15d4f8e2113",
-    "a9f5f10a0cfc2707",
-    "a9f5f10a0cfc2707",
-    "3aa31a7542404923"
+    "a969dd62a088ecaf",
+    "9c82e3e7595e884c",
+    "da9239908216e617",
+    "a62a5a33fc896626",
+    "2a7d574cd769adca",
+    "71e3aa9827cae56d",
+    "71e3aa9827cae56d",
+    "c2056bca5e633d4d"
    ],
    "final": {
     "activeSheet": null,
@@ -989,6 +993,10 @@
     "queuedMessage": null,
     "railOpen": false,
     "replay": null,
+    "reveal": {
+     "from": 0,
+     "messageId": "#7"
+    },
     "serverInitializedAt": 1782993600000,
     "thinking": null,
     "threadSheet": null,
@@ -1075,15 +1083,15 @@
     "6fb5874bf6e723bc",
     "97864bc0dd4015ba",
     "8d44b2c5588941fc",
-    "e02d5261c15a6bc7",
-    "17621ac782476af1",
-    "3fa9b0345858b762",
-    "ff2e2d411daffe50",
-    "b313bac7f16a4138",
-    "3ef3c0032011e3d7",
-    "5acbd62def8b4b82",
-    "5acbd62def8b4b82",
-    "334ffc1ca78a76af"
+    "960bdbe9d4a4e597",
+    "66a1b7c8dacef4a2",
+    "fa9db0ca70403e80",
+    "23f27ebaafdd2862",
+    "faf1cccd1fddaa5e",
+    "0b47b3ea9592f409",
+    "3f73ec64f23062ad",
+    "3f73ec64f23062ad",
+    "35e2657cdfa3f32c"
    ],
    "final": {
     "activeSheet": null,
@@ -1134,6 +1142,10 @@
     "queuedMessage": null,
     "railOpen": false,
     "replay": null,
+    "reveal": {
+     "from": 0,
+     "messageId": "#10"
+    },
     "serverInitializedAt": 1782993600000,
     "thinking": null,
     "threadSheet": null,
@@ -1419,16 +1431,16 @@
     "e9cd3ba7a1a48c55",
     "e9cd3ba7a1a48c55",
     "b418a555956a21b8",
-    "5b052bb844dbbe0e",
-    "0e15dbde4144d349",
-    "6ee4e2e4824987d9",
-    "faa6d26694dc2dbb",
-    "6b76de4adc804a0a",
-    "c1865d3b562caafc",
-    "a2d3b84cad8c55d0",
-    "92e5b007f988985d",
-    "92e5b007f988985d",
-    "eaec41d2ec708c63"
+    "e4163ad0e8e7a0c6",
+    "cca1500761799255",
+    "8b37b012d9724441",
+    "407c5cc57a1b8a5f",
+    "18b8b1449bfe32c4",
+    "5f229dc12b1c0c98",
+    "399b76774429b396",
+    "a19c317c58fc3a70",
+    "a19c317c58fc3a70",
+    "b5f5ff9bfc8a03df"
    ],
    "final": {
     "classifyResult": {
@@ -1485,6 +1497,10 @@
     "queuedMessage": null,
     "railOpen": false,
     "replay": null,
+    "reveal": {
+     "from": 0,
+     "messageId": "#1"
+    },
     "serverInitializedAt": 1782993600000,
     "thinking": null
    }
@@ -1562,12 +1578,12 @@
     "1313b65cc930b16d",
     "7395542129715644",
     "bfb353acb910d260",
-    "923b895c3d4e3a8e",
-    "d304a0a5df86d011",
-    "c33d357aadccee07",
-    "c205c17fca31cc7b",
-    "c205c17fca31cc7b",
-    "5b8255c46d4c678b"
+    "d1cca551e61f361f",
+    "b33752d091441e50",
+    "5359447579e4d1d9",
+    "a458e6ff3fd1da2c",
+    "a458e6ff3fd1da2c",
+    "8b5a6b35c2c6045d"
    ],
    "final": {
     "classifyResult": {
@@ -1616,6 +1632,10 @@
     "queuedMessage": null,
     "railOpen": false,
     "replay": null,
+    "reveal": {
+     "from": 0,
+     "messageId": "#2"
+    },
     "serverInitializedAt": 1782993600000,
     "thinking": null
    }
@@ -2355,26 +2375,26 @@
     "4c8ea91c78d497cf",
     "e2a756d6e047848c",
     "4284bfe6fa02f058",
-    "48def157319d33f7",
-    "60691df9b03470ff",
-    "90011918984d527a",
-    "c3a035c6cacfb13a",
-    "676f349e37381431",
-    "ce95c941fbe61a32",
-    "29071f138eacec0f",
-    "63fe4ed9827394bb",
-    "82c4081860d4a3cb",
-    "9021de651806060f",
-    "c965cea9ba1e9ebc",
-    "03ed1b2e1441a61d",
-    "75365692a0898b81",
-    "1c002919b5193731",
-    "9d4c22d94ec4bef0",
-    "78e70534716743e9",
-    "b0ca74a7e42624e0",
-    "401f7409dfe8790b",
-    "401f7409dfe8790b",
-    "76e93a1cfcb8bc19"
+    "a727c00ff7819111",
+    "c0c02632186866d6",
+    "b399612dfba8f316",
+    "b379540790a28e16",
+    "1e8ab24b7e35f0a4",
+    "7fdcf399588832de",
+    "2a9e81087c4096bb",
+    "f95f5d218505b8d9",
+    "dc31db92cf957161",
+    "f127fbdb416e84e7",
+    "a280b31ee65dc99b",
+    "2a253673ef164483",
+    "5f39ceb391e592bc",
+    "6fee4168a55043b5",
+    "4d18e02d1c09e9a0",
+    "cd9efe214c71ec4f",
+    "35f7013c99f2bb6f",
+    "34c1f725375a9454",
+    "34c1f725375a9454",
+    "a8ea70a55553d32b"
    ],
    "final": {
     "classifyResult": {
@@ -2445,6 +2465,10 @@
     "queuedMessage": null,
     "railOpen": false,
     "replay": null,
+    "reveal": {
+     "from": 0,
+     "messageId": "#3"
+    },
     "serverInitializedAt": 1782993600000,
     "thinking": null
    }
@@ -2479,25 +2503,25 @@
     "62a053425ec21fae",
     "62a053425ec21fae",
     "8010a0ac525e5e91",
-    "9c283888d6ad2550",
-    "be871764eaf0805b",
-    "5466f17aa17fe55c",
-    "3b8cc184a4b29007",
-    "8623c7207da2f414",
-    "03faa9bd7d735fe7",
-    "89ec8596a7ba0e04",
-    "5979ff0157deca0a",
-    "ccc492546b6503d4",
-    "b94e0fd86979cc85",
-    "ad625d47fc1c5760",
-    "07cc40a4ea6d05c4",
-    "10e6b553784de793",
-    "e99c0caa9b65bb64",
-    "5bda0fb2362ab791",
-    "51a992bca8233ab6",
-    "5fe539060a54b1c3",
-    "5fe539060a54b1c3",
-    "336d117b8eaaeb06"
+    "bf2a25f75b05a560",
+    "38da7902d8f6baa2",
+    "696cb26e0d45d3c3",
+    "0995648251c2f135",
+    "8aeac40ae81d07b0",
+    "0c56745bc9f94c0f",
+    "6b1e2bff89cf2959",
+    "e73f682730f0632d",
+    "06dafe8a77ed9bdf",
+    "9924047cd34f31d4",
+    "7c620bc461820439",
+    "e89d72712ccee816",
+    "d3f51e8c26664bb0",
+    "0a21deabc5f86006",
+    "f0098ed6a0237696",
+    "49e014fab679e1fb",
+    "e7168c7c22fdcfad",
+    "e7168c7c22fdcfad",
+    "0bd043fefcabf878"
    ],
    "final": {
     "classifyResult": {
@@ -2569,6 +2593,10 @@
     "queuedMessage": null,
     "railOpen": false,
     "replay": null,
+    "reveal": {
+     "from": 0,
+     "messageId": "#2"
+    },
     "serverInitializedAt": 1782993600000,
     "thinking": null
    }
@@ -3307,13 +3335,13 @@
     "0673fc0bb4f53b05",
     "d4620a2fce146e81",
     "0c8ec6bb025db026",
-    "375ebd7253606b8e",
-    "4a355c3b70352780",
-    "4a355c3b70352780",
-    "6a60d0d9eb17740a",
-    "bec063d299541c39",
-    "bec063d299541c39",
-    "321063d2a323b438"
+    "89e2dedf916cca16",
+    "2409aff79c2ea013",
+    "2409aff79c2ea013",
+    "cee26e385abd3b3a",
+    "406792a39ed37649",
+    "406792a39ed37649",
+    "9da5472bab66147c"
    ],
    "final": {
     "classifyResult": {
@@ -3362,6 +3390,10 @@
     "queuedMessage": null,
     "railOpen": false,
     "replay": null,
+    "reveal": {
+     "from": 0,
+     "messageId": "#0"
+    },
     "serverInitializedAt": 1782993600000,
     "thinking": null
    }
@@ -6153,13 +6185,13 @@
     "0673fc0bb4f53b05",
     "d4620a2fce146e81",
     "0c8ec6bb025db026",
-    "375ebd7253606b8e",
-    "cf058ee9e0d275ee",
-    "82f6f6d95d03f531",
-    "3b5ce3cbb9c28603",
-    "4366840bef78efa3",
-    "b62197a86108497f",
-    "279ff60b5c681504"
+    "89e2dedf916cca16",
+    "492983c145fcd096",
+    "c73485818ff92162",
+    "35c7ac2a3ac38a49",
+    "db4df84717293b2d",
+    "85e19ff28b655eca",
+    "669a73fd61fdcad7"
    ],
    "final": {
     "classifyResult": {
@@ -6225,6 +6257,10 @@
     "queuedMessage": null,
     "railOpen": false,
     "replay": null,
+    "reveal": {
+     "from": 0,
+     "messageId": "#3"
+    },
     "serverInitializedAt": 1782993600000,
     "thinking": null
    }
@@ -6246,14 +6282,14 @@
     "0673fc0bb4f53b05",
     "d4620a2fce146e81",
     "0c8ec6bb025db026",
-    "375ebd7253606b8e",
-    "4a355c3b70352780",
-    "bf9f6ed8593dc4a2",
-    "b660da8490c5377b",
-    "6b6d31cec6699b44",
-    "6b6d31cec6699b44",
-    "6b737fa880137907",
-    "ca2c0cdf5f0e89a3"
+    "89e2dedf916cca16",
+    "2409aff79c2ea013",
+    "7208405cbda062af",
+    "f5ba533bf8cd651e",
+    "047100cfca438002",
+    "047100cfca438002",
+    "53f03a955e484c80",
+    "02e68c49f2a87e1b"
    ],
    "final": {
     "classifyResult": {
@@ -6309,6 +6345,10 @@
     "queuedMessage": null,
     "railOpen": false,
     "replay": null,
+    "reveal": {
+     "from": 0,
+     "messageId": "#0"
+    },
     "serverInitializedAt": 1782993600000,
     "thinking": null
    }
@@ -6338,22 +6378,22 @@
     "0673fc0bb4f53b05",
     "d4620a2fce146e81",
     "0c8ec6bb025db026",
-    "cb7533399cfb88bc",
-    "bf0d7389930dbeae",
-    "bf0d7389930dbeae",
-    "8ef389a42d79bd5d",
-    "8ef389a42d79bd5d",
-    "393631cb0dfec5ef",
-    "8d0f66b46d430418",
-    "8d0f66b46d430418",
-    "58b1939d91b53d28",
-    "b62bd5554d7eb752",
-    "9b2f68ca0927335c",
-    "4265dd0f39cd5c5a",
-    "4784aa03ceb25532",
-    "4784aa03ceb25532",
-    "eed9e9b65dd6d072",
-    "99bec6b1a08eb658"
+    "751da2bc71f8bc9a",
+    "961d97f8c1c0d295",
+    "961d97f8c1c0d295",
+    "a3051c261bad0116",
+    "a3051c261bad0116",
+    "e913cfb25fd7ec4c",
+    "e9a4fa02198c4cd2",
+    "e9a4fa02198c4cd2",
+    "948f15283f78a273",
+    "43c11b1fd0773e40",
+    "6aad50eca6bec5fd",
+    "bce713d5a173ccfc",
+    "77f330e4a313f5d7",
+    "77f330e4a313f5d7",
+    "898dcdfb0aa24974",
+    "404283092964c74d"
    ],
    "final": {
     "classifyResult": {
@@ -6426,6 +6466,10 @@
     "queuedMessage": null,
     "railOpen": false,
     "replay": null,
+    "reveal": {
+     "from": 0,
+     "messageId": "#3"
+    },
     "serverInitializedAt": 1782993600000,
     "thinking": null
    }
@@ -6513,22 +6557,22 @@
     "1313b65cc930b16d",
     "7395542129715644",
     "bfb353acb910d260",
-    "923b895c3d4e3a8e",
-    "34cbbdf703a2d05f",
-    "371f020bd81204b1",
-    "5fbfcd3a07dce2a7",
-    "c30102fd390a522c",
-    "3d896f3fe798b14e",
-    "7c4c710fe04fedd1",
-    "1abc68e3c264c40e",
-    "9dd35b6f9f4d4c98",
-    "04f61e4df4e9d370",
-    "d2a30d338547993c",
-    "609a45a71c923e57",
-    "88b568ff36910cc0",
-    "10c21b24f39b0d22",
-    "f534ac3e32252b44",
-    "5402b13e259db850"
+    "d1cca551e61f361f",
+    "512ba83e3eaf7dc6",
+    "061b8dcd161c754b",
+    "4e9d9819b867775a",
+    "fab6ded0caf5741a",
+    "807218340f2a3760",
+    "9781cdc7ace07118",
+    "7a9657cedf29fc43",
+    "ee8b9f41582d6b20",
+    "de5d5a65a22c64af",
+    "f7ef09d63ce8e487",
+    "749e602e4e293d52",
+    "3bbb02931f380549",
+    "70d2c60f348500c4",
+    "c3fa6612f5e64289",
+    "6903237e2afc39f9"
    ],
    "final": {
     "classifyResult": {
@@ -6591,6 +6635,10 @@
     "queuedMessage": null,
     "railOpen": false,
     "replay": null,
+    "reveal": {
+     "from": 0,
+     "messageId": "#5"
+    },
     "serverInitializedAt": 1782993600000,
     "thinking": null
    }
@@ -6607,9 +6655,9 @@
     "0673fc0bb4f53b05",
     "d4620a2fce146e81",
     "0c8ec6bb025db026",
-    "f436a9a3f91da5f5",
-    "f436a9a3f91da5f5",
-    "f436a9a3f91da5f5"
+    "bc27761da41ff892",
+    "bc27761da41ff892",
+    "bc27761da41ff892"
    ],
    "final": {
     "classifyResult": {
@@ -6651,6 +6699,10 @@
     "queuedMessage": null,
     "railOpen": false,
     "replay": null,
+    "reveal": {
+     "from": 0,
+     "messageId": "#0"
+    },
     "serverInitializedAt": 1782993600000,
     "thinking": null
    }
@@ -6932,12 +6984,12 @@
     "2ec73e45935a4133",
     "c10f3a9d728067f5",
     "c10f3a9d728067f5",
-    "cc3658755bb7e48c",
-    "cc3658755bb7e48c",
-    "d27a4b01cd090ef5",
-    "1e71915c3696d71d",
-    "1e71915c3696d71d",
-    "f7db51eca52f102b"
+    "16b205b4e11aaf38",
+    "16b205b4e11aaf38",
+    "3a38b28fed0e85da",
+    "616393b8b7e83e93",
+    "616393b8b7e83e93",
+    "8980e1937ff0d55b"
    ],
    "final": {
     "classifyResult": {
@@ -7000,6 +7052,10 @@
     "queuedMessage": null,
     "railOpen": false,
     "replay": null,
+    "reveal": {
+     "from": 0,
+     "messageId": "#4"
+    },
     "serverInitializedAt": 1782993606000,
     "thinking": null
    }
@@ -10929,8 +10985,8 @@
      "9ea37702ea73c7f7",
      "0cee6abfd5f3d0c2",
      "14249396e4719850",
-     "e19ded1d819f12e6",
-     "321b83e35581fe6b"
+     "30239b5835f95527",
+     "5215fc56e55ed316"
     ]
    },
    {
@@ -11858,12 +11914,12 @@
      "0c556d707a55aed2",
      "0c556d707a55aed2",
      "ff8603b9be220d31",
-     "3e2617fcddced30f",
-     "135c8ec1116a96aa",
-     "135c8ec1116a96aa",
-     "2b31a2293baf6b25",
-     "22ed6e3827edd19f",
-     "22ed6e3827edd19f"
+     "07e0214a0dac86c7",
+     "9599a8b4522afde5",
+     "9599a8b4522afde5",
+     "e75b3c243ac21dc7",
+     "5b25a9680ac1ba85",
+     "5b25a9680ac1ba85"
     ]
    },
    {
