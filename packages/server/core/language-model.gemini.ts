@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import { LanguageModelError } from "../runtime/runtime.errors";
 import type {
+  AiUsage,
   AiChatOptions,
   AiChatResponse,
   AiStopReason,
@@ -8,6 +9,7 @@ import type {
   GenerateOptions,
   AnalyzeFileOptions,
 } from "./language-model.types";
+import { tokenCount } from "./language-model.types";
 import type { LanguageModelAdapter } from "./language-model.service";
 import { collectSystem, httpJson } from "./language-model.http";
 
@@ -326,6 +328,7 @@ const chatGemini = (
         };
         finishReason?: string;
       }>;
+      usageMetadata?: GeminiUsage;
     };
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
     const data = yield* httpJson<GeminiResp>(
@@ -366,8 +369,25 @@ const chatGemini = (
           ? "max_tokens"
           : "end_turn";
 
-    return { text: text.trim(), toolCalls, stopReason };
+    const usage = geminiUsage(data.usageMetadata);
+    return { text: text.trim(), toolCalls, stopReason, ...(usage ? { usage } : {}) };
   });
+
+/** A response's `usageMetadata`; thinking models bill thoughts as output. */
+export interface GeminiUsage {
+  promptTokenCount?: number;
+  candidatesTokenCount?: number;
+  thoughtsTokenCount?: number;
+  toolUsePromptTokenCount?: number;
+}
+
+export const geminiUsage = (u: GeminiUsage | undefined): AiUsage | undefined =>
+  u
+    ? {
+        inputTokens: tokenCount(u.promptTokenCount) + tokenCount(u.toolUsePromptTokenCount),
+        outputTokens: tokenCount(u.candidatesTokenCount) + tokenCount(u.thoughtsTokenCount),
+      }
+    : undefined;
 
 export const makeGeminiLanguageModel = (
   apiKey: string,

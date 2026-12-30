@@ -89,6 +89,9 @@ export ANTHROPIC_API_KEY=              # anthropic
 # Work time per thread over all its runs, waiting not counted (default 4 h).
 # At the limit the thread asks whether to go on (Continue / Stop).
 # export THREAD_WORK_LIMIT_MS=14400000
+# Tokens per thread (in + out, every model call) over all its runs (default
+# 2,000,000; 0 turns it off). At the limit it asks the same way.
+# export THREAD_TOKEN_LIMIT=2000000
 # Background jobs (start_job): killed after this long (default 2 h), at most
 # one progress event per job this often (default 10 s), output and files in
 # one folder per job under THREAD_JOBS_DIR (default storage/thread-jobs).

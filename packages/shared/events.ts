@@ -459,6 +459,18 @@ export type ThreadStopReason =
   | "tool_error";
 
 /**
+ * The tokens a run spent over its model calls (in, out), as its model's
+ * vendor counted them; a call whose vendor did not say counts as zero. On
+ * the event that ends the run (completed, failed, needs_input, waiting on a
+ * job). Absent on events logged before it was added, and they fold as zero:
+ * a thread's total is the sum over its runs (THREAD_TOKEN_LIMIT).
+ */
+export interface ThreadRunTokens {
+  input: number;
+  output: number;
+}
+
+/**
  * How a thread's run ended waiting for the user: `question` (it called
  * `ask_user`; the question is a card in the main chat) or `approval` (a tool
  * call it made was parked for the user's yes; the approval card is the
@@ -494,11 +506,17 @@ export interface ThreadInputRequestedData {
   /**
    * Server-only: the run stopped at one of the thread's limits, and asks
    * whether to go on (`options` Continue / Stop). `work`: its total work
-   * time across runs (THREAD_WORK_LIMIT_MS). "Continue" grants as much
-   * again; anything else ends the thread with a last, tool-less answer.
+   * time across runs (THREAD_WORK_LIMIT_MS). `tokens`: its total tokens
+   * across runs (THREAD_TOKEN_LIMIT). "Continue" grants as much again;
+   * anything else ends the thread with a last, tool-less answer.
    */
-  limit?: "work";
+  limit?: ThreadLimit;
+  /** What the run that asked spent (ThreadRunTokens). */
+  tokens?: ThreadRunTokens;
 }
+
+/** The budgets a thread asks to go past (ThreadInputRequestedData.limit). */
+export type ThreadLimit = "work" | "tokens";
 
 /**
  * A thread's run ended to wait for the user (state → `needs_input`). Not a
@@ -532,6 +550,8 @@ export interface ThreadCompletedData {
    * the thread. Absent: none.
    */
   nextSteps?: string[];
+  /** What the run spent (ThreadRunTokens). */
+  tokens?: ThreadRunTokens;
 }
 
 export class ThreadCompletedEvent extends BaseEvent<ThreadCompletedData> {
@@ -545,6 +565,8 @@ export interface ThreadFailedData {
   run?: number;
   /** See ThreadCompletedData.notified. */
   notified?: boolean;
+  /** What the run spent before it broke (ThreadRunTokens). */
+  tokens?: ThreadRunTokens;
 }
 
 /** The run itself broke (a provider error, a crash), not the task. */
@@ -827,6 +849,8 @@ export interface ThreadJobAwaitedData {
   jobId: string;
   /** The thread's own note for the run its result starts. */
   handoff: string;
+  /** What the run that ended to wait spent (ThreadRunTokens). */
+  tokens?: ThreadRunTokens;
 }
 
 /**

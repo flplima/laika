@@ -17,6 +17,7 @@ import {
   applyThreadEvent,
   canRun,
   foldThreads,
+  tokensUsed,
   isIdle,
   isTerminal,
   TERMINAL_STATES,
@@ -427,5 +428,110 @@ describe("long runs in the fold", () => {
       ]).get("t")!;
     expect(limited("Continue")).toMatchObject({ workGrants: 1, limitAnswer: "continue" });
     expect(limited("Stop")).toMatchObject({ workGrants: 0, limitAnswer: "stop" });
+  });
+
+  it("sums the tokens on the events that end runs; older events count as zero", () => {
+    const t = foldThreads([
+      started("t"),
+      // A run that ended to wait for a job.
+      ev("w", ThreadJobAwaitedEvent.type, {
+        threadId: "t",
+        run: 0,
+        jobId: "j",
+        handoff: "",
+        tokens: { input: 100, output: 10 },
+      }),
+      ev("m", ThreadMessageSentEvent.type, { threadId: "t", content: "done", jobId: "j" }),
+      ev("r", ThreadResumedEvent.type, { threadId: "t", run: 1, messageIds: ["m"], answers: "w" }),
+      // One that asked.
+      ev("q", ThreadInputRequestedEvent.type, {
+        threadId: "t",
+        run: 1,
+        kind: "question",
+        question: "Which?",
+        options: [],
+        assumption: "",
+        handoff: "",
+        expiresAt: 10_000_000,
+        messageId: "card",
+        tokens: { input: 200, output: 20 },
+      }),
+      ev("a", ThreadMessageSentEvent.type, { threadId: "t", content: "A", answer: { requestId: "q", how: "text" } }),
+      ev("r2", ThreadResumedEvent.type, { threadId: "t", run: 2, messageIds: ["a"], answers: "q" }),
+      // One that failed, after spending some.
+      ev("f", ThreadFailedEvent.type, { threadId: "t", error: "boom", run: 2, tokens: { input: 5, output: 0 } }),
+      ev("m2", ThreadMessageSentEvent.type, { threadId: "t", content: "again" }),
+      ev("r3", ThreadResumedEvent.type, { threadId: "t", run: 3, messageIds: ["m2"] }),
+      ev("c", ThreadCompletedEvent.type, {
+        threadId: "t",
+        answer: "ok",
+        stopReason: "completed",
+        run: 3,
+        tokens: { input: 1000, output: 100 },
+      }),
+      // A late end of an old run counts nothing.
+      ev("c2", ThreadCompletedEvent.type, {
+        threadId: "t",
+        answer: "late",
+        stopReason: "completed",
+        run: 1,
+        tokens: { input: 9999, output: 9999 },
+      }),
+    ]).get("t")!;
+    expect(t.tokens).toEqual({ input: 1305, output: 130 });
+    expect(tokensUsed(t)).toBe(1435);
+
+    // A log from before tokens: every end without them, the total zero.
+    const old = foldThreads([
+      started("o"),
+      ev("c", ThreadCompletedEvent.type, { threadId: "o", answer: "ok", stopReason: "completed" }),
+    ]).get("o")!;
+    expect(old.tokens).toEqual({ input: 0, output: 0 });
+    expect(old.tokenGrants).toBe(0);
+    // Junk counts as zero too.
+    const junk = foldThreads([
+      started("j"),
+      ev("c", ThreadCompletedEvent.type, {
+        threadId: "j",
+        answer: "ok",
+        stopReason: "completed",
+        tokens: { input: "12", output: -4 },
+      }),
+    ]).get("j")!;
+    expect(junk.tokens).toEqual({ input: 0, output: 0 });
+  });
+
+  it("a Continue to the token-limit question grants tokens, not work time", () => {
+    const limited = (answer: string) =>
+      foldThreads([
+        started("t"),
+        ev("q", ThreadInputRequestedEvent.type, {
+          threadId: "t",
+          run: 0,
+          kind: "question",
+          question: "I have used my token budget (2,000,000 tokens); continue?",
+          options: ["Continue", "Stop"],
+          assumption: "Stop",
+          handoff: "",
+          expiresAt: 10_000_000,
+          messageId: "card",
+          limit: "tokens",
+          tokens: { input: 1_900_000, output: 100_000 },
+        }),
+        ev("a", ThreadMessageSentEvent.type, {
+          threadId: "t",
+          content: answer,
+          answer: { requestId: "q", how: "button" },
+        }),
+        ev("r", ThreadResumedEvent.type, { threadId: "t", run: 1, messageIds: ["a"], answers: "q" }),
+      ]).get("t")!;
+    expect(limited("Continue")).toMatchObject({
+      tokenGrants: 1,
+      workGrants: 0,
+      limitAnswer: "continue",
+      limitHit: "tokens",
+    });
+    expect(limited("Stop")).toMatchObject({ tokenGrants: 0, limitAnswer: "stop", limitHit: "tokens" });
+    expect(tokensUsed(limited("Stop"))).toBe(2_000_000);
   });
 });

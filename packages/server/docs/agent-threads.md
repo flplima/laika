@@ -18,6 +18,7 @@ Status: v1 core built, 2026-11-12.
 | threads started for later (`waiting`), a thread's own follow-ups (§5, §13) | built 2026-11-28 | `ThreadStartedData.deferred`, `threads/threads.fold.ts`, `threads/threads.service.ts`, `threads/threads.tools.ts` (`makeThreadRunTools`), `client-core/thread-cards.ts` |
 | a voice call is a thread while it lasts (§14) | built 2026-12-22 (server, client-core) | `threads/threads.calls.ts` (`startCall`, `endCall`), `calls/calls.session.ts`, `calls/calls.service.ts`, `client-core/thread-cards.ts` |
 | long runs: messages mid-run, background jobs, next steps, limits (§16) | built 2026-12-30 (server) | `core/agent.service.ts` (`moreInput`), `threads/threads.jobs.ts`, `threads/threads.runner.ts`, `threads/threads.service.ts`, `plugins/plugins.dispatcher.ts` (`nextStepsMessage`) |
+| token usage per model call, token cap per thread (§3, §16) | built 2026-12-30 (server) | `core/language-model.types.ts` (`AiUsage`), the adapters, `core/agent.service.ts` (`tokenBudget`), `threads/threads.fold.ts` (`tokens`), `threads/threads.runner.ts` (`threadBudgets`) |
 | follow-ups: wake a thread at a time, once or every N (§13) | built 2026-11-28 (server) | `threads/threads.followups.ts` (fold, next fire, time parsing), `threads/threads.followup-timer.ts` (timer, firing), `threads/threads.tools.ts` (`schedule_followup`, `list_followups`, `cancel_followup`, `notify_user`, `stop_followup`) |
 
 ## 1. The idea
@@ -100,7 +101,13 @@ interface DecisionModel {
 - **Files**: `core/language-model.service.ts` (interface, error, the
   `LanguageModel` tag, `fromConfig` layer) and one file per adapter:
   `language-model.anthropic.ts`, `language-model.gemini.ts`,
-  `language-model.openai.ts`, `language-model.fake.ts`. Same for
+  `language-model.openai.ts`, `language-model.fake.ts`. Each adapter's
+  `chat` returns the call's `usage` (`AiUsage`: input and output tokens)
+  mapped from its vendor's response: Anthropic `usage` (cached prompt
+  tokens count as input), OpenAI `usage.prompt_tokens` /
+  `completion_tokens`, Gemini `usageMetadata` (thoughts count as output);
+  the fake counts one token per 4 chars of what it was sent and wrote.
+  A response without the field reports none, and counts as zero. Same for
   `decision-model.service.ts` + `decision-model.jev.ts` +
   `decision-model.gemini.ts`. `DECISION_MODEL=jev|gemini|off` picks one.
 - **Today's `switch (provider)`** becomes one layer per adapter.
@@ -305,17 +312,17 @@ message to the thread, and a follow-up's cancel request.
 | --- | --- | --- |
 | `ThreadStartedEvent` | `parentId`, `goal`, `context?`, `tools: string[]`, `model`, `budget`, `title`, `name?`, `description?`, `deferred?` | `causationId` = the message that triggered it. `title` is a 3–6 word label for the UI. `name`, `description`: always on new threads; absent in older logs (§4 gives them). `deferred: true`: started for later, `waiting` (§5); absent = false |
 | `ThreadStepEvent` | `threadId`, `index`, `assistantText?`, `toolCalls: {name, args, result?, error?}[]` | one per loop turn (today's `AgentStep`). Results truncated to N KB |
-| `ThreadCompletedEvent` | `threadId`, `answer`, `stopReason`, `run?`, `notified?` | `stopReason`: `completed`, `max_steps`, `timeout`, `tool_error` (also: wrote a tool call as text twice, §5). `run`: which run ended (absent = 0, in older logs). `notified: true`: the run called `notify_user`, so its end gets no main-thread turn (§13) |
-| `ThreadFailedEvent` | `threadId`, `error`, `run?`, `notified?` | provider error, crash |
+| `ThreadCompletedEvent` | `threadId`, `answer`, `stopReason`, `run?`, `notified?`, `nextSteps?`, `tokens?` | `stopReason`: `completed`, `max_steps`, `timeout`, `tool_error` (also: wrote a tool call as text twice, §5). `run`: which run ended (absent = 0, in older logs). `notified: true`: the run called `notify_user`, so its end gets no main-thread turn (§13) |
+| `ThreadFailedEvent` | `threadId`, `error`, `run?`, `notified?`, `tokens?` | provider error, crash. `tokens: { input, output }` on this and every event that ends a run (completed, failed, asked, waiting on a job): what the run spent (§16); absent in older logs = 0 |
 | `ThreadCancelRequestedEvent` | `threadId` | client-emittable (a ✕ in the UI) or from the main thread |
 | `ThreadCancelledEvent` | `threadId` | the fiber was interrupted |
 | `ThreadInterruptedEvent` | `threadId` | emitted at boot for orphans |
 | `ThreadMessageSentEvent` | `threadId`, `content`, `clientId?`, `from?: "user" \| "main" \| "schedule"`, `messageId?`, `followupId?`, `answer?`, `actionId?` | **client-emittable**: the user writing to the thread (`from` absent = `"user"`). Server-emitted with `from: "main"` for a hand-off from the main conversation; `messageId` = the chat message that sent it. With `from: "schedule"`, a follow-up fired: `messageId` = the `ThreadFollowupFiredEvent`, `followupId` = the follow-up. Server-only `answer: { requestId, how }`: it answers a question (§15); `actionId`: how a parked call ended. Queued (§5) |
 | `ThreadResumedEvent` | `threadId`, `run`, `messageIds: string[]`, `reportsToMain?`, `quiet?`, `answers?` | an ended thread runs again (`running`), answering those messages, oldest first. `run` = 1, 2, …; `0` for a waiting thread's first run; `causationId` = the last message. `reportsToMain`: one of them is `from: "main"` or a non-quiet follow-up's fire, so this run's end gets a main-thread turn. `quiet`: every one of them is a quiet follow-up's fire. `answers`: the `ThreadInputRequestedEvent` this run answers (§15) |
-| `ThreadInputRequestedEvent` | `threadId`, `run`, `kind: "question" \| "approval"`, `question`, `options`, `assumption`, `handoff`, `expiresAt`, `messageId`, `actionId?` | the run ended to wait for the user (`needs_input`, §15), in place of `ThreadCompletedEvent`. `messageId`: the card the user answers (the question card, logged next and caused by this event; or the approval card) |
+| `ThreadInputRequestedEvent` | `threadId`, `run`, `kind: "question" \| "approval"`, `question`, `options`, `assumption`, `handoff`, `expiresAt`, `messageId`, `actionId?`, `limit?: "work" \| "tokens"`, `tokens?` | the run ended to wait for the user (`needs_input`, §15), in place of `ThreadCompletedEvent`. `messageId`: the card the user answers (the question card, logged next and caused by this event; or the approval card) |
 | `ThreadJobStartedEvent` | `threadId`, `run`, `kind: "script"`, `skill`, `script`, `args`, `title`, `outputPath`, `filesDir`, `timeoutMs` | a background job (§16); its id is the job id. Server-only and not in `THREAD_EVENT_TYPES` (nor are the three below): the apps draw nothing from them |
 | `ThreadJobProgressEvent` | `jobId`, `threadId`, `line` | the last non-empty stdout line, at most one per job every `THREAD_JOB_PROGRESS_MS` (10 s) |
-| `ThreadJobAwaitedEvent` | `threadId`, `run`, `jobId`, `handoff` | the run ended to wait for its job (`wait_for_job`): `needs_input`, in place of a terminal event |
+| `ThreadJobAwaitedEvent` | `threadId`, `run`, `jobId`, `handoff`, `tokens?` | the run ended to wait for its job (`wait_for_job`): `needs_input`, in place of a terminal event |
 | `ThreadJobFinishedEvent` | `jobId`, `threadId`, `outcome: "ok" \| "failed" \| "timeout" \| "cancelled" \| "unknown"`, `exitCode?`, `tail`, `files`, `durationMs`, `error?` | how it ended; then (not for `cancelled`) a `ThreadMessageSentEvent` with `jobId` tells the thread |
 | `ThreadDescribedEvent` | `threadId`, `description` | Laika gave a re-used thread a new one-line description; emitted just before the message it hands over |
 | `ThreadFollowupScheduledEvent` | `threadId`, `message`, `at`, `everyMs?`, `until?`, `maxRuns?`, `quiet`, `by: "user" \| "main" \| "thread"` | a follow-up (§13); its id is the follow-up id. Times are epoch ms; `everyMs` absent = a one-off. `by: "thread"`: the thread scheduled it itself |
@@ -546,7 +553,8 @@ the `AgentTool`s for one run from those names, fresh each time:
 
 `Agent.run` takes a `languageModel` now (`LanguageModels.get(alias)`).
 Budget: `THREAD_MAX_STEPS` (40), `THREAD_TIMEOUT_MS` (15 min), per run;
-`THREAD_WORK_LIMIT_MS` (4 h) per thread over all its runs (§16).
+`THREAD_WORK_LIMIT_MS` (4 h) and `THREAD_TOKEN_LIMIT` (2,000,000) per
+thread over all its runs (§16).
 
 ## 10. UI
 
@@ -665,7 +673,6 @@ message. The clients read its events and can cancel one
   its own);
 - interrupting a model call for a message: it waits for the step under way
   (§16);
-- a token cap per thread: the model layer reports no usage (§16);
 - a thread asking mid-run and waiting inside the run: it asks by ending the
   run instead (§15);
 - several questions at once from one thread, or a thread asking a peer's
@@ -1132,6 +1139,7 @@ turn's reply rather than the raw answer: it is what the user is told.
 | running threads | `THREADS_MAX` | 5 (was 3) | a spawn is refused, a message waits; waiting threads (for the user, a job, a later time) hold no slot |
 | one run | `THREAD_TIMEOUT_MS` | 15 min | the run ends `timeout`, as before |
 | work per thread | `THREAD_WORK_LIMIT_MS` | 4 h | the thread asks |
+| tokens per thread | `THREAD_TOKEN_LIMIT` | 2,000,000 (0 = off) | the thread asks |
 | a job | `THREAD_JOB_TIMEOUT_MS` | 2 h | killed, reported |
 
 **Work time** is folded from the log (`ThreadView.workMs`): from a run's
@@ -1151,7 +1159,24 @@ The answer resumes it:
   and 2 minutes, told to give its final answer with what it has. It ends
   `completed` and reports as the run that asked did.
 
-**Tokens**: not built. `AiChatResponse` carries no usage from any adapter
-(Anthropic, Gemini, OpenAI, fake), so there is nothing to count; a cap
-needs the adapters to report usage first.
+**Tokens** are folded the same way (`ThreadView.tokens`, `tokensUsed`):
+the sum of `tokens: { input, output }` on the events that end runs
+(`ThreadCompletedEvent`, `ThreadFailedEvent`, `ThreadInputRequestedEvent`,
+`ThreadJobAwaitedEvent`), each what its run spent over every model call
+(§3: `AiChatResponse.usage`; a call whose vendor did not say counts as
+zero). A `continued` resume carries none: the run goes on, and its end
+counts both parts. Events from before carry none and count as zero. A
+cancelled or interrupted run's tokens are not counted (its fiber is gone
+before it can say).
+
+A run gets `tokenBudget` = what is left; `Agent.run` checks it before every
+model call after the first and stops with `token_limit` once it is spent.
+The runner then asks as at the work limit, with `limit: "tokens"` and
+"I have used my token budget (2,000,000 tokens); continue?". A thread
+already past it when a run would start asks before any model call.
+Continue grants another budget of the same size (`tokenGrants`); Stop, no
+answer or a dismissal gives the same last, tool-less answer. Both budgets
+are one mechanism (`threadBudgets` in `threads.runner.ts`): whichever runs
+out first asks, and Continue grants only that one. `0` turns a budget off.
+`thread_status` and `list_threads` show `tokensUsed`.
 

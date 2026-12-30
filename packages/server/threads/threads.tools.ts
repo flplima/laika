@@ -13,6 +13,7 @@ import {
   type FollowupView,
 } from "./threads.followups";
 import type { ThreadsApi } from "./threads.handle";
+import { tokensUsed } from "./threads.fold";
 import type { StartJobInput } from "./threads.jobs";
 import type { Threads, ThreadView } from "./threads.service";
 
@@ -98,6 +99,7 @@ const summary = (t: ThreadView, threads: typeof Threads.Service) => {
     ...(t.lastProgress ? { lastProgress: t.lastProgress } : {}),
     ...(next ? { nextFollowup: next } : {}),
     ...(jobs.length > 0 ? { runningJobs: jobs } : {}),
+    ...(tokensUsed(t) > 0 ? { tokensUsed: tokensUsed(t) } : {}),
   };
 };
 

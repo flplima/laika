@@ -220,6 +220,12 @@ export const AppConfig = {
     Config.Number("THREAD_WORK_LIMIT_MS"),
     4 * 3_600_000,
   ),
+  // Tokens (in + out, every model call) per thread over all its runs. At
+  // the limit the thread asks, as at the work limit. 0 turns it off.
+  threadTokenLimit: Config.withDefault(
+    Config.Number("THREAD_TOKEN_LIMIT"),
+    2_000_000,
+  ),
   // A background job (start_job) is killed after this long.
   threadJobTimeoutMs: Config.withDefault(
     Config.Number("THREAD_JOB_TIMEOUT_MS"),

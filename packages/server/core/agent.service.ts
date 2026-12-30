@@ -2,11 +2,14 @@ import { Context, Duration, Effect, Layer } from "effect";
 import { AgentError } from "../runtime/runtime.errors";
 import { LanguageModel, type LanguageModelShape } from "./language-model.service";
 import type {
+  AiChatOptions,
   AiChatResponse,
   AiMessage,
   AiToolCall,
   AiToolSpec,
+  AiUsage,
 } from "./language-model.types";
+import { addUsage, ZERO_USAGE } from "./language-model.types";
 import type { AgentTool } from "./agent.tool";
 import { BRIEF_REPLY } from "./reply-style";
 import { isEndRun, runToolCall, toJSONSchema } from "./agent.tool";
@@ -36,12 +39,19 @@ export type AgentStopReason =
   | "timeout"
   | "tool_error"
   /** A tool ended the run to wait for the user (`endRun`, ./agent.tool). */
-  | "needs_input";
+  | "needs_input"
+  /** It spent its `tokenBudget`: stopped before the next model call. */
+  | "token_limit";
 
 export interface AgentResult {
   readonly answer: string;
   readonly steps: ReadonlyArray<AgentStep>;
   readonly stopReason: AgentStopReason;
+  /**
+   * Tokens every model call of the run spent, the wrap-up included. A call
+   * whose vendor did not say counts as zero. Absent only from stand-ins.
+   */
+  readonly usage?: AiUsage;
 }
 
 export interface AgentRunOptions {
@@ -75,6 +85,12 @@ export interface AgentRunOptions {
    * that is the caller's to handle (an agent thread runs again on it).
    */
   readonly moreInput?: () => Effect.Effect<ReadonlyArray<string>>;
+  /**
+   * Total tokens (in + out) the run may spend. Checked before every model
+   * call after the first: once spent, the run stops with `token_limit` and
+   * the last text it wrote. Absent: no cap.
+   */
+  readonly tokenBudget?: number;
 }
 
 const MAX_CONSECUTIVE_TOOL_ERRORS = 3;
@@ -126,6 +142,17 @@ const makeAgent = Effect.gen(function* () {
       // so a partial transcript survives the wall-clock cutoff.
       const steps: AgentStep[] = [];
       let lastAssistantText = "";
+      let usage: AiUsage = ZERO_USAGE;
+      const spent = () => usage.inputTokens + usage.outputTokens;
+      // Every model call adds what it spent.
+      const chat = (chatOpts: AiChatOptions) =>
+        ai.chat(chatOpts).pipe(
+          Effect.tap((resp) =>
+            Effect.sync(() => {
+              usage = addUsage(usage, resp.usage);
+            }),
+          ),
+        );
 
       const pushStep = (step: AgentStep): Effect.Effect<void> =>
         Effect.gen(function* () {
@@ -173,7 +200,15 @@ const makeAgent = Effect.gen(function* () {
         const toolNames = opts.tools.map((t) => t.name);
 
         for (let i = 0; i < maxSteps; i++) {
-          const resp: AiChatResponse = yield* ai.chat({
+          if (opts.tokenBudget !== undefined && i > 0 && spent() >= opts.tokenBudget) {
+            return {
+              answer: lastAssistantText,
+              steps,
+              stopReason: "token_limit" as const,
+              usage,
+            };
+          }
+          const resp: AiChatResponse = yield* chat({
             messages,
             system,
             tools: aiTools,
@@ -202,6 +237,7 @@ const makeAgent = Effect.gen(function* () {
                 answer: WRITTEN_CALL_FAILURE,
                 steps,
                 stopReason: "tool_error" as const,
+                usage,
               };
             }
             nudged = true;
@@ -220,6 +256,7 @@ const makeAgent = Effect.gen(function* () {
               answer: resp.text,
               steps,
               stopReason: "completed" as const,
+              usage,
             };
           }
 
@@ -247,6 +284,7 @@ const makeAgent = Effect.gen(function* () {
               answer: resp.text || lastAssistantText,
               steps,
               stopReason: "needs_input" as const,
+              usage,
             };
           }
 
@@ -275,7 +313,7 @@ const makeAgent = Effect.gen(function* () {
 
         // Max steps exhausted — force a tool-less wrap-up so the user still
         // gets some answer.
-        const wrap: AiChatResponse = yield* ai.chat({
+        const wrap: AiChatResponse = yield* chat({
           messages: [
             ...messages,
             {
@@ -292,6 +330,7 @@ const makeAgent = Effect.gen(function* () {
           answer: wrap.text || lastAssistantText,
           steps,
           stopReason: "max_steps" as const,
+          usage,
         };
       });
 
@@ -308,6 +347,7 @@ const makeAgent = Effect.gen(function* () {
                 "The agent ran out of time before producing a final answer.",
               steps,
               stopReason: "timeout" as const,
+              usage,
             }),
         }),
         Effect.catch((cause) =>
@@ -315,6 +355,7 @@ const makeAgent = Effect.gen(function* () {
             new AgentError({
               message: cause.message ?? "Agent loop failed",
               cause,
+              usage,
             }),
           ),
         ),

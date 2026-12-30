@@ -1,3 +1,4 @@
+import type { ThreadLimit } from "@laika/shared/events";
 import { MAX_THREAD_FOLLOWUPS } from "./threads.followups";
 
 /**
@@ -145,10 +146,10 @@ const NEXT_STEPS_NOTE = `
   is nothing obvious to offer.
 `;
 
-/** A run the user stopped at the work limit: one last answer, no tools. */
-const WRAP_UP_NOTE = `
-  You have used all the work time this thread is allowed, and the user
-  chose to stop (or did not answer). You have no tools now. Give your final
+/** A run the user stopped at a limit: one last answer, no tools. */
+const wrapUpNote = (limit: ThreadLimit) => `
+  You have used all the ${limit === "tokens" ? "tokens" : "work time"} this
+  thread is allowed, and the user chose to stop (or did not answer). You have no tools now. Give your final
   answer with what you found so far: what is done, what is not, and what
   is left to do, complete and specific.
 `;
@@ -169,8 +170,10 @@ export interface RunPromptOptions {
   readonly quiet: boolean;
   /** It runs because the user answered (or the wait for them ended). */
   readonly answered?: boolean;
-  /** Stopped at the work limit: a last answer, without tools. */
+  /** Stopped at a limit: a last answer, without tools. */
   readonly wrapUp?: boolean;
+  /** Which limit it stopped at; absent = work time. */
+  readonly wrapUpLimit?: ThreadLimit;
   /** It has run_script, so the background-job tools too. */
   readonly jobs?: boolean;
   /** The skill index, when the run has `load_skill`; "" otherwise. */
@@ -203,7 +206,7 @@ export const runSystemPrompt = (opts: RunPromptOptions): string => {
       : LOUD_RUN_NOTE
     : "";
   if (opts.wrapUp) {
-    return [opts.now, runPreamble(opts).trim(), WRAP_UP_NOTE.trim()].join("\n\n");
+    return [opts.now, runPreamble(opts).trim(), wrapUpNote(opts.wrapUpLimit ?? "work").trim()].join("\n\n");
   }
   return [
     opts.now,

@@ -70,7 +70,13 @@ export {
   type StartCallOptions,
 } from "./threads.calls";
 export type { ScheduleFollowupOptions } from "./threads.followup-timer";
-export { runModel, MID_RUN_HEADER, workLimitQuestion } from "./threads.runner";
+export {
+  runModel,
+  MID_RUN_HEADER,
+  workLimitQuestion,
+  tokenLimitQuestion,
+  threadBudgets,
+} from "./threads.runner";
 export { jobResultText, type JobView } from "./threads.jobs";
 
 /**
@@ -168,6 +174,7 @@ const makeThreads: Effect.Effect<
   const defaultMaxSteps = yield* AppConfig.threadMaxSteps;
   const defaultTimeoutMs = yield* AppConfig.threadTimeoutMs;
   const workLimitMs = yield* AppConfig.threadWorkLimitMs;
+  const tokenLimit = yield* AppConfig.threadTokenLimit;
   const jobTimeoutMs = yield* AppConfig.threadJobTimeoutMs;
   const jobsDir = yield* AppConfig.threadJobsDir;
   const jobProgressMs = yield* AppConfig.threadJobProgressMs;
@@ -326,7 +333,7 @@ const makeThreads: Effect.Effect<
       start: (threadId, runNo, doc, input) => jobRunner.start(threadId, runNo, doc, input),
       get: (jobId) => jobs.get(jobId),
     },
-    workLimitMs,
+    limits: { workMs: workLimitMs, tokens: tokenLimit },
     followupTools: followupTimer,
   });
 
@@ -996,6 +1003,7 @@ const makeThreads: Effect.Effect<
     jobs: (threadId?: string): ReadonlyArray<JobView> =>
       [...jobs.values()].filter((j) => !threadId || j.threadId === threadId),
     workLimitMs,
+    tokenLimit,
     scheduleFollowup: followupTimer.scheduleFollowup,
     cancelFollowup: (followupId, by) =>
       Effect.gen(function* () {

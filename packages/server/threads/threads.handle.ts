@@ -60,6 +60,8 @@ export interface ThreadsApi {
   readonly jobs: (threadId?: string) => ReadonlyArray<JobView>;
   /** Work time a thread may spend over all its runs before it asks (THREAD_WORK_LIMIT_MS). */
   readonly workLimitMs: number;
+  /** Tokens a thread may spend over all its runs before it asks (THREAD_TOKEN_LIMIT; 0 = off). */
+  readonly tokenLimit: number;
   /**
    * Wake a thread at `at`, once or every `everyMs` (a follow-up). Refused for
    * an unknown thread, a blank message or times past the limits.

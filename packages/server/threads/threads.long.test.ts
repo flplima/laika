@@ -42,7 +42,14 @@ import { SkillRegistry } from "../plugins/plugins.registry";
 import { TestConfigLayer } from "../tests/test-runtime";
 import { tmpDir } from "../tests/state-harness";
 import { ThreadsHandle } from "./threads.handle";
-import { MID_RUN_HEADER, Threads, workLimitQuestion } from "./threads.service";
+import {
+  MID_RUN_HEADER,
+  Threads,
+  tokenLimitQuestion,
+  workLimitQuestion,
+} from "./threads.service";
+import { makeThreadTools } from "./threads.tools";
+import type { AgentTool } from "../core/agent.tool";
 
 // ── A skill with real scripts, in a temp dir ───────────────────────────────
 const SCRIPTS: Record<string, string> = {
@@ -714,6 +721,127 @@ describe("the limits", () => {
     const resumedAt = ofType(events, ThreadResumedEvent.type, threadId)[0]!.timestamp;
     expect(view.workMs).toBe(waitedFrom - started + (ended - resumedAt));
     expect(view.workMs).toBeLessThan(ended - started);
+  });
+
+  /**
+   * A run that spends tokens: it says what budget it was given, and stops
+   * at it (`token_limit`) when it spent that much, or completes.
+   */
+  const spends =
+    (input: number, output: number, given: Array<number | undefined>, answer = "half the site is built"): Step =>
+    (opts) =>
+      Effect.sync(() => {
+        given.push(opts.tokenBudget);
+        const over = opts.tokenBudget !== undefined && input + output >= opts.tokenBudget;
+        return {
+          answer,
+          steps: [],
+          stopReason: over ? ("token_limit" as const) : ("completed" as const),
+          usage: { inputTokens: input, outputTokens: output },
+        };
+      });
+
+  it("a run that spends the token budget asks Continue / Stop, and Continue grants as much again", async () => {
+    const given: Array<number | undefined> = [];
+    const agent = scripted([spends(900, 200, given), spends(300, 50, given, "site built")]);
+    const rt = start(agent.layer, { THREAD_TOKEN_LIMIT: "1000" });
+    const threadId = await spawn(rt);
+    await until(async () => (await stateOf(rt, threadId)) === "needs_input");
+    expect(given[0]).toBe(1000);
+    const { ask, card } = await limitQuestion(rt, threadId);
+    expect(ask.data).toMatchObject({
+      kind: "question",
+      limit: "tokens",
+      question: tokenLimitQuestion(1000),
+      options: ["Continue", "Stop"],
+      handoff: "half the site is built",
+      tokens: { input: 900, output: 200 },
+    });
+    expect(tokenLimitQuestion(2_000_000)).toBe(
+      "I have used my token budget (2,000,000 tokens); continue?",
+    );
+    await clientPost(rt, MessageActionSelectedEvent.type, { messageId: card.id, selected: "Continue", buttonId: "0" });
+    await until(async () => (await stateOf(rt, threadId)) === "completed");
+    // Two budgets allowed, 1,100 spent: 900 left, and tools again.
+    expect(given[1]).toBe(900);
+    expect(agent.calls[1]!.tools.length).toBeGreaterThan(0);
+    const view = (await threadsOf(rt)).get(threadId)!;
+    expect(view).toMatchObject({ tokenGrants: 1, workGrants: 0, tokens: { input: 1200, output: 250 } });
+    const end = ofType<ThreadCompletedData>(await all(rt), ThreadCompletedEvent.type, threadId)[0]!;
+    expect(end.data).toMatchObject({ stopReason: "completed", tokens: { input: 300, output: 50 } });
+
+    // thread_status says what it spent.
+    const t = await threadsOf(rt);
+    const status = makeThreadTools(t, {}).find((x) => x.name === "thread_status") as AgentTool<
+      Record<string, unknown>
+    >;
+    expect(await rt.runPromise(status.execute({ threadId }))).toMatchObject({ tokensUsed: 1450 });
+  });
+
+  it("Stop at the token limit ends it with a last answer, without tools", async () => {
+    const given: Array<number | undefined> = [];
+    const agent = scripted([spends(900, 200, given), finish("Here is what I built so far.")]);
+    const rt = start(agent.layer, { THREAD_TOKEN_LIMIT: "1000" });
+    const threadId = await spawn(rt);
+    await until(async () => (await stateOf(rt, threadId)) === "needs_input");
+    const { card } = await limitQuestion(rt, threadId);
+    await clientPost(rt, MessageActionSelectedEvent.type, { messageId: card.id, selected: "Stop", buttonId: "1" });
+    await until(async () => (await stateOf(rt, threadId)) === "completed");
+    const last = agent.calls[1]!;
+    expect(last.tools).toEqual([]);
+    expect(last.maxSteps).toBe(1);
+    expect(last.tokenBudget).toBeUndefined();
+    expect(last.system).toContain("You have used all the tokens");
+    const view = (await threadsOf(rt)).get(threadId)!;
+    expect(view.tokenGrants).toBe(0);
+    expect(view.answer).toBe("Here is what I built so far.");
+  });
+
+  it("a thread over its tokens from earlier runs asks before it runs again", async () => {
+    // The first run's last call went past the budget, but it completed.
+    const pastIt: Step = () =>
+      Effect.succeed({
+        answer: "done",
+        steps: [],
+        stopReason: "completed" as const,
+        usage: { inputTokens: 1500, outputTokens: 600 },
+      });
+    const over = scripted([pastIt, finish("x")]);
+    const rt2 = start(over.layer, { THREAD_TOKEN_LIMIT: "2000" });
+    const id2 = await spawn(rt2, "Another site");
+    await until(async () => (await stateOf(rt2, id2)) === "completed");
+    const t2 = await threadsOf(rt2);
+    await rt2.runPromise(t2.send(id2, "and the footer"));
+    await until(async () => (await stateOf(rt2, id2)) === "needs_input");
+    // It asked without a model call.
+    expect(over.calls).toHaveLength(1);
+    const { ask } = await limitQuestion(rt2, id2);
+    expect(ask.data).toMatchObject({ limit: "tokens", question: tokenLimitQuestion(2000) });
+    expect(ask.data.tokens).toBeUndefined();
+  });
+
+  it("THREAD_TOKEN_LIMIT=0 turns the token cap off", async () => {
+    const given: Array<number | undefined> = [];
+    const agent = scripted([spends(3_000_000, 1_000_000, given, "done"), spends(10, 10, given, "again")]);
+    const rt = start(agent.layer, { THREAD_TOKEN_LIMIT: "0" });
+    const threadId = await spawn(rt);
+    await until(async () => (await stateOf(rt, threadId)) === "completed");
+    const t = await threadsOf(rt);
+    await rt.runPromise(t.send(threadId, "more"));
+    await until(async () => agent.calls.length === 2 && (await stateOf(rt, threadId)) === "completed");
+    expect(given).toEqual([undefined, undefined]);
+    expect(ofType(await all(rt), ThreadInputRequestedEvent.type, threadId)).toHaveLength(0);
+    expect((await threadsOf(rt)).get(threadId)!.tokens).toEqual({ input: 3_000_010, output: 1_000_010 });
+  });
+
+  it("the default budget is 2,000,000 tokens", async () => {
+    const given: Array<number | undefined> = [];
+    const agent = scripted([spends(1, 1, given, "done")]);
+    const rt = start(agent.layer);
+    const threadId = await spawn(rt);
+    await until(async () => (await stateOf(rt, threadId)) === "completed");
+    expect(given).toEqual([2_000_000]);
+    expect((await threadsOf(rt)).tokenLimit).toBe(2_000_000);
   });
 
   it("five run at once; a sixth is refused; one waiting for a job holds no slot", async () => {

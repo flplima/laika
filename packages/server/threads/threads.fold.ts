@@ -18,6 +18,8 @@ import {
   type ThreadJobProgressData,
   type ThreadInputKind,
   type ThreadInputRequestedData,
+  type ThreadLimit,
+  type ThreadRunTokens,
   type ThreadMessageSentData,
   type ThreadModel,
   type ThreadResumedData,
@@ -115,10 +117,19 @@ export interface ThreadView {
   /** How often the user said Continue at the work limit. */
   readonly workGrants: number;
   /**
+   * Tokens over every ended run: the sum of the `tokens` on the events that
+   * end runs (ThreadRunTokens). Older events carry none and count as zero.
+   */
+  readonly tokens: ThreadRunTokens;
+  /** How often the user said Continue at the token limit. */
+  readonly tokenGrants: number;
+  /**
    * The run answering a limit question, and how the user answered:
    * `continue` (a grant) or `stop` (a last answer, no tools).
    */
   readonly limitAnswer?: "continue" | "stop";
+  /** With `limitAnswer`: which budget the question was about. */
+  readonly limitHit?: ThreadLimit;
 }
 
 /** What a `needs_input` thread waits for: the wire's kinds, or its own job. */
@@ -141,7 +152,7 @@ export interface PendingInput {
   /** For `kind: "job"`: the job it waits on. */
   readonly jobId?: string;
   /** It asks whether to go on past a limit (ThreadInputRequestedData.limit). */
-  readonly limit?: "work";
+  readonly limit?: ThreadLimit;
   /**
    * The ThreadMessageSentEvent that answered it (a button, text, a sheet
    * message, the expiry, the parked call's end). Once set, a second answer
@@ -207,6 +218,17 @@ const jobOf = (event: ServerEvent): string | undefined => {
 /** Is this answer to a limit question a "go on"? The Continue button, or the word. */
 export const isContinue = (content: string): boolean =>
   /^(continue|go on|yes|keep going)\b/i.test(content.trim());
+
+/** A thread's total tokens, in and out. */
+export const tokensUsed = (view: Pick<ThreadView, "tokens">): number =>
+  view.tokens.input + view.tokens.output;
+
+/** `tokens` from an event's data: counts ≥ 0, anything else zero. */
+const tokensOf = (data: unknown): ThreadRunTokens => {
+  const t = (data as { tokens?: Partial<ThreadRunTokens> } | null)?.tokens;
+  const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0);
+  return { input: n(t?.input), output: n(t?.output) };
+};
 
 /** A ThreadMessageSentEvent's content, trimmed; "" when blank or not text. */
 export const messageContent = (data: unknown): string => {
@@ -287,6 +309,8 @@ export const applyThreadEvent = (
       lastActivityAt: event.timestamp,
       workMs: 0,
       workGrants: 0,
+      tokens: { input: 0, output: 0 },
+      tokenGrants: 0,
       // A call is no agent's work; a thread for later has not started.
       ...(d.deferred !== true && d.kind !== "call" ? { runStartedAt: event.timestamp } : {}),
     });
@@ -300,12 +324,19 @@ export const applyThreadEvent = (
     lastActivityAt: Math.max(found.lastActivityAt, event.timestamp),
   };
   threads.set(current.id, current);
-  /** The work time with the current run closed at `at`. */
-  const worked = (at: number): Pick<ThreadView, "workMs"> => ({
-    workMs:
-      current.workMs +
-      (current.runStartedAt !== undefined ? Math.max(0, at - current.runStartedAt) : 0),
-  });
+  /** The work time with the current run closed at `at`, and its tokens added. */
+  const worked = (at: number): Pick<ThreadView, "workMs" | "tokens"> => {
+    const spent = tokensOf(event.data);
+    return {
+      workMs:
+        current.workMs +
+        (current.runStartedAt !== undefined ? Math.max(0, at - current.runStartedAt) : 0),
+      tokens: {
+        input: current.tokens.input + spent.input,
+        output: current.tokens.output + spent.output,
+      },
+    };
+  };
   // A run cut off by a restart worked until its last event, not until boot.
   const endAt =
     event.type === ThreadInterruptedEvent.type ? found.lastActivityAt : event.timestamp;
@@ -380,7 +411,7 @@ export const applyThreadEvent = (
           expiresAt: d.expiresAt,
           messageId: d.messageId,
           ...(d.actionId ? { actionId: d.actionId } : {}),
-          ...(d.limit === "work" ? { limit: "work" as const } : {}),
+          ...(d.limit === "work" || d.limit === "tokens" ? { limit: d.limit } : {}),
         },
       });
       return;
@@ -449,10 +480,11 @@ export const applyThreadEvent = (
       // A waiting thread's first run is run 0; an ended one's is the next.
       if (current.state === "waiting" ? d.run !== 0 : d.run <= current.run) return;
       const taken = new Set(d.messageIds);
-      // An answer to the work-limit question: Continue grants as much again.
+      // An answer to a limit question: Continue grants as much again of
+      // the budget that ran out.
       const input = current.input;
       const limitReply =
-        input?.limit === "work" && d.answers === input.id
+        input?.limit !== undefined && d.answers === input.id
           ? current.queued.find((m) => m.answers === input.id)
           : undefined;
       const limitAnswer = limitReply
@@ -468,12 +500,16 @@ export const applyThreadEvent = (
         endedAt: _t,
         input: _i,
         limitAnswer: _l,
+        limitHit: _h,
         ...rest
       } = current;
       threads.set(current.id, {
         ...rest,
-        ...(limitAnswer ? { limitAnswer } : {}),
-        workGrants: current.workGrants + (limitAnswer === "continue" ? 1 : 0),
+        ...(limitAnswer && input?.limit ? { limitAnswer, limitHit: input.limit } : {}),
+        workGrants:
+          current.workGrants + (limitAnswer === "continue" && input?.limit === "work" ? 1 : 0),
+        tokenGrants:
+          current.tokenGrants + (limitAnswer === "continue" && input?.limit === "tokens" ? 1 : 0),
         runStartedAt: event.timestamp,
         state: "running",
         run: d.run,

@@ -1,5 +1,6 @@
 import { Effect } from "effect";
 import type { LanguageModelAdapter } from "./language-model.service";
+import type { AiChatOptions, AiUsage } from "./language-model.types";
 
 // ---------------------------------------------------------------------------
 // fake — the offline provider.
@@ -34,6 +35,24 @@ const fakeReply = (prompt: string, override: string | null): string => {
   return `${FAKE_AI_PREFIX} ${lastLine}`.trim();
 };
 
+/** Fake tokens: one per 4 chars, rounded up, as a rough real tokenizer counts. */
+export const fakeTokens = (text: string): number => Math.ceil(text.length / 4);
+
+/**
+ * What a fake chat call "spends": its system prompt, every message (tool
+ * calls' args included) and the tool specs in, the reply out. Deterministic,
+ * so a test or the e2e suite can predict a thread's total.
+ */
+export const fakeUsage = (opts: AiChatOptions, reply: string): AiUsage => {
+  let input = opts.system ?? "";
+  for (const m of opts.messages) {
+    input += m.content;
+    if (m.role === "assistant") for (const c of m.toolCalls ?? []) input += c.name + JSON.stringify(c.args ?? {});
+  }
+  for (const t of opts.tools ?? []) input += t.name + t.description;
+  return { inputTokens: fakeTokens(input), outputTokens: fakeTokens(reply) };
+};
+
 /**
  * The offline adapter (`AI_PROVIDER=fake`). No tool calls, ever: the Agent
  * loop keeps going while a response asks for tools, so a fake that invented
@@ -47,10 +66,12 @@ export const makeFakeLanguageModel = (
   generateText: (prompt) => Effect.succeed(fakeReply(prompt, override)),
   chat: (opts) => {
     const last = [...opts.messages].reverse().find((m) => m.role === "user");
+    const text = fakeReply(last && "content" in last ? last.content : "", override);
     return Effect.succeed({
-      text: fakeReply(last && "content" in last ? last.content : "", override),
+      text,
       toolCalls: [],
       stopReason: "end_turn" as const,
+      usage: fakeUsage(opts, text),
     });
   },
   analyzeFile: (bytes, _prompt, opts) =>

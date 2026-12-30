@@ -2,12 +2,14 @@ import { Effect, Semaphore } from "effect";
 import { execFile } from "node:child_process";
 import { LanguageModelError } from "../runtime/runtime.errors";
 import type {
+  AiUsage,
   AiChatOptions,
   AiChatResponse,
   AiStopReason,
   AiToolCall,
   GenerateOptions,
 } from "./language-model.types";
+import { tokenCount } from "./language-model.types";
 import type { LanguageModelAdapter } from "./language-model.service";
 import { collectSystem, httpJson } from "./language-model.http";
 
@@ -270,6 +272,7 @@ const chatAnthropic = (
         input?: unknown;
       }>;
       stop_reason?: string;
+      usage?: AnthropicUsage;
     };
     const authHeaders = yield* auth;
     const data = yield* httpJson<AnthropicResp>(
@@ -307,8 +310,29 @@ const chatAnthropic = (
             ? "stop_sequence"
             : "end_turn";
 
-    return { text: text.trim(), toolCalls, stopReason };
+    const usage = anthropicUsage(data.usage);
+    return { text: text.trim(), toolCalls, stopReason, ...(usage ? { usage } : {}) };
   });
+
+/** The `usage` of a Messages API response. */
+export interface AnthropicUsage {
+  input_tokens?: number;
+  output_tokens?: number;
+  cache_creation_input_tokens?: number;
+  cache_read_input_tokens?: number;
+}
+
+/** Input counts the cached prompt too (written or read): it was sent. */
+export const anthropicUsage = (u: AnthropicUsage | undefined): AiUsage | undefined =>
+  u
+    ? {
+        inputTokens:
+          tokenCount(u.input_tokens) +
+          tokenCount(u.cache_creation_input_tokens) +
+          tokenCount(u.cache_read_input_tokens),
+        outputTokens: tokenCount(u.output_tokens),
+      }
+    : undefined;
 
 export const makeAnthropicLanguageModel = (
   auth: AnthropicAuth,

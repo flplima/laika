@@ -192,3 +192,59 @@ describe("Agent.run, more input between steps", () => {
     expect(seen[1]!.messages[seen[1]!.messages.length - 1]!.role).toBe("tool");
   });
 });
+
+describe("Agent.run usage", () => {
+  const spent = (r: AiChatResponse, inputTokens: number, outputTokens: number): AiChatResponse => ({
+    ...r,
+    usage: { inputTokens, outputTokens },
+  });
+  const runBudget = (responses: ReadonlyArray<AiChatResponse>, tokenBudget?: number) => {
+    const { model, seen } = scripted(responses);
+    const layer = Agent.Default.pipe(
+      Layer.provide(TestConfigLayer({ AI_PROVIDER: "fake", FAKE_AI_RESPONSE: "x" })),
+    );
+    return Effect.runPromise(
+      Effect.gen(function* () {
+        const agent = yield* Agent;
+        return yield* agent.run({
+          goal: "watch the build",
+          tools: [scheduleTool([]) as AgentTool],
+          languageModel: model,
+          brief: false,
+          ...(tokenBudget !== undefined ? { tokenBudget } : {}),
+        });
+      }).pipe(Effect.provide(layer)),
+    ).then((result) => ({ result, seen }));
+  };
+
+  it("sums every call's usage; a call that reports none counts as zero", async () => {
+    const { result } = await runBudget([
+      spent(call("schedule_followup", { in: "5m" }), 100, 10),
+      call("schedule_followup", { in: "6m" }),
+      spent(text("done"), 300, 30),
+    ]);
+    expect(result.stopReason).toBe("completed");
+    expect(result.usage).toEqual({ inputTokens: 400, outputTokens: 40 });
+  });
+
+  it("stops before the next call once the token budget is spent", async () => {
+    const { result, seen } = await runBudget(
+      [
+        spent({ ...call("schedule_followup", { in: "5m" }), text: "checking" }, 500, 50),
+        spent(call("schedule_followup", { in: "6m" }), 500, 50),
+        spent(text("done"), 1, 1),
+      ],
+      1000,
+    );
+    expect(result.stopReason).toBe("token_limit");
+    expect(result.answer).toBe("checking");
+    expect(result.usage).toEqual({ inputTokens: 1000, outputTokens: 100 });
+    expect(seen).toHaveLength(2);
+  });
+
+  it("the first call always goes out, whatever the budget", async () => {
+    const { result, seen } = await runBudget([spent(text("done"), 5, 5)], 0);
+    expect(result.stopReason).toBe("completed");
+    expect(seen).toHaveLength(1);
+  });
+});

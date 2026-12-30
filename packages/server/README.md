@@ -1383,8 +1383,14 @@ resumes it. The contract the apps draw from is below.
 - **Limits.** `THREADS_MAX` (5) running at once, waiting ones not counted.
   `THREAD_WORK_LIMIT_MS` (4 h) of work per thread over all its runs,
   waiting not counted: at the limit the thread asks "I have used my 4
-  hours; continue?" (Continue / Stop) instead of dying. No token cap: the
-  model layer reports no usage.
+  hours; continue?" (Continue / Stop) instead of dying.
+  `THREAD_TOKEN_LIMIT` (2,000,000; 0 = off) tokens per thread over all its
+  runs, the same way: "I have used my token budget (N tokens); continue?".
+  Every adapter's `chat` reports `usage` (in and out tokens; the fake one
+  counts a token per 4 chars), `Agent.run` sums it and stops before the
+  next model call once its `tokenBudget` is spent (`token_limit`), and the
+  event that ends a run carries its `tokens`. `thread_status` and
+  `list_threads` show `tokensUsed`.
 
 ### Thread questions: the contract with the apps
 

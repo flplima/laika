@@ -16,6 +16,8 @@ import {
   type ThreadFailedData,
   type ThreadInputRequestedData,
   type ThreadJobAwaitedData,
+  type ThreadLimit,
+  type ThreadRunTokens,
   type ThreadMessageSentData,
   type ThreadModel,
   type ThreadResumedData,
@@ -32,7 +34,7 @@ import {
 import type { MessageCard } from "@laika/shared/message.card";
 import { uuidv7 } from "@laika/shared/uuid-v7";
 import type { LanguageModels } from "../core/language-model.service";
-import type { AiMessage } from "../core/language-model.types";
+import type { AiMessage, AiUsage } from "../core/language-model.types";
 import type { EventLog } from "../events/events.log";
 import type { Events, ServerEvent } from "../events/events.service";
 import { skillSystemPrompt } from "../plugins/plugin-docs";
@@ -43,7 +45,13 @@ import { withCausation } from "../runtime/runtime.causation";
 import { ThreadError } from "../runtime/runtime.errors";
 import { readCallTranscript, withCallTranscript } from "./threads.calls";
 import { encode, messageTurnText, threadConversation, type ThreadTurn } from "./threads.conversation";
-import { messageContent, messageFrom, truncate, type ThreadView } from "./threads.fold";
+import {
+  messageContent,
+  messageFrom,
+  tokensUsed,
+  truncate,
+  type ThreadView,
+} from "./threads.fold";
 import { jobResultText, type JobView, type StartJobInput } from "./threads.jobs";
 import type { SkillDoc } from "../plugins/plugin-docs";
 import {
@@ -85,6 +93,58 @@ const hoursText = (ms: number): string => {
 /** The question a thread asks at its work limit. */
 export const workLimitQuestion = (allowedMs: number): string =>
   `I have used my ${hoursText(allowedMs)}; continue?`;
+
+/** The question a thread asks at its token limit. */
+export const tokenLimitQuestion = (allowed: number): string =>
+  `I have used my token budget (${allowed.toLocaleString("en-US")} tokens); continue?`;
+
+/** The question a thread asks when `limit` ran out at `allowed`. */
+export const limitQuestion = (limit: ThreadLimit, allowed: number): string =>
+  limit === "work" ? workLimitQuestion(allowed) : tokenLimitQuestion(allowed);
+
+/**
+ * What a thread may spend over all its runs before it asks to go on: work
+ * time (ms) and tokens. 0 turns a budget off. Each Continue grants as much
+ * again of the one that ran out.
+ */
+export interface ThreadLimits {
+  readonly workMs: number;
+  readonly tokens: number;
+}
+
+/** One budget of a thread now: how much it may spend, how much is left. */
+export interface ThreadBudget {
+  readonly limit: ThreadLimit;
+  readonly allowed: number;
+  readonly left: number;
+}
+
+/** The thread's budgets that are on, work time first. */
+export const threadBudgets = (
+  view: ThreadView | undefined,
+  limits: ThreadLimits,
+): ReadonlyArray<ThreadBudget> => {
+  const budget = (
+    limit: ThreadLimit,
+    size: number,
+    grants: number,
+    spent: number,
+  ): ThreadBudget[] => {
+    if (!(size > 0)) return [];
+    const allowed = size * (1 + grants);
+    return [{ limit, allowed, left: allowed - spent }];
+  };
+  return [
+    ...budget("work", limits.workMs, view?.workGrants ?? 0, view?.workMs ?? 0),
+    ...budget("tokens", limits.tokens, view?.tokenGrants ?? 0, view ? tokensUsed(view) : 0),
+  ];
+};
+
+/** A run's usage as its end event carries it; absent when it spent none known. */
+const runTokens = (usage: AiUsage | undefined): { tokens?: ThreadRunTokens } =>
+  usage && usage.inputTokens + usage.outputTokens > 0
+    ? { tokens: { input: usage.inputTokens, output: usage.outputTokens } }
+    : {};
 
 /**
  * The model a run uses: a run woken only by follow-ups takes `fast` (it is
@@ -136,8 +196,8 @@ export interface RunnerDeps {
     ) => Effect.Effect<JobView, ThreadError>;
     readonly get: (jobId: string) => JobView | undefined;
   };
-  /** Work time a thread may spend over all its runs before it asks to go on. */
-  readonly workLimitMs: number;
+  /** What a thread may spend over all its runs before it asks to go on. */
+  readonly limits: ThreadLimits;
   /** What a run's own follow-up tools call. */
   readonly followupTools: Pick<
     FollowupTimer,
@@ -148,7 +208,7 @@ export interface RunnerDeps {
 export const makeRunner = (deps: RunnerDeps) => {
   const { events, log, agent, models, registry, assets, timeZone, threads, followups, fires } =
     deps;
-  const { fibers, emitTerminal, takeMidRun, jobs, workLimitMs } = deps;
+  const { fibers, emitTerminal, takeMidRun, jobs, limits } = deps;
   const { stopFromThread, scheduleFromThread, ownFollowups, cancelFromThread } =
     deps.followupTools;
 
@@ -408,18 +468,22 @@ export const makeRunner = (deps: RunnerDeps) => {
     });
 
     return Effect.gen(function* () {
-      // The work limit (THREAD_WORK_LIMIT_MS, over every run, waiting not
-      // counted): a run past it asks whether to go on; one the user told to
-      // stop gives a last answer without tools.
+      // The thread's budgets over every run: work time (THREAD_WORK_LIMIT_MS,
+      // waiting not counted) and tokens (THREAD_TOKEN_LIMIT). A run past one
+      // asks whether to go on; one the user told to stop gives a last answer
+      // without tools.
       const view = threads.get(threadId);
       const wrapUp = view?.limitAnswer === "stop";
-      const allowedMs = workLimitMs * (1 + (view?.workGrants ?? 0));
-      const leftMs = allowedMs - (view?.workMs ?? 0);
-      if (!wrapUp && leftMs <= 0) {
-        yield* requestLimit(threadId, runNo, allowedMs, "");
+      const budgets = threadBudgets(view, limits);
+      const spentOut = budgets.find((b) => b.left <= 0);
+      if (!wrapUp && spentOut) {
+        yield* requestLimit(threadId, runNo, spentOut, "", undefined);
         return;
       }
-      const capped = !wrapUp && leftMs < d.budget.timeoutMs;
+      const work = budgets.find((b) => b.limit === "work");
+      const tokenBudget = budgets.find((b) => b.limit === "tokens");
+      // The run's own cap, or the work time left when that is less.
+      const capped = !wrapUp && work !== undefined && work.left < d.budget.timeoutMs;
       const tools = wrapUp ? [] : (yield* freshTools(d.tools)).map(tracksLoads);
       const ranked = yield* registry.rankDocs(`${d.title}: ${d.goal}`);
       // Run 0's user turn is the goal; a resumed run's is the last user turn
@@ -453,6 +517,7 @@ export const makeRunner = (deps: RunnerDeps) => {
         quiet: resumed?.data.quiet === true,
         answered: typeof resumed?.data.answers === "string",
         wrapUp,
+        ...(wrapUp && view?.limitHit ? { wrapUpLimit: view.limitHit } : {}),
         jobs: tools.some((t) => t.name === "run_script"),
         skills: tools.some((t) => t.name === "load_skill")
           ? skillSystemPrompt({ index: ranked.slice(0, SKILL_INDEX_SIZE) })
@@ -572,7 +637,8 @@ export const makeRunner = (deps: RunnerDeps) => {
               ],
           system,
           maxSteps: wrapUp ? 1 : d.budget.maxSteps,
-          timeoutMs: wrapUp ? WRAP_UP_TIMEOUT_MS : capped ? leftMs : d.budget.timeoutMs,
+          timeoutMs: wrapUp ? WRAP_UP_TIMEOUT_MS : capped ? work.left : d.budget.timeoutMs,
+          ...(wrapUp || !tokenBudget ? {} : { tokenBudget: tokenBudget.left }),
           brief: false,
           languageModel: models.get(model),
           onStep: emitStep,
@@ -590,16 +656,22 @@ export const makeRunner = (deps: RunnerDeps) => {
               run: runNo,
               jobId: wait.jobId,
               handoff: wait.handoff.trim() || result.answer.trim(),
+              ...runTokens(result.usage),
             } satisfies ThreadJobAwaitedData,
           });
           return;
         }
-        yield* requestInput(threadId, runNo, asked, parked, result.answer);
+        yield* requestInput(threadId, runNo, asked, parked, result.answer, result.usage);
         return;
       }
-      // Its time ran out at the work limit, not at the run's own cap: it asks.
+      // Its time ran out at the work limit, not at the run's own cap, or it
+      // spent the tokens it had left: it asks.
       if (capped && result.stopReason === "timeout") {
-        yield* requestLimit(threadId, runNo, allowedMs, result.answer);
+        yield* requestLimit(threadId, runNo, work, result.answer, result.usage);
+        return;
+      }
+      if (result.stopReason === "token_limit" && tokenBudget) {
+        yield* requestLimit(threadId, runNo, tokenBudget, result.answer, result.usage);
         return;
       }
       const offered: ReadonlyArray<string> | null = nextSteps;
@@ -610,9 +682,13 @@ export const makeRunner = (deps: RunnerDeps) => {
           answer: result.answer,
           // A run cannot end waiting with nothing to wait for; if it did,
           // it simply ended.
-          stopReason: result.stopReason === "needs_input" ? "completed" : result.stopReason,
+          stopReason:
+            result.stopReason === "needs_input" || result.stopReason === "token_limit"
+              ? "completed"
+              : result.stopReason,
           run: runNo,
           ...notifiedFlag(),
+          ...runTokens(result.usage),
           ...(offered && offered.length > 0 && result.stopReason === "completed"
             ? { nextSteps: [...offered] }
             : {}),
@@ -627,6 +703,7 @@ export const makeRunner = (deps: RunnerDeps) => {
             error: err.message,
             run: runNo,
             ...notifiedFlag(),
+            ...runTokens("usage" in err ? err.usage : undefined),
           } satisfies ThreadFailedData,
         }),
       ),
@@ -662,27 +739,29 @@ export const makeRunner = (deps: RunnerDeps) => {
    * parked call: that call's end comes to the thread as a message anyway.
    */
   /**
-   * The run stopped at the work limit: it asks, as `ask_user` does, whether
-   * to go on (Continue / Stop), and assumes Stop if no answer comes.
+   * The run stopped at one of its budgets: it asks, as `ask_user` does,
+   * whether to go on (Continue / Stop), and assumes Stop if no answer comes.
    */
   const requestLimit = (
     threadId: string,
     runNo: number,
-    allowedMs: number,
+    budget: ThreadBudget,
     said: string,
+    usage: AiUsage | undefined,
   ): Effect.Effect<void> =>
     requestInput(
       threadId,
       runNo,
       {
-        question: workLimitQuestion(allowedMs),
+        question: limitQuestion(budget.limit, budget.allowed),
         options: ["Continue", "Stop"],
         assumption: "Stop here and report what I have",
         handoff: said.trim(),
       },
       null,
       said,
-      "work",
+      usage,
+      budget.limit,
     );
 
   const requestInput = (
@@ -691,7 +770,8 @@ export const makeRunner = (deps: RunnerDeps) => {
     asked: AskUserInput | null,
     parked: WaitingForApproval | null,
     said: string,
-    limit?: "work",
+    usage: AiUsage | undefined,
+    limit?: ThreadLimit,
   ): Effect.Effect<void> =>
     Effect.gen(function* () {
       const now = Date.now();
@@ -714,6 +794,7 @@ export const makeRunner = (deps: RunnerDeps) => {
             expiresAt: now + waitMs,
             messageId,
             ...(limit ? { limit } : {}),
+            ...runTokens(usage),
           } satisfies ThreadInputRequestedData,
         });
         yield* postQuestion(threadId, requestId, messageId, asked, waitMs);
@@ -733,6 +814,7 @@ export const makeRunner = (deps: RunnerDeps) => {
           expiresAt: call.expiresAt ?? now,
           messageId: call.messageId ?? "",
           actionId: call.actionId,
+          ...runTokens(usage),
         } satisfies ThreadInputRequestedData,
       });
     });

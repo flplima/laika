@@ -78,11 +78,35 @@ export type AiStopReason =
   | "max_tokens"
   | "stop_sequence";
 
+/**
+ * Tokens one model call spent, as the vendor counted them. `inputTokens`
+ * includes cached prompt tokens (read or written); `outputTokens` includes
+ * thinking tokens.
+ */
+export interface AiUsage {
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+}
+
+export const ZERO_USAGE: AiUsage = { inputTokens: 0, outputTokens: 0 };
+
+/** The sum of two usages; an unknown one (`undefined`) counts as zero. */
+export const addUsage = (a: AiUsage, b: AiUsage | undefined): AiUsage =>
+  b
+    ? { inputTokens: a.inputTokens + b.inputTokens, outputTokens: a.outputTokens + b.outputTokens }
+    : a;
+
+/** A count from a vendor response: a finite number ≥ 0, else 0. */
+export const tokenCount = (value: unknown): number =>
+  typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.round(value) : 0;
+
 export interface AiChatResponse {
   /** Assistant text content; empty string when only tool calls were emitted. */
   readonly text: string;
   readonly toolCalls: ReadonlyArray<AiToolCall>;
   readonly stopReason: AiStopReason;
+  /** What the call spent; absent when the vendor's response did not say. */
+  readonly usage?: AiUsage;
 }
 
 export interface AiChatOptions {

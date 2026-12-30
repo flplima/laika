@@ -1,12 +1,14 @@
 import { Effect } from "effect";
 import { LanguageModelError } from "../runtime/runtime.errors";
 import type {
+  AiUsage,
   AiChatOptions,
   AiChatResponse,
   AiStopReason,
   AiToolCall,
   GenerateOptions,
 } from "./language-model.types";
+import { tokenCount } from "./language-model.types";
 import type { LanguageModelAdapter } from "./language-model.service";
 import { httpJson } from "./language-model.http";
 
@@ -124,6 +126,7 @@ const chatOpenAI = (
         };
         finish_reason?: string;
       }>;
+      usage?: OpenAIUsage;
     };
     const data = yield* httpJson<OpenAIResp>(
       "https://api.openai.com/v1/chat/completions",
@@ -162,8 +165,20 @@ const chatOpenAI = (
           ? "max_tokens"
           : "end_turn";
 
-    return { text: text.trim(), toolCalls, stopReason };
+    const usage = openaiUsage(data.usage);
+    return { text: text.trim(), toolCalls, stopReason, ...(usage ? { usage } : {}) };
   });
+
+/** The `usage` of a Chat Completions response (reasoning is in completion). */
+export interface OpenAIUsage {
+  prompt_tokens?: number;
+  completion_tokens?: number;
+}
+
+export const openaiUsage = (u: OpenAIUsage | undefined): AiUsage | undefined =>
+  u
+    ? { inputTokens: tokenCount(u.prompt_tokens), outputTokens: tokenCount(u.completion_tokens) }
+    : undefined;
 
 export const makeOpenAILanguageModel = (
   apiKey: string,

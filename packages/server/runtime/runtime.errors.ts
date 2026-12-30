@@ -58,6 +58,8 @@ export class AgentError extends Data.TaggedError("AgentError")<{
   readonly message: string;
   readonly stopReason?: string;
   readonly cause?: unknown;
+  /** Tokens the run spent before it broke (AgentResult.usage). */
+  readonly usage?: { readonly inputTokens: number; readonly outputTokens: number };
 }> {}
 
 export class AgentToolError extends Data.TaggedError("AgentToolError")<{
