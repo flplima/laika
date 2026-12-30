@@ -21,12 +21,14 @@ scripts/
   swift-gen.main.ts         `npm run gen:swift`: writes ios/LaikaIOS/Generated/
   swift-tokens.gen.ts       tokens.css → DesignTokens.swift
   swift-nodes.gen.ts        chat.ios-nodes.schema.ts → NativeViewNodes.swift
+  swift-categories.gen.ts   @laika/shared/push.categories → NotificationCategories.swift
 ios/
   project.yml               the XcodeGen spec
   Laika.xcconfig            bundle id, team and server (override in Laika.local.xcconfig)
   LaikaIOS/                 the Swift app: NativeViewBridge.swift (JavaScriptCore host + SwiftUI view),
                             SSEModule, PushModule, CallModule, Signer, LogStore, LaikaConfig, …
-  LaikaIOS/Generated/       DesignTokens.swift, NativeViewNodes.swift (generated, committed)
+  LaikaIOS/Generated/       DesignTokens.swift, NativeViewNodes.swift, NotificationCategories.swift
+                            (generated, committed)
   WatchApp/                 the watchOS app, plain Swift (POST + poll through the iPhone, no JS)
 ```
 
@@ -142,26 +144,57 @@ Where the module is missing (the tests, unless they pass a scripted
 `CallAudio`), calls are unavailable: no Call button, and Answer on an
 invitation says why.
 
-### an invitation's notification
+### a prompt's notification
 
-On the iPhone, the push for an invitation to a call has three buttons:
-**Answer**, **Later** (while a snooze is left) and **Not now**. The server
-sends it with an APNs category and the invitation's id, labels and node;
-`NotificationActions.swift` registers the two categories (fixed English
-titles) and hands each press to JS, where
+On the iPhone, a prompt's push can carry buttons: an invitation to a call has
+**Answer**, **Later** (while a snooze is left) and **Not now**; an approval
+has **Approve** and **Deny**. Which buttons a category has is written once,
+in `PUSH_CATEGORIES` (`@laika/shared/push.categories`): the server names the
+category and sends, in `data`, the message id, its node and its buttons
+(`data.buttons`: each action paired with the prompt's button it answers).
+`NotificationActions.swift` registers the categories from the generated
+`Generated/NotificationCategories.swift` and hands each press to JS, where
 `src/platform/ios.notification-actions.ts` decides:
 
-- **Answer** opens the app and, once the invitation is in the chat, answers
-  it as a tap on the card does: the answer goes to the server and the call
-  starts. On a cold start the press waits in Swift until the app has mounted.
-  Already answered or missed: the app just opens on the chat.
-- **Later** and **Not now** answer without opening the app: a
-  `MessageActionSelectedEvent` naming the invitation, posted to the server
-  it came from (the node in the push, when the app has seen that node; else
-  the server in use). With the app not running, Swift evaluates the bundle
-  headless (`__LAIKA_HEADLESS__`), asks `__laikaNotificationRequest` for the
-  request and sends it signed. If the post fails the invitation is still open
-  in the chat; the server keeps an invitation's first answer only.
+- A **foreground** action (Answer) opens the app and, once the prompt is in
+  the chat, answers it as a tap on the card does (for an invitation the call
+  starts). On a cold start the press waits in Swift until the app has
+  mounted. Already answered or missed: the app just opens on the chat.
+- **Any other** action (Later, Not now, Approve, Deny) answers without
+  opening the app: a `MessageActionSelectedEvent` with the prompt's button
+  id and label, posted to the server it came from (the node in the push,
+  when the app has seen that node; else the server in use). With the app not
+  running, Swift evaluates the bundle headless (`__LAIKA_HEADLESS__`), asks
+  `__laikaNotificationRequest` for the request and sends it signed. No
+  action asks for the phone to be unlocked, an approval's included.
+- A post that fails (no network, not 2xx) shows a local notification,
+  "Couldn't send your answer", with the question; it opens the app on the
+  chat, where the prompt is still open. The server keeps the first answer.
+
+An invitation from an old server has no `data.buttons`, only its labels by
+role (`data.callInvite`): those are posted, with the role as the button id.
+
+**Adding a category**: add it to `PUSH_CATEGORIES`, run `npm run gen:swift`
+and commit the generated file. No Swift is written by hand; an action id
+means one button everywhere (the generator fails otherwise). A new button
+role needs the prompt to have a button of that role, or the server sends
+the notification without buttons.
+
+**Withdrawn notifications.** When a prompt is answered elsewhere, the server
+sends a background push (`content-available`) with `data.withdraw: <message
+id>`; `AppDelegate` removes the delivered notifications of that message
+(`DeliveredNotifications` in `PushModule.swift`: the notification's
+identifier, which is the APNs collapse id, or its `data.messageId`). This
+needs the `remote-notification` background mode (`Info.plist`), and no
+entitlement beyond `aps-environment`. While the app runs, every prompt it
+sees answered (after a catch-up too) goes the same way
+(`__laikaWithdrawNotifications`).
+
+**Presence.** The server pushes to a device only while that device has no
+open `/api/events` stream. So the app closes its stream when it leaves the
+screen (`APP_BACKGROUNDED`, the app machine's `backgrounded` state: no
+stream, no retry timer) and opens it again only on `APP_FOREGROUNDED`. A
+call keeps going in the background: its sockets are its own.
 
 Tapping the notification's body opens the app on the chat. macOS has no push.
 

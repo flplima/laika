@@ -14,7 +14,12 @@ The call actor (`startCallHost`) runs beside the app actor where the native call
 
 ### Generated Swift
 
-`ios/LaikaIOS/Generated/` holds two committed files nobody edits by hand:
+`ios/LaikaIOS/Generated/` holds three committed files nobody edits by hand:
+`NotificationCategories.swift` (the notification categories and their
+buttons, from `PUSH_CATEGORIES` in `@laika/shared/push.categories`: add a
+category there and regenerate, never in Swift; see
+[`README.md`](./README.md#a-prompts-notification) for the withdraw push and
+the presence rule),
 `DesignTokens.swift` (the `Gruvbox` colours Swift uses, listed in
 `scripts/swift-tokens.gen.ts`, and the Paper Mono face names, from
 `@laika/client/design/tokens.css`) and `NativeViewNodes.swift` (the

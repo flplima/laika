@@ -8,6 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { SWIFT_NODE_TYPES } from '@laika/client/view/chat.ios-nodes.schema';
 import { generateNativeViewNodesSwift } from './swift-nodes.gen';
 import { generateDesignTokensSwift } from './swift-tokens.gen';
+import { PUSH_CATEGORIES } from '@laika/shared/push.categories';
+import { generateNotificationCategoriesSwift } from './swift-categories.gen';
 
 export const REPO_ROOT = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -24,6 +26,7 @@ const NODES_SCHEMA = join(
   REPO_ROOT,
   'packages/client/view/chat.ios-nodes.schema.ts',
 );
+const PUSH_CATEGORIES_SOURCE = join(REPO_ROOT, 'packages/shared/push.categories.ts');
 
 export interface SwiftOutput {
   /** Absolute path of the generated file. */
@@ -62,6 +65,17 @@ export const swiftOutputs = (): ReadonlyArray<SwiftOutput> => [
         'NativeViewNodes.swift',
         NODES_SCHEMA,
         'The Decodable view tree (`IosNativeNode`) chat.ios-binding.ts sends as JSON.',
+      ),
+    }),
+  },
+  {
+    path: join(GENERATED_DIR, 'NotificationCategories.swift'),
+    contents: generateNotificationCategoriesSwift({
+      categories: PUSH_CATEGORIES,
+      header: header(
+        'NotificationCategories.swift',
+        PUSH_CATEGORIES_SOURCE,
+        "The notification categories a prompt's push carries, and their buttons.",
       ),
     }),
   },

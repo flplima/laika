@@ -27,6 +27,9 @@
 		<string>fetch</string>
 		<!-- A voice call keeps going with the screen locked (CallModule.swift). -->
 		<string>audio</string>
+		<!-- A background push takes an answered prompt's notification off the
+		     lock screen (data.withdraw, AppDelegate.swift). -->
+		<string>remote-notification</string>
 	</array>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Laika listens to you during a voice call.</string>

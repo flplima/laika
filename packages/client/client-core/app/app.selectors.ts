@@ -37,6 +37,7 @@ export const connectionOf = (value: unknown): ConnectionStateValue => {
     case "resettingDatabase":
       return { _tag: "ResettingDatabase" };
     case "disconnected":
+    case "backgrounded":
       return { _tag: "Disconnected" };
     default:
       throw new Error(`Unknown app machine state ${JSON.stringify(value)}`);

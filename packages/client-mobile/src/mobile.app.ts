@@ -21,9 +21,11 @@ import { InMemoryKv } from './platform/ios.kv.js';
 import { pushRegistrationLayer } from './platform/ios.push.js';
 import {
   handleNotificationAction,
+  withdrawAnswered,
   type NotificationActionOutcome,
   type ServerContext,
 } from './platform/ios.notification-actions.js';
+import type { Model } from '@laika/client/view/chat.model';
 import {
   createMobileAppLayer,
   createMobileCallLayer,
@@ -121,10 +123,12 @@ export async function mountIosApp(
     createMobileAppLayer(platform),
     pushRegistrationLayer(platform.serverEventsDeps),
   );
+  const onModel = withdrawAnsweredNotifications();
   const handle = await startIosNativeRuntime({
     layer,
     callLayer: createMobileCallLayer(platform),
     serverBases: serverBasesOf(platform),
+    onRender: (_, model) => onModel(model),
   });
   installNotificationActions(handle, platform.serverContext);
   if (scenarioActive && typeof nativeKvGet === 'function') {
@@ -138,6 +142,27 @@ export async function mountIosApp(
   return handle;
 }
 
+/**
+ * A prompt answered anywhere (here, on the web, by the catch-up after the
+ * app was closed) takes its notification off the lock screen: Swift removes
+ * the delivered notifications of those messages
+ * (`__laikaWithdrawNotifications`). Looked at only when the messages change.
+ */
+function withdrawAnsweredNotifications(): (model: Model) => void {
+  const track = withdrawAnswered((ids) => {
+    const native = (
+      globalThis as { __laikaWithdrawNotifications?: (json: string) => void }
+    ).__laikaWithdrawNotifications;
+    if (typeof native === 'function') native(JSON.stringify(ids));
+  });
+  let last: Model['messages'] | null = null;
+  return (model) => {
+    if (model.messages === last) return;
+    last = model.messages;
+    track(model);
+  };
+}
+
 type Globals = {
   __laikaNotificationAction?: (
     userInfo: string,
@@ -148,9 +173,9 @@ type Globals = {
 };
 
 /**
- * A button pressed on an invitation's notification, handed over by Swift:
- * at once while the app runs (`__laikaNotificationAction`), or, for Answer
- * on a cold start, taken here once the app has mounted
+ * A button pressed on a prompt's notification, handed over by Swift: at
+ * once while the app runs (`__laikaNotificationAction`), or, for a
+ * foreground action (Answer) on a cold start, taken here once the app has mounted
  * (`__laikaTakeNotificationAction`). See `ios.notification-actions.ts`.
  */
 export function installNotificationActions(

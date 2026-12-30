@@ -1,6 +1,7 @@
-// The buttons on an invitation's notification: Answer, Later and Not now,
-// with the app running and on a cold start. The pure decisions first, then
-// the real iOS runtime over the `call-invite` scenario and a scripted call.
+// The buttons on a prompt's notification: an invitation's Answer, Later and
+// Not now, an approval's Approve and Deny, with the app running, headless and
+// on a cold start. The pure decisions first, then the real iOS runtime over
+// the `call-invite` scenario and a scripted call.
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import {
@@ -15,12 +16,16 @@ import {
 } from '@laika/client/client-core/scenarios';
 import type { IosNativeRuntimeHandle } from '@laika/client/view/chat.ios-runtime';
 import { mountIosApp } from '../mobile.app.js';
+import { APPROVAL_CATEGORY, PUSH_CATEGORIES } from '@laika/shared/push.categories';
 import {
   NOTIFICATION_ACTIONS,
   answerRequest,
   answerServer,
+  answeredPromptIds,
   inviteActionFrom,
   notificationRequestJson,
+  promptActionFrom,
+  withdrawAnswered,
   type NotificationActionOutcome,
   type ServerContext,
 } from '../platform/ios.notification-actions.js';
@@ -42,6 +47,138 @@ const pushFor = (
     ...(node ? { node } : {}),
     callInvite: { answer: invite.answer, snooze: invite.snooze, decline: invite.decline },
   },
+});
+
+/** The APNs payload a new server sends for an approval (`data.buttons`). */
+const approvalPush = (messageId: string, node: string | null = 'node-b') => ({
+  aps: {
+    alert: { title: 'Laika', body: 'Run calendar.create_event?' },
+    category: APPROVAL_CATEGORY,
+  },
+  data: {
+    messageId,
+    ...(node ? { node } : {}),
+    buttons: [
+      { actionId: 'LAIKA_APPROVE', buttonId: 'approve', label: 'Approve', role: 'approve' },
+      { actionId: 'LAIKA_DENY', buttonId: 'deny', label: 'Deny', role: 'deny' },
+    ],
+  },
+});
+
+/** An invitation from a new server: its buttons, and the old labels too. */
+const newInvitePush = (messageId: string) => ({
+  ...pushFor(messageId),
+  data: {
+    ...pushFor(messageId).data,
+    buttons: [
+      { actionId: NOTIFICATION_ACTIONS.answer, buttonId: 'answer', label: 'Answer', role: 'answer' },
+      { actionId: NOTIFICATION_ACTIONS.snooze, buttonId: 'snooze', label: 'In 15 min', role: 'snooze' },
+      { actionId: NOTIFICATION_ACTIONS.decline, buttonId: 'decline', label: 'Not now', role: 'decline' },
+    ],
+  },
+});
+
+describe('the table', () => {
+  test("the invitation's action ids are the table's", () => {
+    const invite = PUSH_CATEGORIES.find((c) => c.id === 'LAIKA_CALL_INVITE')!;
+    expect(invite.actions.map((a) => a.actionId)).toEqual([
+      NOTIFICATION_ACTIONS.answer,
+      NOTIFICATION_ACTIONS.snooze,
+      NOTIFICATION_ACTIONS.decline,
+    ]);
+  });
+
+  test('an approval answers in the background, both ways', () => {
+    const approval = PUSH_CATEGORIES.find((c) => c.id === APPROVAL_CATEGORY)!;
+    expect(approval.actions.map((a) => [a.actionId, a.foreground])).toEqual([
+      ['LAIKA_APPROVE', false],
+      ['LAIKA_DENY', false],
+    ]);
+  });
+});
+
+describe('any prompt', () => {
+  test("Approve and Deny are the prompt's buttons, from data.buttons", () => {
+    expect(promptActionFrom(approvalPush('a1'), 'LAIKA_APPROVE')).toEqual({
+      actionId: 'LAIKA_APPROVE',
+      role: 'approve',
+      foreground: false,
+      messageId: 'a1',
+      buttonId: 'approve',
+      option: 'Approve',
+      node: 'node-b',
+    });
+    const deny = promptActionFrom(JSON.stringify(approvalPush('a1')), 'LAIKA_DENY')!;
+    expect(answerRequest(deny, CTX, { id: 'e2', now: 7 })).toEqual({
+      url: `${B}/events`,
+      body: JSON.stringify({
+        id: 'e2',
+        type: 'MessageActionSelectedEvent',
+        causationId: 'a1',
+        timestamp: 7,
+        source: 'client',
+        data: { messageId: 'a1', selected: 'Deny', buttonId: 'deny' },
+      }),
+    });
+  });
+
+  test('headless: Approve and Deny each give their request', () => {
+    const info = JSON.stringify(approvalPush('a2', null));
+    for (const [actionId, selected] of [
+      ['LAIKA_APPROVE', 'Approve'],
+      ['LAIKA_DENY', 'Deny'],
+    ] as const) {
+      const req = JSON.parse(notificationRequestJson(info, actionId, CTX)!);
+      expect(req.url).toBe(`${A}/events`);
+      expect(JSON.parse(req.body).data).toEqual({
+        messageId: 'a2',
+        selected,
+        buttonId: selected.toLowerCase(),
+      });
+    }
+  });
+
+  test('an unknown action, or one the notification has no button for: nothing', () => {
+    expect(promptActionFrom(approvalPush('a3'), 'LAIKA_SOMETHING_NEW')).toBeNull();
+    expect(notificationRequestJson(approvalPush('a3'), 'LAIKA_SOMETHING_NEW', CTX)).toBeNull();
+    // An approval's push without its buttons (and it is no invitation).
+    const bare = { aps: { category: APPROVAL_CATEGORY }, data: { messageId: 'a3' } };
+    expect(promptActionFrom(bare, 'LAIKA_APPROVE')).toBeNull();
+    // A button of another category than the one it names.
+    expect(promptActionFrom(approvalPush('a3'), NOTIFICATION_ACTIONS.decline)).toBeNull();
+  });
+
+  test("a new server's invitation posts its buttons' labels; an old one's, its callInvite labels", () => {
+    const fresh = promptActionFrom(newInvitePush('m5'), NOTIFICATION_ACTIONS.snooze)!;
+    expect([fresh.buttonId, fresh.option]).toEqual(['snooze', 'In 15 min']);
+    const old = promptActionFrom(pushFor('m5'), NOTIFICATION_ACTIONS.snooze)!;
+    expect([old.buttonId, old.option, old.foreground]).toEqual(['snooze', 'In 10 min', false]);
+    expect(promptActionFrom(pushFor('m5'), NOTIFICATION_ACTIONS.answer)?.foreground).toBe(true);
+    expect(inviteActionFrom(newInvitePush('m5'), NOTIFICATION_ACTIONS.snooze)?.option).toBe(
+      'In 15 min',
+    );
+  });
+
+  test('answered prompts are handed over once each, to take their notifications away', () => {
+    const answered = (id: string) => ({
+      id,
+      type: 'text',
+      role: 'assistant',
+      content: '?',
+      timestamp: 1,
+      metadata: JSON.stringify({ actions: ['Yes', 'No'], answered: true, selected: 'Yes' }),
+    });
+    const open = { ...answered('q2'), metadata: JSON.stringify({ actions: ['Yes', 'No'] }) };
+    const plain = { id: 'p', type: 'text', role: 'user', content: 'hi', timestamp: 1 };
+    const model = { messages: [answered('q1'), open, plain] } as never;
+    expect(answeredPromptIds(model)).toEqual(['q1']);
+    const calls: string[][] = [];
+    const track = withdrawAnswered((ids) => calls.push([...ids]));
+    track(model);
+    track(model);
+    track({ messages: [answered('q1'), answered('q2'), plain] } as never);
+    expect(calls).toEqual([['q1'], ['q2']]);
+  });
 });
 
 describe('the decisions', () => {
@@ -132,6 +269,17 @@ describe('the decisions', () => {
         selected: 'Not now',
         buttonId: 'decline',
       });
+      const approve = g.__laikaNotificationRequest!(
+        JSON.stringify(approvalPush('a9')),
+        'LAIKA_APPROVE',
+        JSON.stringify(CTX),
+      );
+      expect(JSON.parse(approve!).url).toBe(`${B}/events`);
+      expect(JSON.parse(JSON.parse(approve!).body).data).toEqual({
+        messageId: 'a9',
+        selected: 'Approve',
+        buttonId: 'approve',
+      });
       expect(g.__laikaNotificationRequest!('{}', NOTIFICATION_ACTIONS.decline, 'junk')).toBeNull();
       await new Promise((resolve) => setTimeout(resolve, 20));
       expect(g.__laikaDispatchTap).toBeUndefined();
@@ -151,6 +299,7 @@ type Globals = {
     done?: (outcome: NotificationActionOutcome) => void,
   ) => void;
   __laikaTakeNotificationAction?: () => string | null;
+  __laikaWithdrawNotifications?: (json: string) => void;
 };
 const g = globalThis as Globals;
 
@@ -163,6 +312,7 @@ afterEach(() => {
   handle = null;
   delete g.__laikaNotificationAction;
   delete g.__laikaTakeNotificationAction;
+  delete g.__laikaWithdrawNotifications;
 });
 
 /** The `call-invite` scenario with its live invitation fixed, so its id is known. */
@@ -232,6 +382,69 @@ describe('the app running', () => {
     // The invitation is still there to answer in the chat.
     expect(app.getScreenText()).toContain('Shall we do the weekly review now?');
   });
+
+  test('Approve and Deny post the selection, and open nothing', async () => {
+    const { scenario } = inviteScenario();
+    const { audio } = await mount(scenario);
+    expect(await press(approvalPush('a1'), 'LAIKA_APPROVE')).toBe('posted');
+    expect(await press(approvalPush('a2'), 'LAIKA_DENY')).toBe('posted');
+    expect(selections().map((e) => [e.causationId, e.data])).toEqual([
+      ['a1', { messageId: 'a1', selected: 'Approve', buttonId: 'approve' }],
+      ['a2', { messageId: 'a2', selected: 'Deny', buttonId: 'deny' }],
+    ]);
+    expect(audio.log).toEqual([]);
+  });
+
+  test('a failed post says so (Swift shows "Couldn\'t send your answer")', async () => {
+    const { scenario } = inviteScenario();
+    await mount(scenario);
+    handle!.goOffline();
+    expect(await press(approvalPush('a1'), 'LAIKA_DENY')).toBe('post-failed');
+  });
+
+  test('an unknown action is ignored, and nothing is posted', async () => {
+    const { scenario } = inviteScenario();
+    await mount(scenario);
+    expect(await press(approvalPush('a1'), 'LAIKA_SOMETHING_NEW')).toBe('ignored');
+    expect(selections()).toEqual([]);
+  });
+
+  test('an invitation from an old server (only callInvite) still posts its label', async () => {
+    const { scenario, inviteId } = inviteScenario();
+    await mount(scenario);
+    // `pushFor` is the old payload: no data.buttons.
+    expect(pushFor(inviteId).data).not.toHaveProperty('buttons');
+    expect(await press(pushFor(inviteId), NOTIFICATION_ACTIONS.decline)).toBe('posted');
+    expect(selections().map((e) => e.data)).toEqual([
+      { messageId: inviteId, selected: 'Not now', buttonId: 'decline' },
+    ]);
+  });
+
+  test('the answered prompts the app has go to Swift, to take their notifications away', async () => {
+    const withdrawn: string[] = [];
+    g.__laikaWithdrawNotifications = (json) => withdrawn.push(...(JSON.parse(json) as string[]));
+    const { scenario } = inviteScenario();
+    await mount(scenario);
+    const seeded = app!.getModel().messages.find((m) =>
+      (m.metadata ?? '').includes('"answered":true'),
+    )!;
+    await vi.waitFor(() => expect(withdrawn).toContain(seeded.id));
+    expect(new Set(withdrawn).size).toBe(withdrawn.length);
+  });
+
+  test('off screen, the stream closes and stays closed until the app is back', async () => {
+    const { scenario } = inviteScenario();
+    await mount(scenario);
+    const background = (globalThis as { __laikaAppBackground?: () => void }).__laikaAppBackground!;
+    const foreground = (globalThis as { __laikaAppForeground?: () => void }).__laikaAppForeground!;
+    background();
+    await vi.waitFor(() => expect(handle!.isStreamOpen()).toBe(false));
+    const opened = handle!.openedUrls.length;
+    await new Promise((resolve) => setTimeout(resolve, 3_500));
+    expect(handle!.openedUrls.length).toBe(opened);
+    foreground();
+    await vi.waitFor(() => expect(handle!.isStreamOpen()).toBe(true));
+  }, 10_000);
 
   test('Answer on an invitation already answered does nothing', async () => {
     const { scenario } = inviteScenario();

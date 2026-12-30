@@ -28,6 +28,7 @@ export const MESSAGE_EVENT_TYPES = {
   TimedOutServerConnect: "CONNECT_TIMEOUT",
   TickedReconnect: "RECONNECT",
   ForegroundedApp: "APP_FOREGROUNDED",
+  BackgroundedApp: "APP_BACKGROUNDED",
   OccurredError: "ERROR_OCCURRED",
   StartedServerReplay: "SERVER_REPLAY_STARTED",
   InitializedClientFromServer: "SERVER_INITIALIZED_CLIENT",

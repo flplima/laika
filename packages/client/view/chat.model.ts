@@ -232,6 +232,7 @@ export const Message = taggedUnion({
   TimedOutServerConnect: {},
   TickedReconnect: {},
   ForegroundedApp: {},
+  BackgroundedApp: {},
   OccurredError: {
     error: Schema.String,
   },

@@ -30,7 +30,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
         WatchBridge.shared.activate()
 
         UNUserNotificationCenter.current().delegate = self
-        // Answer / Later / Not now on an invitation's notification.
+        // The buttons of a prompt's notification (Generated/NotificationCategories.swift).
         NotificationActions.registerCategories()
 
         // Local-notification fallback: background refresh polls for assistant
@@ -113,15 +113,41 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
         // The notification's body opens the app on the chat, as always; a
-        // button on an invitation's is handled by NotificationActions.
+        // button on a prompt's is handled by NotificationActions.
         let actionId = response.actionIdentifier
-        guard NotificationActions.isInviteAction(actionId) else {
+        guard NotificationActions.isPromptAction(actionId) else {
             completionHandler()
             return
         }
-        let userInfo = response.notification.request.content.userInfo
+        let content = response.notification.request.content
+        let userInfo = content.userInfo
+        let question = content.body
         Task { @MainActor in
-            NotificationActions.handle(userInfo: userInfo, actionId: actionId, completion: completionHandler)
+            NotificationActions.handle(
+                userInfo: userInfo,
+                actionId: actionId,
+                question: question,
+                completion: completionHandler
+            )
+        }
+    }
+
+    // MARK: Background pushes
+
+    /// A background push (`content-available`). `data.withdraw: <message id>`:
+    /// that prompt was answered elsewhere, so its notification goes.
+    func application(
+        _ application: UIApplication,
+        didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+        fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
+    ) {
+        guard let withdraw = (userInfo["data"] as? [String: Any])?["withdraw"] as? String else {
+            completionHandler(.noData)
+            return
+        }
+        LogStore.shared.log("PUSH", "withdraw \(withdraw)")
+        DeliveredNotifications.remove(messageIds: [withdraw]) {
+            completionHandler(.newData)
         }
     }
 

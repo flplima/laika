@@ -2,50 +2,51 @@ import Foundation
 import JavaScriptCore
 import UserNotifications
 
-/// The buttons on an invitation's notification: Answer, Later, Not now.
+/// The buttons on a prompt's notification: an invitation's Answer, Later and
+/// Not now, an approval's Approve and Deny, and whatever else the table has.
 ///
-/// The server sends an invitation's push with one of two categories (with
-/// and without Later) and, in `data`, the message id, its labels and its node
-/// (`pushPayloadFor`, server `plugins/push-subscriber.ts`). Categories are
-/// static, so the titles here are fixed English; what is posted is the label
-/// the invitation has. Every decision is made in JS
-/// (`src/platform/ios.notification-actions.ts`); this file only hands over:
+/// The categories and their buttons are generated from the table the server
+/// uses (`PUSH_CATEGORIES`, `@laika/shared/push.categories`) into
+/// `Generated/NotificationCategories.swift` (`npm run gen:swift`); nothing
+/// about a category is written by hand here. The server sends a prompt's
+/// push with one of them and, in `data`, the message id, its node and its
+/// buttons (`pushPayloadFor`, server `plugins/push-subscriber.ts`). What is
+/// posted is the prompt's own button, never the title shown here. Every
+/// decision is made in JS (`src/platform/ios.notification-actions.ts`); this
+/// file only hands over:
 ///
-/// - **Answer** (`.foreground`) opens the app and goes to the running JS app,
-///   or waits in `NotificationActionInbox` until it has mounted.
-/// - **Later** / **Not now** (background) go to the running JS app, which
-///   posts the answer. With no app running, this bundle is evaluated headless
-///   and asked for the request (`__laikaNotificationRequest`), which is sent
-///   here, signed. A failed post loses nothing: the invitation is still open.
+/// - A `foreground` action (Answer) opens the app and goes to the running JS
+///   app, or waits in `NotificationActionInbox` until it has mounted.
+/// - Any other action (Later, Not now, Approve, Deny) goes to the running JS
+///   app, which posts the answer. With no app running, this bundle is
+///   evaluated headless and asked for the request
+///   (`__laikaNotificationRequest`), which is sent here, signed. A post that
+///   fails (no network, not 2xx) shows a local notification saying so, with
+///   the question, which opens the app at the chat: the prompt is still open
+///   there. No action asks for the device to be unlocked (an approval
+///   included: the owner's call).
 enum NotificationActions {
-    static let inviteCategory = "LAIKA_CALL_INVITE"
-    static let inviteNoSnoozeCategory = "LAIKA_CALL_INVITE_NO_SNOOZE"
-    static let answer = "LAIKA_INVITE_ANSWER"
-    static let snooze = "LAIKA_INVITE_SNOOZE"
-    static let decline = "LAIKA_INVITE_DECLINE"
-
     /// Registered at every launch, before any notification can arrive.
     static func registerCategories() {
-        let answerAction = UNNotificationAction(identifier: answer, title: "Answer", options: [.foreground])
-        let snoozeAction = UNNotificationAction(identifier: snooze, title: "Later", options: [])
-        let declineAction = UNNotificationAction(identifier: decline, title: "Not now", options: [])
-        let withSnooze = UNNotificationCategory(
-            identifier: inviteCategory,
-            actions: [answerAction, snoozeAction, declineAction],
-            intentIdentifiers: [],
-            options: []
-        )
-        let withoutSnooze = UNNotificationCategory(
-            identifier: inviteNoSnoozeCategory,
-            actions: [answerAction, declineAction],
-            intentIdentifiers: [],
-            options: []
-        )
-        UNUserNotificationCenter.current().setNotificationCategories([withSnooze, withoutSnooze])
+        let categories = NotificationCategories.all.map { category in
+            UNNotificationCategory(
+                identifier: category.id,
+                actions: category.actions.map { action in
+                    var options: UNNotificationActionOptions = []
+                    if action.foreground { options.insert(.foreground) }
+                    if action.destructive { options.insert(.destructive) }
+                    return UNNotificationAction(identifier: action.id, title: action.title, options: options)
+                },
+                intentIdentifiers: [],
+                options: []
+            )
+        }
+        UNUserNotificationCenter.current().setNotificationCategories(Set(categories))
     }
 
-    static func isInviteAction(_ id: String) -> Bool {
-        id == answer || id == snooze || id == decline
+    /// A button of a category in the table (not the notification's body).
+    static func isPromptAction(_ id: String) -> Bool {
+        NotificationCategories.action(id) != nil
     }
 
     /// The notification's `userInfo` as JSON, for JS.
@@ -62,11 +63,19 @@ enum NotificationActions {
     }
 
     /// Handles a pressed button; `completion` once nothing more needs the app.
+    /// `question`: the notification's text, for the notice when the answer
+    /// could not be sent.
     @MainActor
-    static func handle(userInfo: [AnyHashable: Any], actionId: String, completion: @escaping () -> Void) {
+    static func handle(
+        userInfo: [AnyHashable: Any],
+        actionId: String,
+        question: String,
+        completion: @escaping () -> Void
+    ) {
         let info = json(userInfo)
+        let messageId = messageId(of: userInfo)
         LogStore.shared.log("PUSH", "notification action \(actionId)")
-        if actionId == answer {
+        if NotificationCategories.action(actionId)?.foreground == true {
             // The app is opening: the running JS app answers it, or takes it
             // once it has mounted.
             let handled = NativeChatRuntime.current?.notificationAction(
@@ -88,21 +97,62 @@ enum NotificationActions {
         if let runtime = NativeChatRuntime.current,
            runtime.notificationAction(userInfoJSON: info, actionId: actionId, done: { outcome in
                LogStore.shared.log("PUSH", "notification action \(actionId): \(outcome)")
-               finish()
+               if outcome == "post-failed" {
+                   notifyAnswerFailed(messageId: messageId, question: question, then: finish)
+               } else {
+                   finish()
+               }
            }) {
             return
         }
-        postHeadless(userInfoJSON: info, actionId: actionId, completion: finish)
+        postHeadless(userInfoJSON: info, actionId: actionId) { sent in
+            if sent {
+                finish()
+            } else {
+                notifyAnswerFailed(messageId: messageId, question: question, then: finish)
+            }
+        }
+    }
+
+    /// The prompt's message id in a notification's `userInfo` (`data.messageId`).
+    static func messageId(of userInfo: [AnyHashable: Any]) -> String? {
+        (userInfo["data"] as? [String: Any])?["messageId"] as? String
+    }
+
+    /// "Couldn't send your answer", with the question. Its body opens the app
+    /// on the chat, where the prompt is still open. It carries the message id,
+    /// so it goes once the prompt is answered (`DeliveredNotifications`).
+    static func notifyAnswerFailed(messageId: String?, question: String, then: @escaping () -> Void) {
+        let content = UNMutableNotificationContent()
+        content.title = "Couldn't send your answer"
+        content.body = question.isEmpty ? "Open Laika to answer." : question
+        content.sound = .default
+        if let messageId { content.userInfo = ["data": ["messageId": messageId]] }
+        let request = UNNotificationRequest(
+            identifier: "laika.answer-failed.\(messageId ?? UUID().uuidString)",
+            content: content,
+            trigger: nil
+        )
+        UNUserNotificationCenter.current().add(request) { error in
+            if let error { LogStore.shared.log("PUSH", "answer-failed notice: \(error.localizedDescription)") }
+            then()
+        }
     }
 
     /// The app is not running: ask the bundle for the request, send it signed.
+    /// `completion(false)` when it was not sent or not taken (no network, not
+    /// 2xx); true when it was, or when there was nothing to send.
     @MainActor
-    private static func postHeadless(userInfoJSON: String, actionId: String, completion: @escaping () -> Void) {
+    private static func postHeadless(
+        userInfoJSON: String,
+        actionId: String,
+        completion: @escaping @Sendable (Bool) -> Void
+    ) {
         guard let request = headlessRequest(userInfoJSON: userInfoJSON, actionId: actionId),
               let url = URL(string: request.url)
         else {
             LogStore.shared.log("PUSH", "notification action \(actionId): nothing to send")
-            completion()
+            completion(true)
             return
         }
         var req = URLRequest(url: url)
@@ -116,7 +166,7 @@ enum NotificationActions {
                 "PUSH",
                 "notification action \(actionId): POST \(code) \(error?.localizedDescription ?? "")"
             )
-            completion()
+            completion(error == nil && (200..<300).contains(code))
         }.resume()
     }
 

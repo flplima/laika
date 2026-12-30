@@ -8,14 +8,15 @@
  * drawn on the same screen, its taps go to it, and Answer on an invitation
  * starts a call (`linkCallInvites`). Every Msg the tree emits (a tap, typing) goes to the actor as the
  * event it maps to (`messageToAppEvent`); timers are the
- * machine's own delayed sends, and foregrounding is a platform event sent to
- * the actor (`APP_FOREGROUNDED`).
+ * machine's own delayed sends, and foregrounding and backgrounding are
+ * platform events sent to the actor (`APP_FOREGROUNDED`, `APP_BACKGROUNDED`:
+ * the stream stays closed while the app is off screen).
  *
  * Used by:
  * 1. Apple JavaScriptCore (`JSContext`) on iOS via `mountIosApp()`,
  *    pushing serialized `IosNativeNode` trees to `NativeViewBridge.swift`
  *    (`__laikaOnRender`) and handling `__laikaDispatchTap`,
- *    `__laikaDispatchInput`, and `__laikaAppForeground`.
+ *    `__laikaDispatchInput`, `__laikaAppForeground` and `__laikaAppBackground`.
  * 2. Mobile integration and model-based tests (`packages/client-mobile/src/__tests__/`),
  *    exercising the exact iOS Native `IosNativeNode` tree against all shared
  *    scenarios and all 12 transitions of the journey model.
@@ -73,6 +74,8 @@ export interface IosNativeRuntimeHandle {
   readonly submitText: (text: string) => void;
   readonly loadOlder: () => void;
   readonly foreground: () => void;
+  /** The app left the screen: the stream closes until `foreground`. */
+  readonly background: () => void;
   /**
    * A tapped link: true when it opened in the app's sheet (a link to the
    * app's own server that can be shown as text), false when the caller opens
@@ -260,6 +263,11 @@ export const startIosNativeRuntime = async (
     dispatchMessage(Message.ForegroundedApp(), true);
   };
 
+  const background = (): void => {
+    if (disposed) return;
+    dispatchMessage(Message.BackgroundedApp(), true);
+  };
+
   const openLink = (url: string, title?: string | null): boolean => {
     if (disposed) return false;
     const target = serverLinkTarget(
@@ -279,6 +287,7 @@ export const startIosNativeRuntime = async (
   g.__laikaDispatchInput = dispatchInput;
   g.__laikaLoadOlder = loadOlder;
   g.__laikaAppForeground = foreground;
+  g.__laikaAppBackground = background;
   g.__laikaOpenLink = openLink;
   g.__laikaActor = {
     send: (event: unknown) => {
@@ -295,6 +304,8 @@ export const startIosNativeRuntime = async (
         submitText(e.data.content);
       } else if (e.type === "APP_FOREGROUNDED") {
         foreground();
+      } else if (e.type === "APP_BACKGROUNDED") {
+        background();
       } else if (
         e.type === "CANCEL_PENDING_QUESTION" &&
         typeof e.messageId === "string"
@@ -354,6 +365,7 @@ export const startIosNativeRuntime = async (
     submitText,
     loadOlder,
     foreground,
+    background,
     openLink,
     dispose: () => {
       if (disposed) return;
@@ -366,6 +378,7 @@ export const startIosNativeRuntime = async (
       delete g.__laikaDispatchInput;
       delete g.__laikaLoadOlder;
       delete g.__laikaAppForeground;
+      delete g.__laikaAppBackground;
       delete g.__laikaOpenLink;
       delete g.__laikaActor;
       delete g.__laikaDebug;

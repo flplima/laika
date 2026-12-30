@@ -90,3 +90,50 @@ final class NotificationActionInbox {
         return taken
     }
 }
+
+/// Takes the notifications of answered prompts off the lock screen. A
+/// delivered notification belongs to a message when its identifier is the
+/// message id (APNs makes the `apns-collapse-id` the request's identifier)
+/// or its `userInfo` names it (`data.messageId`, which every prompt's push
+/// and the "Couldn't send your answer" notice carry). Called for a withdraw
+/// push (`data.withdraw`, AppDelegate) and by JS for each prompt it sees
+/// answered (`__laikaWithdrawNotifications`, `mobile.app.ts`).
+enum DeliveredNotifications {
+    static func remove(messageIds: [String], completion: (@Sendable () -> Void)? = nil) {
+        #if os(iOS)
+        let wanted = Set(messageIds)
+        guard !wanted.isEmpty else {
+            completion?()
+            return
+        }
+        let center = UNUserNotificationCenter.current()
+        center.getDeliveredNotifications { delivered in
+            let ids = delivered.compactMap { note -> String? in
+                let request = note.request
+                let data = request.content.userInfo["data"] as? [String: Any]
+                let messageId = data?["messageId"] as? String
+                if wanted.contains(request.identifier) || messageId.map(wanted.contains) == true {
+                    return request.identifier
+                }
+                return nil
+            }
+            if !ids.isEmpty {
+                center.removeDeliveredNotifications(withIdentifiers: ids)
+                LogStore.shared.log("PUSH", "withdrew \(ids.count) notification(s)")
+            }
+            completion?()
+        }
+        #else
+        completion?()
+        #endif
+    }
+
+    /// `["<message id>", …]` as JSON, from JS.
+    static func remove(json: String) {
+        guard
+            let data = json.data(using: .utf8),
+            let ids = (try? JSONSerialization.jsonObject(with: data)) as? [String]
+        else { return }
+        remove(messageIds: ids)
+    }
+}

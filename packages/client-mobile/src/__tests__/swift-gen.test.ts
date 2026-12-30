@@ -7,6 +7,8 @@ import { describe, expect, test } from 'vitest';
 import { REPO_ROOT, swiftOutputs } from '../../scripts/swift-gen.outputs';
 import { parseTokensCss } from '../../scripts/swift-tokens.gen';
 import { generateNativeViewNodesSwift } from '../../scripts/swift-nodes.gen';
+import { generateNotificationCategoriesSwift } from '../../scripts/swift-categories.gen';
+import { APPROVAL_CATEGORY, PUSH_CATEGORIES } from '@laika/shared/push.categories';
 import { Schema } from 'effect';
 
 describe('generated Swift (npm run gen:swift)', () => {
@@ -71,5 +73,40 @@ describe('generated Swift (npm run gen:swift)', () => {
       header: [],
     });
     expect(strict).toContain('throw DecodingError.dataCorruptedError(');
+  });
+
+  test('every category of the table, with its actions, is in NotificationCategories.swift', () => {
+    const swift = swiftOutputs().find(
+      (o) => basename(o.path) === 'NotificationCategories.swift',
+    )!.contents;
+    for (const category of PUSH_CATEGORIES) {
+      expect(swift).toContain(`id: ${JSON.stringify(category.id)},`);
+      for (const a of category.actions) {
+        expect(swift).toContain(
+          [
+            `id: ${JSON.stringify(a.actionId)},`,
+            `role: ${JSON.stringify(a.role)},`,
+            `title: ${JSON.stringify(a.title)},`,
+            `foreground: ${a.foreground},`,
+            `destructive: ${a.destructive}`,
+          ].join('\n                    '),
+        );
+      }
+    }
+    expect(swift).toContain(`id: ${JSON.stringify(APPROVAL_CATEGORY)},`);
+  });
+
+  test('the same action id with two meanings fails the generator', () => {
+    const [invite] = PUSH_CATEGORIES;
+    const twisted = {
+      id: 'OTHER',
+      actions: [{ ...invite!.actions[0]!, title: 'Pick up' }],
+    };
+    expect(() =>
+      generateNotificationCategoriesSwift({ categories: [invite!, twisted], header: [] }),
+    ).toThrow(/differs between categories/);
+    expect(() =>
+      generateNotificationCategoriesSwift({ categories: [invite!, invite!], header: [] }),
+    ).toThrow(/twice/);
   });
 });

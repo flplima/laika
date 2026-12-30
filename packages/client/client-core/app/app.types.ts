@@ -90,6 +90,8 @@ export interface Events {
   >;
   /** The app came back to the foreground (iPhone: ChatViewController). */
   APP_FOREGROUNDED: AppEventOf<"APP_FOREGROUNDED">;
+  /** The app left the screen (iPhone): the stream closes until it is back. */
+  APP_BACKGROUNDED: AppEventOf<"APP_BACKGROUNDED">;
   ERROR_OCCURRED: AppEventOf<"ERROR_OCCURRED", { readonly error: string }>;
 
   // Server protocol

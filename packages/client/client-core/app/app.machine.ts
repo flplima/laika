@@ -56,6 +56,19 @@ const postQueuedOnConnect = [
   { action: "flushQueuedMessage" },
 ] as const;
 
+/**
+ * The app left the screen (iPhone): close the stream and hold it closed
+ * until the app is back. The server sends a device push only while it has
+ * no open stream, so a stream reopened in the background (a reconnect timer
+ * firing while a call or a notification's button keeps the app awake) would
+ * mute every push after it. The unacknowledged post goes back in the outbox,
+ * as on any lost stream.
+ */
+const toBackgrounded = {
+  target: "backgrounded",
+  actions: ["recoverOutbox", "syncComposerMode"],
+} as const;
+
 /** To `disconnected`: put an unacknowledged post back in the outbox. */
 const toDisconnected = {
   target: "disconnected",
@@ -345,6 +358,9 @@ export const appMachineSpec: StatechartSpec<
         },
         MESSAGES_LOAD_FAILED: toDisconnected,
         ERROR_OCCURRED: toDisconnected,
+        // The messages still load (the root handler stores them); the
+        // stream waits for the foreground.
+        APP_BACKGROUNDED: toBackgrounded,
       },
     },
     online: {
@@ -358,6 +374,7 @@ export const appMachineSpec: StatechartSpec<
       on: {
         SERVER_CONNECTION_LOST: toDisconnected,
         ERROR_OCCURRED: toDisconnected,
+        APP_BACKGROUNDED: toBackgrounded,
         // Another server: drop this stream and connect to the new one.
         SERVER_CHANGED: {
           guard: "serverMoved",
@@ -499,6 +516,19 @@ export const appMachineSpec: StatechartSpec<
           target: "connectingToLocalDatabase",
           actions: ["enterConnectingToLocalDatabase"],
         },
+        APP_BACKGROUNDED: toBackgrounded,
+      },
+    },
+    // Off screen (iPhone): no stream and no retry timer, so the server sees
+    // the device away and pushes to it. A reset in progress is left to
+    // finish (`resettingDatabase` does not leave for here).
+    backgrounded: {
+      on: {
+        APP_FOREGROUNDED: {
+          target: "connectingToLocalDatabase",
+          actions: ["enterConnectingToLocalDatabase"],
+          effects: ["chooseServer"],
+        },
       },
     },
   },
@@ -520,7 +550,8 @@ export type AppStateId =
   | "catchingUp"
   | "live"
   | "resettingDatabase"
-  | "disconnected";
+  | "disconnected"
+  | "backgrounded";
 
 export type AppStatePath =
   | "connectingToLocalDatabase"
@@ -530,7 +561,8 @@ export type AppStatePath =
   | "online.connected.catchingUp"
   | "online.connected.live"
   | "resettingDatabase"
-  | "disconnected";
+  | "disconnected"
+  | "backgrounded";
 
 export const appStatePaths = [
   "connectingToLocalDatabase",
@@ -541,6 +573,7 @@ export const appStatePaths = [
   "online.connected.live",
   "resettingDatabase",
   "disconnected",
+  "backgrounded",
 ] as const;
 
 export type AppLeafStatePath =
@@ -549,7 +582,8 @@ export type AppLeafStatePath =
   | "online.connected.catchingUp"
   | "online.connected.live"
   | "resettingDatabase"
-  | "disconnected";
+  | "disconnected"
+  | "backgrounded";
 
 export type AppEventType = keyof Events & string;
 export type AppInternalEventType = keyof InternalEvents & string;

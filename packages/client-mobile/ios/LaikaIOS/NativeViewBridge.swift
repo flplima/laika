@@ -496,11 +496,16 @@ public final class NativeChatRuntime: ObservableObject {
             NotificationActionInbox.shared.take()
         }
         ctx.setObject(takeNotificationAction, forKeyedSubscript: "__laikaTakeNotificationAction" as NSString)
+        // Answered prompts: their delivered notifications go (PushModule.swift).
+        let withdrawNotifications: @convention(block) (String) -> Void = { json in
+            DeliveredNotifications.remove(json: json)
+        }
+        ctx.setObject(withdrawNotifications, forKeyedSubscript: "__laikaWithdrawNotifications" as NSString)
         ctx.evaluateScript(bundleJS)
         NativeChatRuntime.current = self
     }
 
-    /// A button pressed on an invitation's notification, handed to JS
+    /// A button pressed on a prompt's notification, handed to JS
     /// (`ios.notification-actions.ts`). False while the app has not mounted
     /// yet; `done` gets JS's outcome otherwise.
     public func notificationAction(
@@ -555,6 +560,15 @@ public final class NativeChatRuntime: ObservableObject {
     public func appForeground() {
         jsContext
             .objectForKeyedSubscript("__laikaAppForeground")?
+            .call(withArguments: [])
+    }
+
+    /// Off screen: the chat's stream closes and stays closed until
+    /// `appForeground`, so the server sees the device away and pushes to it
+    /// (`APP_BACKGROUNDED`). A call's socket is its own and keeps going.
+    public func appBackground() {
+        jsContext
+            .objectForKeyedSubscript("__laikaAppBackground")?
             .call(withArguments: [])
     }
 
@@ -3977,6 +3991,7 @@ public struct NativeChatView: View {
 public final class NativeChatViewController: UIHostingController<NativeChatView> {
     private let chatRuntime: NativeChatRuntime
     private var foregroundObserver: NSObjectProtocol?
+    private var backgroundObserver: NSObjectProtocol?
     private var keyboardChangeObserver: NSObjectProtocol?
     private var keyboardHideObserver: NSObjectProtocol?
     private var hookedPans = Set<ObjectIdentifier>()
@@ -4010,6 +4025,16 @@ public final class NativeChatViewController: UIHostingController<NativeChatView>
                 if self?.chatRuntime.isComposerFocused == true {
                     self?.chatRuntime.composerTextView?.focusComposer()
                 }
+            }
+        }
+
+        backgroundObserver = nc.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.chatRuntime.appBackground()
             }
         }
 
@@ -4188,6 +4213,9 @@ public final class NativeChatViewController: UIHostingController<NativeChatView>
 
     deinit {
         if let obs = foregroundObserver {
+            NotificationCenter.default.removeObserver(obs)
+        }
+        if let obs = backgroundObserver {
             NotificationCenter.default.removeObserver(obs)
         }
         if let obs = keyboardChangeObserver {

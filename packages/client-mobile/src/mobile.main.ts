@@ -14,8 +14,8 @@ const g = globalThis as {
   ) => string | null;
 };
 
-// For Swift when the app is not running: Later or Not now on an invitation's
-// notification, as the request to send (`AppDelegate.swift` evaluates this
+// For Swift when the app is not running: a background button on a prompt's
+// notification (Later, Not now, Approve, Deny), as the request to send (`AppDelegate.swift` evaluates this
 // bundle headless, with `__LAIKA_HEADLESS__`, and asks).
 g.__laikaNotificationRequest = (userInfo, actionId, servers) => {
   try {
