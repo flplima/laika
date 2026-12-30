@@ -586,7 +586,8 @@ const Transcript = Schema.Struct({
   replayNotice: Schema.NullOr(node),
   emptyNotice: Schema.NullOr(node),
   items: Schema.Array(node).annotate({
-    description: "Bubbles and thread cards, oldest first, in time order.",
+    description:
+      "Bubbles and thread cards, oldest first, in time order, with a `DateSeparator` before the first of each day.",
   }),
   thinkingIndicator: Schema.NullOr(node),
 });
@@ -746,6 +747,18 @@ const ThreadStep = Schema.Struct({
   displayText: Schema.String.annotate(swiftOr('""')),
   toolCalls: Schema.Array(NativeThreadToolCall).annotate(swiftOr("[]")),
 }).annotate({ description: "One step of a thread, in its sheet." });
+
+const DateSeparator = Schema.Struct({
+  _tag: Schema.tag("DateSeparator"),
+  id: Schema.String.annotate({
+    description: "One per day: stable while messages arrive.",
+  }),
+  label: Schema.String.annotate({
+    description: "The day and the time of its first entry: `Yesterday 08:49`.",
+  }),
+}).annotate({
+  description: "The line that starts a day in the transcript.",
+});
 
 const ThreadNote = Schema.Struct({
   _tag: Schema.tag("ThreadNote"),
@@ -928,6 +941,9 @@ export interface IosNativeThreadStep extends Schema.Struct.Type<
 export interface IosNativeThreadNote extends Schema.Struct.Type<
   typeof ThreadNote.fields
 > {}
+export interface IosNativeDateSeparator extends Schema.Struct.Type<
+  typeof DateSeparator.fields
+> {}
 export interface IosNativeCard extends Schema.Struct.Type<typeof Card.fields> {}
 export interface IosNativeQuestionOptionsBar extends Schema.Struct.Type<
   typeof QuestionOptionsBar.fields
@@ -969,6 +985,7 @@ export type IosNativeNode =
   | IosNativeThreadSheet
   | IosNativeThreadStep
   | IosNativeThreadNote
+  | IosNativeDateSeparator
   | IosNativeCard
   | IosNativeQuestionOptionsBar
   | IosNativeIntentRail
@@ -992,6 +1009,7 @@ export const IosNativeNode: Schema.Codec<IosNativeNode> = Schema.Union([
   ThreadSheet,
   ThreadStep,
   ThreadNote,
+  DateSeparator,
   Card,
   QuestionOptionsBar,
   IntentRail,

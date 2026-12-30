@@ -391,7 +391,7 @@ public indirect enum IosNativeNode: Decodable, Equatable {
         addButton: IosNativeNode?,
         sidebar: IosNativeNode?
     )
-    /// - `items`: Bubbles and thread cards, oldest first, in time order.
+    /// - `items`: Bubbles and thread cards, oldest first, in time order, with a `DateSeparator` before the first of each day.
     case transcript(
         replayNotice: IosNativeNode?,
         emptyNotice: IosNativeNode?,
@@ -491,6 +491,10 @@ public indirect enum IosNativeNode: Decodable, Equatable {
     /// - `role`: Which side it sits on; `system` in the middle.
     /// - `tone`: `warning` stands out: a call running out of time, or what broke it.
     case threadNote(text: String, role: String, tone: String?)
+    /// The line that starts a day in the transcript.
+    /// - `id`: One per day: stable while messages arrive.
+    /// - `label`: The day and the time of its first entry: `Yesterday 08:49`.
+    case dateSeparator(id: String, label: String)
     /// One card made of parts (`UiBuilder.card`): a new card is new props, not new Swift.
     /// - `id`: Stable: the view's identity.
     /// - `tone`: The colour of its edge and icon.
@@ -787,6 +791,10 @@ public indirect enum IosNativeNode: Decodable, Equatable {
             let role = try c.decode(String.self, forKey: .role)
             let tone = try? c.decodeIfPresent(String.self, forKey: .tone)
             self = .threadNote(text: text, role: role, tone: tone)
+        case "DateSeparator":
+            let id = try c.decode(String.self, forKey: .id)
+            let label = try c.decode(String.self, forKey: .label)
+            self = .dateSeparator(id: id, label: label)
         case "Card":
             let id = try c.decode(String.self, forKey: .id)
             let tone = (try? c.decode(String.self, forKey: .tone)) ?? "neutral"

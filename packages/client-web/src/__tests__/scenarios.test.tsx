@@ -309,13 +309,15 @@ describe("full-app scenarios", () => {
     const rows = container.querySelectorAll(".chat__transcript > *");
     expect(
       [...rows].map((row) =>
-        row.classList.contains("thread-card")
-          ? "card"
-          : row.classList.contains("bubble-row--mine")
-            ? "user"
-            : "assistant",
+        row.classList.contains("chat__date")
+          ? "date"
+          : row.classList.contains("thread-card")
+            ? "card"
+            : row.classList.contains("bubble-row--mine")
+              ? "user"
+              : "assistant",
       ),
-    ).toEqual(["user", "card", "assistant"]);
+    ).toEqual(["date", "user", "card", "assistant"]);
   });
 
   test("thread-followups: the card says when, the sheet lists the follow-up and heads its check, and ✕ cancels it", async () => {

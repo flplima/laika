@@ -67,6 +67,7 @@ import {
   mentionedThreadNames,
   threadSuggestions,
 } from "../client-core/thread-hashtags";
+import { dateSeparators } from "../client-core/date-separators";
 import type { Message as LegacyMessage } from "../client-core/message";
 import { formatVoiceDuration } from "../client-core/services/voice-recorder.service";
 import {
@@ -146,7 +147,8 @@ export interface TranscriptProps<Node> {
   readonly emptyNotice: Node | null;
   /**
    * Message bubbles and agent-thread cards, oldest first, in time order
-   * (a card sits where its thread started).
+   * (a card sits where its thread started), with a date separator before
+   * the first of each day.
    */
   readonly items: ReadonlyArray<Node>;
   readonly thinkingIndicator: Node | null;
@@ -159,6 +161,13 @@ export interface ReplayNoticeProps {
 
 export interface EmptyNoticeProps {
   readonly text: string;
+}
+
+/** The line that starts a day in the transcript: `Yesterday 08:49`. */
+export interface DateSeparatorProps {
+  /** One per day: stable while messages arrive. */
+  readonly id: string;
+  readonly label: string;
 }
 
 export interface BubbleAttachmentItem<Msg = Message> {
@@ -550,6 +559,7 @@ export interface UiBuilder<Node, Msg> {
   readonly transcript: (props: TranscriptProps<Node>) => Node;
   readonly replayNotice: (props: ReplayNoticeProps) => Node;
   readonly emptyNotice: (props: EmptyNoticeProps) => Node;
+  readonly dateSeparator: (props: DateSeparatorProps) => Node;
   readonly bubble: (props: BubbleProps<Msg>) => Node;
   readonly thinkingIndicator: (props: ThinkingIndicatorProps) => Node;
   readonly threadCard: (props: ThreadCardProps<Msg>) => Node;
@@ -1152,6 +1162,8 @@ export const viewChat = <Node>(
   model: Model,
   ui: UiBuilder<Node, Message>,
   call?: CallChrome<Node>,
+  /** The clock the date separators read (`Today`, `Yesterday`). */
+  now: number = Date.now(),
 ): Node => {
   const ordered = orderMessagesForDisplay(
     model.messages as unknown as LegacyMessage[],
@@ -1324,7 +1336,16 @@ export const viewChat = <Node>(
     model.threads ?? [],
     ordered.length > visibleOrdered.length,
   );
-  const items = entries.map((entry, idx) => {
+  // One separator before the first entry of each day.
+  const separators = dateSeparators(
+    entries.map((entry) =>
+      entry.kind === "thread"
+        ? entry.card.startedAt
+        : Date.parse(entry.message.createdAt),
+    ),
+    now,
+  );
+  const entryNodes = entries.map((entry, idx) => {
     if (entry.kind === "thread") {
       const { card } = entry;
       return ui.threadCard({
@@ -1361,8 +1382,9 @@ export const viewChat = <Node>(
       other.message.role === m.role &&
       !standsAlone(m) &&
       !standsAlone(other.message);
-    const prev = entries[idx - 1];
-    const next = entries[idx + 1];
+    // A date separator between two bubbles breaks the run too.
+    const prev = separators[idx] ? undefined : entries[idx - 1];
+    const next = separators[idx + 1] ? undefined : entries[idx + 1];
     const attachments = parseBubbleAttachments(m.metadata);
     const threadLinks =
       m.type === "secret"
@@ -1384,6 +1406,10 @@ export const viewChat = <Node>(
       ...(attachments.length > 0 ? { attachments } : {}),
       ...(threadLinks.length > 0 ? { threadLinks } : {}),
     });
+  });
+  const items = entryNodes.flatMap((node, idx) => {
+    const separator = separators[idx];
+    return separator ? [ui.dateSeparator(separator), node] : [node];
   });
 
   // Recorded voice messages on their way, then why the microphone did

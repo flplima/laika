@@ -209,6 +209,25 @@ p {
   color: var(--laika-muted);
 }
 
+/* The line that starts a day: a rule, the day and time, a rule. */
+.chat__date {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.5rem 0 0.25rem;
+  font-size: 11px;
+  color: var(--laika-muted);
+}
+
+.chat__date::before,
+.chat__date::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--laika-line, currentColor);
+  opacity: 0.5;
+}
+
 .chat__thinking {
   font-size: 11px;
   font-style: italic;

@@ -383,6 +383,7 @@ const IosNativeNodeTags = [
   'AttributedComposer',
   'Bubble',
   'Card',
+  'DateSeparator',
   'EmptyNotice',
   'IntentRail',
   'MenuButton',

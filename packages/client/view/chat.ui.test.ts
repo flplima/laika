@@ -110,8 +110,14 @@ test("a call in progress hides the microphone", () => {
   assert.ok(idle.props.voice);
 });
 
+/** The transcript's rows, without the date separators. */
+const rowsOf = (screen: Record<string, any>): ReadonlyArray<Rec> =>
+  ((screen.transcript as Rec).props.items as Rec[]).filter(
+    (item) => item.kind !== "dateSeparator",
+  );
+
 const itemsOf = (model: Partial<Model>): ReadonlyArray<Rec> =>
-  (screenOf(model).transcript as Rec).props.items;
+  rowsOf(screenOf(model));
 
 test("a voice message on its way is a pending bubble; a failed one has Retry", () => {
   const [uploading] = itemsOf({
@@ -386,7 +392,7 @@ const asked = (
 test("an open prompt that leaves the message field alone is a card with its buttons", () => {
   const screen = screenOf({ messages: [asked({})], serverInitializedAt: ASKED_AT });
   assert.equal((screen.footer as Rec).kind, "composer");
-  const [item] = (screen.transcript as Rec).props.items as Rec[];
+  const [item] = rowsOf(screen);
   assert.equal(item!.kind, "card");
   assert.deepEqual(item!.props, {
     id: "m1",
@@ -446,7 +452,7 @@ test("a prompt that takes the message field still gets the options bar, and no c
     serverInitializedAt: ASKED_AT,
   });
   assert.equal((screen.footer as Rec).kind, "questionOptionsBar");
-  const [item] = (screen.transcript as Rec).props.items as Rec[];
+  const [item] = rowsOf(screen);
   assert.equal(item!.kind, "bubble");
 });
 
@@ -909,4 +915,53 @@ test("the Approvals sheet: empty states, a rule being removed, loading and a fai
     .threadSheet as Rec).props;
   assert.equal(failed.items[0].props.tone, "warning");
   assert.equal(failed.detent, "full");
+});
+
+// ── Date separators ───────────────────────────────────────────────────────
+
+const local = (y: number, m: number, d: number, h: number, min: number) =>
+  new Date(y, m - 1, d, h, min);
+
+const said = (
+  id: string,
+  role: "user" | "assistant",
+  at: Date,
+): Model["messages"][number] => ({
+  id,
+  content: id,
+  role,
+  createdAt: at.toISOString(),
+  type: "text",
+});
+
+test("a date separator starts each day, with the day and the time of its first message", () => {
+  const now = local(2026, 12, 30, 15, 0).getTime();
+  const screen = viewChat(
+    {
+      ...base,
+      messages: [
+        said("m1", "user", local(2026, 12, 29, 8, 49)),
+        said("m2", "user", local(2026, 12, 29, 8, 50)),
+        said("m3", "user", local(2026, 12, 30, 8, 0)),
+      ],
+    },
+    recorder,
+    undefined,
+    now,
+  ).props;
+  const items = (screen.transcript as Rec).props.items as Rec[];
+  assert.deepEqual(
+    items.map((i) => (i.kind === "dateSeparator" ? i.props.label : i.props.id)),
+    ["Yesterday 08:49", "m1", "m2", "Today 08:00", "m3"],
+  );
+  // Bubbles group within a day, never across the separator.
+  const [, m1, m2, , m3] = items;
+  assert.equal(m1!.props.groupedWithNext, true);
+  assert.equal(m2!.props.groupedWithPrev, true);
+  assert.equal(m2!.props.groupedWithNext, false);
+  assert.equal(m3!.props.groupedWithPrev, false);
+});
+
+test("an empty transcript has no date separator", () => {
+  assert.deepEqual((screenOf({}).transcript as Rec).props.items, []);
 });

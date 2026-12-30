@@ -3463,6 +3463,8 @@ public struct NativeChatView: View {
             return "thread-\(id)"
         case let .card(id, _, _, _, _, _, _, _, _, _):
             return "card-\(id)"
+        case let .dateSeparator(id, _):
+            return id
         default:
             return "idx-\(fallbackIndex)"
         }
@@ -3685,6 +3687,21 @@ public struct NativeChatView: View {
                 .foregroundColor(Gruvbox.muted)
                 .frame(maxWidth: .infinity, alignment: .center)
                 .padding(.vertical, 64)
+
+        case let .dateSeparator(_, label):
+            // The line that starts a day: a rule, the day and time, a rule.
+            HStack(spacing: 12) {
+                Rectangle().fill(Gruvbox.line).frame(height: 1)
+                Text(label)
+                    .font(Gruvbox.font(size: 11))
+                    .foregroundColor(Gruvbox.muted)
+                    .fixedSize()
+                Rectangle().fill(Gruvbox.line).frame(height: 1)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 20)
+            .padding(.bottom, 4)
+            .accessibilityElement(children: .combine)
 
         case let .bubble(id, role, _, displayText, markdownBlocks, isPending, _, groupedWithPrev, groupedWithNext, attachments, threadLinks, retry):
             BubbleRowView(

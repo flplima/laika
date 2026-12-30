@@ -601,6 +601,13 @@ export const makeReactUiBuilder = <Msg = Message>(
 
     emptyNotice: ({ text }) => el("p", { className: "chat__empty" }, text),
 
+    dateSeparator: ({ id, label }) =>
+      el(
+        "div",
+        { key: id, className: "chat__date", role: "separator" },
+        el("span", { className: "chat__date-label" }, label),
+      ),
+
     bubble: ({
       id,
       role,

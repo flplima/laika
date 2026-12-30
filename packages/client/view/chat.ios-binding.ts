@@ -369,6 +369,12 @@ const makeIosUiBuilder = <Msg>(
       text,
     }),
 
+    dateSeparator: ({ id, label }) => ({
+      _tag: "DateSeparator",
+      id,
+      label,
+    }),
+
     bubble: ({
       id,
       role,
