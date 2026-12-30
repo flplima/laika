@@ -17,6 +17,7 @@ Status: v1 core built, 2026-11-12.
 | plugin tools in the toolbox (§8) | built 2026-11-28 | `registerPlugin(..., { tools })`, `plugins/plugin-tools.ts`, `plugins/plugins.toolbox.ts` |
 | threads started for later (`waiting`), a thread's own follow-ups (§5, §13) | built 2026-11-28 | `ThreadStartedData.deferred`, `threads/threads.fold.ts`, `threads/threads.service.ts`, `threads/threads.tools.ts` (`makeThreadRunTools`), `client-core/thread-cards.ts` |
 | a voice call is a thread while it lasts (§14) | built 2026-12-22 (server, client-core) | `threads/threads.calls.ts` (`startCall`, `endCall`), `calls/calls.session.ts`, `calls/calls.service.ts`, `client-core/thread-cards.ts` |
+| long runs: messages mid-run, background jobs, next steps, limits (§16) | built 2026-12-30 (server) | `core/agent.service.ts` (`moreInput`), `threads/threads.jobs.ts`, `threads/threads.runner.ts`, `threads/threads.service.ts`, `plugins/plugins.dispatcher.ts` (`nextStepsMessage`) |
 | follow-ups: wake a thread at a time, once or every N (§13) | built 2026-11-28 (server) | `threads/threads.followups.ts` (fold, next fire, time parsing), `threads/threads.followup-timer.ts` (timer, firing), `threads/threads.tools.ts` (`schedule_followup`, `list_followups`, `cancel_followup`, `notify_user`, `stop_followup`) |
 
 ## 1. The idea
@@ -186,9 +187,11 @@ don't care keep working.
                                                           │
    server restart while running ──▶ interrupted ──────────┘
 
-   running ── ask_user, or a call parked for approval ──▶ needs_input
-   needs_input ── an answer / the wait ends / the call ends ──▶ running (resumed)
+   running ── ask_user, a call parked for approval, wait_for_job,
+              or the work limit ──▶ needs_input
+   needs_input ── an answer / the wait ends / the call or the job ends ──▶ running (resumed)
    needs_input ── cancel ──▶ cancelled
+   running ── a message between two steps ──▶ running (continued, run N + 1)
 ```
 
 `foldThreads` / `applyThreadEvent` (`threads/threads.fold.ts`) fold these
@@ -228,9 +231,13 @@ which is part of the fold (`ThreadView.queued`): the messages no
   at once. The server emits `ThreadResumedEvent { run, messageIds }`, taking
   every queued message, and the thread is `running` again.
 - **Waiting thread**: the same, as its first run (`run: 0`).
-- **Running thread**: the message waits. Nothing interrupts the run; when it
-  ends, the next run starts on everything that queued up meanwhile (one run
-  for several messages, joined into one user turn).
+- **Running thread**: nothing interrupts the run, but the message reaches
+  it at its next step (§16): after the tool round under way, before the
+  next model call, as a user turn. A `ThreadResumedEvent { continued: true
+  }` takes it, so the run's end delivers it no second time. One that comes
+  after the last step (the model already answered) starts the next run when
+  this one ends, on everything that queued up meanwhile (one run for
+  several messages, joined into one user turn).
 - **Cap**: a resumed run counts against `THREADS_MAX` like any other. Past the
   cap the follow-up **waits** (it is not refused): the thread keeps its queue
   and resumes when a slot frees, oldest message first.
@@ -306,6 +313,10 @@ message to the thread, and a follow-up's cancel request.
 | `ThreadMessageSentEvent` | `threadId`, `content`, `clientId?`, `from?: "user" \| "main" \| "schedule"`, `messageId?`, `followupId?`, `answer?`, `actionId?` | **client-emittable**: the user writing to the thread (`from` absent = `"user"`). Server-emitted with `from: "main"` for a hand-off from the main conversation; `messageId` = the chat message that sent it. With `from: "schedule"`, a follow-up fired: `messageId` = the `ThreadFollowupFiredEvent`, `followupId` = the follow-up. Server-only `answer: { requestId, how }`: it answers a question (§15); `actionId`: how a parked call ended. Queued (§5) |
 | `ThreadResumedEvent` | `threadId`, `run`, `messageIds: string[]`, `reportsToMain?`, `quiet?`, `answers?` | an ended thread runs again (`running`), answering those messages, oldest first. `run` = 1, 2, …; `0` for a waiting thread's first run; `causationId` = the last message. `reportsToMain`: one of them is `from: "main"` or a non-quiet follow-up's fire, so this run's end gets a main-thread turn. `quiet`: every one of them is a quiet follow-up's fire. `answers`: the `ThreadInputRequestedEvent` this run answers (§15) |
 | `ThreadInputRequestedEvent` | `threadId`, `run`, `kind: "question" \| "approval"`, `question`, `options`, `assumption`, `handoff`, `expiresAt`, `messageId`, `actionId?` | the run ended to wait for the user (`needs_input`, §15), in place of `ThreadCompletedEvent`. `messageId`: the card the user answers (the question card, logged next and caused by this event; or the approval card) |
+| `ThreadJobStartedEvent` | `threadId`, `run`, `kind: "script"`, `skill`, `script`, `args`, `title`, `outputPath`, `filesDir`, `timeoutMs` | a background job (§16); its id is the job id. Server-only and not in `THREAD_EVENT_TYPES` (nor are the three below): the apps draw nothing from them |
+| `ThreadJobProgressEvent` | `jobId`, `threadId`, `line` | the last non-empty stdout line, at most one per job every `THREAD_JOB_PROGRESS_MS` (10 s) |
+| `ThreadJobAwaitedEvent` | `threadId`, `run`, `jobId`, `handoff` | the run ended to wait for its job (`wait_for_job`): `needs_input`, in place of a terminal event |
+| `ThreadJobFinishedEvent` | `jobId`, `threadId`, `outcome: "ok" \| "failed" \| "timeout" \| "cancelled" \| "unknown"`, `exitCode?`, `tail`, `files`, `durationMs`, `error?` | how it ended; then (not for `cancelled`) a `ThreadMessageSentEvent` with `jobId` tells the thread |
 | `ThreadDescribedEvent` | `threadId`, `description` | Laika gave a re-used thread a new one-line description; emitted just before the message it hands over |
 | `ThreadFollowupScheduledEvent` | `threadId`, `message`, `at`, `everyMs?`, `until?`, `maxRuns?`, `quiet`, `by: "user" \| "main" \| "thread"` | a follow-up (§13); its id is the follow-up id. Times are epoch ms; `everyMs` absent = a one-off. `by: "thread"`: the thread scheduled it itself |
 | `ThreadFollowupFiredEvent` | `followupId`, `threadId`, `n`, `scheduledAt`, `lateMs?` | the n-th fire (1-based), due at `scheduledAt`; `lateMs` when it went more than 30 s late (the server was down). The `ThreadMessageSentEvent` (`from: "schedule"`) follows, caused by it |
@@ -503,7 +514,7 @@ the `AgentTool`s for one run from those names, fresh each time:
   fiber interrupted before it starts runs no finalizer of its own);
 - `spawn`, `cancel` and terminal events apply to the table at once, so
   `wait` right after `spawn` works; the bus copy is skipped;
-- caps concurrency (`THREADS_MAX`, 3); a spawn past it is refused, a
+- caps concurrency (`THREADS_MAX`, 5); a spawn past it is refused, a
   follow-up past it waits (§5);
 - wraps run 0 in `withCausation(threadStartedEvent.id)`, a resumed run in
   `withCausation(threadResumedEvent.id)`;
@@ -534,7 +545,8 @@ the `AgentTool`s for one run from those names, fresh each time:
   chosen `now`) on `ThreadsApi`.
 
 `Agent.run` takes a `languageModel` now (`LanguageModels.get(alias)`).
-Budget: `THREAD_MAX_STEPS` (40), `THREAD_TIMEOUT_MS` (15 min), per run.
+Budget: `THREAD_MAX_STEPS` (40), `THREAD_TIMEOUT_MS` (15 min), per run;
+`THREAD_WORK_LIMIT_MS` (4 h) per thread over all its runs (§16).
 
 ## 10. UI
 
@@ -651,8 +663,9 @@ message. The clients read its events and can cancel one
 - picking an interrupted run up where it stopped (a follow-up message runs
   the thread again on its logged conversation, but nothing resumes a run on
   its own);
-- answering a follow-up in the middle of a run: it waits for the run to end
-  (§5);
+- interrupting a model call for a message: it waits for the step under way
+  (§16);
+- a token cap per thread: the model layer reports no usage (§16);
 - a thread asking mid-run and waiting inside the run: it asks by ending the
   run instead (§15);
 - several questions at once from one thread, or a thread asking a peer's
@@ -1005,3 +1018,140 @@ answer is the next user turn, headed `[The user's answer to your question]`
    approved later; its result then starts a new run of that thread.
 5. The question card's push is plain (`pushCategory: null`): its buttons
    change with every question, and a notification category has fixed ones.
+
+## 16. Long runs
+
+Built 2026-12-30, server only: the apps need no change, since everything
+below reuses what the wire already has.
+
+### Messages mid-run
+
+`Agent.run` takes `moreInput: () => Effect<string[]>`, called after every
+tool round that did not end the run, before the next model call (never
+after the final answer, never at the last step). What it returns is one
+more user turn. A thread run passes a hook that takes the thread's queue:
+
+- under the drain's lock, if the thread is running this run and has queued
+  messages, the server logs `ThreadResumedEvent { run: N + 1, messageIds,
+  continued: true, reportsToMain? }` (it reports to main if run N did, or a
+  message is a hand-off or a loud fire);
+- the fold takes those messages off the queue and renumbers the run; the
+  runner goes on as run N + 1, so its steps, its end and any question carry
+  the new number. The fiber is not restarted.
+
+**Which messages a run consumed** is in the log: every message is in the
+`messageIds` of exactly one `ThreadResumedEvent`, a `continued` one when a
+run took it mid-way. The drain at the run's end finds an empty queue, so
+nothing is delivered twice. The model reads each one headed
+`[A message that came while you were working]`. In a later rebuilt
+conversation a `continued` resume is a run boundary like any other: the
+steps before it, then the message as a user turn, then the steps after.
+Old and new clients place the message there too (they place messages by
+`ThreadResumedEvent.messageIds`, and run N + 1 is newer than run N).
+
+The per-run cap stays 15 minutes: a mid-run message is useful well within
+it, and the work limit below is what a long task is held to.
+
+### Background jobs
+
+Two thread-run tools, offered when the run has `run_script`:
+
+- `start_job({ kind: "script", skill, script, args, title })` starts a
+  script of a skill **loaded in this run** (the `run_script` rule) and
+  returns `{ jobId, outputPath, filesDir, … }` at once. The script is
+  resolved as `run_script` resolves it (`resolveSkillScript`: confined to
+  the skill's `scripts/`, an interpreter for a non-executable file), run
+  with `args` as its argv and no shell, cwd the skill folder, `SKILL_DIR`
+  and `JOB_OUTPUT_DIR` in its env, in its own process group. A remote
+  skill's scripts can't be jobs. At most 3 running per thread.
+- `wait_for_job({ jobId, handoff })` ends the run (`endRun`): the runner
+  logs `ThreadJobAwaitedEvent`, and the thread is `needs_input` with a
+  pending input of kind `job` in the server-side fold (the wire's
+  `ThreadInputKind` is unchanged). It holds no slot and spends no model
+  turn while it waits. A job that has already ended returns its result
+  at once instead. If a run both asks and waits, the question wins.
+
+The runner (`threads/threads.jobs.ts`):
+
+- output, stdout and stderr as they come, goes to
+  `<THREAD_JOBS_DIR>/<jobId>/output.log`; the event has the path, never the
+  content. Files go to `<jobId>/files/` (`JOB_OUTPUT_DIR`); only those are
+  listed as "the files it wrote".
+- progress: every `THREAD_JOB_PROGRESS_MS` (10 s), the last non-empty
+  stdout line, if it changed, as `ThreadJobProgressEvent`. The server fold
+  shows it as the thread's `lastProgress` (`thread_status`,
+  `list_threads`). **The apps' card does not show it**: the only progress
+  they draw comes from `ThreadStepEvent`, and a fake step per line would
+  count as steps and push real ones out of the sheet. So progress stays
+  server-side.
+- the end: `ThreadJobFinishedEvent`, then a `ThreadMessageSentEvent {
+  jobId }` to the thread with the outcome, the exit code, the files, the
+  output's path and its last 4,000 characters. That message answers a wait
+  on that job (and only that: a job's end never answers a question); if
+  the job ended before the run logged its wait, the queued result answers
+  the wait as soon as it is logged. Without a wait it is an ordinary
+  message: it reaches a running run at its next step, or runs an ended
+  thread again. It reports to main when the run that started the job did.
+- limits: killed (TERM to the group, KILL 5 s later) after
+  `THREAD_JOB_TIMEOUT_MS` (2 h), outcome `timeout`. ✕ on the thread kills
+  its jobs, outcome `cancelled`, and the thread is not told (it was
+  cancelled).
+- several servers: a job is the server's that started it. The jobs fold
+  reads only its own events, so a peer's job is never touched. At shutdown
+  the server kills its jobs' processes; at boot a job its log shows running
+  ends `unknown` and the thread is told ("the server restarted while it
+  ran … it was not started again"), never retried silently.
+
+### Next steps
+
+`offer_next_steps({ steps })`: 1 to 3 distinct labels, at most 40 chars.
+The run's `ThreadCompletedEvent` carries them as `nextSteps` (only when it
+completed normally). When that end gets a main-thread turn, the turn's
+system line says so, and its reply is posted as a card
+(`nextStepsMessage`): `metadata.card` with the thread's `#name` as title,
+its title as subtitle and the reply as body, `metadata.threadId`, and the
+`threadNext` prompt (`threadNextPrompt`: exact, first tap wins, late taps
+ignored, `capturesComposer: false`, `answerableAfterReload: true`,
+`closedByOtherMessages: false`, 7 days, then the gate closes it and nothing
+else happens; plain push). Without next steps the reply is posted exactly
+as before. A run that called `notify_user` gets no turn, so no card.
+
+A tap (a client's `MessageActionSelectedEvent`, to any server: the thread's
+server reads every server's) sends the label to the thread as
+`ThreadMessageSentEvent { from: "main", messageId: <the card> }`, so the run
+it starts reports back to the main conversation; a completed thread simply
+runs again (the fold has always allowed a resume of an ended thread). The
+card counts as answered once a message names it as `messageId`, so a
+second tap, a replay or a restart sends nothing more. The body is the main
+turn's reply rather than the raw answer: it is what the user is told.
+
+### Limits
+
+| limit | env | default | at the limit |
+| --- | --- | --- | --- |
+| running threads | `THREADS_MAX` | 5 (was 3) | a spawn is refused, a message waits; waiting threads (for the user, a job, a later time) hold no slot |
+| one run | `THREAD_TIMEOUT_MS` | 15 min | the run ends `timeout`, as before |
+| work per thread | `THREAD_WORK_LIMIT_MS` | 4 h | the thread asks |
+| a job | `THREAD_JOB_TIMEOUT_MS` | 2 h | killed, reported |
+
+**Work time** is folded from the log (`ThreadView.workMs`): from a run's
+start (the thread's start, or a resume that is not `continued`) to its end
+(a terminal event, a `ThreadInputRequestedEvent`, a
+`ThreadJobAwaitedEvent`). Waiting is not work. A run cut off by a restart
+counts up to its last event. A run is given `min(its cap, what is left)`;
+when what is left ran out, the runner does not log `timeout` but asks, on
+the `ask_user` path: `ThreadInputRequestedEvent { kind: "question", limit:
+"work", question: "I have used my 4 hours; continue?", options: ["Continue",
+"Stop"], assumption: "Stop here and report what I have" }` and its card.
+The answer resumes it:
+
+- **Continue** (or "yes", "go on", typed): the fold counts a grant
+  (`workGrants`), and the thread may work as long again.
+- **Stop**, a dismissal or no answer: one last run with no tools, one step
+  and 2 minutes, told to give its final answer with what it has. It ends
+  `completed` and reports as the run that asked did.
+
+**Tokens**: not built. `AiChatResponse` carries no usage from any adapter
+(Anthropic, Gemini, OpenAI, fake), so there is nothing to count; a cap
+needs the adapters to report usage first.
+

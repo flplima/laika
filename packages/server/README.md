@@ -992,6 +992,9 @@ name keeps it. Code (`*.plugin.ts`) is imported from `plugins/` and
   from the loaded skill's own `scripts/`, with argv and no shell, cwd set to the
   skill folder, and a 60 s limit. There is no general shell, even when a skill
   written for a coding agent asks for one. The agent is told it isn't one.
+  A thread runs a long script as a **background job** instead (`start_job`,
+  see "agent threads"): the same file, resolved the same way
+  (`resolveSkillScript`), with a 2 h limit and its output in a file.
 - **`/<name>` commands.** A folder with no code becomes a slash-only command:
   - `/name` shows the description and the scripts.
   - `/name <script> args…` runs that script directly, with no model.
@@ -1354,6 +1357,35 @@ reads the answer and the note the thread left itself. A tool call a thread
 makes that needs approval ends the run the same way, and the call's end
 resumes it. The contract the apps draw from is below.
 
+**Long runs** (`docs/agent-threads.md` §16):
+
+- **Messages mid-run.** A message sent to a running thread is handed to its
+  run at the next step (after a tool round, before the next model call:
+  `Agent.run`'s `moreInput`). A `ThreadResumedEvent` with `continued: true`
+  takes it, so it leaves the queue and is never delivered again; the run
+  goes on under the next run number. One sent after the last step starts a
+  new run, as before.
+- **Background jobs.** `start_job({ kind: "script", skill, script, args,
+  title })` starts a loaded skill's script in the background and returns a
+  job id; `wait_for_job({ jobId, handoff })` ends the run (`needs_input`,
+  no slot, no model turn) until the job ends, and its result (exit code,
+  the tail of its output, the files it wrote to `$JOB_OUTPUT_DIR`) comes as
+  a `ThreadMessageSentEvent` with `jobId`. A job is killed after
+  `THREAD_JOB_TIMEOUT_MS` (2 h) or when its thread is cancelled; its
+  output goes to a file under `THREAD_JOBS_DIR`; progress (the last stdout
+  line, at most every 10 s) is a `ThreadJobProgressEvent` and the thread's
+  `lastProgress`. Jobs are the server's that started them: at boot one it
+  shows running ends `unknown` and its thread is told.
+- **Next steps.** `offer_next_steps({ steps })` (up to 3 labels) puts
+  `nextSteps` on the run's `ThreadCompletedEvent`; when the run reports to
+  main, its report is a card with one `threadNext` button per step, and a
+  tap sends that label to the thread (as a hand-off from main).
+- **Limits.** `THREADS_MAX` (5) running at once, waiting ones not counted.
+  `THREAD_WORK_LIMIT_MS` (4 h) of work per thread over all its runs,
+  waiting not counted: at the limit the thread asks "I have used my 4
+  hours; continue?" (Continue / Stop) instead of dying. No token cap: the
+  model layer reports no usage.
+
 ### Thread questions: the contract with the apps
 
 Everything a client needs to draw a thread that waits for the user, and to
@@ -1466,6 +1498,24 @@ A sheet message is just itself (no `answer`). A parked call's end is
 `ThreadResumedEvent`, now with `answers: <requestId>`, and
 `reportsToMain: true` when the run that asked reported to the main
 conversation.
+
+**Next-step cards.** A finished thread's report to the main chat, when it
+offers next steps, is an assistant `MessageCreatedEvent` with
+`metadata: { threadId, card: { title: "#<name>", icon: "🧵", subtitle:
+<title>, tone: "info", body: [{ kind: "text", markdown: <the reply> }] } }`
+and `prompt: threadNextPrompt(steps)`: `kind: "threadNext"`, buttons
+`{ id: "<i>", label }`, `match: "exact"`, `capturesComposer: false`,
+`answerableAfterReload: true`, `closedByOtherMessages: false`,
+`firstAnswerWins: true`, `lateAnswersIgnored: true`, `timeoutMs` 7 days,
+`pushCategory: null`, no `input`. A tap is the usual
+`MessageActionSelectedEvent { messageId, selected: <label>, buttonId }`,
+to any server; the thread's server sends `ThreadMessageSentEvent { content:
+<label>, from: "main", messageId: <the card> }`, and the thread runs again.
+At the deadline the gate closes it, and nothing else happens. A thread
+waiting for its own background job (`ThreadJobAwaitedEvent`, not a thread
+event on the wire) shows to the apps as `running` until its result resumes
+it; its job's progress is server-side only (`thread_status`,
+`list_threads`).
 
 **6. Old clients.** An app from before this contract ignores
 `ThreadInputRequestedEvent` (an unknown thread event changes no card), so
