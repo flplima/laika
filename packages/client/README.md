@@ -233,6 +233,17 @@ in `client-web/src/index.css`), the `Card` node on iOS and macOS
   `SubmittedCardInput { cardId, text }`. The input's text while it is typed
   lives in the field itself (the DOM input, the SwiftUI `TextField`); only
   the submit is a Msg.
+- **A message can describe its card.** An assistant message whose prompt
+  leaves the message field alone may carry `metadata.card`
+  (`@laika/shared/message.card`: `title`, `icon`, `subtitle`, `tone`,
+  `body` parts); `promptCardOf` draws it, and without a `body` the message's
+  `content` is the body. A server-side feature (an approval, say) therefore
+  needs no client code. `CardTone` and `CardBodyPart` are the shared
+  `MessageCardTone` and `MessageCardPart`. Button styles come from roles
+  (`approve`/`answer` primary, `deny`/`decline`… secondary), a card answered
+  with `approve` or `deny` says `Approved` / `Denied`, and while the app is
+  offline the buttons of an `exact` prompt are disabled (the server counts
+  such an answer only as a button id), so nothing is queued as its label.
 - **Add a part, not a node.** Something new inside a card (a progress bar,
   a list of files) is a new `CardBodyPart` kind, and an old app skips it.
   A new node type is for what is not a card at all: chrome, a sheet, a new

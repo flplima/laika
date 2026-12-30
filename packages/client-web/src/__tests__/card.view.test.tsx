@@ -132,3 +132,103 @@ test("replayed: a card answered before the app opened says its answer", async ()
   );
   expect(within(card).queryByRole("button", { name: "Approve" })).toBeNull();
 });
+
+const described = {
+  ...questionPrompt(["Approve", "Deny"]),
+  kind: "approval",
+  match: "exact" as const,
+  capturesComposer: false,
+  answerableAfterReload: true,
+  timeoutMs: 3_600_000,
+  buttons: [
+    { id: "approve", label: "Approve", role: "approve" },
+    { id: "deny", label: "Deny", role: "deny" },
+  ],
+};
+const describedMeta = {
+  prompt: described,
+  card: {
+    title: "Run a tool?",
+    icon: "🔐",
+    subtitle: "bash wants to run",
+    tone: "warning",
+    body: [{ kind: "keyValue", rows: [{ key: "command", value: "ls -la" }] }],
+  },
+};
+const approvalMessage = () => {
+  const m = liveMessage({
+    content: "Approve bash?",
+    role: "assistant",
+    actions: ["Approve", "Deny"],
+  });
+  return {
+    ...m,
+    data: {
+      ...(m.data as object),
+      metadata: JSON.stringify(describedMeta),
+    },
+  } as WireEvent;
+};
+
+test("an approval message draws the card it describes; Approve posts its button id", async () => {
+  let asked: WireEvent | null = null;
+  handle = await mountScenario({
+    ...SCENARIOS_BY_ID["empty"]!,
+    push: () => {
+      asked = approvalMessage();
+      return [asked];
+    },
+  });
+  mountWebApp();
+
+  const card = await screen.findByRole("region", { name: "Run a tool?" }, WAIT);
+  const approve = await within(card).findByRole(
+    "button",
+    { name: "Approve" },
+    WAIT,
+  );
+  expect(card.textContent).toContain("🔐");
+  expect(card.textContent).toContain("bash wants to run");
+  expect(card.textContent).toContain("command");
+  expect(card.textContent).toContain("ls -la");
+
+  await userEvent.click(approve);
+  await waitFor(
+    () =>
+      expect(
+        handle!.posted.filter((e) => e.type === "MessageActionSelectedEvent"),
+      ).toHaveLength(1),
+    WAIT,
+  );
+  const [selection] = handle.posted.filter(
+    (e) => e.type === "MessageActionSelectedEvent",
+  );
+  expect(selection!.data).toMatchObject({
+    messageId: asked!.id,
+    buttonId: "approve",
+  });
+  await waitFor(() => expect(card.textContent).toContain("Approved"), WAIT);
+});
+
+test("replayed: an answered approval says Approved", async () => {
+  handle = await mountScenario({
+    ...SCENARIOS_BY_ID["empty"]!,
+    replay: () => {
+      const m = approvalMessage();
+      return [
+        m,
+        {
+          ...liveMessage({ content: "", role: "assistant" }),
+          type: "MessageActionSelectedEvent",
+          data: { messageId: m.id, selected: "Approve", buttonId: "approve" },
+        } as WireEvent,
+      ];
+    },
+  });
+  mountWebApp();
+
+  const card = await screen.findByRole("region", { name: "Run a tool?" }, WAIT);
+  await waitFor(() => expect(card.textContent).toContain("Approved"), WAIT);
+  expect(within(card).queryByRole("button", { name: "Approve" })).toBeNull();
+  expect(card.textContent).toContain("ls -la");
+});

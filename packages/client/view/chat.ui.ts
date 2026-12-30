@@ -23,6 +23,11 @@ import {
   draftSegments,
   type DraftSegment,
 } from "../client-core/classify";
+import {
+  messageCardOf,
+  type MessageCardPart,
+  type MessageCardTone,
+} from "@laika/shared/message.card";
 import type { CallMessage } from "./call.model";
 import { isCallCard } from "../client-core/call-card";
 import {
@@ -473,29 +478,15 @@ export interface SidebarProps<Msg> {
 
 // ── The generic card ──────────────────────────────────────────────────────
 
-/** A card's colour: its edge and its icon. */
-export type CardTone = "neutral" | "info" | "success" | "warning" | "danger";
+/** A card's colour: its edge and its icon (one definition, shared with the server). */
+export type CardTone = MessageCardTone;
 
 /**
  * One part of a card's body. A binding draws the kinds it knows and skips
- * any other (an older app, a newer bundle): add a kind here before adding a
- * node, so a new card needs no Swift.
+ * any other (an older app, a newer bundle). The definition is
+ * `@laika/shared/message.card`, so a message can describe its own card.
  */
-export type CardBodyPart =
-  | { readonly kind: "text"; readonly markdown: string }
-  | {
-      readonly kind: "code";
-      readonly text: string;
-      readonly language?: string;
-      /** Clip it to this many lines (the rest is cut, with an ellipsis). */
-      readonly maxLines?: number;
-    }
-  /** A unified diff: `+` lines green, `-` lines red, `@@` muted. */
-  | { readonly kind: "diff"; readonly text: string }
-  | {
-      readonly kind: "keyValue";
-      readonly rows: ReadonlyArray<{ readonly key: string; readonly value: string }>;
-    };
+export type CardBodyPart = MessageCardPart;
 
 export interface CardButtonItem<Msg> {
   /** Stable within its card. */
@@ -691,43 +682,96 @@ const DECLINE_ROLES = new Set(["decline", "deny", "reject", "cancel", "dismiss",
 const kindTitle = (kind: string): string =>
   kind ? kind.charAt(0).toUpperCase() + kind.slice(1) : "Question";
 
+const parsedMetadata = (metadata: string | null | undefined): unknown => {
+  if (!metadata) return null;
+  try {
+    return JSON.parse(metadata) as unknown;
+  } catch {
+    return null;
+  }
+};
+
 /**
  * The card of a message whose prompt does not take the message field
- * (`capturesComposer: false`), or null for any other message. Its body is
- * the message's content, which stays the readable fallback; its buttons are
- * the prompt's while it is open (`isPromptOpen`); then its status says how it
- * ended.
+ * (`capturesComposer: false`), or null for any other message. The message
+ * may describe it (`metadata.card`: title, icon, subtitle, tone, body);
+ * without that, the title comes from the prompt's kind and the body is the
+ * message's content, which stays the readable fallback. Its buttons are the
+ * prompt's while it is open (`isPromptOpen`); then its status says how it
+ * ended. `connected` is false while the app cannot reach the server: the
+ * buttons of an `exact` prompt are then disabled, because the server counts
+ * such an answer only as a button id, never as typed text.
  */
 export const promptCardOf = (
   message: ChatMessage,
   serverInitializedAt: number | null,
+  connected = true,
 ): CardProps<Message> | null => {
   const state = messagePromptOf(message);
   if (!state || state.prompt.capturesComposer) return null;
+  const described = messageCardOf(parsedMetadata(message.metadata));
   const open = isPromptOpen(message, state, serverInitializedAt);
   const answeredWith = state.answered ? state.selected : null;
+  const role = state.button?.role;
+  const approved = role === "approve";
+  const denied = role === "deny";
+  const offlineExact = open && !connected && state.prompt.match === "exact";
   const status = open
-    ? undefined
+    ? offlineExact
+      ? "Offline: reconnect to answer"
+      : undefined
     : answeredWith !== null
-      ? `Answered: ${answeredWith}`
+      ? approved
+        ? "Approved"
+        : denied
+          ? "Denied"
+          : `Answered: ${answeredWith}`
       : state.answered || serverInitializedAt !== null
         ? "No answer"
         : undefined;
-  const isDecline = (role: string | undefined): boolean =>
-    role !== undefined && DECLINE_ROLES.has(role);
+  const isDecline = (r: string | undefined): boolean =>
+    r !== undefined && DECLINE_ROLES.has(r);
+  const buttonStyle = (
+    b: { readonly role?: string | undefined },
+    i: number,
+  ): "primary" | "secondary" => {
+    if (b.role === "approve" || b.role === "answer") return "primary";
+    if (isDecline(b.role)) return "secondary";
+    const first = state.prompt.buttons.findIndex(
+      (x) => !isDecline(x.role) && x.role !== "approve" && x.role !== "answer",
+    );
+    const hasRoleLed = state.prompt.buttons.some(
+      (x) => x.role === "approve" || x.role === "answer",
+    );
+    return !hasRoleLed && i === first ? "primary" : "secondary";
+  };
+  const tone: CardTone = open
+    ? (described?.tone ?? "info")
+    : approved
+      ? "success"
+      : denied
+        ? "neutral"
+        : answeredWith !== null
+          ? "success"
+          : "neutral";
   return {
     id: message.id,
-    tone: open ? "info" : answeredWith !== null ? "success" : "neutral",
-    icon: "❓",
-    title: kindTitle(state.prompt.kind),
+    tone,
+    icon: described?.icon ?? "❓",
+    title: described?.title ?? kindTitle(state.prompt.kind),
+    ...(described?.subtitle ? { subtitle: described.subtitle } : {}),
     ...(status ? { status } : {}),
-    body: message.content.trim() ? [{ kind: "text", markdown: message.content }] : [],
+    body: described?.body
+      ? described.body
+      : message.content.trim()
+        ? [{ kind: "text", markdown: message.content }]
+        : [],
     buttons: open
       ? state.prompt.buttons.map((b, i) => ({
           id: b.id,
           label: b.label,
-          style: i === 0 && !isDecline(b.role) ? "primary" : "secondary",
-          disabled: false,
+          style: buttonStyle(b, i),
+          disabled: offlineExact,
           onPress: Message.PressedCardButton({ cardId: message.id, buttonId: b.id }),
         }))
       : [],
@@ -1088,7 +1132,11 @@ export const viewChat = <Node>(
     // Bubbles group only with an adjacent bubble: a card between two breaks
     // the run, a thread's or a call's.
     const m = entry.message;
-    const card = promptCardOf(m, model.serverInitializedAt);
+    const card = promptCardOf(
+      m,
+      model.serverInitializedAt,
+      model.connection._tag === "Connected",
+    );
     if (card) return ui.card(card);
     const invite = callInviteOf(m);
     const standsAlone = (message: ChatMessage): boolean =>

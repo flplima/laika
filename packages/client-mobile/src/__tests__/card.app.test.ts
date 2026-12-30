@@ -103,3 +103,63 @@ test('a prompt that leaves the message field alone is a Card; its button answers
   });
   expect(app.tapByLabel('Decline')).toBe(false);
 });
+
+test('an approval message is a Card as described; Approve posts its button id', async () => {
+  let asked: WireEvent | null = null;
+  handle = await mountScenario({
+    ...SCENARIOS_BY_ID['empty']!,
+    push: () => {
+      const m = liveMessage({
+        content: 'Approve bash?',
+        role: 'assistant',
+        actions: ['Approve', 'Deny'],
+      });
+      asked = {
+        ...m,
+        data: {
+          ...(m.data as object),
+          metadata: JSON.stringify({
+            prompt: {
+              ...approval,
+              answerableAfterReload: true,
+              buttons: [
+                { id: 'approve', label: 'Approve', role: 'approve' },
+                { id: 'deny', label: 'Deny', role: 'deny' },
+              ],
+            },
+            card: {
+              title: 'Run a tool?',
+              icon: '🔐',
+              subtitle: 'bash wants to run',
+              tone: 'warning',
+              body: [{ kind: 'keyValue', rows: [{ key: 'command', value: 'ls -la' }] }],
+            },
+          }),
+        },
+      } as WireEvent;
+      return [asked];
+    },
+  });
+  const app = (runtime = await mountIosApp());
+
+  await vi.waitFor(() => expect(cardOf(app.getRoot())?.buttons.length).toBe(2));
+  const card = cardOf(app.getRoot())!;
+  expect(card).toMatchObject({ title: 'Run a tool?', tone: 'warning', subtitle: 'bash wants to run' });
+  expect(card.parts).toMatchObject([{ kind: 'keyValue' }]);
+  expect(card.buttons.map((b) => [b.id, b.style])).toEqual([
+    ['approve', 'primary'],
+    ['deny', 'secondary'],
+  ]);
+
+  expect(app.tapByLabel('Approve')).toBe(true);
+  await vi.waitFor(() =>
+    expect(
+      handle!.posted.filter((e) => e.type === 'MessageActionSelectedEvent'),
+    ).toHaveLength(1),
+  );
+  const [selection] = handle.posted.filter(
+    (e) => e.type === 'MessageActionSelectedEvent',
+  );
+  expect(selection!.data).toMatchObject({ messageId: asked!.id, buttonId: 'approve' });
+  await vi.waitFor(() => expect(cardOf(app.getRoot())!.status).toBe('Approved'));
+});

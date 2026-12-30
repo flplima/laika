@@ -1031,6 +1031,14 @@ export const guards: AppGuards = {
   // A card's button: its card is a message whose prompt is open, and the
   // prompt has the button.
   pressedOpenCard: ({ context, event }) => promptTapOf(context, event) !== null,
+  // Offline, only a loose prompt takes a press (queued as its label): the
+  // server counts an exact prompt's answer only as a button id, so a card
+  // of one stays disabled until the app is connected again.
+  pressedOpenLooseCard: ({ context, event }) => {
+    if (promptTapOf(context, event) === null) return false;
+    const target = context.messages.find((m) => m.id === event.data.cardId);
+    return target ? messagePromptOf(target)?.prompt.match !== "exact" : false;
+  },
   // …and the prompt's answers name a button (an exact prompt).
   pressedExactCard: ({ context, event }) => {
     if (promptTapOf(context, event) === null) return false;

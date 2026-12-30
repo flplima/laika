@@ -218,7 +218,7 @@ export const appMachineSpec: StatechartSpec<
     // actions and effects as the options bar's. A press for a card or a
     // button the transcript does not have open is ignored.
     CARD_BUTTON_PRESSED: {
-      guard: "pressedOpenCard",
+      guard: "pressedOpenLooseCard",
       actions: ["queueAnswerOffline"],
     },
     // No card has an input yet: accepted, and nothing to do.
@@ -686,6 +686,9 @@ export type AppGuards = {
     args: Args<Events["QUESTION_OPTION_TAPPED"]>,
   ) => boolean;
   readonly pressedOpenCard: (
+    args: Args<Events["CARD_BUTTON_PRESSED"]>,
+  ) => boolean;
+  readonly pressedOpenLooseCard: (
     args: Args<Events["CARD_BUTTON_PRESSED"]>,
   ) => boolean;
   readonly pressedExactCard: (

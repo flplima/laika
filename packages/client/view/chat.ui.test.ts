@@ -447,3 +447,130 @@ test("a prompt that takes the message field still gets the options bar, and no c
   const [item] = (screen.transcript as Rec).props.items as Rec[];
   assert.equal(item!.kind, "bubble");
 });
+
+// ── A card the message describes ─────────────────────────────────────────
+
+const approvalMeta = (extra: Record<string, unknown> = {}) => ({
+  prompt: {
+    ...approvalPrompt(false),
+    buttons: [
+      { id: "approve", label: "Approve", role: "approve" },
+      { id: "deny", label: "Deny", role: "deny" },
+    ],
+    answerableAfterReload: true,
+    timeoutMs: 3_600_000,
+  },
+  card: {
+    title: "Run a tool?",
+    icon: "🔐",
+    subtitle: "bash wants to run",
+    tone: "warning",
+    body: [{ kind: "keyValue", rows: [{ key: "command", value: "ls -la" }] }],
+  },
+  ...extra,
+});
+
+test("a message that describes its card is drawn as described", () => {
+  const [item] = itemsOf({
+    messages: [asked(approvalMeta())],
+    serverInitializedAt: ASKED_AT,
+  });
+  assert.equal(item!.kind, "card");
+  assert.equal(item!.props.title, "Run a tool?");
+  assert.equal(item!.props.icon, "🔐");
+  assert.equal(item!.props.subtitle, "bash wants to run");
+  assert.equal(item!.props.tone, "warning");
+  assert.deepEqual(item!.props.body, [
+    { kind: "keyValue", rows: [{ key: "command", value: "ls -la" }] },
+  ]);
+  assert.deepEqual(
+    (item!.props.buttons as Rec[]).map((b) => [b.id, b.style]),
+    [
+      ["approve", "primary"],
+      ["deny", "secondary"],
+    ],
+  );
+});
+
+test("without a described body the content is the body; without card the kind titles it", () => {
+  const [described] = itemsOf({
+    messages: [asked(approvalMeta({ card: { title: "Hi" } }))],
+    serverInitializedAt: ASKED_AT,
+  });
+  assert.equal(described!.props.title, "Hi");
+  assert.equal(described!.props.icon, "❓");
+  assert.deepEqual(described!.props.body, [
+    { kind: "text", markdown: "Deploy **web** now?" },
+  ]);
+  const [plain] = itemsOf({
+    messages: [asked(approvalMeta({ card: undefined }))],
+    serverInitializedAt: ASKED_AT,
+  });
+  assert.equal(plain!.props.title, "Approval");
+  assert.equal(plain!.props.tone, "info");
+});
+
+test("roles decide the styles: a deny first is secondary, approve is primary", () => {
+  const [item] = itemsOf({
+    messages: [
+      asked({
+        ...approvalMeta(),
+        prompt: {
+          ...approvalMeta().prompt,
+          buttons: [
+            { id: "deny", label: "Deny", role: "deny" },
+            { id: "approve", label: "Approve", role: "approve" },
+          ],
+        },
+      }),
+    ],
+    serverInitializedAt: ASKED_AT,
+  });
+  assert.deepEqual(
+    (item!.props.buttons as Rec[]).map((b) => b.style),
+    ["secondary", "primary"],
+  );
+});
+
+test("an answered approval says Approved or Denied, with its tone", () => {
+  for (const [selected, status, tone] of [
+    ["Approve", "Approved", "success"],
+    ["Deny", "Denied", "neutral"],
+  ] as const) {
+    const [item] = itemsOf({
+      messages: [asked(approvalMeta({ answered: true, selected }))],
+      serverInitializedAt: ASKED_AT,
+    });
+    assert.equal(item!.props.status, status);
+    assert.equal(item!.props.tone, tone);
+    assert.deepEqual(item!.props.buttons, []);
+  }
+});
+
+test("offline, the buttons of an exact prompt are disabled and the card says so", () => {
+  const [item] = itemsOf({
+    messages: [asked(approvalMeta())],
+    serverInitializedAt: ASKED_AT,
+    connection: { _tag: "Disconnected" } as never,
+  });
+  assert.equal(item!.props.status, "Offline: reconnect to answer");
+  assert.deepEqual(
+    (item!.props.buttons as Rec[]).map((b) => b.disabled),
+    [true, true],
+  );
+});
+
+test("offline, the buttons of a loose prompt stay enabled", () => {
+  const [item] = itemsOf({
+    messages: [
+      asked(approvalMeta({ prompt: { ...approvalMeta().prompt, match: "loose" } })),
+    ],
+    serverInitializedAt: ASKED_AT,
+    connection: { _tag: "Disconnected" } as never,
+  });
+  assert.equal(item!.props.status, undefined);
+  assert.deepEqual(
+    (item!.props.buttons as Rec[]).map((b) => b.disabled),
+    [false, false],
+  );
+});

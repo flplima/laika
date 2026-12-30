@@ -160,6 +160,21 @@ test("a card's button on a loose prompt posts its label, caused by the message",
   }
 });
 
+test("offline, a press on an exact card is ignored (never queued as its label)", async () => {
+  const driver = await boot();
+  try {
+    const asked = await askCard(driver, "exact");
+    await driver.apply({ kind: "drop" });
+    assert.equal(driver.model().connection._tag, "Disconnected");
+    await driver.apply(msg(Message.PressedCardButton({ cardId: asked.id, buttonId: "ok" })));
+    assert.deepEqual(driver.fakes.posts, []);
+    assert.equal(driver.model().pendingMessages.length, 0);
+    assert.equal(metaOf(driver, asked.id).answered, false);
+  } finally {
+    await driver.dispose();
+  }
+});
+
 test("a press for an unknown card or an unknown button is ignored", async () => {
   const driver = await boot();
   try {
