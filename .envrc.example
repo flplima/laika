@@ -75,7 +75,8 @@ export ANTHROPIC_API_KEY=              # anthropic
 #
 # Where the two tiers hand over. Above ROUTER_FAST_PATH the local classifier is
 # trusted outright (no network call); below ROUTER_MIN_CONFIDENCE the remote
-# answer counts as "don't know" and MiniLM decides.
+# answer counts as "don't know": a MiniLM match then runs only when both
+# name the same plugin, and otherwise the main agent answers.
 # export ROUTER_FAST_PATH=0.85
 # export ROUTER_MIN_CONFIDENCE=0.5
 

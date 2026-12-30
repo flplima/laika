@@ -1198,9 +1198,11 @@ Four things worth knowing before changing any of it:
 - **The fast path is the common case and costs nothing.** Above 0.85 no request
   is made at all, so a confident message is as fast and as offline as it always
   was. Only the uncertain middle band pays ~280ms.
-- **Jev wins when confident, MiniLM wins when it is not.** Below
-  `ROUTER_MIN_CONFIDENCE` (0.5) the remote answer is discarded and the
-  classifier's own threshold decides, as before. Above it Jev's answer replaces
+- **Jev wins when confident; when it is not, both must agree.** Below
+  `ROUTER_MIN_CONFIDENCE` (0.5) Jev cannot tell, and a weak MiniLM match is
+  then a guess: it runs only when Jev's own pick is the same handler, and
+  otherwise the message goes to the conversational responder. When Jev is off
+  or fails, the classifier's own threshold decides. Above it Jev's answer replaces
   MiniLM's, _including_ when it answers `none` over a weak match. That override
   is what stops the haiku reaching the weather plugin.
 - **Every tier degrades to the one below it.** No key, `TYPESAFE_ENABLED=false`,

@@ -24,6 +24,7 @@ import { Assets } from "../core/assets.service";
 import { Memory } from "../core/memory.service";
 import { Thinking } from "../core/thinking.service";
 import { skillSystemPrompt } from "./plugin-docs";
+import { PLUGIN_TOOLS_PROMPT } from "./plugin-tools";
 import { makeToolbox } from "./plugins.toolbox";
 import { withOrigin } from "../runtime/runtime.causation";
 import { hashtagHint } from "../threads/threads.hashtags";
@@ -460,6 +461,9 @@ export const FallbackResponderLive = Layer.effectDiscard(
             docs.length > 0
               ? skillSystemPrompt({ index: ranked.slice(0, SKILL_INDEX_SIZE) })
               : "You are Laika, a personal assistant.",
+            ...(registry.pluginTools.length > 0
+              ? [PLUGIN_TOOLS_PROMPT.trim()]
+              : []),
             THREADS_PROMPT.trim(),
           ].join("\n\n");
           const tools = [

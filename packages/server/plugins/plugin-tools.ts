@@ -34,6 +34,21 @@ export const PLUGIN_TOOL_SEP = "__";
 /** Most plugin tools sent to the model as tools of their own. */
 export const PLUGIN_TOOLS_INLINE = 12;
 
+/**
+ * What the main agent is told when it has plugin tools. Without it a model
+ * answers a question about the user's own life from the last few messages,
+ * or makes the answer up, and never opens the tools that hold it.
+ */
+export const PLUGIN_TOOLS_PROMPT = `
+  Your plugin tools read the user's own data: their notes, tasks, calendar
+  and the like. When a question is about the user's own life (a project, a
+  plan, a trip, a task, work, a person, a date), look it up with those tools
+  before you answer, even when earlier messages seem to hold the answer: they
+  may be old, or about something else. Try more than one tool when the first
+  finds nothing (notes, then tasks). Answer from what you found; when the
+  tools have nothing on it, say that instead of guessing.
+`;
+
 /** The name a plugin tool is offered under. */
 export const sharedToolName = (plugin: string, tool: string): string =>
   `${plugin}${PLUGIN_TOOL_SEP}${tool}`;

@@ -33,10 +33,12 @@ import { DecisionModel, choiceOf, noulOf } from "./decision-model.service";
  * ── Which tier wins ─────────────────────────────────────────────────────────
  * Above `routerFastPath` MiniLM decides alone and no request is made — that is
  * the common case, and it stays as fast and as offline as it is today. Below
- * it, Jev's answer replaces MiniLM's **when Jev is confident**; when Jev is
- * unsure (or unavailable, or fails) MiniLM's own threshold decides, exactly as
- * before. Jev overriding a weak MiniLM match is the point, not a side effect:
- * it is what stops a haiku request reaching the weather skill.
+ * it, Jev's answer replaces MiniLM's **when Jev is confident**. When Jev is
+ * unsure, a weak MiniLM match runs only if Jev's own pick is the same handler;
+ * otherwise nothing matches and the conversational responder answers. When Jev
+ * is unavailable or fails, MiniLM's own threshold decides, exactly as before.
+ * Jev overriding a weak MiniLM match is the point, not a side effect: it is
+ * what stops a haiku request reaching the weather skill.
  *
  * ── Speculative questions are free ─────────────────────────────────────────
  * Every question in a request is evaluated in parallel against the same state,
@@ -215,10 +217,22 @@ const makeRouter = Effect.gen(function* () {
         const selfContained = noul === null ? null : noul >= 0.5;
 
         const intent = choiceOf(answers, "intent");
-        // A missing or low-confidence answer is the DecisionModel saying it cannot tell.
-        // Deferring to MiniLM there is better than acting on a coin flip.
-        if (!intent || intent.confidence < minConfidence) {
-          return localDecision(candidates, selfContained);
+        // No answer to the question at all: the classifier's threshold decides,
+        // as when the remote tier is off.
+        if (!intent) return localDecision(candidates, selfContained);
+
+        // A low-confidence answer is the DecisionModel saying it cannot tell,
+        // about a message MiniLM was not sure of either. A weak cosine match
+        // is then a guess, and a guess runs a plugin: "what is left to book
+        // for my trip?" reached a smart-home plugin at 0.62 this way. So the
+        // weak match stands only when both tiers name the same handler;
+        // otherwise the message goes to the conversational responder, which
+        // can still call a plugin's tools.
+        if (intent.confidence < minConfidence) {
+          const local = localDecision(candidates, selfContained);
+          return local.id !== null && local.id === intent.choice
+            ? local
+            : { ...local, id: null };
         }
 
         // The options are a closed set we supplied, so this is belt-and-braces:
@@ -241,8 +255,9 @@ const makeRouter = Effect.gen(function* () {
       "Two-tier intent router. The local MiniLM classifier decides on its own " +
       "when it scores above the fast-path threshold; below it, the DecisionModel " +
       "answers a Choice over every registered intent with calibrated " +
-      "confidence and wins when confident, with MiniLM as the fallback when " +
-      "it is unsure or unavailable.";
+      "confidence and wins when confident. When it is unsure, a weak MiniLM " +
+      "match runs only if both name the same handler; when it is unavailable, " +
+      "MiniLM decides alone.";
 
     return {
       register,
@@ -268,7 +283,10 @@ export class Router extends Context.Service<
   // Both are also merged into InfrastructureLive; Effect memoises a layer by
   // identity, so naming them here reuses those instances rather than building
   // a second MiniLM (which would load the model twice).
-  static readonly Default = Layer.effect(Router)(makeRouter).pipe(
+  /** The router alone: a test provides its own Classifier and DecisionModel. */
+  static readonly layer = Layer.effect(Router)(makeRouter);
+
+  static readonly Default = Router.layer.pipe(
     Layer.provide(Layer.merge(Classifier.Default, DecisionModel.Default)),
   );
 }
