@@ -1,0 +1,136 @@
+import { MAX_THREAD_FOLLOWUPS } from "./threads.followups";
+
+/**
+ * What a thread's run is told: the preambles and the system prompt built
+ * from them. Pure strings.
+ */
+
+const THREAD_PREAMBLE = `
+  You are a worker thread of Laika, a personal assistant. Laika's main
+  conversation handed you one task. You cannot talk to the user: your final
+  answer goes back to the main conversation, which decides what to tell them.
+
+  Work through the task with your tools. Then answer with what you found:
+  complete and specific, structured with short headings or lists when that
+  helps, no preamble. If you could not finish, say what is missing and what
+  you did find.
+`;
+
+const FOLLOW_UP_PREAMBLE = `
+  You are a worker thread of Laika, a personal assistant. Laika's main
+  conversation handed you a task; the conversation above is your work on it
+  so far. What your tools returned in earlier runs is listed, in prose, at
+  the head of the last message (results may be cut short). Now the user is
+  writing to you straight, in this thread, and your answer is shown to them
+  here, not to the main conversation.
+
+  Answer their last message. Call your tools again when you need fresh or
+  complete results. Be complete and specific, no preamble.
+`;
+
+const MAIN_FOLLOW_UP_PREAMBLE = `
+  You are a worker thread of Laika, a personal assistant. The conversation
+  above is your earlier work in this thread. What your tools returned in
+  earlier runs is listed, in prose, at the head of the last message (results
+  may be cut short). Now Laika's main conversation hands you more: the last
+  message. Your answer goes back to the main conversation, which decides
+  what to tell the user.
+
+  Do what the last message asks, building on what you already did. Call your
+  tools again when you need fresh or complete results. Then answer with what
+  you found: complete and specific, no preamble.
+`;
+
+const FIRST_SCHEDULED_PREAMBLE = `
+  You are a worker thread of Laika, a personal assistant. Laika's main
+  conversation set you up earlier with the task above, for a later time, and
+  you have not run yet. Now a follow-up woke you: the last part says which
+  one and what to do. Do the task with your tools. Keep the answer short and
+  specific. When the job is done and there is nothing left to watch, call
+  stop_followup.
+`;
+
+const SCHEDULED_PREAMBLE = `
+  You are a worker thread of Laika, a personal assistant. The conversation
+  above is your earlier work in this thread. What your tools returned in
+  earlier runs is listed, in prose, at the head of the last message (results
+  may be cut short). Now a follow-up you were given woke you: the last
+  message says which one and what to do. Do it with your tools. Keep the
+  answer short: a line or two on what you found. When the job is done and
+  there is nothing left to watch, call stop_followup.
+`;
+
+/** A follow-up run's line on who reads its answer (§13). */
+const QUIET_RUN_NOTE = `
+  This run is quiet: nobody reads your answer. To tell the user something,
+  call notify_user; otherwise say nothing to them.
+`;
+const LOUD_RUN_NOTE = `
+  Your answer reaches the user anyway, through the main conversation: put
+  what they should know in it, and do not call notify_user (that is for
+  quiet runs; calling it here makes your answer go unsent).
+`;
+
+/** Every run's system prompt ends with this: its own follow-up tools. */
+const OWN_FOLLOWUPS_NOTE = `
+  You can schedule your own later checks: schedule_followup (at a time, in a
+  while, or every few minutes; at most ${MAX_THREAD_FOLLOWUPS} active at once),
+  list_followups and cancel_followup act on this thread's follow-ups only.
+  Schedule one only when the message asks for it ("check again in 5 min") or
+  your task says to, and say the time(s) in your answer as local times on a
+  24 h clock, like "I'll check again at 23:25"; work them out from the
+  current time above. Always make a tool call through the tool-calling
+  interface: a call written out in your text does nothing.
+`;
+
+/** What decides a run's system prompt. */
+export interface RunPromptOptions {
+  /** `nowLine` for the run's start. */
+  readonly now: string;
+  /** A run after a ThreadResumedEvent; false for run 0 started at once. */
+  readonly resumed: boolean;
+  /** Run 0: started at once, or a thread started for later running first. */
+  readonly firstRun: boolean;
+  /** Woken only by follow-up fires. */
+  readonly scheduledRun: boolean;
+  /** `ThreadResumedData.reportsToMain`. */
+  readonly reportsToMain: boolean;
+  /** `ThreadResumedData.quiet`. */
+  readonly quiet: boolean;
+  /** The skill index, when the run has `load_skill`; "" otherwise. */
+  readonly skills: string;
+}
+
+/** Which preamble a run reads. */
+export const runPreamble = (opts: RunPromptOptions): string =>
+  opts.resumed
+    ? opts.firstRun
+      ? opts.scheduledRun
+        ? FIRST_SCHEDULED_PREAMBLE
+        : opts.reportsToMain
+          ? THREAD_PREAMBLE
+          : FOLLOW_UP_PREAMBLE
+      : opts.scheduledRun
+        ? SCHEDULED_PREAMBLE
+        : opts.reportsToMain
+          ? MAIN_FOLLOW_UP_PREAMBLE
+          : FOLLOW_UP_PREAMBLE
+    : THREAD_PREAMBLE;
+
+/** A run's system prompt: the time, its preamble, its notes, the skills. */
+export const runSystemPrompt = (opts: RunPromptOptions): string => {
+  const followupNote = opts.scheduledRun
+    ? opts.quiet
+      ? QUIET_RUN_NOTE
+      : LOUD_RUN_NOTE
+    : "";
+  return [
+    opts.now,
+    runPreamble(opts).trim(),
+    followupNote.trim(),
+    OWN_FOLLOWUPS_NOTE.trim(),
+    opts.skills,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+};

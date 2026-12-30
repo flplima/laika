@@ -95,7 +95,14 @@ packages/server/
 │   ├── triggers/                   # onMessage / onCommand / onEvent / onSchedule
 │   └── index.ts                    # re-exports for the `laika/plugins` import alias
 ├── threads/                        # agent threads: long tasks the main conversation hands off
-│   ├── threads.service.ts          # fold of the thread events + the runner (one fiber per thread)
+│   ├── threads.service.ts          # the Threads service: boot (fold the log, mark interrupted, drain), the public API, the wiring
+│   ├── threads.fold.ts             # pure: thread states, the fold of the thread events, isTerminal and the selectors
+│   ├── threads.conversation.ts     # pure: a thread's conversation rebuilt from its events, the follow-up context cap
+│   ├── threads.prompts.ts          # pure: the preambles and a run's system prompt
+│   ├── threads.runner.ts           # one run (one fiber): conversation, toolbox, Agent.run, steps, the terminal event
+│   ├── threads.calls.ts            # call threads: startCall / endCall, the call's transcript for later runs
+│   ├── threads.followup-timer.ts   # follow-ups' live side: the timer, firing, scheduling, a run's own follow-up tools
+│   ├── threads.handle.ts           # ThreadsApi and the late-bound handle skills reach threads through
 │   ├── threads.tools.ts            # list_threads / spawn_thread / send_to_thread / thread_status / cancel_thread, the follow-up tools, a run's notify_user / stop_followup and its own follow-up tools
 │   ├── threads.followups.ts        # follow-ups: fold, next-fire rule, time parsing, a fired run's header
 │   └── threads.hashtags.ts         # a chat message's #names: to those threads, or the main agent spawns them

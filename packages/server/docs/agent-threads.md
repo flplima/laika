@@ -6,18 +6,18 @@ Status: v1 core built, 2026-11-12.
 | --- | --- | --- |
 | `LanguageModel` / `DecisionModel` (§3) | built | `core/language-model.*.ts`, `core/decision-model.*.ts` |
 | thread events (§6) | built | `packages/shared/events.ts` |
-| state fold + runner (§5, §9) | built | `threads/threads.service.ts` |
+| state fold + runner (§5, §9) | built | `threads/threads.fold.ts` (fold), `threads/threads.runner.ts` (one run), `threads/threads.prompts.ts` (preambles), `threads/threads.service.ts` (boot, API, wiring) |
 | main-thread tools (§7) | built | `threads/threads.tools.ts`, wired in `plugins/plugins.dispatcher.ts` |
 | result → main-thread turn (§7) | built | `FallbackResponderLive` |
 | `ctx.threads` for skills (§7) | built | `threads/threads.handle.ts` (late-bound: Threads depends on SkillRegistry), `plugins/plugins.context.ts` |
 | UI card (§10) | built | `client/client-core/thread-cards.ts` (fold), `chat.ui.ts` `threadCard`, web and iOS cards with ✕ |
-| follow-up messages to a thread (§5, §6, §9) | built 2026-11-28 | `ThreadMessageSentEvent` / `ThreadResumedEvent`, `threads/threads.service.ts` (`threadConversation`, `drain`) |
+| follow-up messages to a thread (§5, §6, §9) | built 2026-11-28 | `ThreadMessageSentEvent` / `ThreadResumedEvent`, `threads/threads.conversation.ts` (`threadConversation`), `threads/threads.service.ts` (`drain`) |
 | thread sheet: conversation + composer (§10) | built 2026-11-28 | `chat.ui.ts` `viewThreadSheet`, `thread-cards.ts` (`threadSheetEntries`), web, iOS and macOS |
 | thread names, re-use, `#hashtags` (§4, §7) | built 2026-11-28 (server) | `@laika/shared/thread-names`, `threads/threads.tools.ts` (`list_threads`, `send_to_thread`), `threads/threads.hashtags.ts` |
 | plugin tools in the toolbox (§8) | built 2026-11-28 | `registerPlugin(..., { tools })`, `plugins/plugin-tools.ts`, `plugins/plugins.toolbox.ts` |
-| threads started for later (`waiting`), a thread's own follow-ups (§5, §13) | built 2026-11-28 | `ThreadStartedData.deferred`, `threads/threads.service.ts`, `threads/threads.tools.ts` (`makeThreadRunTools`), `client-core/thread-cards.ts` |
-| a voice call is a thread while it lasts (§14) | built 2026-12-22 (server, client-core) | `threads/threads.service.ts` (`startCall`, `endCall`), `calls/calls.session.ts`, `calls/calls.service.ts`, `client-core/thread-cards.ts` |
-| follow-ups: wake a thread at a time, once or every N (§13) | built 2026-11-28 (server) | `threads/threads.followups.ts` (fold, next fire, time parsing), `threads/threads.service.ts` (timer, firing), `threads/threads.tools.ts` (`schedule_followup`, `list_followups`, `cancel_followup`, `notify_user`, `stop_followup`) |
+| threads started for later (`waiting`), a thread's own follow-ups (§5, §13) | built 2026-11-28 | `ThreadStartedData.deferred`, `threads/threads.fold.ts`, `threads/threads.service.ts`, `threads/threads.tools.ts` (`makeThreadRunTools`), `client-core/thread-cards.ts` |
+| a voice call is a thread while it lasts (§14) | built 2026-12-22 (server, client-core) | `threads/threads.calls.ts` (`startCall`, `endCall`), `calls/calls.session.ts`, `calls/calls.service.ts`, `client-core/thread-cards.ts` |
+| follow-ups: wake a thread at a time, once or every N (§13) | built 2026-11-28 (server) | `threads/threads.followups.ts` (fold, next fire, time parsing), `threads/threads.followup-timer.ts` (timer, firing), `threads/threads.tools.ts` (`schedule_followup`, `list_followups`, `cancel_followup`, `notify_user`, `stop_followup`) |
 
 ## 1. The idea
 
@@ -187,7 +187,7 @@ don't care keep working.
    server restart while running ──▶ interrupted ──────────┘
 ```
 
-`foldThreads` / `applyThreadEvent` (`threads/threads.service.ts`) fold these
+`foldThreads` / `applyThreadEvent` (`threads/threads.fold.ts`) fold these
 events into a table. Like the gate, it is a projection of the log, rebuilt at
 boot; no snapshot is stored. A plain fold, not a statechart: six states, and
 an ended run stays ended (a late cancel can't relabel it). The only way out of
@@ -487,7 +487,7 @@ the `AgentTool`s for one run from those names, fresh each time:
 
 ## 9. Runner
 
-`Threads` service (`threads/threads.service.ts`):
+`Threads` service (`threads/threads.service.ts`; one run is `threads/threads.runner.ts`):
 
 - subscribes to `ThreadStartedEvent`, forks a fiber running the
   `Agent.run` loop on `LanguageModels.get(thread.model)` with `brief: false` (the answer goes to a model, not the
@@ -726,7 +726,7 @@ it a message. "Check the deploy at 23:20" is a thread with the facts in its
 context plus a one-off follow-up; "every 5 min, tell me if the build is
 stuck" is the same with a quiet repeating one. Code:
 `threads/threads.followups.ts` (pure: fold, next fire, time parsing, the
-header a fired run reads), the timer and firing in `threads/threads.service.ts`,
+header a fired run reads), the timer and firing in `threads/threads.followup-timer.ts`,
 the tools in `threads/threads.tools.ts`. Events: §6.
 
 ### The main agent's tools

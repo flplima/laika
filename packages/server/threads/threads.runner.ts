@@ -1,0 +1,381 @@
+import { Context, Effect, type Fiber, Stream } from "effect";
+import {
+  CallEndedEvent,
+  MessageCreatedEvent,
+  ThreadCompletedEvent,
+  ThreadFailedEvent,
+  ThreadMessageSentEvent,
+  ThreadResumedEvent,
+  ThreadStepEvent,
+  THREAD_EVENT_TYPES,
+  type CallEndedData,
+  type ThreadCompletedData,
+  type ThreadFailedData,
+  type ThreadMessageSentData,
+  type ThreadModel,
+  type ThreadResumedData,
+  type ThreadStartedData,
+  type ThreadStepData,
+} from "@laika/shared/events";
+import type { Agent, AgentStep } from "../core/agent.service";
+import type { Assets } from "../core/assets.service";
+import type { AgentTool } from "../core/agent.tool";
+import type { LanguageModels } from "../core/language-model.service";
+import type { AiMessage } from "../core/language-model.types";
+import type { EventLog } from "../events/events.log";
+import type { Events, ServerEvent } from "../events/events.service";
+import { skillSystemPrompt } from "../plugins/plugin-docs";
+import { makeToolbox, type ToolboxSource } from "../plugins/plugins.toolbox";
+import { withToolOrigin } from "../actions/actions.gate";
+import type { SkillRegistry } from "../plugins/plugins.registry";
+import { withCausation } from "../runtime/runtime.causation";
+import { ThreadError } from "../runtime/runtime.errors";
+import { readCallTranscript, withCallTranscript } from "./threads.calls";
+import { encode, messageTurnText, threadConversation, type ThreadTurn } from "./threads.conversation";
+import { messageContent, messageFrom, truncate, type ThreadView } from "./threads.fold";
+import {
+  followupHeader,
+  FOLLOWUP_ROUNDS_KEPT,
+  nowLine,
+  type FollowupFires,
+  type FollowupView,
+} from "./threads.followups";
+import type { makeFollowupTimer } from "./threads.followup-timer";
+import { runSystemPrompt } from "./threads.prompts";
+import { makeThreadRunTools } from "./threads.tools";
+
+/**
+ * The runner: one run of a thread. It rebuilds the thread's conversation from
+ * the log, builds the toolbox on the run's own context, runs `Agent.run`, logs
+ * a ThreadStepEvent per round and the terminal event at the end.
+ */
+
+/** Longest tool result kept on a ThreadStepEvent; the thread saw it whole. */
+const MAX_STEP_RESULT_CHARS = 2_000;
+
+/** How many skills the thread sees up front; find_skills has the rest. */
+const SKILL_INDEX_SIZE = 5;
+
+/**
+ * The model a run uses: a run woken only by follow-ups takes `fast` (it is
+ * cheap, and it may run every few minutes), unless the thread was given a
+ * model of its own (`fast` or `smart`, not `default`).
+ */
+export const runModel = (model: ThreadModel, scheduledRun: boolean): ThreadModel =>
+  scheduledRun && model === "default" ? "fast" : model;
+
+
+type FollowupTimer = ReturnType<typeof makeFollowupTimer>;
+
+/** What the runner needs from the Threads service. */
+export interface RunnerDeps {
+  readonly events: Events["Service"];
+  readonly log: EventLog["Service"];
+  readonly agent: Agent["Service"];
+  readonly models: LanguageModels["Service"];
+  readonly registry: SkillRegistry["Service"];
+  readonly assets: Assets["Service"];
+  readonly timeZone: string;
+  readonly threads: ReadonlyMap<string, ThreadView>;
+  readonly followups: ReadonlyMap<string, FollowupView>;
+  readonly fires: FollowupFires;
+  /** Each thread's current run fiber; a run drops its own when it ends. */
+  readonly fibers: Map<string, { run: number; fiber: Fiber.Fiber<void> }>;
+  /** Log a terminal event and apply it at once. */
+  readonly emitTerminal: (input: { type: string; data: unknown }) => Effect.Effect<void>;
+  /** What a run's own follow-up tools call. */
+  readonly followupTools: Pick<
+    FollowupTimer,
+    "stopFromThread" | "scheduleFromThread" | "ownFollowups" | "cancelFromThread"
+  >;
+}
+
+export const makeRunner = (deps: RunnerDeps) => {
+  const { events, log, agent, models, registry, assets, timeZone, threads, followups, fires } =
+    deps;
+  const { fibers, emitTerminal } = deps;
+  const { stopFromThread, scheduleFromThread, ownFollowups, cancelFromThread } =
+    deps.followupTools;
+
+  // ── The toolbox: what the main thread has, so what a thread may get. ─────
+  // The instruction-skill tools and the tools code plugins share
+  // (plugins/plugins.toolbox.ts). A thread gets a fresh set, so
+  // `run_script`'s "load the skill first" rule holds per run. It is built on
+  // the run's own context, not the boot one, so an event a tool emits has
+  // the run as its cause.
+  const toolboxOn = (context: Context.Context<never>): ToolboxSource => ({
+    docs: registry.docs.filter((d) => d.available),
+    search: registry.searchDocs(context),
+    pluginTools: registry.pluginTools,
+    ctxFor: (plugin) => registry.buildBaseContext(plugin, context),
+  });
+  const freshTools = (
+    only: ReadonlyArray<string>,
+  ): Effect.Effect<ReadonlyArray<AgentTool>> =>
+    Effect.map(Effect.context<never>(), (context) => makeToolbox(toolboxOn(context), only));
+
+  /**
+   * The thread's conversation up to and including the run `resumed` starts,
+   * from the log: its events from the start on, plus any message that sorts
+   * before it (a client clock behind the server's).
+   */
+  const conversationOf = (
+    started: ServerEvent<ThreadStartedData>,
+  ): Effect.Effect<{
+    turns: ThreadTurn[];
+    messages: Map<string, ServerEvent>;
+    /** A call thread's `call_ended`, when logged. */
+    callEnded?: CallEndedData;
+  }> =>
+    Effect.gen(function* () {
+      const threadId = started.id;
+      const later = yield* Stream.runCollect(log.streamFrom(threadId)).pipe(
+        Effect.orDie,
+      );
+      const own: ServerEvent[] = [started];
+      const sent = new Map<string, ServerEvent>();
+      const callId = started.data.kind === "call" ? started.data.callId : undefined;
+      let callEnded: CallEndedData | undefined;
+      for (const e of later as Iterable<ServerEvent>) {
+        if (callId && e.type === CallEndedEvent.type) {
+          const d = e.data as CallEndedData;
+          if (d.callId === callId) callEnded = d;
+          continue;
+        }
+        if (!THREAD_EVENT_TYPES.has(e.type)) continue;
+        if ((e.data as { threadId?: string } | null)?.threadId !== threadId) continue;
+        if (e.type === ThreadMessageSentEvent.type) {
+          sent.set(e.id, e);
+        } else {
+          own.push(e);
+        }
+      }
+      for (const e of own) {
+        if (e.type !== ThreadResumedEvent.type) continue;
+        for (const id of (e.data as ThreadResumedData).messageIds) {
+          if (sent.has(id)) continue;
+          const found = yield* log.getById(id).pipe(Effect.orDie);
+          if (found) sent.set(id, found);
+        }
+      }
+      const messages = new Map<string, string>();
+      const scheduled = new Set<string>();
+      for (const [id, e] of sent) {
+        messages.set(id, turnText(e));
+        if (messageFrom(e) === "schedule") scheduled.add(id);
+      }
+      return {
+        turns: threadConversation(own, messages, {
+          rounds: { scheduled, keep: FOLLOWUP_ROUNDS_KEPT, timeZone },
+        }),
+        messages: sent,
+        ...(callEnded ? { callEnded } : {}),
+      };
+    });
+
+
+  /**
+   * A message as the thread's model reads it: a follow-up's fire comes with
+   * its header (which follow-up, fire n, interval, who reads the answer).
+   */
+  const turnText = (e: ServerEvent): string => {
+    if (messageFrom(e) !== "schedule") return messageTurnText(e);
+    const d = e.data as ThreadMessageSentData;
+    const f = d.followupId ? followups.get(d.followupId) : undefined;
+    const fire = d.messageId ? fires.get(d.messageId) : undefined;
+    const header = f
+      ? followupHeader(f, fire?.n ?? f.fired, timeZone)
+      : "[A follow-up fired.]";
+    return `${header}\n${messageContent(d)}`;
+  };
+
+  /** `notify_user`: an assistant line in the main chat, headed `#name`. */
+  const notifyUser = (
+    threadId: string,
+    text: string,
+    followupId: string | undefined,
+  ): Effect.Effect<{ posted: true }, ThreadError> =>
+    Effect.gen(function* () {
+      const body = text.trim();
+      if (!body) return yield* Effect.fail(new ThreadError({ message: "Nothing to say." }));
+      const name = threads.get(threadId)?.name ?? "thread";
+      yield* events
+        .emit({
+          type: MessageCreatedEvent.type,
+          data: {
+            content: `#${name} ${body}`,
+            role: "assistant",
+            type: "text",
+            metadata: { threadId, ...(followupId ? { followupId } : {}) },
+          },
+        })
+        .pipe(
+          Effect.mapError(
+            (cause) => new ThreadError({ message: "Could not post the message", cause }),
+          ),
+        );
+      return { posted: true as const };
+    });
+
+  // ── The runner ──────────────────────────────────────────────────────────
+  /**
+   * One run of a thread: run 0 on its goal, run N (`resumed`) on the
+   * thread's conversation so far plus the messages it took.
+   */
+  const run = (
+    started: ServerEvent<ThreadStartedData>,
+    resumed?: ServerEvent<ThreadResumedData>,
+  ): Effect.Effect<void> => {
+    const threadId = started.id;
+    const d = started.data;
+    const runNo = resumed?.data.run ?? 0;
+    // Step indexes go on across runs.
+    const offset = resumed ? (threads.get(threadId)?.steps ?? 0) : 0;
+    const emitStep = (step: AgentStep) =>
+      events
+        .emit({
+          type: ThreadStepEvent.type,
+          data: {
+            threadId,
+            index: offset + step.index,
+            ...(step.assistantText ? { assistantText: step.assistantText } : {}),
+            toolCalls: (step.toolCalls ?? []).map((c) => ({
+              name: c.name,
+              args: c.args,
+              ...(c.error !== undefined
+                ? { error: c.error }
+                : { result: truncate(encode(c.result), MAX_STEP_RESULT_CHARS) }),
+            })),
+          } satisfies ThreadStepData,
+        })
+        .pipe(Effect.ignore);
+    // A run that posted with notify_user has told the user already: its end
+    // gets no main-thread turn (§13), so the news is not posted twice.
+    let notified = false;
+    const notifiedFlag = () => (notified ? { notified: true } : {});
+
+    return Effect.gen(function* () {
+      const tools = yield* freshTools(d.tools);
+      const ranked = yield* registry.rankDocs(`${d.title}: ${d.goal}`);
+      // Run 0's user turn is the goal; a resumed run's is the last user turn
+      // of the rebuilt conversation, and everything before it is history.
+      const rebuilt = resumed ? yield* conversationOf(started) : null;
+      // A call's thread, run after the call: the call's transcript, while
+      // its asset lasts, goes with the call's own turn (never into the log).
+      const transcript =
+        rebuilt && d.kind === "call" ? yield* readCallTranscript(assets, rebuilt.callEnded) : null;
+      const turns = withCallTranscript(rebuilt?.turns ?? [], transcript);
+      // A run woken only by follow-ups: its own preamble, the fast model
+      // unless the thread asked for one, and the follow-up for its tools.
+      const taken = (resumed?.data.messageIds ?? [])
+        .map((id) => rebuilt?.messages.get(id))
+        .filter((e): e is ServerEvent => !!e);
+      const scheduledRun =
+        taken.length > 0 && taken.every((e) => messageFrom(e) === "schedule");
+      const firedBy = [...taken]
+        .reverse()
+        .map((e) => (e.data as ThreadMessageSentData).followupId)
+        .find((id): id is string => !!id);
+      // Run 0 of a thread started for later: its real first run, on the
+      // thread's own model, reading the brief and what woke it.
+      const firstRun = runNo === 0;
+      const system = runSystemPrompt({
+        now: nowLine(Date.now(), timeZone),
+        resumed: !!resumed,
+        firstRun,
+        scheduledRun,
+        reportsToMain: resumed?.data.reportsToMain === true,
+        quiet: resumed?.data.quiet === true,
+        skills: tools.some((t) => t.name === "load_skill")
+          ? skillSystemPrompt({ index: ranked.slice(0, SKILL_INDEX_SIZE) })
+          : "",
+      });
+      const model = runModel(d.model, scheduledRun && !firstRun);
+      const runTools = makeThreadRunTools({
+        notify: (text) =>
+          notifyUser(threadId, text, firedBy).pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                notified = true;
+              }),
+            ),
+          ),
+        stop: (id) => stopFromThread(threadId, id ?? firedBy),
+        schedule: (input) => scheduleFromThread(threadId, input),
+        list: () => ownFollowups(threadId),
+        cancel: (id) => cancelFromThread(threadId, id),
+      });
+      const last = turns.length > 0 ? turns[turns.length - 1] : undefined;
+      const history: AiMessage[] =
+        last?.role === "user" ? turns.slice(0, -1) : turns;
+      const goal = resumed
+        ? last?.role === "user"
+          ? last.content
+          : "(empty message)"
+        : d.context
+          ? `${d.goal}\n\nContext from the conversation:\n${d.context}`
+          : d.goal;
+
+      // A call it makes to an `ask` tool is parked as the thread's.
+      const result = yield* withToolOrigin(
+        { kind: "thread", threadId },
+        agent.run({
+          goal,
+          ...(history.length > 0 ? { history } : {}),
+          tools: [...tools, ...runTools],
+          system,
+          maxSteps: d.budget.maxSteps,
+          timeoutMs: d.budget.timeoutMs,
+          brief: false,
+          languageModel: models.get(model),
+          onStep: emitStep,
+        }),
+      );
+      yield* emitTerminal({
+        type: ThreadCompletedEvent.type,
+        data: {
+          threadId,
+          answer: result.answer,
+          stopReason: result.stopReason,
+          run: runNo,
+          ...notifiedFlag(),
+        } satisfies ThreadCompletedData,
+      });
+    }).pipe(
+      Effect.catch((err) =>
+        emitTerminal({
+          type: ThreadFailedEvent.type,
+          data: {
+            threadId,
+            error: err.message,
+            run: runNo,
+            ...notifiedFlag(),
+          } satisfies ThreadFailedData,
+        }),
+      ),
+      // Cancelling interrupts this fiber; the cancel path logs the
+      // ThreadCancelledEvent itself, since a fiber interrupted before it
+      // starts never runs a finalizer of its own.
+      Effect.ignore,
+      Effect.ensuring(
+        Effect.sync(() => {
+          if (fibers.get(threadId)?.run === runNo) fibers.delete(threadId);
+        }),
+      ),
+      Effect.withSpan("Thread.run", {
+        attributes: {
+          "thread.id": threadId,
+          "thread.title": d.title,
+          "thread.model": d.model,
+          "thread.quiet": resumed?.data.quiet === true,
+          "thread.run": runNo,
+        },
+      }),
+      // Run 0's events trace back to the start, a resumed run's to its resume
+      // (and through it to the user's message).
+      (eff) => withCausation(resumed?.id ?? threadId, eff),
+    );
+  };
+
+  return { run };
+};
