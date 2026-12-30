@@ -24,6 +24,7 @@ import { EventLog } from "../events/events.log";
 import { Events, type ServerEvent } from "../events/events.service";
 import { registerPlugin } from "../plugins/make-plugin";
 import { bindOwnTools, collectPluginTools, collectRegisteredTools, makePluginToolbox } from "../plugins/plugin-tools";
+import { bindPluginTool } from "../plugins/plugin-tool.binding";
 import type { HandlerContextBase } from "../plugins/plugins.context";
 import { SkillRegistry } from "../plugins/plugins.registry";
 import { busLayer, tmpDir } from "../tests/state-harness";
@@ -277,7 +278,6 @@ describe("the gate on a tool's policy", () => {
     const own = bindOwnTools("notes", plugin.tools!, fakeCtx("notes"), (e) => rt!.runPromise(e));
     expect(own.map((t) => t.name)).not.toContain("wipe");
     // A handler's ad-hoc tool marked never, called anyway, is refused.
-    const { bindPluginTool } = await import("../plugins/plugin-tool.binding");
     const adhoc = bindPluginTool("notes", {
       name: "adhoc",
       description: "x",
