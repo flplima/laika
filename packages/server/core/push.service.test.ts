@@ -5,11 +5,17 @@
 import { Effect, Layer } from "effect";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { MessageCreatedEvent, PushSubscriptionChangedEvent } from "@laika/shared/events";
+import {
+  MessageActionSelectedEvent,
+  MessageCreatedEvent,
+  PushSubscriptionChangedEvent,
+} from "@laika/shared/events";
+import { approvalPrompt } from "../actions/actions.actions";
 import { Events } from "../events/events.service";
 import { isSensitiveEvent } from "../events/events.sensitive";
 import { PushSubscriberLive } from "../plugins/push-subscriber";
-import { Push, recipients, type PushPayload } from "./push.service";
+import { Push, PushTransport, type PushPayload } from "./push.service";
+import type { ApnsPayload } from "./apns";
 import { fromPeer, idAt, runWith, settle, tmpDir } from "../tests/state-harness";
 
 const apns = (deviceToken: string) => ({ platform: "apns" as const, deviceToken });
@@ -113,29 +119,6 @@ describe("Push subscriptions", () => {
     expect(sent.map((p) => p.body)).toEqual(["from here"]);
   });
 
-  it("sends one push per device, to its newest clientId", () => {
-    const out = recipients(
-      [
-        ["lynx_old", apns("phone"), "01"],
-        ["ios_new", apns("phone"), "02"],
-        ["laptop", apns("mac"), "01"],
-      ],
-      () => false,
-    );
-    expect(out.send.map(([id]) => id).sort()).toEqual(["ios_new", "laptop"]);
-  });
-
-  it("skips a device when any of its clientIds has the app open", () => {
-    const out = recipients(
-      [
-        ["lynx_old", apns("phone"), "01"],
-        ["ios_new", apns("phone"), "02"],
-      ],
-      (id) => id === "lynx_old",
-    );
-    expect(out).toEqual({ send: [], skipped: 1 });
-  });
-
   it("subscribing drops the device's older clientIds", async () => {
     const dir = tmpDir("push");
     const out = await withLegacyPath(path.join(dir, "none.json"), () =>
@@ -152,5 +135,92 @@ describe("Push subscriptions", () => {
       ),
     );
     expect(out.sort()).toEqual(["ios_new", "laptop"]);
+  });
+});
+
+describe("withdrawing an answered prompt's notification", () => {
+  const APNS_ENV = {
+    APNS_TEAM_ID: "TEAM",
+    APNS_KEY_ID: "KEY",
+    APNS_KEY_P8: "not-a-real-key",
+    APNS_TOPIC: "com.example.laika",
+  };
+
+  /** Push and its subscriber on a fake APNs transport; returns what it sent, by token. */
+  const run = (scenario: "local" | "peer") => {
+    const dir = tmpDir("push");
+    const sent: Array<{ token: string; payload: ApnsPayload }> = [];
+    const transport = Layer.succeed(PushTransport)({
+      apns: (_cfg, token, payload) => {
+        sent.push({ token, payload });
+        return Promise.resolve({ status: 200 });
+      },
+      web: () => Promise.resolve(undefined),
+    });
+    const layer = PushSubscriberLive.pipe(
+      Layer.provideMerge(Push.Default),
+      Layer.provide(transport),
+    );
+    const now = Date.now();
+    return withLegacyPath(path.join(dir, "none.json"), () =>
+      runWith(
+        dir,
+        layer,
+        Effect.gen(function* () {
+          const push = yield* Push;
+          const events = yield* Events;
+          yield* push.subscribe("phone", apns("t1"));
+          yield* push.subscribe("mac", apns("t2"));
+          yield* settle;
+          const card = {
+            role: "assistant" as const,
+            content: "Approve delete_task?",
+            type: "text" as const,
+            prompt: approvalPrompt(),
+          };
+          const messageId =
+            scenario === "local"
+              ? (yield* events.emit({ type: MessageCreatedEvent.type, data: card })).id
+              : (yield* events.absorb(fromPeer(idAt(now, 1), MessageCreatedEvent.type, card)), idAt(now, 1));
+          yield* settle;
+          // The answer arrives through a peer.
+          yield* events.absorb(
+            fromPeer(idAt(now + 1000, 2), MessageActionSelectedEvent.type, {
+              messageId,
+              selected: "Approve",
+              buttonId: "approve",
+            }),
+          );
+          yield* settle;
+          // A second answer withdraws nothing more.
+          yield* events.absorb(
+            fromPeer(idAt(now + 2000, 3), MessageActionSelectedEvent.type, {
+              messageId,
+              selected: "Deny",
+              buttonId: "deny",
+            }),
+          );
+          yield* settle;
+          return { messageId, sent };
+        }),
+        APNS_ENV,
+      ),
+    );
+  };
+
+  it("answered: one background push to each device that was notified", async () => {
+    const { messageId, sent } = await run("local");
+    const alerts = sent.filter((s) => !("background" in s.payload));
+    const withdraws = sent.filter((s) => "background" in s.payload);
+    expect(alerts.map((s) => s.token).sort()).toEqual(["t1", "t2"]);
+    expect(withdraws.map((s) => s.token).sort()).toEqual(["t1", "t2"]);
+    for (const w of withdraws) {
+      expect(w.payload).toEqual({ background: true, data: { withdraw: messageId } });
+    }
+  });
+
+  it("a server that did not send the notification withdraws nothing", async () => {
+    const { sent } = await run("peer");
+    expect(sent).toEqual([]);
   });
 });

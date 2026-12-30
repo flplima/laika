@@ -257,7 +257,7 @@ describe("the card", () => {
       capturesComposer: false,
       answerableAfterReload: true,
       timeoutMs: 3_600_000,
-      pushCategory: null,
+      pushCategory: "LAIKA_APPROVAL",
     });
   });
 

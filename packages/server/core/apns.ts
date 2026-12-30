@@ -66,28 +66,73 @@ const providerToken = (cfg: ApnsConfig): string => {
   return jwt;
 };
 
-/**
- * POST one alert notification to `/3/device/<token>`. Resolves with Apple's
- * status (200 = delivered to APNs); rejects only on transport-level failures.
- */
-export interface ApnsPayload {
+/** An alert: what the user sees on the lock screen. */
+export interface ApnsAlert {
   title: string;
   body: string;
   /** `aps.category`: the notification's buttons, registered by the app. */
   category?: string;
   data?: Record<string, unknown>;
+  /** `apns-collapse-id`: the message id, so a resend replaces, never doubles. */
+  collapseId?: string;
+  /** `aps.thread-id`: groups notifications (the main conversation, or a thread). */
+  threadId?: string;
+  /** `aps.interruption-level: "time-sensitive"`: a message that waits for an answer. */
+  timeSensitive?: boolean;
+  /** `apns-expiration`, epoch ms: past it, APNs drops an undelivered push. */
+  expiresAt?: number;
 }
 
-/** The JSON body APNs gets: an ordinary alert, with a category when given. */
-export const apnsBody = (payload: ApnsPayload): Record<string, unknown> => ({
-  aps: {
-    alert: { title: payload.title, body: payload.body },
-    sound: "default",
-    ...(payload.category ? { category: payload.category } : {}),
-  },
-  ...(payload.data ? { data: payload.data } : {}),
-});
+/**
+ * A background push (`content-available`): no alert, no sound, the app
+ * wakes for a few seconds to act on `data` (a withdraw). Apple wants push
+ * type `background` and priority 5 for it, and may throttle or drop it.
+ */
+export interface ApnsBackground {
+  background: true;
+  data: Record<string, unknown>;
+}
 
+export type ApnsPayload = ApnsAlert | ApnsBackground;
+
+const isBackground = (payload: ApnsPayload): payload is ApnsBackground =>
+  "background" in payload && payload.background === true;
+
+/** The JSON body APNs gets: an alert, or a silent `content-available` push. */
+export const apnsBody = (payload: ApnsPayload): Record<string, unknown> => {
+  if (isBackground(payload)) return { aps: { "content-available": 1 }, data: payload.data };
+  return {
+    aps: {
+      alert: { title: payload.title, body: payload.body },
+      sound: "default",
+      ...(payload.category ? { category: payload.category } : {}),
+      ...(payload.threadId ? { "thread-id": payload.threadId } : {}),
+      ...(payload.timeSensitive ? { "interruption-level": "time-sensitive" } : {}),
+    },
+    ...(payload.data ? { data: payload.data } : {}),
+  };
+};
+
+/** The APNs headers of a request, auth and path aside. */
+export const apnsHeaders = (topic: string, payload: ApnsPayload): Record<string, string> => {
+  if (isBackground(payload)) {
+    return { "apns-topic": topic, "apns-push-type": "background", "apns-priority": "5" };
+  }
+  return {
+    "apns-topic": topic,
+    "apns-push-type": "alert",
+    "apns-priority": "10",
+    ...(payload.collapseId ? { "apns-collapse-id": payload.collapseId } : {}),
+    ...(payload.expiresAt !== undefined
+      ? { "apns-expiration": String(Math.max(0, Math.floor(payload.expiresAt / 1000))) }
+      : {}),
+  };
+};
+
+/**
+ * POST one notification to `/3/device/<token>`. Resolves with Apple's
+ * status (200 = delivered to APNs); rejects only on transport-level failures.
+ */
 export const sendApnsNotification = (
   cfg: ApnsConfig,
   deviceToken: string,
@@ -106,9 +151,7 @@ export const sendApnsNotification = (
       ":method": "POST",
       ":path": `/3/device/${deviceToken}`,
       authorization: `bearer ${providerToken(cfg)}`,
-      "apns-topic": cfg.topic,
-      "apns-push-type": "alert",
-      "apns-priority": "10",
+      ...apnsHeaders(cfg.topic, payload),
       "content-type": "application/json",
       "content-length": Buffer.byteLength(body),
     });

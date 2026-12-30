@@ -54,6 +54,7 @@ packages/server/
 │   ├── memory.service.ts           # long-term memory: sqlite + MiniLM semantic recall
 │   ├── assets.service.ts           # on-disk attachment store (storage/assets)
 │   ├── push.service.ts             # web push (VAPID) + APNs
+│   ├── push.policy.ts              # who gets a notification (pure)
 │   ├── presence.service.ts         # which clients hold an open SSE stream
 │   └── …                           # mcp, http, entities, thinking, secret inbox, …
 ├── events/                         # the event log + emit/subscribe service
@@ -606,7 +607,7 @@ the kind of message:
 | `lateAnswersIgnored` | no | yes | `acceptAnswer` (ingest) |
 | `cancelledByHandlerFailure` | yes, by its own plugin's failure | no | dispatcher |
 | `timeoutMs` | `answerTimeoutMs`, else 10 min | `answerTimeoutMs`, else 60 min | gate, ingest |
-| `pushCategory` | none | `LAIKA_CALL_INVITE` (or `_NO_SNOOZE`) | push |
+| `pushCategory` | none | `LAIKA_CALL_INVITE` (or `_NO_SNOOZE`); an approval: `LAIKA_APPROVAL` | push (`pushButtonsOf`) |
 | `capturesComposer`, `answerableAfterReload` | yes, no | yes, yes | the clients (`activePromptOf`); classifier: a prompt with `capturesComposer: false` is never answered or closed by typing |
 
 - **One check.** `acceptAnswer(prompt, { answered, deadline }, { selected,
@@ -684,8 +685,10 @@ register it.
    answerable after a reload, a one-hour timeout), and `metadata.card` is the
    card (`@laika/shared/message.card`): the tool's title, 🔐, its plugin,
    tone `warning`, and one `keyValue` row per top-level arg (nested values as
-   JSON; never markdown). `metadata.actionId` names the action. Its push is
-   the ordinary one.
+   JSON; never markdown). `metadata.actionId` names the action. Its prompt
+   names `pushCategory: LAIKA_APPROVAL`, so its push has Approve and Deny
+   buttons and says what is asked in one line (`content`, clipped): see
+   "push notifications" below.
 3. The clients draw the card; its buttons post `MessageActionSelectedEvent {
    messageId, selected, buttonId }`. The actions service turns one into
    `ActionDecidedEvent` only when the event's `source` is `client` (ingest
@@ -899,7 +902,7 @@ standup: onSchedule({ cron: "0 9 * * 1-5" }, async ({ call, logger }) => {
 }),
 ```
 
-- It sends one assistant message with `callInvite` set (`packages/shared/call.ts`) and three buttons: answer, snooze, decline (defaults "Answer", "Later", "Not now"; pass your own labels in another language). The usual push for assistant messages notifies the user; there is no quiet-hours gate, so pick the schedule's hours yourself. On the iPhone its notification has the buttons Answer, Later (while a snooze is left) and Not now: the push carries an APNs category (`LAIKA_CALL_INVITE`, or `LAIKA_CALL_INVITE_NO_SNOOZE`) and, in `data`, the message id, the three labels and the node that sent it (`pushPayloadFor`, `plugins/push-subscriber.ts`). It is still an ordinary alert.
+- It sends one assistant message with `callInvite` set (`packages/shared/call.ts`) and three buttons: answer, snooze, decline (defaults "Answer", "Later", "Not now"; pass your own labels in another language). The usual push for assistant messages notifies the user; there is no quiet-hours gate, so pick the schedule's hours yourself. On the iPhone its notification has the buttons Answer, Later (while a snooze is left) and Not now: the push carries an APNs category (`LAIKA_CALL_INVITE`, or `LAIKA_CALL_INVITE_NO_SNOOZE`) and, in `data`, the message id, the node that sent it, `buttons` and the three labels under `callInvite` (`pushPayloadFor`, `plugins/push-subscriber.ts`; see "push notifications"). It is still an ordinary alert, marked time-sensitive.
 - **An open invitation never takes the composer.** Only its exact label (trimmed, any case) answers it; anything else the user types goes on as an ordinary message (commands, classifier, plugins), or to an ordinary question beneath it, and the invitation stays open. A question asked after it is answered first, as usual, and the invitation is back on top once that one closes (`answerTarget`, `plugins/classifier-subscriber.ts`). A failing handler withdraws its own plugin's ordinary questions, never an invitation. These are the strict prompt's rules: see [questions](#questions-one-prompt-checked-in-one-place).
 - **Answer**: the client starts the call. **Not now**, or no answer within `expiresMinutes` (default 60): nothing more. Laika never invites again on her own.
 - **Later**: Laika says when she'll ask again (`snoozeReply`, `{when}` is "at 18:45" when `TZ` is set, else "in 15 minutes"; `null` says nothing) and the invitation comes back after `snoozeMinutes` (default 15) as a new message, with one snooze less. `maxSnoozes` (default 2) is how many; the last one has no snooze button (`callInvite.snooze: null`); 0 means none at all.
@@ -988,10 +991,95 @@ name keeps it. Code (`*.plugin.ts`) is imported from `plugins/` and
   agent does not see it, and `/name` runs on a connected peer that has it
   (see "capabilities" in §5).
 
+### push notifications: built from the message's prompt
+
+Every assistant message this server wrote becomes a push
+(`plugins/push-subscriber.ts`, local channel: a message is pushed by its
+origin only, so two servers never notify it twice). Three parts, each on
+its own:
+
+| part | where | what |
+| --- | --- | --- |
+| payload | `pushPayloadFor` (`plugins/push-subscriber.ts`), pure | what the notification says, from the prompt |
+| who | `notificationPolicy` (`core/push.policy.ts`), pure | which devices get it |
+| transport | `Push` (`core/push.service.ts`) + `core/apns.ts` | APNs and web push (VAPID) |
+
+**The payload contract** (the apps read it; don't change it). Every
+notification: title `Laika`, the message's `content` clipped to 100
+characters, `data.messageId`. A message with a prompt (`promptOf`) has its
+body on one line. When the prompt's category has a button for each of its
+actions (`pushButtonsOf(prompt)` from `@laika/shared/push.categories` is not
+null), it also carries:
+
+- `category`: `prompt.pushCategory`;
+- `data.node`: the server to post the answer to;
+- `data.buttons`: exactly `pushButtonsOf(prompt)`,
+  `[{ actionId, buttonId, label, role }]`;
+- for a call invitation, also `data.callInvite: { answer, snooze, decline }`
+  (the labels; `snooze` null when none is left), which installed apps read.
+
+When `pushButtonsOf` is null the notification is plain: no category, no
+buttons. The app answers a tap by posting `MessageActionSelectedEvent {
+messageId, selected: label, buttonId }` to `data.node`. There is no branch
+per kind of message: a new category is a row in `push.categories.ts` and a
+`pushCategory` on its prompt.
+
+**Who gets it** is `notificationPolicy({ devices, isPresent, message })`:
+one push per device (a device holding several clientIds gets it on the
+newest), and none to a device with an open stream (see below). That holds
+for approvals too. The message is an input so a later rule (a delivery
+field, quiet hours) changes this function alone; today's rule does not read
+it.
+
+**APNs fields** (`apnsHeaders`, `apnsBody` in `core/apns.ts`):
+
+| field | value |
+| --- | --- |
+| `apns-collapse-id` | the message id: a resend replaces the notification |
+| `aps.thread-id` | `main` for the conversation; the thread's id for a message of an agent thread (`metadata.threadId`) |
+| `aps.interruption-level` | `time-sensitive` for a message with a prompt. iOS treats it as `active` unless the app has the Time Sensitive Notifications entitlement |
+| `apns-expiration` | a prompt's deadline (`promptDeadline`, epoch seconds): APNs drops it undelivered after that. Absent otherwise, as before |
+| `aps.category` | as above |
+
+Web push maps what has an equivalent (`webPushOptions`): `TTL` to the
+prompt's deadline, `topic` (the message id without dashes, 32 characters)
+so a resend replaces, `urgency: high` for a prompt. Thread and interruption
+level have none. The JSON body is the same payload, `collapseId` included,
+which a service worker can use as its `tag`.
+
+**Withdraw when answered.** When a prompt is answered or expires (a
+`MessageActionSelectedEvent`, on the all channel: the answer may come
+through a peer), the server that notified it sends each APNs device it
+reached a background push:
+
+- headers `apns-push-type: background`, `apns-priority: 5`, no collapse id;
+- body `{ "aps": { "content-available": 1 }, "data": { "withdraw": "<messageId>" } }`.
+
+Only the server that sent the notification withdraws it: it remembers, in
+memory, the APNs devices each prompt's push went to, until an hour past the
+prompt's deadline. A restart forgets them (the notification then stays
+until the app clears it), and a second answer withdraws nothing more. Web
+push gets no withdraw: a browser must show something for every push
+(`userVisibleOnly`), so a silent one would draw a generic notification.
+
+What the app must do (iOS):
+
+- enable the Background Modes capability, *Remote notifications*
+  (`UIBackgroundModes: remote-notification`), or iOS never wakes it;
+- in `application(_:didReceiveRemoteNotification:fetchCompletionHandler:)`,
+  read `userInfo["data"]["withdraw"]`, and remove the delivered
+  notifications whose `userInfo["data"]["messageId"]` is that id
+  (`getDeliveredNotifications`, then `removeDeliveredNotifications`). The
+  request identifier of a delivered notification is its `apns-collapse-id`
+  (the message id) too, but matching on `messageId` does not rely on it;
+- expect it to be late or dropped: iOS throttles background pushes and
+  delivers none to an app the user force-quit.
+
 ### push notifications stop at the app you are looking at
 
 `core/presence.service.ts` tracks which clients hold an open `/api/events` SSE
-stream, and `Push.sendToAll` skips those clients. The definition of "using the
+stream, and `notificationPolicy` (called by `Push.sendToAll`) skips those
+clients. The definition of "using the
 app" is that stream, which is a better signal than it sounds: while it is open
 the client is rendering every message as it arrives, so a notification would be
 announcing something already on screen.

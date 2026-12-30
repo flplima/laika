@@ -10,6 +10,7 @@ import {
 } from "@laika/shared/events";
 import type { MessageCard, MessageCardPart } from "@laika/shared/message.card";
 import type { MessagePrompt } from "@laika/shared/message.prompt";
+import { APPROVAL_CATEGORY } from "@laika/shared/push.categories";
 import type { ServerEvent } from "../events/events.service";
 import type { ActionActions, ActionGuards, ActionInputs } from "./actions.machine";
 import type { actors } from "./actions.effects";
@@ -147,7 +148,7 @@ export const approvalPrompt = (timeoutMs: number = ACTION_TIMEOUT_MS): MessagePr
   capturesComposer: false,
   answerableAfterReload: true,
   timeoutMs,
-  pushCategory: null,
+  pushCategory: APPROVAL_CATEGORY,
 });
 
 /** A value as a card shows it: a string as it is, anything else as JSON. */

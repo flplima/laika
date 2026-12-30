@@ -1,9 +1,10 @@
-import { Context, Effect, Layer, Option, Redacted } from "effect";
+import { Clock, Context, Effect, Layer, Option, Redacted } from "effect";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as webpush from "web-push";
 import {
   PushSubscriptionChangedEvent,
+  type MessageCreatedData,
   type PushSubscriptionChangedData,
 } from "@laika/shared/events";
 import { AppConfig } from "../runtime/runtime.config";
@@ -14,34 +15,66 @@ import { PushError } from "../runtime/runtime.errors";
 import {
   isApnsTokenGone,
   sendApnsNotification,
+  type ApnsAlert,
   type ApnsConfig,
+  type ApnsPayload,
+  type ApnsSendResult,
 } from "./apns";
+import {
+  deviceOf,
+  notificationPolicy,
+  type ApnsSubscriptionRecord,
+  type PushSubscriptionRecord,
+  type WebPushSubscriptionRecord,
+} from "./push.policy";
 
-// One subscription per clientId. Web browsers register a web-push endpoint
-// (VAPID); the native LaikaIOS shell registers an APNs device token. Legacy
-// records on disk have no `platform` field — they're web.
-export interface WebPushSubscriptionRecord {
-  platform?: "web";
-  endpoint: string;
-  keys: { p256dh: string; auth: string };
+export type {
+  ApnsSubscriptionRecord,
+  PushSubscriptionRecord,
+  WebPushSubscriptionRecord,
+} from "./push.policy";
+
+/**
+ * A notification: an APNs alert (`./apns`), which web push also gets as its
+ * JSON. `collapseId` is the message id, `expiresAt` the deadline of the
+ * prompt it carries, when it carries one (see `pushPayloadFor`).
+ */
+export type PushPayload = ApnsAlert;
+
+/** How a notification leaves this server; tests swap it for a fake. */
+export interface PushTransportShape {
+  readonly apns: (cfg: ApnsConfig, deviceToken: string, payload: ApnsPayload) => Promise<ApnsSendResult>;
+  readonly web: (
+    sub: WebPushSubscriptionRecord,
+    body: string,
+    options: webpush.RequestOptions,
+  ) => Promise<unknown>;
 }
 
-export interface ApnsSubscriptionRecord {
-  platform: "apns";
-  deviceToken: string;
-}
+export const PushTransport = Context.Reference<PushTransportShape>("PushTransport", {
+  defaultValue: () => ({
+    apns: sendApnsNotification,
+    web: (sub, body, options) =>
+      webpush.sendNotification(sub as unknown as webpush.PushSubscription, body, options),
+  }),
+});
 
-export type PushSubscriptionRecord =
-  | WebPushSubscriptionRecord
-  | ApnsSubscriptionRecord;
+/**
+ * Web push's equivalents of the APNs fields: `TTL` (seconds) to the prompt's
+ * deadline, `topic` (≤ 32 URL-safe chars: the message id without its
+ * dashes) so a resend replaces, and `urgency: high` for a prompt. Thread and
+ * interruption level have none.
+ */
+export const webPushOptions = (payload: PushPayload, now: number): webpush.RequestOptions => ({
+  ...(payload.expiresAt !== undefined
+    ? { TTL: Math.max(0, Math.ceil((payload.expiresAt - now) / 1000)) }
+    : {}),
+  ...(payload.collapseId ? { topic: payload.collapseId.replace(/[^A-Za-z0-9]/g, "").slice(0, 32) } : {}),
+  ...(payload.timeSensitive ? { urgency: "high" as const } : {}),
+});
 
-export interface PushPayload {
-  title: string;
-  body: string;
-  /** APNs `aps.category`: the buttons the iPhone shows (an invitation's). */
-  category?: string;
-  data?: Record<string, unknown>;
-}
+/** How long after its deadline a notified prompt is still remembered for a withdraw. */
+const NOTIFIED_GRACE_MS = 60 * 60_000;
 
 // The JSON file subscriptions lived in before they moved into the event log.
 // Read once at boot to backfill, then renamed to `<file>.migrated`.
@@ -60,38 +93,6 @@ const readLegacyFile = (file: string): Array<[string, PushSubscriptionRecord]> =
   }
 };
 
-/** The device a subscription reaches: its APNs token or web-push endpoint. */
-const deviceOf = (sub: PushSubscriptionRecord): string =>
-  sub.platform === "apns" ? `apns:${sub.deviceToken}` : `web:${sub.endpoint}`;
-
-/**
- * Who gets this push: one subscription per device. A device can hold more
- * than one clientId (the app renamed its clientId, or was reinstalled), and
- * each would get its own copy. The newest clientId wins; a device is skipped
- * when any of its clientIds has the app open.
- */
-export const recipients = (
-  subs: ReadonlyArray<readonly [clientId: string, sub: PushSubscriptionRecord, eventId: string]>,
-  isPresent: (clientId: string) => boolean,
-): { send: Array<[string, PushSubscriptionRecord]>; skipped: number } => {
-  const byDevice = new Map<string, Array<(typeof subs)[number]>>();
-  for (const entry of subs) {
-    const key = deviceOf(entry[1]);
-    byDevice.set(key, [...(byDevice.get(key) ?? []), entry]);
-  }
-  const send: Array<[string, PushSubscriptionRecord]> = [];
-  let skipped = 0;
-  for (const group of byDevice.values()) {
-    if (group.some(([clientId]) => isPresent(clientId))) {
-      skipped++;
-      continue;
-    }
-    const [clientId, sub] = group.reduce((a, b) => (b[2] > a[2] ? b : a));
-    send.push([clientId, sub]);
-  }
-  return { send, skipped };
-};
-
 const TYPES: ReadonlySet<string> = new Set([PushSubscriptionChangedEvent.type]);
 
 /**
@@ -106,6 +107,7 @@ const TYPES: ReadonlySet<string> = new Set([PushSubscriptionChangedEvent.type]);
  */
 const makePush = Effect.gen(function* () {
     const presence = yield* Presence;
+    const transport = yield* PushTransport;
     const publicKeyOpt = yield* AppConfig.vapidPublicKey;
     const privateKeyOpt = yield* AppConfig.vapidPrivateKey;
     const subject = yield* AppConfig.vapidSubject;
@@ -258,18 +260,27 @@ const makePush = Effect.gen(function* () {
     const listSubscribers = (): Effect.Effect<string[]> =>
       Effect.sync(() => Array.from(subs.keys()));
 
+    /**
+     * The APNs devices each prompt's notification went to, until its
+     * deadline (plus a grace): what a withdraw reaches. In memory: a restart
+     * forgets them, and the notification then stays until the app clears it.
+     */
+    const notified = new Map<
+      string,
+      { devices: Array<[string, ApnsSubscriptionRecord]>; until: number }
+    >();
+
     // One send, per-platform. Resolves void; failed/expired tokens are pruned.
     const sendToOne = (
       clientId: string,
       sub: PushSubscriptionRecord,
-      payload: PushPayload,
+      payload: ApnsPayload,
     ): Effect.Effect<void> =>
       Effect.gen(function* () {
         if (sub.platform === "apns") {
           if (!apnsConfig) return;
           const result = yield* Effect.tryPromise({
-            try: () =>
-              sendApnsNotification(apnsConfig, sub.deviceToken, payload),
+            try: () => transport.apns(apnsConfig, sub.deviceToken, payload),
             catch: (err) => ({ clientId, err }),
           });
           if (result.status !== 200) {
@@ -280,13 +291,12 @@ const makePush = Effect.gen(function* () {
           }
           return;
         }
-        if (!webConfigured) return;
+        // A withdraw is APNs only: a web push must show a notification
+        // (`userVisibleOnly`), or the browser shows a generic one.
+        if (!webConfigured || "background" in payload) return;
+        const now = yield* Clock.currentTimeMillis;
         yield* Effect.tryPromise({
-          try: () =>
-            webpush.sendNotification(
-              sub as unknown as webpush.PushSubscription,
-              JSON.stringify(payload),
-            ),
+          try: () => transport.web(sub, JSON.stringify(payload), webPushOptions(payload, now)),
           catch: (err) => ({ clientId, err }),
         });
       }).pipe(
@@ -302,23 +312,38 @@ const makePush = Effect.gen(function* () {
         ),
       );
 
-    const sendToAll = (payload: PushPayload): Effect.Effect<void, PushError> =>
+    /**
+     * Notify `message` on the devices `notificationPolicy` picks. A payload
+     * with a deadline (a prompt) remembers its APNs devices for
+     * {@link withdraw}.
+     */
+    const sendToAll = (
+      payload: PushPayload,
+      message: { readonly id: string; readonly data: MessageCreatedData },
+    ): Effect.Effect<void, PushError> =>
       Effect.gen(function* () {
+        const now = yield* Clock.currentTimeMillis;
+        for (const [id, entry] of notified) if (entry.until < now) notified.delete(id);
         if (subs.size === 0) return;
-        // Don't notify a device that is already watching. Presence is an open
-        // /api/events stream, so this skips exactly the devices rendering this
-        // message as it arrives — and, being per device, only those: a phone
-        // in your pocket still buzzes while the laptop tab stays quiet.
-        const { send: away, skipped } = recipients(
-          Array.from(subs.entries()).map(
+        const { send: away, skipped } = notificationPolicy({
+          devices: Array.from(subs.entries()).map(
             ([clientId, sub]) => [clientId, sub, versions.get(clientId)?.eventId ?? ""] as const,
           ),
-          presence.isPresent,
-        );
+          isPresent: presence.isPresent,
+          message,
+        });
         if (skipped > 0) {
           yield* Effect.logDebug(`Push: skipping ${skipped} device(s) with the app open`);
         }
         if (away.length === 0) return;
+        if (payload.expiresAt !== undefined) {
+          const devices = away.filter(
+            (d): d is [string, ApnsSubscriptionRecord] => d[1].platform === "apns",
+          );
+          if (devices.length > 0) {
+            notified.set(message.id, { devices, until: payload.expiresAt + NOTIFIED_GRACE_MS });
+          }
+        }
         yield* Effect.forEach(
           away,
           ([clientId, sub]) => sendToOne(clientId, sub, payload),
@@ -326,7 +351,26 @@ const makePush = Effect.gen(function* () {
         );
       });
 
-    return { subscribe, unsubscribe, sendToAll, listSubscribers };
+    /**
+     * The prompt of `messageId` was answered or expired: send the devices its
+     * notification reached a background push `{ data: { withdraw } }`, so the
+     * app removes it. Once; a server that did not notify it has nothing to do.
+     */
+    const withdraw = (messageId: string): Effect.Effect<number> =>
+      Effect.gen(function* () {
+        const entry = notified.get(messageId);
+        if (!entry) return 0;
+        notified.delete(messageId);
+        yield* Effect.forEach(
+          entry.devices,
+          ([clientId, sub]) =>
+            sendToOne(clientId, sub, { background: true, data: { withdraw: messageId } }),
+          { concurrency: 5, discard: true },
+        );
+        return entry.devices.length;
+      });
+
+    return { subscribe, unsubscribe, sendToAll, withdraw, listSubscribers };
   });
 
 export class Push extends Context.Service<
