@@ -112,7 +112,6 @@ test('an approval message is a Card as described; Approve posts its button id', 
       const m = liveMessage({
         content: 'Approve bash?',
         role: 'assistant',
-        actions: ['Approve', 'Deny'],
       });
       asked = {
         ...m,

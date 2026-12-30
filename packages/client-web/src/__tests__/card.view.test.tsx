@@ -159,7 +159,6 @@ const approvalMessage = () => {
   const m = liveMessage({
     content: "Approve bash?",
     role: "assistant",
-    actions: ["Approve", "Deny"],
   });
   return {
     ...m,

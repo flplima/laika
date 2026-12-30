@@ -515,6 +515,11 @@ export class ServerEventsConnection {
             metaObj = data.metadata as Record<string, unknown>;
           }
         }
+        // A prompt can come without `actions` (an approval's: a client that
+        // knows no cards then shows only the text, and no bar whose typed
+        // label the server would not count).
+        const hasPrompt =
+          typeof data.prompt === "object" && data.prompt !== null;
         if (hasActions) {
           metaObj = {
             ...(metaObj ?? {}),
@@ -522,6 +527,8 @@ export class ServerEventsConnection {
             answered: false,
             selected: null,
           };
+        } else if (hasPrompt) {
+          metaObj = { ...(metaObj ?? {}), answered: false, selected: null };
         }
         if (hasAttachments) {
           metaObj = { ...(metaObj ?? {}), attachments: data.attachments };
@@ -530,7 +537,7 @@ export class ServerEventsConnection {
         // sent it: enough for `promptOf` on the stored message
         // (message-prompt.ts). An old server sends no `prompt`: it is
         // derived from `callInvite` or `actions`.
-        if (hasActions) {
+        if (hasActions || hasPrompt) {
           metaObj = {
             ...(metaObj ?? {}),
             ...(data.prompt && typeof data.prompt === "object"
