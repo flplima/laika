@@ -146,6 +146,11 @@ const GEMINI_UNSUPPORTED_KEYS = new Set([
   "definitions",
   "additionalProperties",
   "$comment",
+  // Constraints on an object's keys and cross-field rules: JSON Schema only.
+  "propertyNames",
+  "unevaluatedProperties",
+  "dependentRequired",
+  "dependentSchemas",
 ]);
 
 /**
