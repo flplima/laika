@@ -6,6 +6,7 @@ import {
   policyOf,
   ToolOrigin,
   type ActionTarget,
+  type ToolPolicy,
 } from "../actions/actions.gate";
 
 /**
@@ -117,3 +118,25 @@ export const markActionTarget = <T extends object>(tool: T, target: ActionTarget
 };
 
 const targetOf = (tool: object): ActionTarget | undefined => targets.get(tool);
+
+/**
+ * The policy fields of an MCP server's tool: what the plugin says for it
+ * (`ctx.mcp.connect(urls, { policy })`), else `readOnly` when the server
+ * marks it so (which means `free`), else nothing: the default policy.
+ */
+export const mcpToolPolicy = (
+  spec: { readonly name: string; readonly readOnly: boolean; readonly destructive: boolean },
+  policy:
+    | ((
+        tool: string,
+        hints: { readonly readOnly: boolean; readonly destructive: boolean },
+      ) => ToolPolicy | undefined)
+    | undefined,
+): { readonly policy?: ToolPolicy; readonly readOnly?: true } => {
+  const named = policy?.(spec.name, {
+    readOnly: spec.readOnly,
+    destructive: spec.destructive,
+  });
+  if (named !== undefined) return { policy: named };
+  return spec.readOnly ? { readOnly: true } : {};
+};

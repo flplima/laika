@@ -220,6 +220,20 @@ export type McpConnectResult =
   | { status: "ready"; tools: SkillTool[] }
   | { status: "auth_required"; authorizeUrl: string; serverUrl: string };
 
+export interface McpConnectOptions {
+  /**
+   * The policy of each of the servers' tools, by its real name. Return
+   * nothing to keep the usual one: `free` for a tool the server marks
+   * read-only (`readOnly`), else the default policy. `destructive` is the
+   * server's own hint that a tool may destroy something. Both are hints a
+   * server gives about itself: name the tools that must ask.
+   */
+  readonly policy?: (
+    tool: string,
+    hints: { readonly readOnly: boolean; readonly destructive: boolean },
+  ) => ToolPolicy | undefined;
+}
+
 export interface McpCapability {
   /**
    * Connect to the skill's declared MCP servers (`makeSkill(..., { mcpServers })`)
@@ -228,7 +242,7 @@ export interface McpCapability {
    * returns `auth_required` with the URL to send the user to (the
    * `/api/mcp/callback` route finishes the flow).
    */
-  connect(urls?: string[]): Promise<McpConnectResult>;
+  connect(urls?: string[], opts?: McpConnectOptions): Promise<McpConnectResult>;
 }
 
 export interface AgentCapability {

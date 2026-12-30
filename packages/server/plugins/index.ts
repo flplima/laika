@@ -46,6 +46,7 @@ export type {
   HttpExtractedLink,
   AgentCapability,
   McpCapability,
+  McpConnectOptions,
   McpConnectResult,
   MemoryCapability,
   MemoryRecord,

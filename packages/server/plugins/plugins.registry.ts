@@ -46,7 +46,7 @@ import type {
 } from "./triggers";
 import { discoverAll } from "./plugins.loader";
 import { bindOwnTools, collectRegisteredTools, isSharedTool } from "./plugin-tools";
-import { bindPluginTool, markActionTarget } from "./plugin-tool.binding";
+import { bindPluginTool, markActionTarget, mcpToolPolicy } from "./plugin-tool.binding";
 import { collectSidebarProviders } from "./plugin-sidebar";
 import { collectCallModes, resolveInviteMode } from "./plugins.call";
 import type { SkillDoc } from "./plugin-docs";
@@ -379,7 +379,7 @@ const makeSkillRegistry = Effect.gen(function* () {
               })),
           },
           mcp: {
-            connect: async (urls) => {
+            connect: async (urls, opts) => {
               const servers = urls ?? mcpServersBySkill.get(skillName) ?? [];
               const tools: SkillTool[] = [];
               for (const serverUrl of servers) {
@@ -396,14 +396,17 @@ const makeSkillRegistry = Effect.gen(function* () {
                   // provider-safe name to the model (Anthropic/OpenAI/Gemini all
                   // accept [a-zA-Z0-9_-], must start with a letter/underscore).
                   const safeName = sanitizeToolName(spec.name);
-                  // Parkable: an `ask` call (the default policy, when it is
-                  // `ask`) runs again through the same server and tool.
+                  // Its policy: what the plugin says for it, else `free`
+                  // when the server marks it read-only, else the default.
+                  // Parkable: an `ask` call runs again through the same
+                  // server and tool.
                   tools.push(
                     markActionTarget(
                       {
                         name: safeName,
                         description: spec.description,
                         inputSchemaJSON: spec.inputSchemaJSON,
+                        ...mcpToolPolicy(spec, opts?.policy),
                         execute: (args) =>
                           run(mcp.callTool(serverUrl, spec.name, args)),
                       },

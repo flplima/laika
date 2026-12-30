@@ -43,6 +43,10 @@ export interface McpToolSpec {
   readonly description: string;
   /** JSON-Schema object straight from the MCP server's tool definition. */
   readonly inputSchemaJSON: Record<string, unknown>;
+  /** The server says it only reads (`annotations.readOnlyHint`). A hint, not a proof. */
+  readonly readOnly: boolean;
+  /** The server says it may destroy something (`annotations.destructiveHint`). */
+  readonly destructive: boolean;
 }
 
 export type McpConnectOutcome =
@@ -227,12 +231,15 @@ const makeMcp = Effect.gen(function* () {
         name: string;
         description?: string;
         inputSchema: Record<string, unknown>;
+        annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean };
       }>,
     ): McpToolSpec[] =>
       tools.map((t) => ({
         name: t.name,
         description: t.description ?? "",
         inputSchemaJSON: t.inputSchema,
+        readOnly: t.annotations?.readOnlyHint === true,
+        destructive: t.annotations?.destructiveHint === true,
       }));
 
     /**

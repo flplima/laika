@@ -649,7 +649,10 @@ says what it may do without asking:
 
 A tool with neither `policy` nor `readOnly` gets `LAIKA_TOOL_POLICY_DEFAULT`
 (`free` or `ask`; `free` for now, `ask` once every tool is tagged). So do the
-tools of an MCP server a handler connects to. `registerPlugin` rejects an
+tools of an MCP server a handler connects to, except those the server marks
+read-only (`annotations.readOnlyHint`), which are `free`; a plugin names the
+ones that must ask with `ctx.mcp.connect(urls, { policy: (tool, hints) =>
+tool.startsWith("delete") ? "ask" : undefined })`. `registerPlugin` rejects an
 unknown policy and `readOnly` with `ask`. Core's own tools (the instruction
 skill tools, the thread tools, introspection) are not gated.
 
