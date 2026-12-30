@@ -191,5 +191,10 @@ export const toJSONSchema = <A>(
   // Providers are strict about extra top-level keys.
   const { $schema, ...rest } = json;
   void $schema;
+  // A tool's input is an object, and providers require the schema to say so.
+  // A struct with no fields comes out as `{ not: { type: "null" } }` (any
+  // non-null value), which Anthropic refuses: say what it means for a tool.
+  const shaped = "type" in rest || "properties" in rest || "anyOf" in rest || "oneOf" in rest;
+  if (!shaped) return { type: "object", properties: {} };
   return rest;
 };

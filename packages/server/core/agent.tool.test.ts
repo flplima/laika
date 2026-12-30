@@ -4,7 +4,7 @@
  */
 import { Effect, Schema } from "effect";
 import { AgentToolError } from "../runtime/runtime.errors";
-import { fromPromiseTool, runToolCall, type AgentTool } from "./agent.tool";
+import { fromPromiseTool, runToolCall, toJSONSchema, type AgentTool } from "./agent.tool";
 
 const seen: unknown[] = [];
 const echo: AgentTool<{ text: string }> = {
@@ -66,5 +66,17 @@ describe("fromPromiseTool", () => {
     });
     const bare = fromPromiseTool(base);
     expect("owner" in bare || "readOnly" in bare).toBe(false);
+  });
+});
+
+describe("toJSONSchema", () => {
+  it("says a tool with no parameters takes an empty object", () => {
+    expect(toJSONSchema(Schema.Struct({}))).toEqual({ type: "object", properties: {} });
+  });
+
+  it("keeps the fields of a tool that has some", () => {
+    const out = toJSONSchema(Schema.Struct({ text: Schema.String }));
+    expect(out.type).toBe("object");
+    expect(Object.keys(out.properties as object)).toEqual(["text"]);
   });
 });
