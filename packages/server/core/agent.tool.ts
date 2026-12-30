@@ -37,6 +37,29 @@ export interface AgentTool<A = unknown> {
   readonly policy?: ToolPolicy;
 }
 
+const END_RUN = Symbol.for("laika.agent.endRun");
+
+/**
+ * What a tool returns to end the agent's run after this round: the model
+ * gets `result` as the call's result, the round is recorded, and `Agent.run`
+ * returns with stopReason `needs_input` instead of asking the model again.
+ * A typed outcome, never an exception: the call itself succeeded.
+ */
+export interface EndRun {
+  readonly [END_RUN]: true;
+  readonly reason: "needs_input";
+  readonly result: unknown;
+}
+
+export const endRun = (result: unknown): EndRun => ({
+  [END_RUN]: true,
+  reason: "needs_input",
+  result,
+});
+
+export const isEndRun = (value: unknown): value is EndRun =>
+  typeof value === "object" && value !== null && (value as Partial<EndRun>)[END_RUN] === true;
+
 /**
  * A Promise-based tool, as plugins write them (`SkillTool`). Structural, so
  * core does not import the plugin context.

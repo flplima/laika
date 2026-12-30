@@ -17,6 +17,12 @@ export interface EmitInput<D> {
   data: D;
   /** When provided, overrides the inherited causation. Pass `null` to break the chain explicitly. */
   causationId?: string | null;
+  /**
+   * A UUIDv7 made beforehand (`uuidv7()`), for an event another one must
+   * name before it is logged. Make it just before the emit, so ids still
+   * sort in the order they are logged. Default: a fresh one.
+   */
+  id?: string;
 }
 
 /**
@@ -66,7 +72,7 @@ const makeEvents = Effect.gen(function* () {
         // trace can show which service produced each event.
         const provenance = yield* getOrigin;
         const draft: ServerEvent<D> = {
-          id: uuidv7(),
+          id: input.id ?? uuidv7(),
           type: input.type,
           causationId,
           timestamp: Date.now(),

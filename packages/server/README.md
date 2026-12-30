@@ -617,12 +617,22 @@ the kind of message:
 | `pushCategory` | none | `LAIKA_CALL_INVITE` (or `_NO_SNOOZE`); an approval: `LAIKA_APPROVAL` | push (`pushButtonsOf`) |
 | `capturesComposer`, `answerableAfterReload` | yes, no | yes, yes | the clients (`activePromptOf`); classifier: a prompt with `capturesComposer: false` is never answered or closed by typing |
 
+- **A typed answer.** A prompt may carry `input: { placeholder }`: the
+  clients then show a text field, and its answer is
+  `MessageActionSelectedEvent { messageId, selected: null, text }` (no
+  `buttonId`). A prompt with `input` may have no buttons at all; any other
+  prompt needs one (`promptOf` is null for an explicit prompt with neither,
+  and the gate opens no question for it). A thread's question
+  (`threadQuestionPrompt`) is the one preset with `input` so far.
 - **One check.** `acceptAnswer(prompt, { answered, deadline }, { selected,
-  buttonId? }, now)` accepts an answer or rejects it as `unknown_button`,
+  buttonId?, text? }, now)` accepts an answer or rejects it as
+  `unknown_button`, `no_input` (typed text to a prompt without `input`),
   `late` or `already_answered`. Ingest runs it on every posted
-  `MessageActionSelectedEvent`: `unknown_button` is rejected, the other two
-  are taken as a no-op (`isNew: false`). The gate runs it too, so an answer
-  naming no button of an exact prompt never closes it.
+  `MessageActionSelectedEvent`: `unknown_button` and `no_input` are
+  rejected, the other two are taken as a no-op (`isNew: false`). The gate
+  runs it too, so an answer naming no button of an exact prompt (or typed to
+  one without `input`) never closes it. An accepted typed answer comes back
+  as `{ accepted: true, button: null, text }`, trimmed.
 - **The gate** (`gate/`) holds every open question, oldest first, with its
   prompt, deadline (`promptDeadline`: the message's timestamp plus
   `timeoutMs`), origin and the plugin that asked it (`askedBy`). Its timer
@@ -714,9 +724,14 @@ register it.
 5. Deny, or no answer within the hour (`ActionExpiredEvent`, a deny): one
    short line says it was not done, so the model reads that too.
 6. After a yes: for `chat` the main agent runs a turn with the result (as
-   when a thread ends); for `thread`, `handler` and `call` the result is one
-   short assistant message caused by the request, in the main chat (a thread
-   has no message of its own to post into).
+   when a thread ends); for `handler` and `call` the result is one short
+   assistant message caused by the request, in the main chat. For `thread`
+   nothing goes to the main chat: the thread's run ended waiting on the call
+   (`needs_input`, see "thread questions" below), and how the call ended
+   (ran with its result, failed, denied, expired or unknown) is sent to the
+   thread as a `ThreadMessageSentEvent` (`actionId` set, caused by the
+   request), which resumes it. Step 5's line is not posted for a thread's
+   call either.
 7. A restart: a waiting call keeps its deadline; an approved call that had not
    started runs; a started call that never finished becomes `unknown`
    (`ActionFinishedEvent` with outcome `unknown`): the user is told and it is
@@ -1330,6 +1345,138 @@ A job only for later is spawned with `run: "later"`: the thread is
 `waiting` and its first run comes when a follow-up fires or a message
 arrives. Spec and decisions:
 [`docs/agent-threads.md`](./docs/agent-threads.md).
+
+A thread can **ask the user** (`ask_user`): it does not block, it ends its
+run in the state `needs_input`, and the question is a card in the main chat.
+The answer (a button, typed text, a message in the thread's sheet), or the
+end of the wait (12 h by default, at most 24 h), starts the next run, which
+reads the answer and the note the thread left itself. A tool call a thread
+makes that needs approval ends the run the same way, and the call's end
+resumes it. The contract the apps draw from is below.
+
+### Thread questions: the contract with the apps
+
+Everything a client needs to draw a thread that waits for the user, and to
+answer it. Server side: `threads/threads.runner.ts` (asking),
+`threads/threads.service.ts` (answers, expiry), `threads/threads.fold.ts`
+(the state).
+
+**1. The state.** A thread's states are `waiting`, `running`,
+`needs_input`, `completed`, `failed`, `cancelled`, `interrupted`.
+`needs_input` is NOT terminal: the thread is not done, it holds no run slot,
+it is not marked interrupted at a restart, follow-ups do not fire while it
+is in it, and ✕ (`ThreadCancelRequestedEvent`) still cancels it. There is
+no `/api/…` route that serves thread state: the clients fold it from the
+thread events, and `needs_input` comes from this one event.
+
+**2. `ThreadInputRequestedEvent`** (a thread event: in `THREAD_EVENT_TYPES`,
+on SSE like the others, server-emitted). It ends a run instead of
+`ThreadCompletedEvent`; state `running` → `needs_input`.
+
+```ts
+{
+  threadId: string;
+  run: number;              // the run that asked (the thread's current run)
+  kind: "question" | "approval";
+  question: string;         // for an approval: "Approve <tool title>?"
+  options: string[];        // 2 to 4 button labels in order (ids "0", "1", …); [] = typed answer only
+  assumption: string;       // what it will do if no answer comes; "" for an approval
+  handoff: string;          // the thread's note to itself; may be ""
+  expiresAt: number;        // epoch ms
+  messageId: string;        // the card the user answers (see 3)
+  actionId?: string;        // kind "approval": the parked call
+}
+```
+
+Apply it only when the card is `running` and `run` is the card's run. The
+thread leaves `needs_input` with the next `ThreadResumedEvent` (state →
+`running`, as today), or with `ThreadCancelledEvent` (→ `cancelled`).
+
+**3. The card.** `kind: "question"`: one assistant `MessageCreatedEvent` in
+the main chat, logged right after the request, `causationId` = the request's
+id, its id = the request's `messageId`:
+
+```ts
+{
+  content: "#<name> asks: <question>",   // the readable fallback
+  role: "assistant",
+  type: "text",
+  metadata: {
+    threadId: string,
+    threadInputId: string,               // the ThreadInputRequestedEvent's id
+    card: {
+      title: "#<name>", icon: "🧵", subtitle: "needs your answer", tone: "info",
+      body: [{ kind: "text", markdown: <question> }],
+    },
+  },
+  prompt: {
+    kind: "threadQuestion",
+    buttons: [{ id: "0", label: <options[0]> }, …],  // may be []
+    match: "exact",
+    closedByOtherMessages: false,
+    firstAnswerWins: true,
+    lateAnswersIgnored: true,
+    cancelledByHandlerFailure: false,
+    capturesComposer: false,             // a card: typing in the chat never answers it
+    answerableAfterReload: true,
+    timeoutMs: <expiresAt − now>,        // 12 h by default, at most 24 h
+    pushCategory: null,                  // its push is plain, no buttons
+    input: { placeholder: "Type an answer" },  // always: a text field on the card
+  },
+}
+```
+
+It carries no `actions`, like an approval card. `kind: "approval"`: no card
+of its own; `messageId` is the approval card (§6, "tool policy and
+approvals"), answered as today.
+
+**4. Answering.** POST `/api/events` a `MessageActionSelectedEvent`:
+
+- a button: `{ messageId, selected: <label>, buttonId: "<i>" }`;
+- typed text: `{ messageId, selected: null, text: "<non-empty>" }` (no
+  `buttonId`);
+- dismissed (the ✕ on a question): `{ messageId, selected: null }`; the
+  thread goes on with its assumption.
+
+Ingest rejects a `buttonId` the card lacks (`unknown_button`) and text on a
+prompt without `input` (`no_input`); an answer after the first one, or at
+or after the deadline, is accepted as a no-op (`isNew: false`). Only a
+client's answer counts; it may be posted to any server. A message typed in
+the thread's sheet (`ThreadMessageSentEvent`, as today) answers it too: the
+server then closes the card with its own `MessageActionSelectedEvent {
+messageId, selected: null, text: <that message> }` (`source: "server"`), so
+every client shows it answered. At the deadline the server closes an
+unanswered card with `{ messageId, selected: null }` (the gate's usual
+expiry); a cancel closes it the same way.
+
+**5. What the thread is sent.** The answer becomes a server
+`ThreadMessageSentEvent` on the thread, which the sheet shows like any
+message:
+
+```ts
+{
+  threadId,
+  content: string,   // the button's label, the text, or a note (dismissed / expired)
+  answer: { requestId: string, how: "button" | "text" | "dismissed" | "expired" },
+}
+```
+
+A sheet message is just itself (no `answer`). A parked call's end is
+`{ threadId, content: <how it ended>, actionId }`. Then the usual
+`ThreadResumedEvent`, now with `answers: <requestId>`, and
+`reportsToMain: true` when the run that asked reported to the main
+conversation.
+
+**6. Old clients.** An app from before this contract ignores
+`ThreadInputRequestedEvent` (an unknown thread event changes no card), so
+the thread's card stays `running`, its status the step count and
+`ask_user`, until the resume (→ `running`, run N+1) and its end. The
+question card with options is drawn like an approval card (`metadata.card`
+and its buttons, no text field: `input` is not read), and its buttons work.
+One with no options is not a prompt to such an app (its prompt check wants
+a button): it shows as a plain assistant message, `#<name> asks: …`, and the
+user answers in the thread's sheet. Nothing breaks; the thread only looks
+busy while it waits.
 
 ---
 

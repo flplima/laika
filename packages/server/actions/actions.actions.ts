@@ -215,3 +215,25 @@ export const outcomeLine = (
         : `${action.title} failed: ${action.error ?? "unknown error"}.`;
   }
 };
+
+/**
+ * How a call a thread made ended, as the thread's next message: the thread
+ * waited on it (`needs_input`), and this resumes it. Says plainly whether it
+ * ran, so the thread neither claims it nor runs it again.
+ */
+export const threadOutcomeMessage = (
+  action: Pick<ActionRecord, "title" | "status" | "outcome" | "result" | "error">,
+): string => {
+  switch (action.status) {
+    case "rejected":
+      return `The user denied ${action.title}: it was NOT done. Do not call it again; go on without it and say so in your answer.`;
+    case "expired":
+      return `No one approved ${action.title} in time: it was NOT done. Do not call it again; go on without it and say so in your answer.`;
+    case "unknown":
+      return `The server restarted while ${action.title} was running: it may or may not have finished, and it will not run again. Check, if you can, and say so in your answer.`;
+    default:
+      return action.outcome === "ok"
+        ? `The user approved ${action.title}, and it ran. Its result:\n${action.result || "(nothing)"}`
+        : `The user approved ${action.title}, but it failed: ${action.error ?? "unknown error"}.`;
+  }
+};

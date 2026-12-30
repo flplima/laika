@@ -9,7 +9,7 @@ import type {
 } from "./language-model.types";
 import type { AgentTool } from "./agent.tool";
 import { BRIEF_REPLY } from "./reply-style";
-import { runToolCall, toJSONSchema } from "./agent.tool";
+import { isEndRun, runToolCall, toJSONSchema } from "./agent.tool";
 import {
   WRITTEN_CALL_FAILURE,
   WRITTEN_CALL_NUDGE,
@@ -34,7 +34,9 @@ export type AgentStopReason =
   | "completed"
   | "max_steps"
   | "timeout"
-  | "tool_error";
+  | "tool_error"
+  /** A tool ended the run to wait for the user (`endRun`, ./agent.tool). */
+  | "needs_input";
 
 export interface AgentResult {
   readonly answer: string;
@@ -125,7 +127,7 @@ const makeAgent = Effect.gen(function* () {
 
       const executeCall = (
         tc: AiToolCall,
-      ): Effect.Effect<{ message: AiMessage; record: AgentStepToolCall }> =>
+      ): Effect.Effect<{ message: AiMessage; record: AgentStepToolCall; ends: boolean }> =>
         Effect.gen(function* () {
           const ran = yield* runToolCall((name) => toolMap.get(name), tc.name, tc.args);
           if (!ran.ok) {
@@ -136,15 +138,20 @@ const makeAgent = Effect.gen(function* () {
                 content: encodeToolError(ran.message),
               },
               record: { name: tc.name, args: tc.args, error: ran.message },
+              ends: false,
             };
           }
+          // A tool that ends the run: its own result is the call's.
+          const ends = isEndRun(ran.output);
+          const output = isEndRun(ran.output) ? ran.output.result : ran.output;
           return {
             message: {
               role: "tool",
               toolCallId: tc.id,
-              content: encodeToolResult(ran.output),
+              content: encodeToolResult(output),
             },
-            record: { name: tc.name, args: tc.args, result: ran.output },
+            record: { name: tc.name, args: tc.args, result: output },
+            ends,
           };
         });
 
@@ -210,11 +217,13 @@ const makeAgent = Effect.gen(function* () {
 
           const callRecords: AgentStepToolCall[] = [];
           let anySuccess = false;
+          let ended = false;
           for (const tc of resp.toolCalls) {
-            const { message, record } = yield* executeCall(tc);
+            const { message, record, ends } = yield* executeCall(tc);
             messages.push(message);
             callRecords.push(record);
             if (record.error === undefined) anySuccess = true;
+            if (ends) ended = true;
           }
 
           yield* pushStep({
@@ -222,6 +231,16 @@ const makeAgent = Effect.gen(function* () {
             assistantText: resp.text,
             toolCalls: callRecords,
           });
+
+          // A call ended the run (the rest of the round ran too): it waits
+          // for the user, and the model is not asked again.
+          if (ended) {
+            return {
+              answer: resp.text || lastAssistantText,
+              steps,
+              stopReason: "needs_input" as const,
+            };
+          }
 
           if (!anySuccess) {
             consecutiveErrors++;

@@ -19,6 +19,32 @@ export default registerPlugin("test-greet", {
     );
   }),
 
+  // A card that takes only a typed answer, as a thread's question does
+  // (`threadQuestionPrompt([])`, written out: a plugin copied into a temp
+  // folder cannot import the shared package).
+  textprompttest: onCommand(
+    "textprompttest",
+    async ({ reply }) => {
+      await reply("Which color?", {
+        prompt: {
+          kind: "threadQuestion",
+          buttons: [],
+          match: "exact",
+          closedByOtherMessages: false,
+          firstAnswerWins: true,
+          lateAnswersIgnored: true,
+          cancelledByHandlerFailure: false,
+          capturesComposer: false,
+          answerableAfterReload: true,
+          timeoutMs: 3_600_000,
+          pushCategory: null,
+          input: { placeholder: "Type an answer" },
+        },
+      });
+    },
+    { slashOnly: true },
+  ),
+
   // Calls its own `ask` tool, the way an agent would, so the e2e suite can
   // park a call without a real model. Its reply is what the gate answered.
   approvaltest: onCommand(

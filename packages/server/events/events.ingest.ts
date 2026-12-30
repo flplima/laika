@@ -91,7 +91,12 @@ const makeEventIngest = Effect.gen(function* () {
     ): Effect.Effect<AnswerVerdict | null, EventLogError> =>
       Effect.gen(function* () {
         if (type !== MessageActionSelectedEvent.type) return null;
-        const answer = data as { messageId?: unknown; selected?: unknown; buttonId?: unknown } | null;
+        const answer = data as {
+          messageId?: unknown;
+          selected?: unknown;
+          buttonId?: unknown;
+          text?: unknown;
+        } | null;
         const messageId = answer?.messageId;
         if (typeof messageId !== "string") return null;
         const target = yield* log.getById(messageId);
@@ -105,6 +110,7 @@ const makeEventIngest = Effect.gen(function* () {
           {
             selected: typeof answer?.selected === "string" ? answer.selected : null,
             ...(typeof answer?.buttonId === "string" ? { buttonId: answer.buttonId } : {}),
+            ...(typeof answer?.text === "string" ? { text: answer.text } : {}),
           },
           yield* Clock.currentTimeMillis,
         );
@@ -210,13 +216,14 @@ const makeEventIngest = Effect.gen(function* () {
           // expired) would still reach every client and change how the card
           // says it ended, and a late "Later" would bring a missed invitation
           // back. Such an answer is taken as a no-op. One naming none of an
-          // exact prompt's buttons is rejected.
+          // exact prompt's buttons is rejected, and so is a typed answer to
+          // a prompt that takes none (`no_input`).
           const verdict = yield* answerVerdict(minimal.type, minimal.data);
           if (verdict && !verdict.accepted) {
-            if (verdict.reason === "unknown_button") {
+            if (verdict.reason === "unknown_button" || verdict.reason === "no_input") {
               rejected.push({
                 id: minimal.id,
-                reason: "unknown_button",
+                reason: verdict.reason,
                 details: { data: minimal.data },
               });
               continue;

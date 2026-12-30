@@ -61,7 +61,17 @@ export interface MessagePrompt {
    * from the notification. Null: a plain notification.
    */
   readonly pushCategory: string | null;
+  /**
+   * It also takes a typed answer: the clients show a text field with this
+   * placeholder, and an answer is `MessageActionSelectedData.text`. A prompt
+   * with `input` may have no buttons at all; one without must have one.
+   */
+  readonly input?: { readonly placeholder: string };
 }
+
+/** Does it ask anything: a button, or a typed answer. */
+export const asksSomething = (prompt: MessagePrompt): boolean =>
+  prompt.buttons.length > 0 || prompt.input !== undefined;
 
 /** How long a question waits for an answer unless it says otherwise. */
 export const DEFAULT_QUESTION_TIMEOUT_MS = 10 * 60_000;
@@ -124,8 +134,44 @@ export const callInvitePrompt = (invite: CallInvite, timeoutMs?: number): Messag
   pushCategory: invite.snooze ? CALL_INVITE_CATEGORY : CALL_INVITE_NO_SNOOZE_CATEGORY,
 });
 
+/** How long a thread's question waits unless it says otherwise: 12 h. */
+export const DEFAULT_THREAD_QUESTION_TIMEOUT_MS = 12 * 3_600_000;
+/** The longest a thread's question may wait: 24 h. */
+export const MAX_THREAD_QUESTION_TIMEOUT_MS = 24 * 3_600_000;
+/** The placeholder of a thread question's text field. */
+export const THREAD_QUESTION_PLACEHOLDER = "Type an answer";
+
 /**
- * What a message asks, or null when it asks nothing: its explicit `prompt`;
+ * A thread's question (`ask_user`): its options as buttons (ids `"0"`,
+ * `"1"`, … by position, none at all is fine) and always a text field. Only
+ * the user's own first answer counts, before its deadline; typing in the
+ * main chat never answers it (it is a card, `capturesComposer: false`). Its
+ * push is plain: its buttons change with every question.
+ */
+export const threadQuestionPrompt = (
+  options: ReadonlyArray<string>,
+  timeoutMs?: number,
+): MessagePrompt => ({
+  kind: "threadQuestion",
+  buttons: options.map((label, i) => ({ id: String(i), label })),
+  match: "exact",
+  closedByOtherMessages: false,
+  firstAnswerWins: true,
+  lateAnswersIgnored: true,
+  cancelledByHandlerFailure: false,
+  capturesComposer: false,
+  answerableAfterReload: true,
+  timeoutMs: Math.min(
+    timeoutOr(timeoutMs, DEFAULT_THREAD_QUESTION_TIMEOUT_MS),
+    MAX_THREAD_QUESTION_TIMEOUT_MS,
+  ),
+  pushCategory: null,
+  input: { placeholder: THREAD_QUESTION_PLACEHOLDER },
+});
+
+/**
+ * What a message asks, or null when it asks nothing: its explicit `prompt`
+ * (when it has a button or a text field);
  * else the strict preset from `callInvite` (ids `answer`/`snooze`/`decline`);
  * else the loose preset from `actions` (ids `"0"`, `"1"`, … by position);
  * else null. `answerTimeoutMs` is the derived presets' `timeoutMs`.
@@ -133,7 +179,7 @@ export const callInvitePrompt = (invite: CallInvite, timeoutMs?: number): Messag
 export const promptOf = (
   data: Pick<MessageCreatedData, "prompt" | "callInvite" | "actions" | "answerTimeoutMs">,
 ): MessagePrompt | null => {
-  if (data.prompt) return data.prompt;
+  if (data.prompt) return asksSomething(data.prompt) ? data.prompt : null;
   if (data.callInvite) return callInvitePrompt(data.callInvite, data.answerTimeoutMs);
   if (data.actions && data.actions.length > 0) return questionPrompt(data.actions, data.answerTimeoutMs);
   return null;
@@ -157,6 +203,8 @@ export interface PromptAnswer {
   readonly selected: string | null;
   /** The button's id, when the client sent it. */
   readonly buttonId?: string;
+  /** A typed answer (see {@link MessagePrompt.input}). */
+  readonly text?: string;
 }
 
 export type AnswerVerdict =
@@ -164,17 +212,28 @@ export type AnswerVerdict =
       readonly accepted: true;
       /** The button it picks; null for "no response", or a loose answer naming none. */
       readonly button: PromptButton | null;
+      /** A typed answer, trimmed: set only when the answer is one. */
+      readonly text?: string;
     }
   | {
       readonly accepted: false;
-      readonly reason: "unknown_button" | "late" | "already_answered";
+      /** `no_input`: a typed answer to a prompt that takes none. */
+      readonly reason: "unknown_button" | "no_input" | "late" | "already_answered";
     };
+
+/** The typed answer `answer` is, trimmed: text, no button, `selected: null`. */
+const typedAnswer = (answer: PromptAnswer): string | null => {
+  const text = answer.text?.trim();
+  return text && answer.buttonId === undefined && answer.selected === null ? text : null;
+};
 
 /**
  * Whether `answer` answers `prompt`, by the prompt's rules. `selected: null`
  * (no response, dismissed) never names an unknown button. A `buttonId` is
  * looked up first; `selected`, when both are sent, must be that button's
- * label. A loose prompt takes any answer it is still open to.
+ * label. A loose prompt takes any answer it is still open to. A typed
+ * answer ({@link PromptAnswer.text}, no button) is taken only by a prompt
+ * with `input`; anything else ignores `text`.
  */
 export const acceptAnswer = (
   prompt: MessagePrompt,
@@ -187,6 +246,12 @@ export const acceptAnswer = (
   }
   if (prompt.lateAnswersIgnored && now >= state.deadline) {
     return { accepted: false, reason: "late" };
+  }
+  const typed = typedAnswer(answer);
+  if (typed !== null) {
+    return prompt.input
+      ? { accepted: true, button: null, text: typed }
+      : { accepted: false, reason: "no_input" };
   }
   const byId =
     answer.buttonId !== undefined ? prompt.buttons.find((b) => b.id === answer.buttonId) : undefined;

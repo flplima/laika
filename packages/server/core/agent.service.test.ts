@@ -2,7 +2,7 @@ import { Effect, Layer, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { TestConfigLayer } from "../tests/test-runtime";
 import { Agent } from "./agent.service";
-import type { AgentTool } from "./agent.tool";
+import { endRun, type AgentTool } from "./agent.tool";
 import { WRITTEN_CALL_FAILURE, WRITTEN_CALL_NUDGE } from "./agent.written-call";
 import type { LanguageModelShape } from "./language-model.service";
 import type { AiChatOptions, AiChatResponse } from "./language-model.types";
@@ -93,5 +93,51 @@ describe("Agent.run, a tool call written as text", () => {
     ]);
     expect(result).toMatchObject({ stopReason: "completed" });
     expect(seen).toHaveLength(1);
+  });
+});
+
+describe("Agent.run, a tool that ends the run", () => {
+  it("finishes the round, gives the model the tool's result, and stops as needs_input", async () => {
+    const ran: string[] = [];
+    const asker: AgentTool<{ q: string }> = {
+      name: "ask_user",
+      description: "ask",
+      parameters: Schema.Struct({ q: Schema.String }),
+      execute: (args) =>
+        Effect.sync(() => {
+          ran.push(`ask:${args.q}`);
+          return endRun({ status: "asked" });
+        }),
+    };
+    const { model, seen } = scripted([
+      {
+        text: "I need to ask.",
+        toolCalls: [
+          { id: "c1", name: "ask_user", args: { q: "which?" } },
+          { id: "c2", name: "schedule_followup", args: { in: "5m" } },
+        ],
+        stopReason: "tool_use",
+      },
+      text("never asked"),
+    ]);
+    const layer = Agent.Default.pipe(
+      Layer.provide(TestConfigLayer({ AI_PROVIDER: "fake", FAKE_AI_RESPONSE: "x" })),
+    );
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const agent = yield* Agent;
+        return yield* agent.run({
+          goal: "do it",
+          tools: [asker as AgentTool, scheduleTool(ran) as AgentTool],
+          languageModel: model,
+          brief: false,
+        });
+      }).pipe(Effect.provide(layer)),
+    );
+    expect(result).toMatchObject({ stopReason: "needs_input", answer: "I need to ask." });
+    // The rest of the round ran; the model was not asked again.
+    expect(ran).toEqual(["ask:which?", "5m"]);
+    expect(seen).toHaveLength(1);
+    expect(result.steps[0]!.toolCalls![0]).toMatchObject({ name: "ask_user", result: { status: "asked" } });
   });
 });

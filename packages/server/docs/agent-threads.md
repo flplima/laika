@@ -185,11 +185,15 @@ don't care keep working.
      cancelled        completed | failed  ────────────────┤
                                                           │
    server restart while running ──▶ interrupted ──────────┘
+
+   running ── ask_user, or a call parked for approval ──▶ needs_input
+   needs_input ── an answer / the wait ends / the call ends ──▶ running (resumed)
+   needs_input ── cancel ──▶ cancelled
 ```
 
 `foldThreads` / `applyThreadEvent` (`threads/threads.fold.ts`) fold these
 events into a table. Like the gate, it is a projection of the log, rebuilt at
-boot; no snapshot is stored. A plain fold, not a statechart: six states, and
+boot; no snapshot is stored. A plain fold, not a statechart: seven states, and
 an ended run stays ended (a late cancel can't relabel it). The only way out of
 an end state is a `ThreadResumedEvent`, which starts the next run.
 
@@ -209,7 +213,7 @@ On boot, any thread with a run going (no terminal event since its start or
 its last resume) is `interrupted`: the server emits `ThreadInterruptedEvent`,
 and for a first run the main thread tells the user. An interrupted run is
 never picked up where it stopped (§11). A waiting thread has no run going: it
-stays waiting.
+stays waiting, and so does a `needs_input` one (§15).
 
 ### Follow-up messages
 
@@ -299,8 +303,9 @@ message to the thread, and a follow-up's cancel request.
 | `ThreadCancelRequestedEvent` | `threadId` | client-emittable (a ✕ in the UI) or from the main thread |
 | `ThreadCancelledEvent` | `threadId` | the fiber was interrupted |
 | `ThreadInterruptedEvent` | `threadId` | emitted at boot for orphans |
-| `ThreadMessageSentEvent` | `threadId`, `content`, `clientId?`, `from?: "user" \| "main" \| "schedule"`, `messageId?`, `followupId?` | **client-emittable**: the user writing to the thread (`from` absent = `"user"`). Server-emitted with `from: "main"` for a hand-off from the main conversation; `messageId` = the chat message that sent it. With `from: "schedule"`, a follow-up fired: `messageId` = the `ThreadFollowupFiredEvent`, `followupId` = the follow-up. Queued (§5) |
-| `ThreadResumedEvent` | `threadId`, `run`, `messageIds: string[]`, `reportsToMain?`, `quiet?` | an ended thread runs again (`running`), answering those messages, oldest first. `run` = 1, 2, …; `0` for a waiting thread's first run; `causationId` = the last message. `reportsToMain`: one of them is `from: "main"` or a non-quiet follow-up's fire, so this run's end gets a main-thread turn. `quiet`: every one of them is a quiet follow-up's fire |
+| `ThreadMessageSentEvent` | `threadId`, `content`, `clientId?`, `from?: "user" \| "main" \| "schedule"`, `messageId?`, `followupId?`, `answer?`, `actionId?` | **client-emittable**: the user writing to the thread (`from` absent = `"user"`). Server-emitted with `from: "main"` for a hand-off from the main conversation; `messageId` = the chat message that sent it. With `from: "schedule"`, a follow-up fired: `messageId` = the `ThreadFollowupFiredEvent`, `followupId` = the follow-up. Server-only `answer: { requestId, how }`: it answers a question (§15); `actionId`: how a parked call ended. Queued (§5) |
+| `ThreadResumedEvent` | `threadId`, `run`, `messageIds: string[]`, `reportsToMain?`, `quiet?`, `answers?` | an ended thread runs again (`running`), answering those messages, oldest first. `run` = 1, 2, …; `0` for a waiting thread's first run; `causationId` = the last message. `reportsToMain`: one of them is `from: "main"` or a non-quiet follow-up's fire, so this run's end gets a main-thread turn. `quiet`: every one of them is a quiet follow-up's fire. `answers`: the `ThreadInputRequestedEvent` this run answers (§15) |
+| `ThreadInputRequestedEvent` | `threadId`, `run`, `kind: "question" \| "approval"`, `question`, `options`, `assumption`, `handoff`, `expiresAt`, `messageId`, `actionId?` | the run ended to wait for the user (`needs_input`, §15), in place of `ThreadCompletedEvent`. `messageId`: the card the user answers (the question card, logged next and caused by this event; or the approval card) |
 | `ThreadDescribedEvent` | `threadId`, `description` | Laika gave a re-used thread a new one-line description; emitted just before the message it hands over |
 | `ThreadFollowupScheduledEvent` | `threadId`, `message`, `at`, `everyMs?`, `until?`, `maxRuns?`, `quiet`, `by: "user" \| "main" \| "thread"` | a follow-up (§13); its id is the follow-up id. Times are epoch ms; `everyMs` absent = a one-off. `by: "thread"`: the thread scheduled it itself |
 | `ThreadFollowupFiredEvent` | `followupId`, `threadId`, `n`, `scheduledAt`, `lateMs?` | the n-th fire (1-based), due at `scheduledAt`; `lateMs` when it went more than 30 s late (the server was down). The `ThreadMessageSentEvent` (`from: "schedule"`) follows, caused by it |
@@ -648,8 +653,10 @@ message. The clients read its events and can cancel one
   its own);
 - answering a follow-up in the middle of a run: it waits for the run to end
   (§5);
-- a thread asking the user a question mid-run (would route through the gate:
-  thread → `awaitingUser` → the answer goes to the thread, not the classifier);
+- a thread asking mid-run and waiting inside the run: it asks by ending the
+  run instead (§15);
+- several questions at once from one thread, or a thread asking a peer's
+  user: one question per run, on the thread's own server;
 - per-thread cost accounting;
 - `#name` routing in a thread's own sheet (a sheet message is the thread's,
   whatever it names), and threads talking to each other by name;
@@ -910,3 +917,91 @@ stays in the thread list afterwards.
   in `model.threads` (`#name` links, `#` suggestions, its sheet) but is not
   placed in the transcript (`interleaveThreadCards`): the call bar shows it
   live and the call's card afterwards.
+
+## 15. Asking the user
+
+A thread can ask the user, and wait for the answer, without blocking: a run
+that waits would die at a restart and hold a slot. So asking **ends the
+run** and the answer starts the next one. The wire contract the apps draw
+from is in [`../README.md`](../README.md#thread-questions-the-contract-with-the-apps).
+
+**`ask_user({ question, options?, assumption, handoff, wait? })`**, a tool
+only thread runs get. `options`: 2 to 4 short labels (at most 40 chars), or
+none for an open question; the user can always type instead. `assumption`:
+what the thread does if no answer comes (required). `handoff`: what it knows
+and what it will do with each answer; the next run reads it, since the
+rebuilt conversation cuts tool results to 2,000 chars. `wait`: a duration,
+at least 1 min, at most 24 h; default 12 h. One question per run: a second
+call is refused. The tool returns `endRun(…)` (`core/agent.tool.ts`): a
+typed outcome, not an exception. `Agent.run` finishes the round (the other
+calls of that turn run too), records it, and returns with stop reason
+`needs_input` without asking the model again.
+
+**A call parked for approval is the same path.** The runner wraps every
+toolbox tool of a thread run: a result `{ status: "waiting_for_approval" }`
+ends the run too. If a run both asked and parked a call, the question wins;
+the call's end comes to the thread as a message anyway.
+
+**When the run ends waiting**, the runner logs `ThreadInputRequestedEvent`
+(state → `needs_input`) and, for a question, posts the card: one assistant
+message in the main chat, `#name asks: …`, caused by the request, with the
+`threadQuestion` prompt (`threadQuestionPrompt`: exact, first answer wins,
+late answers ignored, a card that typing in the chat never answers, a text
+field, a plain push). An approval posts nothing more: the approval card is
+the question.
+
+**`needs_input` is not an end.** `wait()` does not resolve; it holds no
+`THREADS_MAX` slot (the drain runs as soon as it starts waiting); it is not
+marked interrupted at boot; ✕ cancels it (and closes its card); and a
+follow-up does not fire while it waits (a repeating one skips its slots, a
+one-off waits and fires once the thread goes on). A follow-up's message
+queued before the run asked does not resume it either: only an answer does.
+
+**What answers it** (`threads/threads.service.ts`):
+
+- a press on the card or its text field (`MessageActionSelectedEvent`), read
+  from **every** server's events, since the user may answer through a peer;
+  only the thread's own server has it in its table, so only it acts, once.
+  Only `source: "client"` counts. A button becomes its label, text the text,
+  a dismissal (`selected: null`, no text) a note to go on with the
+  assumption;
+- a message in the thread's sheet, or a hand-off from the main
+  conversation: it answers as it is, and the server closes the card with
+  that text so every client shows it answered;
+- the end of the wait: the follow-up timer also expires questions (rebuilt
+  from the log at boot, like the follow-ups); the thread is sent "No answer
+  came … go on with your assumption (…) and say in your answer that you
+  assumed it". The gate closes the card at the same deadline;
+- for an approval: the call's end. The actions service sends the thread how
+  it ended (ran with its result, failed, denied, expired, unknown) instead
+  of a line in the main chat.
+
+The answer is a `ThreadMessageSentEvent` like any other (server-only
+`answer: { requestId, how }`), so it queues, waits for a slot and rebuilds
+the conversation as every message does. The first one marks the question
+answered in the fold (`PendingInput.answeredBy`): a second answer, a late
+press, or a press another server replicated twice does nothing. The resume
+says `answers: <requestId>`; it reports to the main conversation when the
+run that asked did, and it reads `ANSWERED_PREAMBLE`: go on from where you
+stopped, with your note and the answer, or with your assumption, said out
+loud.
+
+**In the rebuilt conversation** the asking run's assistant turn ends with
+the question, the options, the assumption and the handoff note, and the
+answer is the next user turn, headed `[The user's answer to your question]`
+(or `[Your question went unanswered]`, `[The tool call you waited on]`).
+
+**Decisions** (2026-12-30):
+
+1. Default wait 12 h, at most 24 h, at least 1 min; when it passes the
+   thread goes on with its assumption and must say it assumed. Never
+   silently.
+2. A dismissal (✕ on the card) is an answer: the thread goes on with its
+   assumption at once, rather than waiting out the 12 h for nothing.
+3. Any non-follow-up message while it waits answers it (a sheet message, a
+   hand-off), not only the card.
+4. An approval in a thread waits on the call; its end goes to the thread,
+   never to the main chat. A call a cancelled thread parked still runs if
+   approved later; its result then starts a new run of that thread.
+5. The question card's push is plain (`pushCategory: null`): its buttons
+   change with every question, and a notification category has fixed ones.

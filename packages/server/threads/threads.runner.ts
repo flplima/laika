@@ -4,13 +4,16 @@ import {
   MessageCreatedEvent,
   ThreadCompletedEvent,
   ThreadFailedEvent,
+  ThreadInputRequestedEvent,
   ThreadMessageSentEvent,
   ThreadResumedEvent,
   ThreadStepEvent,
   THREAD_EVENT_TYPES,
   type CallEndedData,
   type ThreadCompletedData,
+  type MessageCreatedData,
   type ThreadFailedData,
+  type ThreadInputRequestedData,
   type ThreadMessageSentData,
   type ThreadModel,
   type ThreadResumedData,
@@ -19,14 +22,20 @@ import {
 } from "@laika/shared/events";
 import type { Agent, AgentStep } from "../core/agent.service";
 import type { Assets } from "../core/assets.service";
-import type { AgentTool } from "../core/agent.tool";
+import { endRun, type AgentTool } from "../core/agent.tool";
+import {
+  DEFAULT_THREAD_QUESTION_TIMEOUT_MS,
+  threadQuestionPrompt,
+} from "@laika/shared/message.prompt";
+import type { MessageCard } from "@laika/shared/message.card";
+import { uuidv7 } from "@laika/shared/uuid-v7";
 import type { LanguageModels } from "../core/language-model.service";
 import type { AiMessage } from "../core/language-model.types";
 import type { EventLog } from "../events/events.log";
 import type { Events, ServerEvent } from "../events/events.service";
 import { skillSystemPrompt } from "../plugins/plugin-docs";
 import { makeToolbox, type ToolboxSource } from "../plugins/plugins.toolbox";
-import { withToolOrigin } from "../actions/actions.gate";
+import { isWaitingForApproval, withToolOrigin, type WaitingForApproval } from "../actions/actions.gate";
 import type { SkillRegistry } from "../plugins/plugins.registry";
 import { withCausation } from "../runtime/runtime.causation";
 import { ThreadError } from "../runtime/runtime.errors";
@@ -42,7 +51,7 @@ import {
 } from "./threads.followups";
 import type { makeFollowupTimer } from "./threads.followup-timer";
 import { runSystemPrompt } from "./threads.prompts";
-import { makeThreadRunTools } from "./threads.tools";
+import { makeThreadRunTools, type AskUserInput } from "./threads.tools";
 
 /**
  * The runner: one run of a thread. It rebuilds the thread's conversation from
@@ -81,8 +90,12 @@ export interface RunnerDeps {
   readonly fires: FollowupFires;
   /** Each thread's current run fiber; a run drops its own when it ends. */
   readonly fibers: Map<string, { run: number; fiber: Fiber.Fiber<void> }>;
-  /** Log a terminal event and apply it at once. */
-  readonly emitTerminal: (input: { type: string; data: unknown }) => Effect.Effect<void>;
+  /** Log a terminal event (or a ThreadInputRequestedEvent) and apply it at once. */
+  readonly emitTerminal: (input: {
+    type: string;
+    data: unknown;
+    id?: string;
+  }) => Effect.Effect<void>;
   /** What a run's own follow-up tools call. */
   readonly followupTools: Pick<
     FollowupTimer,
@@ -217,6 +230,47 @@ export const makeRunner = (deps: RunnerDeps) => {
       return { posted: true as const };
     });
 
+  /**
+   * The question card of `ask_user`, in the main chat: caused by the
+   * request, under the id the request names. A card (`capturesComposer:
+   * false`): its buttons, or the text field, answer it; typing in the chat
+   * does not.
+   */
+  const postQuestion = (
+    threadId: string,
+    requestId: string,
+    messageId: string,
+    ask: AskUserInput,
+    waitMs: number,
+  ) =>
+    Effect.gen(function* () {
+      const name = threads.get(threadId)?.name ?? "thread";
+      const card: MessageCard = {
+        title: `#${name}`,
+        icon: "🧵",
+        subtitle: "needs your answer",
+        tone: "info",
+        body: [{ kind: "text", markdown: ask.question }],
+      };
+      yield* events.emit({
+        id: messageId,
+        type: MessageCreatedEvent.type,
+        causationId: requestId,
+        data: {
+          content: `#${name} asks: ${ask.question}`,
+          role: "assistant",
+          type: "text",
+          metadata: { card, threadId, threadInputId: requestId },
+          prompt: threadQuestionPrompt(ask.options, waitMs),
+        } satisfies MessageCreatedData,
+      });
+    }).pipe(
+      Effect.tapError((cause) =>
+        Effect.logWarning(`Threads: could not post the question of ${threadId}: ${String(cause)}`),
+      ),
+      Effect.ignore,
+    );
+
   // ── The runner ──────────────────────────────────────────────────────────
   /**
    * One run of a thread: run 0 on its goal, run N (`resumed`) on the
@@ -253,6 +307,22 @@ export const makeRunner = (deps: RunnerDeps) => {
     // gets no main-thread turn (§13), so the news is not posted twice.
     let notified = false;
     const notifiedFlag = () => (notified ? { notified: true } : {});
+    // What this run stops to wait for: its ask_user, or a call parked for
+    // the user's approval. The first of each counts.
+    let asked: AskUserInput | null = null;
+    let parked: WaitingForApproval | null = null;
+    /** A tool whose call parked for approval ends the run, waiting on it. */
+    const endsWhenParked = (tool: AgentTool): AgentTool => ({
+      ...tool,
+      execute: (args) =>
+        tool.execute(args).pipe(
+          Effect.map((out) => {
+            if (!isWaitingForApproval(out)) return out;
+            if (!parked) parked = out;
+            return endRun(out);
+          }),
+        ),
+    });
 
     return Effect.gen(function* () {
       const tools = yield* freshTools(d.tools);
@@ -286,12 +356,26 @@ export const makeRunner = (deps: RunnerDeps) => {
         scheduledRun,
         reportsToMain: resumed?.data.reportsToMain === true,
         quiet: resumed?.data.quiet === true,
+        answered: typeof resumed?.data.answers === "string",
         skills: tools.some((t) => t.name === "load_skill")
           ? skillSystemPrompt({ index: ranked.slice(0, SKILL_INDEX_SIZE) })
           : "",
       });
       const model = runModel(d.model, scheduledRun && !firstRun);
       const runTools = makeThreadRunTools({
+        ask: (input) =>
+          Effect.gen(function* () {
+            if (asked) {
+              return yield* Effect.fail(
+                new ThreadError({ message: "You already asked in this run: one question at a time." }),
+              );
+            }
+            asked = input;
+            return endRun({
+              status: "asked",
+              note: "Your question is posted. This run ends now; you run again with the answer.",
+            });
+          }),
         notify: (text) =>
           notifyUser(threadId, text, firedBy).pipe(
             Effect.tap(() =>
@@ -322,7 +406,7 @@ export const makeRunner = (deps: RunnerDeps) => {
         agent.run({
           goal,
           ...(history.length > 0 ? { history } : {}),
-          tools: [...tools, ...runTools],
+          tools: [...tools.map(endsWhenParked), ...runTools],
           system,
           maxSteps: d.budget.maxSteps,
           timeoutMs: d.budget.timeoutMs,
@@ -331,12 +415,18 @@ export const makeRunner = (deps: RunnerDeps) => {
           onStep: emitStep,
         }),
       );
+      if (result.stopReason === "needs_input" && (asked || parked)) {
+        yield* requestInput(threadId, runNo, asked, parked, result.answer);
+        return;
+      }
       yield* emitTerminal({
         type: ThreadCompletedEvent.type,
         data: {
           threadId,
           answer: result.answer,
-          stopReason: result.stopReason,
+          // A run cannot end waiting with nothing to wait for; if it did,
+          // it simply ended.
+          stopReason: result.stopReason === "needs_input" ? "completed" : result.stopReason,
           run: runNo,
           ...notifiedFlag(),
         } satisfies ThreadCompletedData,
@@ -376,6 +466,62 @@ export const makeRunner = (deps: RunnerDeps) => {
       (eff) => withCausation(resumed?.id ?? threadId, eff),
     );
   };
+
+  /**
+   * The run ended to wait for the user: log the ThreadInputRequestedEvent
+   * (applied at once: the thread is `needs_input` before anything else
+   * happens) and, for a question, post its card. A question wins over a
+   * parked call: that call's end comes to the thread as a message anyway.
+   */
+  const requestInput = (
+    threadId: string,
+    runNo: number,
+    asked: AskUserInput | null,
+    parked: WaitingForApproval | null,
+    said: string,
+  ): Effect.Effect<void> =>
+    Effect.gen(function* () {
+      const now = Date.now();
+      if (asked) {
+        const waitMs = asked.waitMs ?? DEFAULT_THREAD_QUESTION_TIMEOUT_MS;
+        // Both ids made now, the request's first: they sort as they are logged.
+        const requestId = uuidv7();
+        const messageId = uuidv7();
+        yield* emitTerminal({
+          id: requestId,
+          type: ThreadInputRequestedEvent.type,
+          data: {
+            threadId,
+            run: runNo,
+            kind: "question",
+            question: asked.question,
+            options: [...asked.options],
+            assumption: asked.assumption,
+            handoff: asked.handoff,
+            expiresAt: now + waitMs,
+            messageId,
+          } satisfies ThreadInputRequestedData,
+        });
+        yield* postQuestion(threadId, requestId, messageId, asked, waitMs);
+        return;
+      }
+      const call = parked!;
+      yield* emitTerminal({
+        type: ThreadInputRequestedEvent.type,
+        data: {
+          threadId,
+          run: runNo,
+          kind: "approval",
+          question: `Approve ${call.title ?? "a tool call"}?`,
+          options: [],
+          assumption: "",
+          handoff: said.trim(),
+          expiresAt: call.expiresAt ?? now,
+          messageId: call.messageId ?? "",
+          actionId: call.actionId,
+        } satisfies ThreadInputRequestedData,
+      });
+    });
 
   return { run };
 };

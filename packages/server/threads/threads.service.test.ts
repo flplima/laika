@@ -466,6 +466,7 @@ describe("threadConversation", () => {
 describe("thread run tools", () => {
   it("THREAD_RUN_TOOL_NAMES names every run tool", () => {
     const names = makeThreadRunTools({
+      ask: () => Effect.void,
       schedule: () => Effect.void,
       list: () => Effect.void,
       cancel: () => Effect.succeed({ cancelled: [] }),

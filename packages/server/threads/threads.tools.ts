@@ -1,4 +1,5 @@
 import { Effect, Schema } from "effect";
+import { MAX_THREAD_QUESTION_TIMEOUT_MS } from "@laika/shared/message.prompt";
 import type { AgentTool } from "../core/agent.tool";
 import { AgentToolError } from "../runtime/runtime.errors";
 import type { ThreadError } from "../runtime/runtime.errors";
@@ -6,6 +7,7 @@ import {
   formatDuration,
   formatLocal,
   MAX_THREAD_FOLLOWUPS,
+  parseDuration,
   parseFollowupTimes,
   type FollowupTimeInput,
   type FollowupView,
@@ -493,8 +495,73 @@ export interface ThreadFollowupInput extends FollowupTimeInput {
   readonly message: string;
 }
 
+/** What `ask_user` takes, checked. */
+export interface AskUserInput {
+  readonly question: string;
+  /** 2 to 4 short labels, or none. */
+  readonly options: ReadonlyArray<string>;
+  readonly assumption: string;
+  readonly handoff: string;
+  /** How long to wait, ms; absent = the default (12 h). */
+  readonly waitMs?: number;
+}
+
+/** The longest option label `ask_user` takes. */
+export const MAX_OPTION_CHARS = 40;
+/** The shortest wait `ask_user` takes. */
+const MIN_WAIT_MS = 60_000;
+
+/** `ask_user`'s args, checked: the input, or why not. */
+export const checkAskUser = (args: {
+  question: string;
+  options?: ReadonlyArray<string>;
+  assumption: string;
+  handoff: string;
+  wait?: string;
+}): { ok: true; value: AskUserInput } | { ok: false; reason: string } => {
+  const question = args.question.trim();
+  if (!question) return { ok: false, reason: "Give the question." };
+  const options = (args.options ?? []).map((o) => o.trim()).filter(Boolean);
+  if (options.length === 1 || options.length > 4) {
+    return { ok: false, reason: "Give 2 to 4 options, or none for a typed answer." };
+  }
+  if (new Set(options.map((o) => o.toLowerCase())).size !== options.length) {
+    return { ok: false, reason: "The options must differ." };
+  }
+  const long = options.find((o) => o.length > MAX_OPTION_CHARS);
+  if (long) {
+    return { ok: false, reason: `Options are short labels (at most ${MAX_OPTION_CHARS} chars): "${long}".` };
+  }
+  const assumption = args.assumption.trim();
+  if (!assumption) {
+    return { ok: false, reason: "State your assumption: what you will do if no answer comes." };
+  }
+  let waitMs: number | undefined;
+  if (args.wait?.trim()) {
+    const ms = parseDuration(args.wait);
+    if (ms === null) return { ok: false, reason: `"${args.wait}" is not a duration (like "2h" or "30m").` };
+    if (ms < MIN_WAIT_MS) return { ok: false, reason: "Wait at least 1 minute." };
+    waitMs = Math.min(ms, MAX_THREAD_QUESTION_TIMEOUT_MS);
+  }
+  return {
+    ok: true,
+    value: {
+      question,
+      options,
+      assumption,
+      handoff: args.handoff.trim(),
+      ...(waitMs !== undefined ? { waitMs } : {}),
+    },
+  };
+};
+
 /** What a thread run's own tools do; the Threads service supplies them. */
 export interface ThreadRunToolDeps {
+  /**
+   * Ask the user (`ask_user`): what the tool returns ends the run
+   * (`endRun`); the runner posts the question when the run has ended.
+   */
+  readonly ask: (input: AskUserInput) => Effect.Effect<unknown, ThreadError>;
   /** Schedule a follow-up on this thread (`by: "thread"`). */
   readonly schedule: (input: ThreadFollowupInput) => Effect.Effect<unknown, ThreadError>;
   /** This thread's active follow-ups. */
@@ -513,6 +580,7 @@ export interface ThreadRunToolDeps {
 
 /** The names of {@link makeThreadRunTools}' tools. */
 export const THREAD_RUN_TOOL_NAMES: ReadonlyArray<string> = [
+  "ask_user",
   "notify_user",
   "stop_followup",
   "schedule_followup",
@@ -528,6 +596,40 @@ export const THREAD_RUN_TOOL_NAMES: ReadonlyArray<string> = [
  * thread only.
  */
 export const makeThreadRunTools = (deps: ThreadRunToolDeps): AgentTool[] => {
+  const ask: AgentTool<{
+    question: string;
+    options?: ReadonlyArray<string>;
+    assumption: string;
+    handoff: string;
+    wait?: string;
+  }> = {
+    name: "ask_user",
+    description:
+      "Ask the user one question, only when you are truly blocked: a " +
+      "choice only they can make, or a fact your tools cannot find. It " +
+      "ENDS this run: you run again with their answer, or with a note to go " +
+      "on with your assumption if none comes in time (`wait`, a duration " +
+      "like \"2h\"; default 12h, at most 24h). `options`: 2 to 4 short " +
+      "labels when the choice is closed (they can always type instead); " +
+      "omit for an open question. `assumption`: what you will do if no " +
+      "answer comes. `handoff`: what you know so far and what you will do " +
+      "with each answer; the next run reads it, since tool results are cut " +
+      "short there. One question per call, one call per run.",
+    parameters: Schema.Struct({
+      question: Schema.String,
+      options: Schema.optional(Schema.Array(Schema.String)),
+      assumption: Schema.String,
+      handoff: Schema.String,
+      wait: Schema.optional(Schema.String),
+    }),
+    execute: (args) => {
+      const checked = checkAskUser(args);
+      if (!checked.ok) {
+        return Effect.fail(new AgentToolError({ tool: "ask_user", message: checked.reason }));
+      }
+      return deps.ask(checked.value).pipe(Effect.mapError(toolError("ask_user")));
+    },
+  };
   const notify: AgentTool<{ text: string }> = {
     name: "notify_user",
     description:
@@ -599,5 +701,5 @@ export const makeThreadRunTools = (deps: ThreadRunToolDeps): AgentTool[] => {
     parameters: Schema.Struct({ id: Schema.optional(Schema.String) }),
     execute: ({ id }) => deps.cancel(id).pipe(Effect.mapError(toolError("cancel_followup"))),
   };
-  return [notify, stop, schedule, list, cancel] as AgentTool[];
+  return [ask, notify, stop, schedule, list, cancel] as AgentTool[];
 };

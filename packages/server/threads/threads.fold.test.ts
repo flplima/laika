@@ -3,6 +3,7 @@ import {
   ThreadCancelledEvent,
   ThreadCompletedEvent,
   ThreadFailedEvent,
+  ThreadInputRequestedEvent,
   ThreadInterruptedEvent,
   ThreadMessageSentEvent,
   ThreadResumedEvent,
@@ -13,6 +14,7 @@ import {
 import type { ServerEvent } from "../events/events.service";
 import {
   applyThreadEvent,
+  canRun,
   foldThreads,
   isIdle,
   isTerminal,
@@ -53,9 +55,11 @@ describe("thread states", () => {
     expect([...TERMINAL_STATES]).toEqual(["completed", "failed", "cancelled", "interrupted"]);
   });
 
-  it("calls terminal exactly what is neither running nor waiting", () => {
+  it("calls terminal exactly what is neither running, waiting nor needs_input", () => {
     for (const state of THREAD_STATES) {
-      expect(isTerminal(state), state).toBe(state !== "running" && state !== "waiting");
+      expect(isTerminal(state), state).toBe(
+        state !== "running" && state !== "waiting" && state !== "needs_input",
+      );
     }
   });
 
@@ -193,5 +197,145 @@ describe("the thread fold", () => {
       ev("r1", ThreadResumedEvent.type, { threadId: "t1", run: 1, messageIds: [] }),
     );
     expect(threads.get("t1")?.run).toBe(0);
+  });
+});
+
+const asked = (id: string, threadId: string, data: Record<string, unknown> = {}): ServerEvent =>
+  ev(id, ThreadInputRequestedEvent.type, {
+    threadId,
+    run: 0,
+    kind: "question",
+    question: "Which NAS?",
+    options: ["Synology", "QNAP"],
+    assumption: "Synology",
+    handoff: "Both fit; Synology is cheaper.",
+    expiresAt: 10_000,
+    messageId: "q1",
+    ...data,
+  });
+
+describe("needs_input", () => {
+  it("a run that asks leaves the thread waiting for the answer, not ended", () => {
+    const t = foldThreads([started("t1"), asked("a1", "t1")]).get("t1")!;
+    expect(t).toMatchObject({
+      state: "needs_input",
+      run: 0,
+      input: {
+        id: "a1",
+        run: 0,
+        kind: "question",
+        question: "Which NAS?",
+        options: ["Synology", "QNAP"],
+        assumption: "Synology",
+        messageId: "q1",
+        expiresAt: 10_000,
+      },
+    });
+    expect(isTerminal(t.state)).toBe(false);
+    expect(isIdle(t.state)).toBe(true);
+    expect(t.input?.answeredBy).toBeUndefined();
+  });
+
+  it("only a running run of the same number can ask", () => {
+    expect(foldThreads([started("t1"), asked("a1", "t1", { run: 2 })]).get("t1")?.state).toBe(
+      "running",
+    );
+    const done = foldThreads([
+      started("t1"),
+      ev("c1", ThreadCompletedEvent.type, { threadId: "t1", answer: "", stopReason: "completed" }),
+      asked("a1", "t1"),
+    ]).get("t1");
+    expect(done?.state).toBe("completed");
+  });
+
+  it("a follow-up's fire does not answer it; the first other message does", () => {
+    const threads = foldThreads([
+      started("t1"),
+      asked("a1", "t1"),
+      ev("f1", ThreadMessageSentEvent.type, {
+        threadId: "t1",
+        content: "check",
+        from: "schedule",
+        followupId: "fu",
+      }),
+    ]);
+    expect(threads.get("t1")?.input?.answeredBy).toBeUndefined();
+    expect(canRun(threads.get("t1")!)).toBe(false);
+    applyThreadEvent(
+      threads,
+      ev("m1", ThreadMessageSentEvent.type, { threadId: "t1", content: "QNAP" }, "client"),
+    );
+    applyThreadEvent(
+      threads,
+      ev("m2", ThreadMessageSentEvent.type, { threadId: "t1", content: "no, Synology" }, "client"),
+    );
+    const t = threads.get("t1")!;
+    expect(t.input?.answeredBy).toBe("m1");
+    expect(t.queued.find((m) => m.id === "m1")?.answers).toBe("a1");
+    expect(t.queued.find((m) => m.id === "m2")?.answers).toBeUndefined();
+    expect(canRun(t)).toBe(true);
+  });
+
+  it("an answer to another question does not answer this one", () => {
+    const t = foldThreads([
+      started("t1"),
+      asked("a1", "t1"),
+      ev("m1", ThreadMessageSentEvent.type, {
+        threadId: "t1",
+        content: "old",
+        answer: { requestId: "a0", how: "button" },
+      }),
+    ]).get("t1")!;
+    expect(t.input?.answeredBy).toBeUndefined();
+  });
+
+  it("the resume that takes the answer runs it again and drops the question", () => {
+    const threads = foldThreads([
+      started("t1"),
+      asked("a1", "t1"),
+      ev("m1", ThreadMessageSentEvent.type, {
+        threadId: "t1",
+        content: "QNAP",
+        answer: { requestId: "a1", how: "button" },
+      }),
+      ev("r1", ThreadResumedEvent.type, {
+        threadId: "t1",
+        run: 1,
+        messageIds: ["m1"],
+        reportsToMain: true,
+        answers: "a1",
+      }),
+    ]);
+    const t = threads.get("t1")!;
+    expect(t).toMatchObject({ state: "running", run: 1, mainRuns: [0, 1], queued: [] });
+    expect(t.input).toBeUndefined();
+  });
+
+  it("a cancel while it waits ends it, and drops the question", () => {
+    const t = foldThreads([
+      started("t1"),
+      asked("a1", "t1"),
+      ev("x1", ThreadCancelledEvent.type, { threadId: "t1" }),
+    ]).get("t1")!;
+    expect(t.state).toBe("cancelled");
+    expect(t.input).toBeUndefined();
+  });
+
+  it("an approval waits the same way, on its card", () => {
+    const t = foldThreads([
+      started("t1"),
+      asked("a1", "t1", {
+        kind: "approval",
+        question: "Approve Delete file?",
+        options: [],
+        assumption: "",
+        messageId: "card",
+        actionId: "act",
+      }),
+    ]).get("t1")!;
+    expect(t).toMatchObject({
+      state: "needs_input",
+      input: { kind: "approval", actionId: "act", messageId: "card" },
+    });
   });
 });

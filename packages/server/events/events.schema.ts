@@ -64,6 +64,7 @@ export const MessageActionSelectedDataSchema = Schema.Struct({
   messageId: Schema.String,
   selected: Schema.NullOr(Schema.String),
   buttonId: Schema.optional(Schema.String),
+  text: Schema.optional(Schema.String),
 });
 
 export const IntentionMatchedDataSchema = Schema.Struct({

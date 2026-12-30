@@ -39,8 +39,10 @@ import {
   MessageCreatedEvent,
   type ActionDecidedData,
   type ActionRequestedData,
+  ThreadMessageSentEvent,
   type MessageActionSelectedData,
   type MessageCreatedData,
+  type ThreadMessageSentData,
 } from "@laika/shared/events";
 
 import { EventLog } from "../events/events.log";
@@ -60,6 +62,7 @@ import {
   inputs,
   outcomeLine,
   recordOf,
+  threadOutcomeMessage,
 } from "./actions.actions";
 import { actors, ActionsHost, effects, executeAction } from "./actions.effects";
 import { ActionGate, argsHashOf, waitingNote, type ActionGateShape } from "./actions.gate";
@@ -226,10 +229,36 @@ const make = Effect.gen(function* () {
       }),
     ).pipe(Effect.ignore);
 
+  /**
+   * A thread's call ended: the thread hears it, as a message that resumes it
+   * (it waits on the call, `needs_input`), never as a line in the main chat.
+   */
+  const tellThread = (record: ActionRecord, threadId: string) =>
+    withCausation(
+      record.id,
+      events.emit({
+        type: ThreadMessageSentEvent.type,
+        data: {
+          threadId,
+          content: threadOutcomeMessage(record),
+          actionId: record.id,
+        } satisfies ThreadMessageSentData,
+      }),
+    ).pipe(Effect.ignore);
+
   /** What a call's own event means here, on the server that parked it. */
   const react = (record: ActionRecord, event: ServerEvent) =>
     Effect.gen(function* () {
       if (record.node !== node || event.origin !== node) return;
+      const threadId = record.origin.kind === "thread" ? record.origin.threadId : undefined;
+      if (threadId) {
+        const ended =
+          ((event.type === ActionDecidedEvent.type || event.type === ActionExpiredEvent.type) &&
+            (record.status === "rejected" || record.status === "expired")) ||
+          event.type === ActionFinishedEvent.type;
+        if (ended) yield* tellThread(record, threadId);
+        return;
+      }
       switch (event.type) {
         case ActionDecidedEvent.type:
         case ActionExpiredEvent.type:
@@ -344,7 +373,7 @@ const make = Effect.gen(function* () {
           node,
         };
         const request = yield* events.emit({ type: ActionRequestedEvent.type, data });
-        yield* withCausation(
+        const card = yield* withCausation(
           request.id,
           events.emit({
             type: MessageCreatedEvent.type,
@@ -362,6 +391,9 @@ const make = Effect.gen(function* () {
           status: "waiting_for_approval" as const,
           actionId: request.id,
           note: waitingNote(call.title),
+          messageId: card.id,
+          title: call.title,
+          expiresAt: data.expiresAt,
         };
       }).pipe(
         Effect.mapError(

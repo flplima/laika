@@ -2,10 +2,13 @@ import {
   ThreadCancelledEvent,
   ThreadCompletedEvent,
   ThreadFailedEvent,
+  ThreadInputRequestedEvent,
   ThreadInterruptedEvent,
   ThreadResumedEvent,
   ThreadStartedEvent,
   ThreadStepEvent,
+  type ThreadInputRequestedData,
+  type ThreadMessageSentData,
   type ThreadResumedData,
   type ThreadStartedData,
   type ThreadStepData,
@@ -30,9 +33,39 @@ export type ThreadTurn = { readonly role: "user" | "assistant"; readonly content
  */
 export const messageTurnText = (event: ServerEvent): string => {
   const content = messageContent(event.data);
-  return isFromMain(event) && content
-    ? `[From Laika's main conversation, on the user's behalf]\n${content}`
-    : content;
+  if (!content) return content;
+  if (isFromMain(event)) return `[From Laika's main conversation, on the user's behalf]\n${content}`;
+  if (event.source !== "client") {
+    const d = event.data as Partial<ThreadMessageSentData>;
+    const how = d.answer?.how;
+    if (how === "button" || how === "text") return `[The user's answer to your question]\n${content}`;
+    if (how === "dismissed" || how === "expired") return `[Your question went unanswered]\n${content}`;
+    if (d.actionId) return `[The tool call you waited on]\n${content}`;
+  }
+  return content;
+};
+
+/**
+ * How a run that stopped to ask reads in the conversation: the question, its
+ * options, what it would assume, and its own note for the next run.
+ */
+export const inputRequestLine = (d: ThreadInputRequestedData): string => {
+  if (d.kind === "approval") {
+    return [
+      `[I stopped here: ${d.question} The user was asked to approve it; this run ended waiting for that.]`,
+      d.handoff ? `My note for the next run: ${d.handoff}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }
+  return [
+    `[I stopped here and asked the user: ${d.question}]`,
+    d.options.length > 0 ? `Options I gave: ${d.options.join(" / ")}` : "",
+    d.assumption ? `If no answer came, I said I would assume: ${d.assumption}` : "",
+    d.handoff ? `My note for the next run: ${d.handoff}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
 };
 
 /** A value as text: a string as it is, anything else as JSON. */
@@ -143,7 +176,10 @@ export const threadConversation = (
   // Spawned for later and not run yet: its first run's messages join the
   // brief (one user turn), and a cancel then is no stopped run.
   let waiting = false;
+  // The last run stopped to ask, and nothing came since.
+  let asked = false;
   const closeRun = () => {
+    asked = false;
     const ran = spans[spans.length - 1]?.tools.length ?? 0;
     if (lines.length === 0 && ran > 0 && turns[turns.length - 1]?.role === "user") {
       lines.push("(I used tools; what they returned is listed with the last message.)");
@@ -243,7 +279,9 @@ export const threadConversation = (
         lines.push(
           waiting
             ? "[cancelled before it ever ran]"
-            : "[this run was stopped by the user]",
+            : asked
+              ? "[the user cancelled the thread while it waited for the answer]"
+              : "[this run was stopped by the user]",
         );
         waiting = false;
         closeRun();
@@ -252,6 +290,15 @@ export const threadConversation = (
         lines.push("[this run was cut off by a server restart]");
         closeRun();
         break;
+      case ThreadInputRequestedEvent.type: {
+        const d = event.data as ThreadInputRequestedData;
+        // Not closed here: a cancel while it waits joins this turn, and
+        // the resume that answers it closes it.
+        lines.push(inputRequestLine(d));
+        answered(`asked: ${d.question}`);
+        asked = true;
+        break;
+      }
     }
   }
   closeRun();

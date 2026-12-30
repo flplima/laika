@@ -35,7 +35,8 @@ const secretRequestOf = (
 /**
  * The open question this selection closes, if any. Any answer the question's
  * rules take closes it, and so does a late one: past its deadline it is over
- * either way. Only an answer naming none of an exact prompt's buttons leaves
+ * either way. Only an answer naming none of an exact prompt's buttons (or
+ * typed to a prompt with no text field) leaves
  * it open. The log is what ingest let in, so this agrees with it.
  */
 const closedBy = (
@@ -50,15 +51,19 @@ const closedBy = (
     {
       selected: event.data.selected,
       ...(event.data.buttonId !== undefined ? { buttonId: event.data.buttonId } : {}),
+      ...(event.data.text !== undefined ? { text: event.data.text } : {}),
     },
     event.timestamp,
   );
-  return verdict.accepted || verdict.reason !== "unknown_button" ? question : undefined;
+  return verdict.accepted || (verdict.reason !== "unknown_button" && verdict.reason !== "no_input")
+    ? question
+    : undefined;
 };
 
 export const guards: ConversationGateGuards<Actors> = {
   isQuestion: ({ event }) =>
-    event.data.role === "assistant" && (promptOf(event.data)?.buttons.length ?? 0) > 0,
+    // A button or a text field: promptOf is null for a prompt with neither.
+    event.data.role === "assistant" && promptOf(event.data) !== null,
 
   isSecretRequest: ({ event }) =>
     event.data.role === "assistant" && secretRequestOf(event.data.metadata) !== null,

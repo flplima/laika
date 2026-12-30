@@ -48,7 +48,20 @@ export interface WaitingForApproval {
   readonly status: "waiting_for_approval";
   readonly actionId: string;
   readonly note: string;
+  /** The approval card (MessageCreatedEvent id). */
+  readonly messageId?: string;
+  /** What the card calls the call. */
+  readonly title?: string;
+  /** Epoch ms: it expires unanswered then. */
+  readonly expiresAt?: number;
 }
+
+/** Is a tool's output a parked call (see {@link WaitingForApproval})? */
+export const isWaitingForApproval = (value: unknown): value is WaitingForApproval =>
+  typeof value === "object" &&
+  value !== null &&
+  (value as Partial<WaitingForApproval>).status === "waiting_for_approval" &&
+  typeof (value as Partial<WaitingForApproval>).actionId === "string";
 
 export interface ActionGateShape {
   /** The policy of a tool that names none and is not `readOnly`. */

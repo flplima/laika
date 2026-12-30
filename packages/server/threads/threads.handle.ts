@@ -74,6 +74,11 @@ export interface ThreadsApi {
   readonly nextFollowupFire: (followupId: string) => number | null;
   /** The timer's step: fire what is due at `now`, end what is over. */
   readonly fireDueFollowups: (now: number) => Effect.Effect<void>;
+  /**
+   * The other half of the timer's step: every thread question whose wait
+   * passed at `now` and got no answer goes on with its assumption.
+   */
+  readonly expireDueQuestions: (now: number) => Effect.Effect<void>;
   /** The user's time zone (`TZ`), for the times follow-ups take and show. */
   readonly timeZone: string;
   /** The thread called `name` (`#Trip-Plan` works too), or null. */

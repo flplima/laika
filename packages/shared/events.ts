@@ -108,6 +108,12 @@ export interface MessageActionSelectedData {
    * when the sender knows it. Older clients send `selected` alone.
    */
   buttonId?: string;
+  /**
+   * A typed answer, for a prompt that takes one (`MessagePrompt.input`):
+   * non-empty, with no `buttonId` and `selected: null`. The server also sets
+   * it when an answer given elsewhere (a thread's sheet) closes the prompt.
+   */
+  text?: string;
 }
 
 /**
@@ -452,6 +458,54 @@ export type ThreadStopReason =
   | "timeout"
   | "tool_error";
 
+/**
+ * How a thread's run ended waiting for the user: `question` (it called
+ * `ask_user`; the question is a card in the main chat) or `approval` (a tool
+ * call it made was parked for the user's yes; the approval card is the
+ * question).
+ */
+export type ThreadInputKind = "question" | "approval";
+
+export interface ThreadInputRequestedData {
+  threadId: string;
+  /** The run that asked: it ended here (see ThreadCompletedData.run). */
+  run: number;
+  kind: ThreadInputKind;
+  /** What it asks. For an approval: `Approve <tool title>?`. */
+  question: string;
+  /** Button labels, 2 to 4, in order (button ids "0", "1", …); [] = typed answer only. */
+  options: string[];
+  /** What the thread will do if no answer comes. "" for an approval. */
+  assumption: string;
+  /**
+   * The thread's own note for its next run: what it knows and what it will
+   * do with each answer. "" when it gave none.
+   */
+  handoff: string;
+  /** Epoch ms: the answer is no longer waited for after this. */
+  expiresAt: number;
+  /**
+   * The message the user answers: the question card (posted right after,
+   * caused by this event) or, for an approval, the approval card.
+   */
+  messageId: string;
+  /** For `kind: "approval"`: the parked call (ActionRequestedEvent id). */
+  actionId?: string;
+}
+
+/**
+ * A thread's run ended to wait for the user (state → `needs_input`). Not a
+ * terminal event: the thread is not done, holds no run slot, and runs again
+ * (a ThreadResumedEvent) when the answer comes, when the wait expires, or
+ * when the user writes to it. Server-emitted.
+ */
+export class ThreadInputRequestedEvent extends BaseEvent<ThreadInputRequestedData> {
+  static readonly type = "ThreadInputRequestedEvent";
+}
+
+/** How an answer to a thread's question came (ThreadMessageSentData.answer). */
+export type ThreadAnswerHow = "button" | "text" | "dismissed" | "expired" | "sheet";
+
 export interface ThreadCompletedData {
   threadId: string;
   /** Never truncated. */
@@ -525,6 +579,17 @@ export interface ThreadMessageSentData {
   messageId?: string;
   /** For `from: "schedule"`: the follow-up that fired it. */
   followupId?: string;
+  /**
+   * Server-only: this message answers a ThreadInputRequestedEvent
+   * (`requestId`), and how. `content` is then the answer: a button's label,
+   * the typed text, or a note that it was dismissed or expired.
+   */
+  answer?: { requestId: string; how: ThreadAnswerHow };
+  /**
+   * Server-only: this message carries how a parked call the thread made
+   * ended (approved and ran, failed, denied, expired, unknown).
+   */
+  actionId?: string;
 }
 
 /**
@@ -560,6 +625,13 @@ export interface ThreadResumedData {
    * `notify_user`.
    */
   quiet?: boolean;
+  /**
+   * The ThreadInputRequestedEvent this run answers: the thread was
+   * `needs_input`, and one of `messageIds` is the answer (or the note that
+   * none came, or how the parked call ended). It reports to the main
+   * conversation when the run that asked did.
+   */
+  answers?: string;
 }
 
 /**
@@ -686,6 +758,7 @@ export const THREAD_EVENT_TYPES: ReadonlySet<string> = new Set([
   ThreadMessageSentEvent.type,
   ThreadResumedEvent.type,
   ThreadDescribedEvent.type,
+  ThreadInputRequestedEvent.type,
   ...THREAD_FOLLOWUP_EVENT_TYPES,
 ]);
 
@@ -891,6 +964,7 @@ export const CORE_EVENT_CLASSES: ReadonlyArray<EventClass<any>> = [
   ThreadMessageSentEvent,
   ThreadResumedEvent,
   ThreadDescribedEvent,
+  ThreadInputRequestedEvent,
   ThreadFollowupScheduledEvent,
   ThreadFollowupFiredEvent,
   ThreadFollowupCancelledEvent,

@@ -4,12 +4,16 @@ import {
   ThreadCancelRequestedEvent,
   ThreadDescribedEvent,
   ThreadFollowupCancelRequestedEvent,
+  ThreadInputRequestedEvent,
   ThreadInterruptedEvent,
+  MessageActionSelectedEvent,
   ThreadMessageSentEvent,
   ThreadResumedEvent,
   ThreadStartedEvent,
   THREAD_EVENT_TYPES,
   THREAD_FOLLOWUP_EVENT_TYPES,
+  type MessageActionSelectedData,
+  type ThreadAnswerHow,
   type ThreadDescribedData,
   type ThreadMessageSentData,
   type ThreadModel,
@@ -34,6 +38,7 @@ import { ThreadError } from "../runtime/runtime.errors";
 import { makeCallThreads } from "./threads.calls";
 import {
   applyThreadEvent,
+  canRun,
   foldThreads,
   isIdle,
   isLiveCall,
@@ -44,7 +49,8 @@ import {
   type QueuedMessage,
   type ThreadView,
 } from "./threads.fold";
-import { foldFollowups } from "./threads.followups";
+import { foldFollowups, formatDuration } from "./threads.followups";
+import { withCausation } from "../runtime/runtime.causation";
 import { makeFollowupTimer } from "./threads.followup-timer";
 import { ThreadsHandle, type ThreadsApi } from "./threads.handle";
 import { makeRunner } from "./threads.runner";
@@ -128,6 +134,8 @@ export interface SendOptions {
   readonly messageId?: string;
   /** For `from: "schedule"`: the follow-up that fired. */
   readonly followupId?: string;
+  /** It answers the thread's question (the server's own answer path). */
+  readonly answer?: { readonly requestId: string; readonly how: ThreadAnswerHow };
 }
 
 const makeThreads: Effect.Effect<
@@ -167,6 +175,8 @@ const makeThreads: Effect.Effect<
   // Follow-ups are folded over every server's events: a client's cancel
   // request may reach a peer, and only this server (the thread's) answers it.
   const followupSubscription = yield* events.subscribeAllQueue;
+  // So are answers to a thread's question: the user may answer through a peer.
+  const answerSubscription = yield* events.subscribeAllQueue;
   // Threads are a reaction (they run agents), so they follow LOCAL events
   // only, and the boot fold reads only the threads this server started: a
   // thread another server runs is not ours to resume or mark interrupted.
@@ -228,6 +238,8 @@ const makeThreads: Effect.Effect<
     timeZone,
     onEvent: (event) => onEvent(event),
     send: (threadId, content, opts) => send(threadId, content, opts),
+    expireDue: (now) => expireDue(now),
+    nextExpiry: () => nextExpiry(),
   });
   const { onFollowupEvent, cancelFollowupNow, nextFollowupFire } = followupTimer;
 
@@ -259,7 +271,7 @@ const makeThreads: Effect.Effect<
   const drain: Effect.Effect<void> = drainLock.withPermit(
     Effect.gen(function* () {
       const ready = [...threads.values()]
-        .filter((t) => isIdle(t.state) && t.queued.length > 0)
+        .filter(canRun)
         .sort((a, b) => (a.queued[0]!.id < b.queued[0]!.id ? -1 : 1));
       for (const view of ready) {
         if (running() >= maxThreads) {
@@ -276,9 +288,12 @@ const makeThreads: Effect.Effect<
           !!m.followupId &&
           followups.get(m.followupId)?.quiet !== false;
         const quiet = view.queued.every(isQuiet);
-        const toMain = view.queued.some(
-          (m) => m.from === "main" || (m.from === "schedule" && !isQuiet(m)),
-        );
+        // An answer to the thread's question goes where the run that asked
+        // reported: its run inherits "report to main".
+        const answered = view.state === "needs_input" ? view.input : undefined;
+        const toMain =
+          view.queued.some((m) => m.from === "main" || (m.from === "schedule" && !isQuiet(m))) ||
+          (answered !== undefined && view.mainRuns.includes(answered.run));
         const resumed = yield* events
           .emit({
             type: ThreadResumedEvent.type,
@@ -289,6 +304,7 @@ const makeThreads: Effect.Effect<
               messageIds,
               ...(toMain ? { reportsToMain: true } : {}),
               ...(quiet ? { quiet: true } : {}),
+              ...(answered ? { answers: answered.id } : {}),
             } satisfies ThreadResumedData,
             causationId: messageIds[messageIds.length - 1]!,
           })
@@ -310,6 +326,128 @@ const makeThreads: Effect.Effect<
       starts.set(e.id, e as ServerEvent<ThreadStartedData>);
     }
   }
+
+  // ── Questions (docs/agent-threads.md, "Asking the user") ────────────────
+  /** Close a question card for every client: the server's own answer. */
+  const closeCard = (messageId: string, causationId: string, text?: string) =>
+    withCausation(
+      causationId,
+      events.emit({
+        type: MessageActionSelectedEvent.type,
+        data: {
+          messageId,
+          selected: null,
+          ...(text ? { text } : {}),
+        } satisfies MessageActionSelectedData,
+      }),
+    ).pipe(Effect.ignore);
+
+  /**
+   * A message that answered a question without its card (typed in the
+   * thread's sheet, a hand-off from the main conversation, the parked
+   * call's end): close the card, with what was said, so every client shows
+   * it answered. The card's own answers (button, text, dismissal) and the
+   * expiry (the gate closes the card) need nothing.
+   */
+  const closeAnsweredCard = (view: ThreadView, event: ServerEvent) =>
+    Effect.gen(function* () {
+      const input = view.input;
+      if (view.state !== "needs_input" || input?.kind !== "question") return;
+      if (input.answeredBy !== event.id) return;
+      const d = event.data as Partial<ThreadMessageSentData>;
+      if (event.source !== "client" && d.answer) return;
+      yield* closeCard(input.messageId, event.id, messageContent(d));
+    });
+
+  /** Selections already turned into a thread message (boot and live). */
+  const answeredSelections = new Set<string>();
+
+  /**
+   * A press on a thread's question card (or its text field). Read from every
+   * server's events: the user may answer through a peer. Only the server
+   * that runs the thread has it in its table, so only it resumes it, once.
+   * Only the user's own answer counts (`source: "client"`): the gate's
+   * "no response" at the deadline, or any server's, does not.
+   */
+  const onAnswer = (selection: ServerEvent<MessageActionSelectedData>): Effect.Effect<void> =>
+    Effect.gen(function* () {
+      if (selection.source !== "client" || answeredSelections.has(selection.id)) return;
+      const messageId = selection.data?.messageId;
+      const view = [...threads.values()].find(
+        (t) =>
+          t.state === "needs_input" &&
+          t.input?.kind === "question" &&
+          t.input.messageId === messageId,
+      );
+      const input = view?.input;
+      if (!view || !input || input.answeredBy) return;
+      if (selection.timestamp >= input.expiresAt) return;
+      const { selected, buttonId, text } = selection.data;
+      const typed = typeof text === "string" ? text.trim() : "";
+      const byId =
+        typeof buttonId === "string" && /^\d+$/.test(buttonId)
+          ? input.options[Number(buttonId)]
+          : undefined;
+      const byLabel =
+        typeof selected === "string" ? input.options.find((o) => o === selected) : undefined;
+      let content: string;
+      let how: ThreadAnswerHow;
+      if (byId !== undefined || byLabel !== undefined) {
+        content = (byId ?? byLabel)!;
+        how = "button";
+      } else if (typed && buttonId === undefined && selected === null) {
+        content = typed;
+        how = "text";
+      } else if (selected === null && buttonId === undefined) {
+        content =
+          "The user dismissed your question without answering. Go on with your " +
+          `assumption (${input.assumption}) and say in your answer that you assumed it.`;
+        how = "dismissed";
+      } else {
+        return;
+      }
+      answeredSelections.add(selection.id);
+      yield* withCausation(
+        selection.id,
+        send(view.id, content, { answer: { requestId: input.id, how } }),
+      ).pipe(Effect.ignore);
+    });
+
+  /**
+   * A question whose wait passed with no answer: the thread goes on, told
+   * to use its assumption and to say it assumed. The gate closes the card.
+   */
+  const expireDue = (now: number): Effect.Effect<void> =>
+    Effect.gen(function* () {
+      for (const view of [...threads.values()]) {
+        const input = view.input;
+        if (view.state !== "needs_input" || input?.kind !== "question") continue;
+        if (input.answeredBy || input.expiresAt > now) continue;
+        const waited = formatDuration(
+          Math.max(60_000, input.expiresAt - (view.endedAt ?? input.expiresAt)),
+        );
+        yield* withCausation(
+          input.id,
+          send(
+            view.id,
+            `No answer came (the question waited ${waited}). Go on with your ` +
+              `assumption (${input.assumption}) and say in your answer that you assumed it.`,
+            { answer: { requestId: input.id, how: "expired" } },
+          ),
+        ).pipe(Effect.ignore);
+      }
+    });
+
+  /** The soonest deadline of a question still waiting, or null. */
+  const nextExpiry = (): number | null => {
+    let soonest = Infinity;
+    for (const view of threads.values()) {
+      const input = view.input;
+      if (view.state !== "needs_input" || input?.kind !== "question" || input.answeredBy) continue;
+      soonest = Math.min(soonest, input.expiresAt);
+    }
+    return soonest === Infinity ? null : soonest;
+  };
 
   const onEvent = (event: ServerEvent): Effect.Effect<void> =>
     Effect.gen(function* () {
@@ -352,6 +490,14 @@ const makeThreads: Effect.Effect<
           );
           return;
         }
+        yield* closeAnsweredCard(view, event);
+        yield* drain;
+        return;
+      }
+      if (event.type === ThreadInputRequestedEvent.type) {
+        // Its run ended to wait: the slot is free for another, and the
+        // expiry timer has a new deadline.
+        yield* followupTimer.wake;
         yield* drain;
         return;
       }
@@ -378,12 +524,17 @@ const makeThreads: Effect.Effect<
         const fiber = fibers.get(threadId)?.fiber;
         if (fiber) yield* Fiber.interrupt(fiber);
         const state = threads.get(threadId)?.state;
+        const pending = threads.get(threadId)?.input;
         // The fiber is gone now, so nothing else can end the thread.
-        if (state === "running" || state === "waiting") {
+        if (state === "running" || state === "waiting" || state === "needs_input") {
           yield* emitTerminal({
             type: ThreadCancelledEvent.type,
             data: { threadId },
           });
+        }
+        // It waited for an answer: its question card closes, unanswered.
+        if (state === "needs_input" && pending?.kind === "question" && !pending.answeredBy) {
+          yield* closeCard(pending.messageId, event.id);
         }
         // A thread that never ran only lives for its follow-ups: cancelling
         // it cancels them. (A running one keeps them: ✕ stops this run.)
@@ -592,6 +743,7 @@ const makeThreads: Effect.Effect<
             ...(opts.from === "schedule" && opts.followupId
               ? { followupId: opts.followupId }
               : {}),
+            ...(opts.answer ? { answer: { ...opts.answer } } : {}),
           } satisfies ThreadMessageSentData,
         })
         .pipe(
@@ -652,7 +804,23 @@ const makeThreads: Effect.Effect<
   for (const e of everything) {
     if (e.type === ThreadFollowupCancelRequestedEvent.type) yield* onFollowupEvent(e);
   }
+  // Answers the log shows given to a question while this server was down
+  // (or on a peer, replicated since) become the thread's message now.
+  for (const e of everything) {
+    if (e.type === MessageActionSelectedEvent.type) {
+      yield* onAnswer(e as ServerEvent<MessageActionSelectedData>);
+    }
+  }
   yield* Effect.forkScoped(followupTimer.timer);
+  // Answers to a thread's question, from every server (subscribed before
+  // the log was read, so none is missed; one seen at boot is skipped).
+  yield* Effect.forkScoped(
+    Stream.runForEach(Stream.fromSubscription(answerSubscription), (e) =>
+      e.type === MessageActionSelectedEvent.type
+        ? onAnswer(e as ServerEvent<MessageActionSelectedData>)
+        : Effect.void,
+    ),
+  );
 
   const service: ThreadsApi = {
     spawn,
@@ -678,6 +846,7 @@ const makeThreads: Effect.Effect<
     getFollowup: (followupId) => followups.get(followupId) ?? null,
     nextFollowupFire,
     fireDueFollowups: followupTimer.fireDue,
+    expireDueQuestions: expireDue,
     timeZone,
     byName,
     list: (): ReadonlyArray<ThreadView> => [...threads.values()],

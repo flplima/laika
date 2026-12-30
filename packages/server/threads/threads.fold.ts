@@ -3,6 +3,7 @@ import {
   ThreadCompletedEvent,
   ThreadDescribedEvent,
   ThreadFailedEvent,
+  ThreadInputRequestedEvent,
   ThreadInterruptedEvent,
   ThreadMessageSentEvent,
   ThreadResumedEvent,
@@ -10,6 +11,8 @@ import {
   ThreadStepEvent,
   THREAD_EVENT_TYPES,
   type ThreadDescribedData,
+  type ThreadInputKind,
+  type ThreadInputRequestedData,
   type ThreadMessageSentData,
   type ThreadModel,
   type ThreadResumedData,
@@ -35,6 +38,7 @@ import type { ServerEvent } from "../events/events.service";
 export const THREAD_STATES = [
   "waiting",
   "running",
+  "needs_input",
   "completed",
   "failed",
   "cancelled",
@@ -43,7 +47,10 @@ export const THREAD_STATES = [
 
 export type ThreadState = (typeof THREAD_STATES)[number];
 
-/** The states a thread's run ends in. */
+/**
+ * The states a thread's run ends in. `needs_input` is not one: its run
+ * ended, but the thread waits for the user and goes on when they answer.
+ */
 export const TERMINAL_STATES: ReadonlyArray<ThreadState> = [
   "completed",
   "failed",
@@ -89,6 +96,30 @@ export interface ThreadView {
   readonly endedAt?: number;
   /** When the thread last did or got anything: its newest event. */
   readonly lastActivityAt: number;
+  /** While `needs_input`: what it waits for. */
+  readonly input?: PendingInput;
+}
+
+/** A `needs_input` thread's question (its ThreadInputRequestedEvent). */
+export interface PendingInput {
+  /** The ThreadInputRequestedEvent's id. */
+  readonly id: string;
+  readonly run: number;
+  readonly kind: ThreadInputKind;
+  readonly question: string;
+  readonly options: ReadonlyArray<string>;
+  readonly assumption: string;
+  readonly handoff: string;
+  readonly expiresAt: number;
+  /** The card the user answers. */
+  readonly messageId: string;
+  readonly actionId?: string;
+  /**
+   * The ThreadMessageSentEvent that answered it (a button, text, a sheet
+   * message, the expiry, the parked call's end). Once set, a second answer
+   * is ignored, and the thread runs as soon as a slot is free.
+   */
+  readonly answeredBy?: string;
 }
 
 export interface QueuedMessage {
@@ -101,6 +132,8 @@ export interface QueuedMessage {
    */
   readonly from: MessageFrom;
   readonly followupId?: string;
+  /** It answers the thread's question (ThreadInputRequestedEvent id). */
+  readonly answers?: string;
 }
 
 export type MessageFrom = "user" | "main" | "schedule";
@@ -109,10 +142,30 @@ export type MessageFrom = "user" | "main" | "schedule";
 export const isTerminal = (state: ThreadState): boolean => TERMINAL_STATES.includes(state);
 
 /**
- * Can a run start on it: ended, or `waiting` (spawned for later, never ran).
- * A queued message or a follow-up's fire starts one.
+ * Can a run start on it: ended, `waiting` (spawned for later, never ran) or
+ * `needs_input`. A queued message or a follow-up's fire starts one; a
+ * `needs_input` thread only an answer ({@link canRun}).
  */
 export const isIdle = (state: ThreadState): boolean => state !== "running";
+
+/**
+ * Can the drain start a run on it now: idle with messages queued, and, while
+ * it waits for the user, one of them answers it. A follow-up's fire does not
+ * wake a thread that waits for an answer.
+ */
+export const canRun = (view: ThreadView): boolean =>
+  isIdle(view.state) &&
+  view.queued.length > 0 &&
+  (view.state !== "needs_input" || view.input?.answeredBy !== undefined);
+
+/**
+ * The ThreadMessageSentEvent's answer to a thread's question, as the server
+ * said it (a client can't claim to be one).
+ */
+const answerOf = (event: ServerEvent): ThreadMessageSentData["answer"] | undefined =>
+  event.source === "client"
+    ? undefined
+    : (event.data as Partial<ThreadMessageSentData> | null)?.answer;
 
 /** A ThreadMessageSentEvent's content, trimmed; "" when blank or not text. */
 export const messageContent = (data: unknown): string => {
@@ -210,7 +263,9 @@ export const applyThreadEvent = (
     // is not ours to trust blindly) says nothing about this one.
     const run = (event.data as { run?: number }).run ?? current.run;
     if (run !== current.run) return;
-    threads.set(current.id, { ...current, ...patch, endedAt: event.timestamp });
+    // A thread that waited for the user and is cancelled waits no more.
+    const { input: _input, ...rest } = current;
+    threads.set(current.id, { ...rest, ...patch, endedAt: event.timestamp });
   };
   switch (event.type) {
     case ThreadMessageSentEvent.type: {
@@ -218,6 +273,17 @@ export const applyThreadEvent = (
       if (!content) return;
       const from = messageFrom(event);
       const followupId = (event.data as Partial<ThreadMessageSentData>).followupId;
+      const answer = answerOf(event);
+      // While it waits, anything but a follow-up's fire answers it: the
+      // answer to its question, a sheet message, the main conversation, the
+      // parked call's end, the expiry. The first one does.
+      const input = current.input;
+      const answers =
+        current.state === "needs_input" &&
+        input !== undefined &&
+        input.answeredBy === undefined &&
+        from !== "schedule" &&
+        (answer === undefined || answer.requestId === input.id);
       threads.set(current.id, {
         ...current,
         queued: [
@@ -227,8 +293,34 @@ export const applyThreadEvent = (
             content,
             from,
             ...(from === "schedule" && followupId ? { followupId } : {}),
+            ...(answers ? { answers: input.id } : {}),
           },
         ],
+        ...(answers ? { input: { ...input, answeredBy: event.id } } : {}),
+      });
+      return;
+    }
+    case ThreadInputRequestedEvent.type: {
+      // Only the running run can stop to ask, and only once.
+      if (current.state !== "running") return;
+      const d = event.data as ThreadInputRequestedData;
+      if ((d.run ?? 0) !== current.run) return;
+      threads.set(current.id, {
+        ...current,
+        state: "needs_input",
+        endedAt: event.timestamp,
+        input: {
+          id: event.id,
+          run: current.run,
+          kind: d.kind === "approval" ? "approval" : "question",
+          question: d.question,
+          options: Array.isArray(d.options) ? d.options : [],
+          assumption: d.assumption ?? "",
+          handoff: d.handoff ?? "",
+          expiresAt: d.expiresAt,
+          messageId: d.messageId,
+          ...(d.actionId ? { actionId: d.actionId } : {}),
+        },
       });
       return;
     }
@@ -245,7 +337,14 @@ export const applyThreadEvent = (
       if (current.state === "waiting" ? d.run !== 0 : d.run <= current.run) return;
       const taken = new Set(d.messageIds);
       // Drop what the last run ended with: it describes that run.
-      const { answer: _a, stopReason: _s, error: _e, endedAt: _t, ...rest } = current;
+      const {
+        answer: _a,
+        stopReason: _s,
+        error: _e,
+        endedAt: _t,
+        input: _i,
+        ...rest
+      } = current;
       threads.set(current.id, {
         ...rest,
         state: "running",

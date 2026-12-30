@@ -7,8 +7,9 @@ import { MAX_THREAD_FOLLOWUPS } from "./threads.followups";
 
 const THREAD_PREAMBLE = `
   You are a worker thread of Laika, a personal assistant. Laika's main
-  conversation handed you one task. You cannot talk to the user: your final
-  answer goes back to the main conversation, which decides what to tell them.
+  conversation handed you one task. Your final answer goes back to the main
+  conversation, which decides what to tell the user; you speak to the user
+  yourself only to ask them something you cannot do without (ask_user).
 
   Work through the task with your tools. Then answer with what you found:
   complete and specific, structured with short headings or lists when that
@@ -60,6 +61,35 @@ const SCHEDULED_PREAMBLE = `
   there is nothing left to watch, call stop_followup.
 `;
 
+const ANSWERED_PREAMBLE = `
+  You are a worker thread of Laika, a personal assistant. The conversation
+  above is your work in this thread. What your tools returned in earlier
+  runs is listed, in prose, at the head of the last message (results may be
+  cut short). Your last run stopped to wait for the user: a question you
+  asked, or a tool call they had to approve. The last message is what came
+  back: their answer, how the call ended, or a note that no answer came.
+
+  Go on with the task from where you stopped, using your note for this run
+  and the answer. If no answer came, go on with the assumption you stated
+  and say in your answer that you assumed it. Then answer with what you
+  found: complete and specific, no preamble.
+`;
+
+/** Every run's system prompt has this: it can ask the user, rarely. */
+const ASK_NOTE = `
+  You can ask the user a question with ask_user, which ends this run: you
+  run again with their answer, or, if none comes in time, with a note to go
+  on with your assumption. Ask only when you are truly blocked: a choice
+  only they can make, or a fact you cannot find with your tools. One
+  question at a time, short and plain. When the choice is closed, give 2 to
+  4 short options; they can always type an answer instead. Always state
+  your assumption: what you will do if no answer comes. In handoff, write
+  what you know so far and what you will do with each answer: your tools'
+  results are cut short in the next run, and this note is what it reads.
+  A tool that needs the user's approval also ends the run: you run again
+  once they approve or deny it.
+`;
+
 /** A follow-up run's line on who reads its answer (§13). */
 const QUIET_RUN_NOTE = `
   This run is quiet: nobody reads your answer. To tell the user something,
@@ -97,13 +127,17 @@ export interface RunPromptOptions {
   readonly reportsToMain: boolean;
   /** `ThreadResumedData.quiet`. */
   readonly quiet: boolean;
+  /** It runs because the user answered (or the wait for them ended). */
+  readonly answered?: boolean;
   /** The skill index, when the run has `load_skill`; "" otherwise. */
   readonly skills: string;
 }
 
 /** Which preamble a run reads. */
 export const runPreamble = (opts: RunPromptOptions): string =>
-  opts.resumed
+  opts.answered
+    ? ANSWERED_PREAMBLE
+    : opts.resumed
     ? opts.firstRun
       ? opts.scheduledRun
         ? FIRST_SCHEDULED_PREAMBLE
@@ -128,6 +162,7 @@ export const runSystemPrompt = (opts: RunPromptOptions): string => {
     opts.now,
     runPreamble(opts).trim(),
     followupNote.trim(),
+    ASK_NOTE.trim(),
     OWN_FOLLOWUPS_NOTE.trim(),
     opts.skills,
   ]

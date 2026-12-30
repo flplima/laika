@@ -34,7 +34,7 @@ import {
 
 /**
  * The follow-ups' live side (docs/agent-threads.md, "Follow-ups"): the timer
- * that fires them, scheduling and cancelling, and what a thread run's own
+ * that fires them (and expires a thread's question that waited too long), scheduling and cancelling, and what a thread run's own
  * follow-up tools call. The pure rules are in `threads.followups.ts`.
  */
 
@@ -63,6 +63,10 @@ export interface FollowupTimerDeps {
   readonly onEvent: (event: ServerEvent) => Effect.Effect<void>;
   /** Write to a thread (`ThreadsApi.send`). */
   readonly send: ThreadsApi["send"];
+  /** Resume every question whose wait passed at `now` (the service's). */
+  readonly expireDue: (now: number) => Effect.Effect<void>;
+  /** The soonest deadline of a question still waiting, or null. */
+  readonly nextExpiry: () => number | null;
 }
 
 export const makeFollowupTimer = (deps: FollowupTimerDeps) => {
@@ -140,6 +144,12 @@ export const makeFollowupTimer = (deps: FollowupTimerDeps) => {
           }
           const view = threads.get(f.threadId);
           if (!view) continue;
+          // It waits for the user's answer: no fire now. A repeating one
+          // skips this slot; a one-off stays due and fires once it goes on.
+          if (view.state === "needs_input") {
+            if (f.everyMs !== undefined) skipped.set(f.id, now);
+            continue;
+          }
           if (view.queued.some((m) => m.followupId === f.id)) {
             skipped.set(f.id, now);
             yield* Effect.logInfo(
@@ -182,11 +192,17 @@ export const makeFollowupTimer = (deps: FollowupTimerDeps) => {
       wakeUp = Deferred.makeUnsafe<void>();
       const signal = wakeUp;
       yield* fireDue(Date.now());
+      // Questions that waited long enough go on with their assumption.
+      yield* deps.expireDue(Date.now());
       let soonest = Date.now() + 60_000;
       for (const f of followups.values()) {
+        // A thread waiting for an answer fires nothing until it goes on.
+        if (threads.get(f.threadId)?.state === "needs_input") continue;
         const next = nextFire(f, skipped.get(f.id));
         if (next.kind === "due") soonest = Math.min(soonest, next.at);
       }
+      const expiry = deps.nextExpiry();
+      if (expiry !== null) soonest = Math.min(soonest, expiry);
       const waitMs = Math.max(0, soonest - Date.now());
       yield* Effect.raceFirst(
         Effect.sleep(`${waitMs} millis`),
@@ -322,6 +338,7 @@ export const makeFollowupTimer = (deps: FollowupTimerDeps) => {
     });
 
   return {
+    wake,
     onFollowupEvent,
     cancelFollowupNow,
     fireDue,

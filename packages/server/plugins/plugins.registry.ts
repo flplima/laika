@@ -54,7 +54,7 @@ import { splitPluginDirs } from "./plugins.watcher";
 import { Classifier, cosine } from "../core/classifier.service";
 import { MessageCreatedEvent } from "@laika/shared/events";
 import type { ProjectedMessage } from "@laika/shared/message.class";
-import type { MessagePrompt } from "@laika/shared/message.prompt";
+import { asksSomething, type MessagePrompt } from "@laika/shared/message.prompt";
 
 export interface SkillEntry {
   readonly skill: string;
@@ -87,7 +87,7 @@ const replyPromptFields = (
   opts: { actions?: string[]; answerTimeoutMs?: number; prompt?: MessagePrompt },
   plugin: string,
 ): { actions?: string[]; answerTimeoutMs?: number; prompt?: MessagePrompt; askedBy?: string } => {
-  if (opts.prompt && opts.prompt.buttons.length > 0) {
+  if (opts.prompt && asksSomething(opts.prompt)) {
     return {
       actions: opts.prompt.buttons.map((b) => b.label),
       answerTimeoutMs: opts.prompt.timeoutMs,
