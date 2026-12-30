@@ -207,6 +207,9 @@ const makeSkillRegistry = Effect.gen(function* () {
         if (skill.mcpServers?.length) {
           mcpServersBySkill.set(skill.name, skill.mcpServers);
         }
+        for (const [serverUrl, envName] of Object.entries(skill.mcpTokenEnv ?? {})) {
+          mcp.useTokenEnv(serverUrl, envName);
+        }
       }
 
       // HTTP routes and request observers declared by plugins. The first

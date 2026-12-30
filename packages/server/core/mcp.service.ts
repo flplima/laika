@@ -36,6 +36,13 @@ import { McpError } from "../runtime/runtime.errors";
  * `/api/mcp/callback?code=…&state=<hash>`; the route calls
  * {@link finishAuthByState}, which exchanges the code for tokens. The next
  * `connect` then succeeds transparently.
+ *
+ * ── A token from the environment (no OAuth) ──────────────────────────────────
+ * A plugin can name an environment variable that holds a token for a server
+ * (`mcpTokenEnv`, see {@link useTokenEnv}). While that variable is set, the
+ * server is reached with `Authorization: Bearer <token>` and nobody is asked to
+ * sign in, which is what lets several Laika servers use one MCP server from
+ * the same environment. An unset variable falls back to OAuth.
  */
 
 export interface McpToolSpec {
@@ -196,6 +203,8 @@ class FileOAuthProvider implements OAuthClientProvider {
 interface Connection {
   readonly client: Client;
   readonly transport: StreamableHTTPClientTransport;
+  /** The environment token it was opened with; undefined for OAuth. */
+  readonly token: string | undefined;
 }
 
 const makeMcp = Effect.gen(function* () {
@@ -222,6 +231,20 @@ const makeMcp = Effect.gen(function* () {
         connections.clear();
       }),
     );
+
+    // Server URL → the environment variable that holds its token.
+    const tokenEnvs = new Map<string, string>();
+
+    /** Reach `serverUrl` with the token in `envName`, when that variable is set. */
+    const useTokenEnv = (serverUrl: string, envName: string): void => {
+      tokenEnvs.set(serverUrl, envName);
+    };
+
+    const tokenFor = (serverUrl: string): string | undefined => {
+      const envName = tokenEnvs.get(serverUrl);
+      const value = envName ? process.env[envName]?.trim() : undefined;
+      return value || undefined;
+    };
 
     const dirFor = (serverUrl: string): string =>
       path.join(storageRoot, serverHash(serverUrl));
@@ -252,9 +275,41 @@ const makeMcp = Effect.gen(function* () {
     ): Effect.Effect<McpConnectOutcome, McpError> =>
       Effect.tryPromise({
         try: async (): Promise<McpConnectOutcome> => {
+          const token = tokenFor(serverUrl);
           const existing = connections.get(serverUrl);
-          if (existing) {
+          if (existing && existing.token === token) {
             const listed = await existing.client.listTools();
+            return { status: "ready", tools: mapTools(listed.tools) };
+          }
+          if (existing) {
+            await existing.transport.close().catch(() => {});
+            connections.delete(serverUrl);
+          }
+
+          if (token) {
+            // No OAuth provider: a server that refuses the token is an error
+            // to report, not a reason to send the user to a sign-in page.
+            const transport = new StreamableHTTPClientTransport(
+              new URL(serverUrl),
+              {
+                requestInit: { headers: { Authorization: `Bearer ${token}` } },
+              },
+            );
+            const client = new Client({ name: "laika", version: "1.0.0" });
+            try {
+              await client.connect(transport);
+            } catch (err) {
+              await transport.close().catch(() => {});
+              const status = (err as { code?: unknown }).code;
+              if (err instanceof UnauthorizedError || status === 401 || status === 403) {
+                throw new Error(
+                  `The server refused the token in ${tokenEnvs.get(serverUrl)}`,
+                );
+              }
+              throw err;
+            }
+            connections.set(serverUrl, { client, transport, token });
+            const listed = await client.listTools();
             return { status: "ready", tools: mapTools(listed.tools) };
           }
 
@@ -299,7 +354,7 @@ const makeMcp = Effect.gen(function* () {
             throw err;
           }
 
-          connections.set(serverUrl, { client, transport });
+          connections.set(serverUrl, { client, transport, token: undefined });
           const listed = await client.listTools();
           return { status: "ready", tools: mapTools(listed.tools) };
         },
@@ -396,7 +451,7 @@ const makeMcp = Effect.gen(function* () {
       "MCP servers a skill declares, handles their OAuth, and exposes their " +
       "tools to the Agent with no per-tool glue.";
 
-    return { connect, callTool, finishAuthByState, description } as const;
+    return { connect, callTool, finishAuthByState, useTokenEnv, description } as const;
   });
 
 export class Mcp extends Context.Service<

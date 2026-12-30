@@ -529,7 +529,9 @@ the others', so the conversation reads the same on each.
   it, then serves it. The request carries `?peer=1`, which a server answers
   from its own disk only, so a miss never fans out twice.
 - **Not replicated**: MCP OAuth state (files under `MCP_STORAGE_DIR`) and the
-  in-memory `SecretInbox`. Connect an MCP server on each server that needs it.
+  in-memory `SecretInbox`. Connect an MCP server on each server that needs it,
+  or give every server its token in the environment (`mcpTokenEnv` in
+  `registerPlugin`'s options), which needs no sign-in.
 
 #### capabilities
 

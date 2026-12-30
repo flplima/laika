@@ -38,6 +38,13 @@ export interface Plugin {
    * and handed to `ctx.agent.run`. OAuth is surfaced to the user as a link.
    */
   readonly mcpServers?: ReadonlyArray<string>;
+  /**
+   * For an MCP server that takes a token instead of OAuth: its URL → the name
+   * of the environment variable that holds the token. While the variable is
+   * set, the server is reached with `Authorization: Bearer <token>` and nobody
+   * is asked to sign in; unset, it falls back to OAuth.
+   */
+  readonly mcpTokenEnv?: Readonly<Record<string, string>>;
   /** HTTP routes this plugin serves; see {@link PluginRoute}. */
   readonly routes?: ReadonlyArray<PluginRoute>;
   /** Sees the headers of every HTTP request; see {@link RequestObserver}. */
@@ -63,6 +70,13 @@ export interface PluginOptions {
   readonly clientEmittable?: ReadonlyArray<EventClass<any>>;
   /** Remote MCP server URLs (HTTP transport) this plugin uses. */
   readonly mcpServers?: ReadonlyArray<string>;
+  /**
+   * For an MCP server that takes a token instead of OAuth: its URL → the name
+   * of the environment variable that holds the token. While the variable is
+   * set, the server is reached with `Authorization: Bearer <token>` and nobody
+   * is asked to sign in; unset, it falls back to OAuth.
+   */
+  readonly mcpTokenEnv?: Readonly<Record<string, string>>;
   /**
    * HTTP routes this plugin serves: OAuth callbacks, webhooks, anything a
    * third party has to call. Paths are absolute and must start with `/api/`
@@ -240,6 +254,7 @@ export function registerPlugin(
     events: options.events,
     clientEmittable: options.clientEmittable,
     mcpServers: options.mcpServers,
+    mcpTokenEnv: options.mcpTokenEnv,
     routes: options.routes,
     onRequest: options.onRequest,
     ...(options.requires && options.requires.length > 0
