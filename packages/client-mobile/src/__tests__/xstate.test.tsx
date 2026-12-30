@@ -44,6 +44,8 @@ test('iOS Native runtime drives IosNativeNode re-renders and native tap/input di
       postThreadMessage: () => Effect.void,
       fetchDocument: () => Effect.succeed(''),
       fetchSidebarPanels: () => Effect.succeed([]),
+        fetchApprovals: () => Effect.succeed(null),
+        removeApprovalRule: () => Effect.succeed(false),
       apiBaseUrl: () => '/api',
       classifyDraft: (text) =>
         Effect.succeed({

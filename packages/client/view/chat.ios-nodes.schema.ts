@@ -723,9 +723,17 @@ const ThreadSheet = Schema.Struct({
   onCollapseHandlerId: Schema.Int.annotate({
     description: "Dragged down from full screen.",
   }),
+  icon: Schema.String.annotate({
+    ...swiftOr('"🧵"'),
+    description: "Before the title: `🧵` for a thread, `🔐` for the Approvals sheet.",
+  }),
+  hasComposer: Schema.Boolean.annotate({
+    ...swiftOr("true"),
+    description: "False: no composer (the Approvals sheet); the draft fields are unused.",
+  }),
 }).annotate({
   description:
-    "The conversation of the thread card the user opened, with its own composer.",
+    "The conversation of the thread card the user opened, with its own composer; also the Approvals sheet, without one.",
 });
 
 const ThreadStep = Schema.Struct({

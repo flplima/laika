@@ -514,6 +514,8 @@ const makeIosUiBuilder = <Msg>(
 
     threadSheet: ({
       threadId,
+      icon,
+      composer,
       name,
       title,
       description,
@@ -558,6 +560,8 @@ const makeIosUiBuilder = <Msg>(
       onCloseHandlerId: registerTap(onClose),
       onExpandHandlerId: registerTap(onExpand),
       onCollapseHandlerId: registerTap(onCollapse),
+      icon: icon ?? "🧵",
+      hasComposer: composer ?? true,
     }),
 
     threadStep: ({ id, text, toolCalls }) => {

@@ -60,6 +60,10 @@ export const MESSAGE_EVENT_TYPES = {
   OpenedSidebar: "SIDEBAR_OPENED",
   ClosedSidebar: "SIDEBAR_CLOSED",
   TappedSidebarPanelRow: "SIDEBAR_PANEL_ROW_TAPPED",
+  OpenedApprovalsSheet: "APPROVALS_SHEET_OPENED",
+  ClosedApprovalsSheet: "APPROVALS_SHEET_CLOSED",
+  ResizedApprovalsSheet: "APPROVALS_SHEET_RESIZED",
+  PressedRemoveApprovalRule: "APPROVAL_RULE_REMOVE_PRESSED",
   PressedAdd: "ADD_PRESSED",
   PressedVoice: "VOICE_PRESSED",
   ReleasedVoice: "VOICE_RELEASED",
@@ -104,7 +108,8 @@ export type ServerStreamEvent = Events[
   | "MESSAGE_RECEIVED_FROM_SERVER"
   | "AI_THINKING"
   | "THREAD_EVENT_RECEIVED"
-  | "MESSAGE_ACTION_SELECTED"];
+  | "MESSAGE_ACTION_SELECTED"
+  | "APPROVALS_CHANGED"];
 
 /**
  * One server event as the machine event it means, or null for events the
@@ -165,6 +170,8 @@ export const translateServerEvent = (
           data: event.data?.data ?? null,
         },
       };
+    case "APPROVALS_CHANGED":
+      return { type: "APPROVALS_CHANGED", data: {} };
     case "MESSAGE_ACTION_SELECTED":
       return {
         type: "MESSAGE_ACTION_SELECTED",

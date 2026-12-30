@@ -1,3 +1,4 @@
+import { APPROVAL_STREAM_EVENT_TYPES } from "@laika/shared/approvals";
 import {
   ServerConnectionEstablishedEvent,
   MessageReceivedFromServerEvent,
@@ -13,6 +14,7 @@ import {
   CancelThreadFollowupEvent,
   SendThreadMessageEvent,
   ThreadEventReceivedEvent,
+  ApprovalsChangedEvent,
 } from "./local-events";
 import {
   CallEndedEvent,
@@ -479,6 +481,11 @@ export class ServerEventsConnection {
   }
 
   private translate(event: BaseEventJSON<any>): void {
+    // A call's or a rule's event: an open Approvals sheet refreshes.
+    if (APPROVAL_STREAM_EVENT_TYPES.has(event.type)) {
+      this.dispatch(new ApprovalsChangedEvent({}));
+      return;
+    }
     // A thread's events, and the two job events its card draws (a wait, a
     // progress line).
     if (THREAD_EVENT_TYPES.has(event.type) || THREAD_APP_JOB_EVENT_TYPES.has(event.type)) {

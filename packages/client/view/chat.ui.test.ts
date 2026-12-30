@@ -258,7 +258,7 @@ test("the drawer: one section per plugin panel after the threads; a row with tex
   // An empty panel draws no section.
   assert.deepEqual(
     sections.map((s) => s.title),
-    [null, "Active", "Builds"],
+    [null, "Active", "Builds", "Settings"],
   );
   const [web, docs, api] = sections[2]!.rows;
   assert.deepEqual(
@@ -297,6 +297,7 @@ test("the drawer: only while open; Laika first, then the threads by group", () =
       ["Active", ["#call", "#trip"]],
       ["Waiting", ["#later"]],
       ["Ended", ["#done"]],
+      ["Settings", ["Approvals"]],
     ],
   );
   const laika = sections[0]!.rows[0]!;
@@ -715,6 +716,7 @@ test("the drawer puts a thread that needs the user first, under Needs you", () =
       ["Needs you", ["#trip"]],
       ["Active", ["#busy"]],
       ["Waiting", ["#later"]],
+      ["Settings", ["Approvals"]],
     ],
   );
   const row = sections[1]!.rows[0]!;
@@ -769,4 +771,142 @@ test("the sheet of a waiting thread shows the question; its composer answers it"
     ["bubble", "bubble"],
   );
   assert.equal(after.props.placeholder, "Write to the thread…");
+});
+
+// ── Approvals: Always allow, the drawer's row and the sheet ─────────────
+
+test("an approval card has Approve, Deny and Always allow; answered with it, it says so", () => {
+  const three = approvalMeta({
+    prompt: {
+      ...approvalMeta().prompt,
+      buttons: [
+        { id: "approve", label: "Approve", role: "approve" },
+        { id: "deny", label: "Deny", role: "deny" },
+        { id: "always", label: "Always allow", role: "always" },
+      ],
+    },
+  });
+  const [open] = itemsOf({ messages: [asked(three)], serverInitializedAt: ASKED_AT });
+  assert.deepEqual(
+    (open!.props.buttons as Rec[]).map((b) => [b.id, b.label, b.style]),
+    [
+      ["approve", "Approve", "primary"],
+      ["deny", "Deny", "secondary"],
+      ["always", "Always allow", "secondary"],
+    ],
+  );
+  assert.deepEqual(
+    (open!.props.buttons as Rec[])[2]!.onPress,
+    Message.PressedCardButton({ cardId: "m1", buttonId: "always" }),
+  );
+  const [answered] = itemsOf({
+    messages: [asked({ ...three, answered: true, selected: "Always allow" })],
+    serverInitializedAt: ASKED_AT,
+  });
+  assert.equal(answered!.props.status, "Approved, and always allowed from now on");
+  assert.equal(answered!.props.tone, "success");
+  assert.deepEqual(answered!.props.buttons, []);
+});
+
+const SET_AT = new Date(2026, 11, 30, 14, 5).getTime();
+const approvals: NonNullable<Model["approvals"]> = {
+  rules: [
+    { ruleId: "r1", toolId: "notes__delete_note", title: "Delete a note", owner: "notes", setAt: SET_AT },
+  ],
+  history: [
+    {
+      id: "a2",
+      title: "Delete a note",
+      owner: "notes",
+      outcome: "rule",
+      at: SET_AT,
+      args: [{ key: "id", value: "2" }],
+    },
+    { id: "a1", title: "Pay a bill", owner: "bank", outcome: "denied", at: SET_AT, args: [], messageId: "m9" },
+  ],
+};
+
+test("the drawer's Approvals row says how many rules hold, and opens the sheet", () => {
+  const rowOf = (model: Partial<Model>) => {
+    const sections = (screenOf({ sidebarOpen: true, ...model }).sidebar as Rec).props
+      .sections as ReadonlyArray<{ title: string | null; rows: ReadonlyArray<Record<string, any>> }>;
+    return sections.at(-1)!.rows[0]!;
+  };
+  assert.equal(rowOf({}).detail, "rules and history");
+  assert.deepEqual(rowOf({}).onSelect, Message.OpenedApprovalsSheet());
+  assert.equal(rowOf({ approvals }).detail, "1 always allowed");
+  assert.equal(rowOf({ approvals: { rules: [], history: [] } }).detail, "nothing always allowed");
+});
+
+test("the Approvals sheet: the rules with Remove, then the history, in a sheet without a composer", () => {
+  const sheet = screenOf({
+    approvals,
+    approvalsSheet: { detent: "half", status: "loaded", removing: [] },
+  }).threadSheet as Rec;
+  assert.equal(sheet.kind, "threadSheet");
+  assert.equal(sheet.props.title, "Approvals");
+  assert.equal(sheet.props.icon, "🔐");
+  assert.equal(sheet.props.composer, false);
+  assert.equal(sheet.props.meta, "1 rule · last 2 calls");
+  assert.deepEqual(sheet.props.onClose, Message.ClosedApprovalsSheet());
+  assert.deepEqual(sheet.props.onExpand, Message.ResizedApprovalsSheet({ detent: "full" }));
+  const items = sheet.props.items as Rec[];
+  assert.deepEqual(
+    items.map((i) => (i.kind === "card" ? `card:${i.props.title}` : `${i.kind}:${i.props.text}`)),
+    [
+      "threadNote:Always allowed",
+      "card:Delete a note",
+      "threadNote:History",
+      "card:Delete a note",
+      "card:Pay a bill",
+    ],
+  );
+  const rule = items[1]!.props;
+  assert.equal(rule.subtitle, "notes");
+  assert.equal(rule.status, "always allowed since 2026-12-30 14:05");
+  assert.deepEqual(rule.buttons, [
+    {
+      id: "remove",
+      label: "Remove",
+      style: "destructive",
+      disabled: false,
+      onPress: Message.PressedRemoveApprovalRule({ ruleId: "r1" }),
+    },
+  ]);
+  const ran = items[3]!.props;
+  assert.equal(ran.status, "ran under a rule · 2026-12-30 14:05");
+  assert.deepEqual(ran.body, [{ kind: "keyValue", rows: [{ key: "id", value: "2" }] }]);
+  assert.deepEqual(ran.buttons, []);
+  assert.equal(items[4]!.props.status, "denied · 2026-12-30 14:05");
+  assert.deepEqual(items[4]!.props.body, []);
+});
+
+test("the Approvals sheet: empty states, a rule being removed, loading and a failure", () => {
+  const empty = (screenOf({
+    approvals: { rules: [], history: [] },
+    approvalsSheet: { detent: "half", status: "loaded", removing: [] },
+  }).threadSheet as Rec).props.items as Rec[];
+  assert.deepEqual(
+    empty.map((i) => i.props.text),
+    [
+      "Always allowed",
+      "Nothing is always allowed: every tool that asks, asks.",
+      "History",
+      "No tool has asked for approval yet.",
+    ],
+  );
+  const removing = (screenOf({
+    approvals,
+    approvalsSheet: { detent: "half", status: "loaded", removing: ["r1"] },
+  }).threadSheet as Rec).props.items as Rec[];
+  assert.equal(removing[1]!.props.buttons[0].label, "Removing…");
+  assert.equal(removing[1]!.props.buttons[0].disabled, true);
+  const loading = (screenOf({ approvalsSheet: { detent: "half", status: "loading", removing: [] } })
+    .threadSheet as Rec).props;
+  assert.deepEqual(loading.items, []);
+  assert.equal(loading.runningIndicator.props.text, "loading…");
+  const failed = (screenOf({ approvalsSheet: { detent: "full", status: "error", removing: [] } })
+    .threadSheet as Rec).props;
+  assert.equal(failed.items[0].props.tone, "warning");
+  assert.equal(failed.detent, "full");
 });

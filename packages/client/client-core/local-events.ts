@@ -137,6 +137,16 @@ export class ThreadEventReceivedEvent extends BaseEvent<{
   declare readonly type: typeof ThreadEventReceivedEvent.type;
 }
 
+/**
+ * An action or a rule event passed on the stream (`APPROVAL_STREAM_EVENT_TYPES`):
+ * an open Approvals sheet asks for its data again. It carries nothing: the
+ * data comes over HTTP.
+ */
+export class ApprovalsChangedEvent extends BaseEvent<Record<string, never>> {
+  static readonly type = "APPROVALS_CHANGED";
+  declare readonly type: typeof ApprovalsChangedEvent.type;
+}
+
 /** The ✕ on a thread card. Posted as a wire `ThreadCancelRequestedEvent`. */
 export class CancelThreadEvent extends BaseEvent<{ threadId: string }> {
   static readonly type = "CANCEL_THREAD";

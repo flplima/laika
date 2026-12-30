@@ -291,6 +291,44 @@ in `client-web/src/index.css`), the `Card` node on iOS and macOS
   swallow typed chat asks with an `exact` prompt and
   `closedByOtherMessages: false`.
 
+## the Approvals screen
+
+A tool with `policy: "ask"` sends a card with Approve, Deny and Always allow
+(button ids `approve`, `deny`, `always`; an `always-ask` tool has no third
+one). Answered with Always allow, the card says "Approved, and always
+allowed from now on". The lock-screen notification keeps Approve and Deny.
+
+The drawer's last section, **Settings**, has one row, **Approvals**: its
+detail is how many rules hold (`1 always allowed`, `nothing always
+allowed`, or `rules and history` before the first answer). It opens a sheet
+drawn with the thread sheet (`UiBuilder.threadSheet` with `icon: "🔐"` and
+`composer: false`; on iOS and macOS the `ThreadSheet` node's `icon` and
+`hasComposer`), so there is no third kind of overlay. Its items are existing
+nodes: `threadNote`s for the two headings and the empty states, and one
+`card` per row.
+
+- **Always allowed**: each rule as a card (title, plugin, `always allowed
+  since <date>`) with a destructive **Remove**. None: "Nothing is always
+  allowed".
+- **History**: the action log, newest first, the last 50: title, plugin,
+  outcome (`approved`, `denied`, `expired`, `ran under a rule`, `failed`,
+  `unknown`, or `waiting`) with when, and the args as the approval card
+  showed them, as `keyValue` rows clipped to 80 characters and 6 rows
+  (`@laika/shared/approvals`). A row does not scroll the chat to its card:
+  the view has no scroll-to-message yet.
+
+**State and data.** `approvals` (the last answer) and `approvalsSheet`
+(`detent`, `status`, the rules being removed) are app machine context. The
+data comes over HTTP only (`ServerEvents.fetchApprovals`: `GET
+/api/actions/rules` and `GET /api/actions?limit=50`; null on any failure,
+an older server's 404 included): when the drawer opens, when the sheet
+opens, after a Remove, and whenever an action or rule event passes on the
+stream while the sheet is open (`APPROVALS_CHANGED`, from
+`APPROVAL_STREAM_EVENT_TYPES`: the events carry no args, they only say
+"ask again"). Only the newest answer lands. A failure keeps the last data
+and the sheet says it failed. Remove (`PressedRemoveApprovalRule`) sends
+`DELETE /api/actions/rules/:ruleId` once and takes the row off when it went.
+
 ## several servers
 
 A client may hold an ordered list of up to three servers (priority order).

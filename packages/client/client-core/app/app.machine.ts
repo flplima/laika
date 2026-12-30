@@ -116,6 +116,8 @@ export const appMachineSpec: StatechartSpec<
     "composerFocused",
     "sidebarOpen",
     "sidebarPanels",
+    "approvals",
+    "approvalsSheet",
     "voiceAvailable",
     "voiceRecording",
     "voiceMessages",
@@ -261,7 +263,29 @@ export const appMachineSpec: StatechartSpec<
     // screen until the answer lands.
     SIDEBAR_OPENED: {
       actions: ["openSidebar"],
-      effects: ["fetchSidebarPanels"],
+      effects: ["fetchSidebarPanels", "fetchApprovals"],
+    },
+    // The Approvals sheet: asked for on opening, again on every action or
+    // rule event while it is open, and after a Remove.
+    APPROVALS_SHEET_OPENED: {
+      actions: ["openApprovalsSheet"],
+      effects: ["fetchApprovals"],
+    },
+    APPROVALS_SHEET_CLOSED: { actions: ["closeApprovalsSheet"] },
+    APPROVALS_SHEET_RESIZED: { actions: ["resizeApprovalsSheet"] },
+    APPROVALS_LOADED: { actions: ["storeApprovals"] },
+    APPROVALS_CHANGED: {
+      guard: "approvalsSheetIsOpen",
+      effects: ["fetchApprovals"],
+    },
+    APPROVAL_RULE_REMOVE_PRESSED: {
+      guard: "canRemoveApprovalRule",
+      actions: ["markApprovalRuleRemoving"],
+      effects: ["removeApprovalRule"],
+    },
+    APPROVAL_RULE_REMOVED: {
+      actions: ["finishApprovalRuleRemoval"],
+      effects: ["fetchApprovals"],
     },
     SIDEBAR_CLOSED: { actions: ["closeSidebar"] },
     SIDEBAR_PANELS_LOADED: { actions: ["storeSidebarPanels"] },
@@ -695,6 +719,12 @@ export type AppActions = {
   readonly closeSidebar: OnAny;
   readonly storeSidebarPanels: On<"SIDEBAR_PANELS_LOADED">;
   readonly queuePanelRowOffline: On<"SIDEBAR_PANEL_ROW_TAPPED">;
+  readonly openApprovalsSheet: On<"APPROVALS_SHEET_OPENED">;
+  readonly closeApprovalsSheet: On<"APPROVALS_SHEET_CLOSED">;
+  readonly resizeApprovalsSheet: On<"APPROVALS_SHEET_RESIZED">;
+  readonly storeApprovals: On<"APPROVALS_LOADED">;
+  readonly markApprovalRuleRemoving: On<"APPROVAL_RULE_REMOVE_PRESSED">;
+  readonly finishApprovalRuleRemoval: On<"APPROVAL_RULE_REMOVED">;
   readonly postPanelRowOnline: On<"SIDEBAR_PANEL_ROW_TAPPED">;
   readonly markVoiceAvailable: On<"VOICE_AVAILABLE">;
   readonly beginVoiceRecording: On<"VOICE_PRESSED">;
@@ -746,6 +776,10 @@ export type AppGuards = {
   readonly canSendPanelRow: (
     args: Args<Events["SIDEBAR_PANEL_ROW_TAPPED"]>,
   ) => boolean;
+  readonly approvalsSheetIsOpen: (args: Args<AppAnyEvent>) => boolean;
+  readonly canRemoveApprovalRule: (
+    args: Args<Events["APPROVAL_RULE_REMOVE_PRESSED"]>,
+  ) => boolean;
   readonly canStartVoice: (args: Args<AppAnyEvent>) => boolean;
   readonly voiceIsStarting: (args: Args<Events["VOICE_STARTED"]>) => boolean;
   readonly voiceStartIsCurrent: (
@@ -794,6 +828,8 @@ export type AppEffects = {
   readonly classifyDraft: Fx<AppAnyEvent>;
   readonly fetchAttachment: Fx<Events["ATTACHMENT_SHEET_OPENED"]>;
   readonly fetchSidebarPanels: Fx<Events["SIDEBAR_OPENED"]>;
+  readonly fetchApprovals: Fx<AppAnyEvent>;
+  readonly removeApprovalRule: Fx<Events["APPROVAL_RULE_REMOVE_PRESSED"]>;
   readonly chooseServer: Fx<AppAnyEvent>;
   readonly checkVoiceRecorder: Fx<AppAnyEvent>;
   readonly startRecorder: Fx<Events["VOICE_PRESSED"]>;

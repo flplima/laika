@@ -440,6 +440,23 @@ export const effects = {
       }),
     ),
 
+  // The Approvals screen's data; only the newest answer lands. Never fails:
+  // null is a failure (an older server's 404 included).
+  fetchApprovals: ({ self }) =>
+    latestOnly(self, "fetchApprovals")(
+      ServerEvents.use((server) => server.fetchApprovals()),
+      (approvals): AppEvent => ({ type: "APPROVALS_LOADED", data: { approvals } }),
+    ),
+  removeApprovalRule: ({ self, event }) =>
+    ServerEvents.use((server) => server.removeApprovalRule(event.data.ruleId)).pipe(
+      Effect.flatMap((removed) =>
+        send(self, {
+          type: "APPROVAL_RULE_REMOVED",
+          data: { ruleId: event.data.ruleId, removed },
+        }),
+      ),
+    ),
+
   // Connection lost or app foregrounded: the best server that answers. A
   // change arrives through the `serverDirectory` actor.
   chooseServer: () => withDirectory((directory) => directory.choose),

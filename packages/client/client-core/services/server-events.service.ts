@@ -34,6 +34,7 @@ import {
   type ServerInitializedClientEvent,
   type ServerReplayStartedEvent,
   type ThreadEventReceivedEvent,
+  ApprovalsChangedEvent,
 } from "../local-events";
 import {
   postLocalEvent,
@@ -42,7 +43,18 @@ import {
   type ServerEventsDeps,
 } from "../server-events";
 import {
+  APPROVALS_HISTORY_LIMIT,
+  approvalAtOf,
+  approvalOutcomeOf,
+  clippedArgRowsOf,
+  type ApprovalLogRowWire,
+  type ApprovalRuleWire,
+} from "@laika/shared/approvals";
+import {
   SidebarPanelSchema,
+  type ApprovalHistoryRowValue,
+  type ApprovalRuleValue,
+  type ApprovalsValue,
   type ClassifyResult,
   type QueuedMessage,
   type SidebarPanelValue,
@@ -67,7 +79,8 @@ export type ServerEvent =
   | Plain<MessageReceivedFromServerEvent>
   | Plain<MessageActionSelectedLocalEvent>
   | Plain<AiThinkingEvent>
-  | Plain<ThreadEventReceivedEvent>;
+  | Plain<ThreadEventReceivedEvent>
+  | Plain<ApprovalsChangedEvent>;
 
 /** What `postMessage` sends: a queued user message, with optional attachments. */
 export type OutgoingMessage = Pick<
@@ -127,6 +140,14 @@ export class ServerEvents extends Context.Service<
     readonly fetchSidebarPanels: () => Effect.Effect<
       ReadonlyArray<SidebarPanelValue>
     >;
+    /**
+     * The Approvals screen's rules and history (`GET <base>/actions/rules`
+     * and `GET <base>/actions`). Never fails: anything that goes wrong
+     * (an older server's 404 included) is null.
+     */
+    readonly fetchApprovals: () => Effect.Effect<ApprovalsValue | null>;
+    /** `DELETE <base>/actions/rules/:ruleId`. Never fails: true when it went. */
+    readonly removeApprovalRule: (ruleId: string) => Effect.Effect<boolean>;
     /** The API base in use now (a voice message uploads there). */
     readonly apiBaseUrl: () => string;
   }
@@ -238,6 +259,11 @@ export class ServerEvents extends Context.Service<
         fetchSidebarPanels: () =>
           Effect.promise(() => fetchSidebarPanels(live.apiBaseUrl)),
 
+        fetchApprovals: () => Effect.promise(() => fetchApprovals(live.apiBaseUrl)),
+
+        removeApprovalRule: (ruleId) =>
+          Effect.promise(() => removeApprovalRule(live.apiBaseUrl, ruleId)),
+
         fetchDocument: (url) =>
           Effect.tryPromise({
             try: async () => {
@@ -307,4 +333,73 @@ const resolveDocumentUrl = (url: string, apiBaseUrl: string): string => {
   if (!/^https?:\/\//.test(apiBaseUrl)) return url;
   const origin = apiBaseUrl.replace(/\/api\/?$/, "");
   return url.startsWith("/") ? `${origin}${url}` : `${origin}/${url}`;
+};
+
+/** A rule as the screen keeps it; null for a malformed one. */
+const approvalRuleOf = (raw: unknown): ApprovalRuleValue | null => {
+  const r = raw as Partial<ApprovalRuleWire> | null;
+  if (!r || typeof r.ruleId !== "string" || typeof r.toolId !== "string") return null;
+  return {
+    ruleId: r.ruleId,
+    toolId: r.toolId,
+    title: typeof r.title === "string" ? r.title : r.toolId,
+    owner: typeof r.owner === "string" ? r.owner : "",
+    setAt: typeof r.setAt === "number" ? r.setAt : 0,
+  };
+};
+
+/** A log row as the screen keeps it: args clipped as the card shows them; null for a malformed one. */
+const approvalHistoryRowOf = (raw: unknown): ApprovalHistoryRowValue | null => {
+  const r = raw as Partial<ApprovalLogRowWire> | null;
+  if (!r || typeof r.id !== "string" || typeof r.status !== "string") return null;
+  const row = { ...r, requestedAt: typeof r.requestedAt === "number" ? r.requestedAt : 0 } as ApprovalLogRowWire;
+  return {
+    id: row.id,
+    title: typeof row.title === "string" ? row.title : "a tool",
+    owner: typeof row.owner === "string" ? row.owner : "",
+    outcome: approvalOutcomeOf(row),
+    at: approvalAtOf(row),
+    args: clippedArgRowsOf(row.shownArgs),
+    ...(typeof row.messageId === "string" ? { messageId: row.messageId } : {}),
+  };
+};
+
+/** The rules and the last {@link APPROVALS_HISTORY_LIMIT} calls; null when either fails. */
+export const fetchApprovals = async (apiBaseUrl: string): Promise<ApprovalsValue | null> => {
+  try {
+    const [rulesRes, logRes] = await Promise.all([
+      fetch(`${apiBaseUrl}/actions/rules`),
+      fetch(`${apiBaseUrl}/actions?limit=${APPROVALS_HISTORY_LIMIT}`),
+    ]);
+    if (!rulesRes.ok || !logRes.ok) return null;
+    return approvalsOf(await rulesRes.json(), await logRes.json());
+  } catch {
+    return null;
+  }
+};
+
+/** The two answers as the screen keeps them, dropping rows that do not parse. */
+export const approvalsOf = (rulesBody: unknown, logBody: unknown): ApprovalsValue => {
+  const rules = (rulesBody as { rules?: unknown } | null)?.rules;
+  const actions = (logBody as { actions?: unknown } | null)?.actions;
+  return {
+    rules: (Array.isArray(rules) ? rules : [])
+      .map(approvalRuleOf)
+      .filter((r): r is ApprovalRuleValue => r !== null),
+    history: (Array.isArray(actions) ? actions : [])
+      .slice(0, APPROVALS_HISTORY_LIMIT)
+      .map(approvalHistoryRowOf)
+      .filter((r): r is ApprovalHistoryRowValue => r !== null),
+  };
+};
+
+export const removeApprovalRule = async (apiBaseUrl: string, ruleId: string): Promise<boolean> => {
+  try {
+    const res = await fetch(`${apiBaseUrl}/actions/rules/${encodeURIComponent(ruleId)}`, {
+      method: "DELETE",
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
 };

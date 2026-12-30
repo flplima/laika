@@ -82,7 +82,7 @@ test("the menu opens the threads drawer: Laika, then Active and Ended; Escape cl
     within(panel)
       .getAllByRole("group")
       .map((g) => g.getAttribute("aria-label")),
-  ).toEqual(["Main conversation", "Active", "Ended"]);
+  ).toEqual(["Main conversation", "Active", "Ended", "Settings"]);
   const active = within(panel).getByRole("group", { name: "Active" });
   expect(within(active).getAllByRole("button")).toHaveLength(2);
   expect(active).toHaveTextContent("running · step 1");
@@ -186,5 +186,72 @@ test("an older server without panels: the drawer has only the threads", async ()
     within(drawer()!)
       .getAllByRole("group")
       .map((g) => g.getAttribute("aria-label")),
-  ).toEqual(["Main conversation"]);
+  ).toEqual(["Main conversation", "Settings"]);
+});
+
+const SET_AT = Date.UTC(2026, 11, 30, 14, 5);
+const withApprovals: Scenario = {
+  ...SCENARIOS_BY_ID["empty"]!,
+  approvals: {
+    rules: [
+      {
+        ruleId: "r1",
+        toolId: "notes__delete_note",
+        title: "Delete a note",
+        owner: "notes",
+        setBy: "a0",
+        setAt: SET_AT,
+      },
+    ],
+    actions: [
+      {
+        id: "a2",
+        title: "Delete a note",
+        owner: "notes",
+        status: "finished",
+        outcome: "ok",
+        decidedBy: "rule",
+        shownArgs: { id: "2", title: "x".repeat(200) },
+        requestedAt: SET_AT,
+        finishedAt: SET_AT,
+      },
+      {
+        id: "a1",
+        title: "Pay a bill",
+        owner: "bank",
+        status: "rejected",
+        shownArgs: { amount: 5 },
+        requestedAt: SET_AT,
+        messageId: "m1",
+      },
+    ],
+  },
+};
+
+test("the drawer's Approvals row opens the sheet: the rules with Remove, then the history", async () => {
+  handle = await mountScenario(withApprovals);
+  mountWebApp();
+  await waitFor(() => expect(handle!.isStreamOpen()).toBe(true));
+  await userEvent.click(screen.getByRole("button", { name: "Threads" }));
+  const settings = within(drawer()!).getByRole("group", { name: "Settings" });
+  await waitFor(() => expect(settings).toHaveTextContent("1 always allowed"));
+  await userEvent.click(within(settings).getByText("Approvals"));
+  await waitFor(() => expect(drawer()).toBeNull());
+
+  const sheet = await screen.findByRole("dialog", { name: "🔐 Approvals" });
+  // No composer: nothing to write to.
+  expect(within(sheet).queryByRole("textbox")).toBeNull();
+  await waitFor(() => expect(sheet).toHaveTextContent("always allowed since"));
+  expect(sheet).toHaveTextContent("ran under a rule");
+  expect(sheet).toHaveTextContent("denied");
+  expect(sheet).toHaveTextContent("amount");
+  // A long arg is clipped.
+  expect(sheet.textContent).not.toContain("x".repeat(100));
+
+  await userEvent.click(within(sheet).getByRole("button", { name: "Remove" }));
+  await waitFor(() => expect(handle!.removedRules).toEqual(["r1"]));
+  await waitFor(() =>
+    expect(sheet).toHaveTextContent("Nothing is always allowed"),
+  );
+  expect(within(sheet).queryByRole("button", { name: "Remove" })).toBeNull();
 });

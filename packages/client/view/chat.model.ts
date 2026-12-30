@@ -11,6 +11,8 @@ import { Schema } from "effect";
 
 import {
   ActiveSheetSchema,
+  ApprovalsSchema,
+  ApprovalsSheetSchema,
   ClassifyResultSchema,
   ChatMessageSchema,
   ComposerModeFields,
@@ -170,6 +172,10 @@ export const Model = Schema.Struct({
    * Absent: none asked for yet on this server.
    */
   sidebarPanels: Schema.optional(Schema.Array(SidebarPanelSchema)),
+  /** The Approvals screen's rules and history, as the server last sent them. */
+  approvals: Schema.optional(ApprovalsSchema),
+  /** The Approvals sheet, open from the drawer. Absent or null: closed. */
+  approvalsSheet: Schema.optional(Schema.NullOr(ApprovalsSheetSchema)),
   /** The platform can record voice messages: the composer has a microphone. */
   voiceAvailable: Schema.optional(Schema.Boolean),
   /** A voice message being recorded. Absent or null: none. */
@@ -333,6 +339,14 @@ export const Message = taggedUnion({
   ClosedSidebar: {},
   /** A plugin panel's row that carries text: sent as the user's message. */
   TappedSidebarPanelRow: { text: Schema.String },
+  /** The drawer's Approvals row: the rules and the history, in a sheet. */
+  OpenedApprovalsSheet: {},
+  ClosedApprovalsSheet: {},
+  ResizedApprovalsSheet: {
+    detent: Schema.Literals(["half", "full"]),
+  },
+  /** A rule's Remove: the tool asks again. */
+  PressedRemoveApprovalRule: { ruleId: Schema.String },
   /** The round + left of the composer. Nothing yet; later it attaches files. */
   PressedAdd: {},
   /** The microphone pressed (or Space/Enter on it): start recording. */

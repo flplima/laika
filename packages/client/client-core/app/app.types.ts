@@ -18,6 +18,7 @@ import type {
   ChatModel,
   ClassifyResult,
   IntentCandidate,
+  ApprovalsValue,
   SidebarPanelValue,
 } from "../services/chat-data.schema";
 import type { ThreadCard } from "../thread-cards";
@@ -217,6 +218,30 @@ export interface Events {
   SIDEBAR_PANEL_ROW_TAPPED: AppEventOf<
     "SIDEBAR_PANEL_ROW_TAPPED",
     { readonly text: string }
+  >;
+  /** The drawer's Approvals row: the sheet opens and asks for its data. */
+  APPROVALS_SHEET_OPENED: AppEventOf<"APPROVALS_SHEET_OPENED">;
+  APPROVALS_SHEET_CLOSED: AppEventOf<"APPROVALS_SHEET_CLOSED">;
+  APPROVALS_SHEET_RESIZED: AppEventOf<
+    "APPROVALS_SHEET_RESIZED",
+    { readonly detent: "half" | "full" }
+  >;
+  /** What the server answered for the screen; null: it failed. */
+  APPROVALS_LOADED: AppEventOf<
+    "APPROVALS_LOADED",
+    { readonly approvals: ApprovalsValue | null }
+  >;
+  /** An action or rule event passed on the stream. */
+  APPROVALS_CHANGED: AppEventOf<"APPROVALS_CHANGED">;
+  /** A rule's Remove. */
+  APPROVAL_RULE_REMOVE_PRESSED: AppEventOf<
+    "APPROVAL_RULE_REMOVE_PRESSED",
+    { readonly ruleId: string }
+  >;
+  /** The server's answer to a Remove: `removed` false when it failed. */
+  APPROVAL_RULE_REMOVED: AppEventOf<
+    "APPROVAL_RULE_REMOVED",
+    { readonly ruleId: string; readonly removed: boolean }
   >;
   /** The composer's + button. Accepted and ignored until attachments land. */
   ADD_PRESSED: AppEventOf<"ADD_PRESSED">;

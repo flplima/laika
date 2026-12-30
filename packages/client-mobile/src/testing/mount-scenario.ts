@@ -36,6 +36,8 @@ export interface ScenarioHandle {
   readonly posted: WireEvent[];
   /** URLs the app opened an SSE stream against. */
   readonly openedUrls: string[];
+  /** Rule ids the app DELETEd (`/api/actions/rules/:ruleId`), in order. */
+  readonly removedRules: string[];
   /** Push a frame down the open stream (no-op if nothing is listening). */
   push(event: WireEvent): void;
   /** True once the app has an open stream. */
@@ -90,6 +92,11 @@ export async function mountScenario(
   const kv = new InMemoryKv();
   const posted: WireEvent[] = [];
   const openedUrls: string[] = [];
+  const removedRules: string[] = [];
+  // The Approvals screen's data, a copy a DELETE takes a rule from.
+  const approvals = scenario.approvals
+    ? { rules: [...scenario.approvals.rules], actions: [...scenario.approvals.actions] }
+    : null;
   let handlers: EventStreamHandlers | null = null;
 
   // ── Seed persisted history ────────────────────────────────────────────────
@@ -208,6 +215,21 @@ export async function mountScenario(
       return makeResponse(JSON.stringify({ modes: options.call.modes }));
     }
 
+    // The Approvals screen; without it, an older server (404).
+    const actions = /\/api\/actions(\/rules(\/[^?]*)?)?(\?.*)?$/.exec(url);
+    if (actions) {
+      if (!approvals) return makeResponse('not found', 404);
+      if (actions[2] && init?.method === 'DELETE') {
+        const ruleId = decodeURIComponent(actions[2].slice(1));
+        removedRules.push(ruleId);
+        approvals.rules = approvals.rules.filter((r) => r.ruleId !== ruleId);
+        return makeResponse(JSON.stringify({ ok: true }));
+      }
+      return makeResponse(
+        JSON.stringify(actions[1] ? { rules: approvals.rules } : { actions: approvals.actions }),
+      );
+    }
+
     // The drawer's plugin panels; without any, an older server (404).
     if (url.endsWith('/sidebar')) {
       return scenario.sidebar
@@ -243,6 +265,7 @@ export async function mountScenario(
   return {
     posted,
     openedUrls,
+    removedRules,
     push,
     isStreamOpen: () => handlers !== null,
     goOffline: () => {

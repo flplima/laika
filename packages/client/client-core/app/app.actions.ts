@@ -491,6 +491,8 @@ const clearedOptionalFields: Partial<Context> = {
   threads: undefined,
   threadSheet: undefined,
   sidebarPanels: undefined,
+  approvals: undefined,
+  approvalsSheet: undefined,
 };
 
 /** The invoked actors, as types — so inputs are exact. */
@@ -523,7 +525,7 @@ export const actions: AppActions = {
     serverNode: event.data.multiple
       ? (event.data.node ?? serverHostLabel(event.data.baseUrl))
       : undefined,
-    ...(event.data.moved ? { sidebarPanels: undefined } : {}),
+    ...(event.data.moved ? { sidebarPanels: undefined, approvals: undefined } : {}),
   }),
 
   // ── The domain step ────────────────────────────────────────────────────
@@ -659,6 +661,7 @@ export const actions: AppActions = {
   // from the threads drawer, the drawer closes behind it.
   openThreadSheet: ({ context, event }) => ({
     ...(context.sidebarOpen ? { sidebarOpen: false } : {}),
+    ...(context.approvalsSheet ? { approvalsSheet: null } : {}),
     activeSheet: null,
     threadSheet: {
       threadId: event.data.threadId,
@@ -683,6 +686,65 @@ export const actions: AppActions = {
     context.sidebarOpen ? { sidebarOpen: false } : undefined,
 
   storeSidebarPanels: ({ event }) => ({ sidebarPanels: event.data.panels }),
+
+  // ── The Approvals sheet ────────────────────────────────────────────────
+
+  // From the drawer, which closes behind it, over any other sheet. The last
+  // data stays on screen while the answer loads.
+  openApprovalsSheet: ({ context }) => ({
+    ...(context.sidebarOpen ? { sidebarOpen: false } : {}),
+    activeSheet: null,
+    threadSheet: null,
+    approvalsSheet: {
+      detent: "half",
+      status: context.approvals ? "loaded" : "loading",
+      removing: [],
+    },
+  }),
+  closeApprovalsSheet: () => ({ approvalsSheet: null }),
+  resizeApprovalsSheet: ({ context, event }) =>
+    context.approvalsSheet
+      ? { approvalsSheet: { ...context.approvalsSheet, detent: event.data.detent } }
+      : undefined,
+  // A failure keeps the last data; an open sheet says it failed.
+  storeApprovals: ({ context, event }) => {
+    const sheet = context.approvalsSheet;
+    if (event.data.approvals === null) {
+      return sheet ? { approvalsSheet: { ...sheet, status: "error" } } : undefined;
+    }
+    return {
+      approvals: event.data.approvals,
+      ...(sheet ? { approvalsSheet: { ...sheet, status: "loaded" } } : {}),
+    };
+  },
+  markApprovalRuleRemoving: ({ context, event }) =>
+    context.approvalsSheet
+      ? {
+          approvalsSheet: {
+            ...context.approvalsSheet,
+            removing: [...context.approvalsSheet.removing, event.data.ruleId],
+          },
+        }
+      : undefined,
+  // Removed: its row goes at once (the refetch confirms it). Failed: it stays.
+  finishApprovalRuleRemoval: ({ context, event }) => ({
+    ...(context.approvalsSheet
+      ? {
+          approvalsSheet: {
+            ...context.approvalsSheet,
+            removing: context.approvalsSheet.removing.filter((id) => id !== event.data.ruleId),
+          },
+        }
+      : {}),
+    ...(event.data.removed && context.approvals
+      ? {
+          approvals: {
+            ...context.approvals,
+            rules: context.approvals.rules.filter((r) => r.ruleId !== event.data.ruleId),
+          },
+        }
+      : {}),
+  }),
 
   queuePanelRowOffline: sendPanelRow(false),
   postPanelRowOnline: sendPanelRow(true),
@@ -1073,6 +1135,13 @@ export const guards: AppGuards = {
       isPromptOpen(target, state, context.serverInitializedAt)
     );
   },
+  approvalsSheetIsOpen: ({ context }) => !!context.approvalsSheet,
+  // Once per press, and only for a rule on screen.
+  canRemoveApprovalRule: ({ context, event }) =>
+    !!context.approvalsSheet &&
+    !context.approvalsSheet.removing.includes(event.data.ruleId) &&
+    (context.approvals?.rules ?? []).some((r) => r.ruleId === event.data.ruleId),
+
   canSendPanelRow: ({ context, event }) =>
     event.data.text.trim() !== "" &&
     context.composerMode._tag !== "AwaitingSecret",

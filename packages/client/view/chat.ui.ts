@@ -70,6 +70,10 @@ import {
 import type { Message as LegacyMessage } from "../client-core/message";
 import { formatVoiceDuration } from "../client-core/services/voice-recorder.service";
 import {
+  APPROVAL_OUTCOME_LABELS,
+  type ApprovalOutcome,
+} from "@laika/shared/approvals";
+import {
   INITIAL_MESSAGE_PAGE_SIZE,
   Message,
   type ChatMessage,
@@ -273,6 +277,13 @@ export interface ThreadFollowupItem<Msg> {
 
 export interface ThreadSheetProps<Node, Msg> {
   readonly threadId: string;
+  /** Before the title: `🧵` for a thread (absent), `🔐` for the Approvals sheet. */
+  readonly icon?: string;
+  /**
+   * The sheet has its own composer (a thread's). False: none (the Approvals
+   * sheet), and the draft fields are unused. Absent: true.
+   */
+  readonly composer?: boolean;
   readonly name: string | null;
   readonly title: string;
   /** What the thread is about, when it says more than the title. */
@@ -742,7 +753,9 @@ export const promptCardOf = (
     : answeredWith !== null
       ? approved
         ? "Approved"
-        : denied
+        : role === "always"
+          ? "Approved, and always allowed from now on"
+          : denied
           ? "Denied"
           : `Answered: ${answeredWith}`
       : state.answered || serverInitializedAt !== null
@@ -986,6 +999,150 @@ export const viewThreadSheet = <Node>(
     onClose: Message.ClosedThreadSheet(),
     onExpand: Message.ResizedThreadSheet({ detent: "full" }),
     onCollapse: Message.ResizedThreadSheet({ detent: "half" }),
+  });
+};
+
+// ── The Approvals sheet ───────────────────────────────────────────────────
+
+/** `2026-12-30 14:05`, local time: when a rule was set or a call moved. */
+export const approvalWhen = (at: number): string => {
+  const d = new Date(at);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
+const OUTCOME_TONES: Readonly<Record<ApprovalOutcome, CardTone>> = {
+  waiting: "warning",
+  approved: "success",
+  denied: "neutral",
+  expired: "neutral",
+  rule: "info",
+  failed: "danger",
+  unknown: "warning",
+};
+
+const OUTCOME_ICONS: Readonly<Record<ApprovalOutcome, string>> = {
+  waiting: "⏳",
+  approved: "✅",
+  denied: "🚫",
+  expired: "⌛",
+  rule: "🔁",
+  failed: "❌",
+  unknown: "❔",
+};
+
+/** What the drawer's Approvals row says under its title. */
+export const approvalsRowDetail = (model: Model): string => {
+  const n = model.approvals?.rules.length;
+  if (n === undefined) return "rules and history";
+  return n === 0 ? "nothing always allowed" : `${n} always allowed`;
+};
+
+/**
+ * The Approvals sheet, drawn as a thread's sheet without a composer: the
+ * "Always allow" rules, each a card with Remove, then the action log, newest
+ * first, each call a card with its outcome and its args as the approval
+ * card showed them.
+ */
+export const viewApprovalsSheet = <Node>(
+  model: Model,
+  sheet: NonNullable<Model["approvalsSheet"]>,
+  ui: UiBuilder<Node, Message>,
+): Node => {
+  const data = model.approvals;
+  const items: Node[] = [];
+  const heading = (text: string) => ui.threadNote({ text, role: "system" });
+  if (sheet.status === "error") {
+    items.push(
+      ui.threadNote({
+        text: "Could not load the approvals. They load again when you reopen this.",
+        role: "system",
+        tone: "warning",
+      }),
+    );
+  }
+  if (data) {
+    items.push(heading("Always allowed"));
+    if (data.rules.length === 0) {
+      items.push(
+        ui.threadNote({
+          text: "Nothing is always allowed: every tool that asks, asks.",
+          role: "assistant",
+        }),
+      );
+    }
+    for (const rule of data.rules) {
+      const removing = sheet.removing.includes(rule.ruleId);
+      items.push(
+        ui.card({
+          id: `approval-rule:${rule.ruleId}`,
+          tone: "info",
+          icon: "🔓",
+          title: rule.title,
+          subtitle: rule.owner,
+          status: `always allowed since ${approvalWhen(rule.setAt)}`,
+          body: [],
+          buttons: [
+            {
+              id: "remove",
+              label: removing ? "Removing…" : "Remove",
+              style: "destructive",
+              disabled: removing,
+              onPress: Message.PressedRemoveApprovalRule({ ruleId: rule.ruleId }),
+            },
+          ],
+          busy: removing,
+        }),
+      );
+    }
+    items.push(heading("History"));
+    if (data.history.length === 0) {
+      items.push(
+        ui.threadNote({ text: "No tool has asked for approval yet.", role: "assistant" }),
+      );
+    }
+    for (const row of data.history) {
+      items.push(
+        ui.card({
+          id: `approval-action:${row.id}`,
+          tone: OUTCOME_TONES[row.outcome],
+          icon: OUTCOME_ICONS[row.outcome],
+          title: row.title,
+          subtitle: row.owner,
+          status: `${APPROVAL_OUTCOME_LABELS[row.outcome]} · ${approvalWhen(row.at)}`,
+          body: row.args.length > 0 ? [{ kind: "keyValue", rows: row.args }] : [],
+          buttons: [],
+          busy: false,
+        }),
+      );
+    }
+  }
+  const rules = data?.rules.length ?? 0;
+  return ui.threadSheet({
+    threadId: "approvals",
+    icon: "🔐",
+    composer: false,
+    name: null,
+    title: "Approvals",
+    description: null,
+    meta: data
+      ? `${rules === 1 ? "1 rule" : `${rules} rules`} · last ${data.history.length} calls`
+      : "loading…",
+    detent: sheet.detent,
+    followups: [],
+    followupsEnded: null,
+    items,
+    runningIndicator:
+      sheet.status === "loading" ? ui.thinkingIndicator({ text: "loading…" }) : null,
+    draft: "",
+    placeholder: "",
+    canSubmit: false,
+    onInput: () => Message.ClosedApprovalsSheet(),
+    onSubmit: Message.ClosedApprovalsSheet(),
+    onCancel: null,
+    onClose: Message.ClosedApprovalsSheet(),
+    onExpand: Message.ResizedApprovalsSheet({ detent: "full" }),
+    onCollapse: Message.ResizedApprovalsSheet({ detent: "half" }),
   });
 };
 
@@ -1288,10 +1445,13 @@ export const viewChat = <Node>(
   const sheetCard = model.threadSheet
     ? (model.threads ?? []).find((c) => c.id === model.threadSheet!.threadId)
     : undefined;
+  // One sheet at a time: a thread's, else the Approvals sheet.
   const threadSheetNode =
     model.threadSheet && sheetCard
       ? viewThreadSheet(sheetCard, model.threadSheet, ui)
-      : null;
+      : model.approvalsSheet
+        ? viewApprovalsSheet(model, model.approvalsSheet, ui)
+        : null;
 
   // The threads drawer: the main conversation, then the threads by group.
   const sidebarNode = model.sidebarOpen
@@ -1349,6 +1509,20 @@ export const viewChat = <Node>(
                   : null,
             })),
           })),
+          // Last, Laika's own settings: what tools may do without asking.
+          {
+            title: "Settings",
+            rows: [
+              {
+                id: "approvals",
+                title: "Approvals",
+                detail: approvalsRowDetail(model),
+                dot: "idle",
+                selected: false,
+                onSelect: Message.OpenedApprovalsSheet(),
+              },
+            ],
+          },
         ],
         onClose: Message.ClosedSidebar(),
       })

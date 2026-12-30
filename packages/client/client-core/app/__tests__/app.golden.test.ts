@@ -313,6 +313,8 @@ test("every view Message has an event the machine handles, and the context has e
         "composerFocused",
         "sidebarOpen",
         "sidebarPanels",
+        "approvals",
+        "approvalsSheet",
         "voiceAvailable",
         "voiceRecording",
         "voiceMessages",

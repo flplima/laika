@@ -71,6 +71,7 @@ test('the menu opens the drawer; a row opens its thread, the scrim closes it', a
     null,
     'Active',
     'Ended',
+    'Settings',
   ]);
   expect(app.getScreenText()).toMatch(/Laika\nmain conversation\nActive/);
 
@@ -109,7 +110,7 @@ test('the drawer shows the plugins\' panels; a row with text sends it and closes
   await vi.waitFor(() => {
     const sidebar = screenOf(app.getRoot()).sidebar;
     if (sidebar?._tag !== 'Sidebar') throw new Error('no drawer');
-    expect(sidebar.sections.map((s) => s.title)).toEqual([null, 'Builds']);
+    expect(sidebar.sections.map((s) => s.title)).toEqual([null, 'Builds', 'Settings']);
   });
   const sidebar = screenOf(app.getRoot()).sidebar;
   if (sidebar?._tag !== 'Sidebar') throw new Error('no drawer');
@@ -121,4 +122,56 @@ test('the drawer shows the plugins\' panels; a row with text sends it and closes
   expect(screenOf(app.getRoot()).sidebar).toBeNull();
   await vi.waitFor(() => expect(handle!.posted).toHaveLength(1));
   expect(handle!.posted[0]!.data).toMatchObject({ content: 'show web' });
+});
+
+test('the drawer\'s Approvals row opens the sheet; Remove sends the DELETE and the rule goes', async () => {
+  handle = await mountScenario({
+    ...SCENARIOS_BY_ID['empty']!,
+    approvals: {
+      rules: [
+        { ruleId: 'r1', toolId: 'notes__delete_note', title: 'Delete a note', owner: 'notes', setBy: 'a0', setAt: 1 },
+      ],
+      actions: [
+        {
+          id: 'a2',
+          title: 'Delete a note',
+          owner: 'notes',
+          status: 'finished',
+          outcome: 'ok',
+          decidedBy: 'rule',
+          shownArgs: { id: '2' },
+          requestedAt: 1,
+        },
+      ],
+    },
+  });
+  runtime = await mountIosApp();
+  const app = runtime;
+  await vi.waitFor(() => expect(app.isConnected()).toBe(true));
+  expect(app.tapByLabel('Threads')).toBe(true);
+  await vi.waitFor(() => expect(app.getScreenText()).toMatch(/Approvals\n1 always allowed/));
+  expect(app.tapByLabel('Approvals')).toBe(true);
+  const sheetOf = () => {
+    const sheet = screenOf(app.getRoot()).threadSheet;
+    if (sheet?._tag !== 'ThreadSheet') throw new Error('no sheet');
+    return sheet;
+  };
+  await vi.waitFor(() => expect(sheetOf().items.some((i) => i._tag === 'Card')).toBe(true));
+  expect(screenOf(app.getRoot()).sidebar).toBeNull();
+  expect(sheetOf().title).toBe('Approvals');
+  expect(sheetOf().icon).toBe('🔐');
+  expect(sheetOf().hasComposer).toBe(false);
+  const cards = sheetOf().items.filter((i) => i._tag === 'Card');
+  expect(cards.map((c) => (c._tag === 'Card' ? c.status : null))).toEqual([
+    expect.stringMatching(/^always allowed since /),
+    expect.stringMatching(/^ran under a rule · /),
+  ]);
+  const rule = cards[0]!;
+  if (rule._tag !== 'Card') throw new Error('no card');
+  expect(app.dispatchTap(rule.buttons[0]!.onPressHandlerId)).toBe(true);
+  await vi.waitFor(() => expect(handle!.removedRules).toEqual(['r1']));
+  await vi.waitFor(() =>
+    expect(sheetOf().items.filter((i) => i._tag === 'Card')).toHaveLength(1),
+  );
+  expect(app.tapByLabel('Remove')).toBe(false);
 });

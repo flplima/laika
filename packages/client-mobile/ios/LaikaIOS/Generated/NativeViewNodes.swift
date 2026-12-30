@@ -446,7 +446,7 @@ public indirect enum IosNativeNode: Decodable, Equatable {
         onCancelHandlerId: Int?,
         onOpenHandlerId: Int
     )
-    /// The conversation of the thread card the user opened, with its own composer.
+    /// The conversation of the thread card the user opened, with its own composer; also the Approvals sheet, without one.
     /// - `meta`: The same status line as the card.
     /// - `isFull`: Full screen; otherwise half height.
     /// - `followups`: The active follow-ups, under the header.
@@ -455,6 +455,8 @@ public indirect enum IosNativeNode: Decodable, Equatable {
     /// - `onCancelHandlerId`: The ✕ that stops the thread, only while it runs.
     /// - `onExpandHandlerId`: Dragged up from half height.
     /// - `onCollapseHandlerId`: Dragged down from full screen.
+    /// - `icon`: Before the title: `🧵` for a thread, `🔐` for the Approvals sheet.
+    /// - `hasComposer`: False: no composer (the Approvals sheet); the draft fields are unused.
     case threadSheet(
         threadId: String,
         name: String?,
@@ -474,7 +476,9 @@ public indirect enum IosNativeNode: Decodable, Equatable {
         onCancelHandlerId: Int?,
         onCloseHandlerId: Int,
         onExpandHandlerId: Int,
-        onCollapseHandlerId: Int
+        onCollapseHandlerId: Int,
+        icon: String,
+        hasComposer: Bool
     )
     /// One step of a thread, in its sheet.
     /// - `markdownBlocks`: What the model said, as a bubble renders it; empty for none.
@@ -588,13 +592,14 @@ public indirect enum IosNativeNode: Decodable, Equatable {
         case status, error, onCloseHandlerId, name, meta, isStopping, onCancelHandlerId
         case onOpenHandlerId, threadId, description, isFull, followups, followupsEnded
         case runningIndicator, draft, placeholder, canSubmit, onInputHandlerId, onSubmitHandlerId
-        case onExpandHandlerId, onCollapseHandlerId, toolCalls, tone, icon, subtitle, parts, buttons
-        case input, busy, messageId, prompt, options, dismissText, onDismissHandlerId, candidates
-        case highlightSpans, predictedIntentSkill, predictedIntentLabel, predictedIntentScorePercent
-        case predictedIntentIsPicked, intentRail, showRailToggle, onToggleRailHandlerId
-        case threadSuggestions, showSend, focused, onFocusHandlerId, onBlurHandlerId, voice, time
-        case timeWarning, details, detailsWarning, figure, notice, failure, lines, controls
-        case onMinimizeHandlerId, warning, badge, onTapHandlerId, sections, isExpanded
+        case onExpandHandlerId, onCollapseHandlerId, icon, hasComposer, toolCalls, tone, subtitle
+        case parts, buttons, input, busy, messageId, prompt, options, dismissText
+        case onDismissHandlerId, candidates, highlightSpans, predictedIntentSkill
+        case predictedIntentLabel, predictedIntentScorePercent, predictedIntentIsPicked, intentRail
+        case showRailToggle, onToggleRailHandlerId, threadSuggestions, showSend, focused
+        case onFocusHandlerId, onBlurHandlerId, voice, time, timeWarning, details, detailsWarning
+        case figure, notice, failure, lines, controls, onMinimizeHandlerId, warning, badge
+        case onTapHandlerId, sections, isExpanded
     }
 
     public init(from decoder: Decoder) throws {
@@ -741,6 +746,8 @@ public indirect enum IosNativeNode: Decodable, Equatable {
             let onCloseHandlerId = try c.decode(Int.self, forKey: .onCloseHandlerId)
             let onExpandHandlerId = try c.decode(Int.self, forKey: .onExpandHandlerId)
             let onCollapseHandlerId = try c.decode(Int.self, forKey: .onCollapseHandlerId)
+            let icon = (try? c.decode(String.self, forKey: .icon)) ?? "🧵"
+            let hasComposer = (try? c.decode(Bool.self, forKey: .hasComposer)) ?? true
             self = .threadSheet(
                 threadId: threadId,
                 name: name,
@@ -760,7 +767,9 @@ public indirect enum IosNativeNode: Decodable, Equatable {
                 onCancelHandlerId: onCancelHandlerId,
                 onCloseHandlerId: onCloseHandlerId,
                 onExpandHandlerId: onExpandHandlerId,
-                onCollapseHandlerId: onCollapseHandlerId
+                onCollapseHandlerId: onCollapseHandlerId,
+                icon: icon,
+                hasComposer: hasComposer
             )
         case "ThreadStep":
             let id = try c.decode(String.self, forKey: .id)

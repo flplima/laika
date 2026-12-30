@@ -52,6 +52,8 @@ export interface ScenarioHandle {
   readonly posted: WireEvent[];
   /** URLs the app opened an SSE stream against. */
   readonly openedUrls: string[];
+  /** Rule ids the app DELETEd (`/api/actions/rules/:ruleId`), in order. */
+  readonly removedRules: string[];
   /** Push a frame down the open stream (no-op if nothing is listening). */
   push(event: WireEvent): void;
   /** True once the app has an open stream. */
@@ -134,6 +136,14 @@ export async function mountScenario(
   const database = new MemoryDatabaseAdapter();
   const posted: WireEvent[] = [];
   const openedUrls: string[] = [];
+  const removedRules: string[] = [];
+  // The Approvals screen's data, a copy a DELETE takes a rule from.
+  const approvals = scenario.approvals
+    ? {
+        rules: [...scenario.approvals.rules],
+        actions: [...scenario.approvals.actions],
+      }
+    : null;
   const transcribed: Array<{ url: string; type: string; size: number }> = [];
   let handlers: EventStreamHandlers | null = null;
 
@@ -290,6 +300,22 @@ export async function mountScenario(
       return Response.json({ modes: options.call.modes });
     }
 
+    // The Approvals screen; a scenario without it is an older server.
+    if (url.startsWith(`${API_BASE}/actions`)) {
+      if (!approvals) return new Response("not found", { status: 404 });
+      const path = new URL(url).pathname;
+      if (path === "/api/actions/rules")
+        return Response.json({ rules: approvals.rules });
+      if (path === "/api/actions")
+        return Response.json({ actions: approvals.actions });
+      if (path.startsWith("/api/actions/rules/") && init?.method === "DELETE") {
+        const ruleId = decodeURIComponent(path.split("/")[4] ?? "");
+        removedRules.push(ruleId);
+        approvals.rules = approvals.rules.filter((r) => r.ruleId !== ruleId);
+        return Response.json({ ok: true });
+      }
+    }
+
     // The drawer's plugin panels; a scenario without any is an older
     // server, which has no such route.
     if (url === `${API_BASE}/sidebar`) {
@@ -338,6 +364,7 @@ export async function mountScenario(
 
   return {
     posted,
+    removedRules,
     openedUrls,
     transcribed,
     push,

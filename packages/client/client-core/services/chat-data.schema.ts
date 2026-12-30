@@ -259,6 +259,49 @@ export const SidebarPanelSchema = Schema.Struct({
 });
 export type SidebarPanelValue = typeof SidebarPanelSchema.Type;
 
+/** An "Always allow" rule, on the Approvals screen (`GET /api/actions/rules`). */
+export const ApprovalRuleSchema = Schema.Struct({
+  ruleId: Schema.String,
+  toolId: Schema.String,
+  title: Schema.String,
+  owner: Schema.String,
+  setAt: Schema.Number,
+});
+export type ApprovalRuleValue = typeof ApprovalRuleSchema.Type;
+
+/** One call of the action log, on the Approvals screen (`GET /api/actions`). */
+export const ApprovalHistoryRowSchema = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  owner: Schema.String,
+  outcome: Schema.Literals(["waiting", "approved", "denied", "expired", "rule", "failed", "unknown"]),
+  /** Epoch ms it last moved. */
+  at: Schema.Number,
+  /** As the card showed them, clipped. */
+  args: Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.String })),
+  /** The approval card's message; none for a call a rule let through. */
+  messageId: Schema.optional(Schema.String),
+});
+export type ApprovalHistoryRowValue = typeof ApprovalHistoryRowSchema.Type;
+
+/** What the Approvals screen shows, as the server last sent it. */
+export const ApprovalsSchema = Schema.Struct({
+  rules: Schema.Array(ApprovalRuleSchema),
+  /** Newest first. */
+  history: Schema.Array(ApprovalHistoryRowSchema),
+});
+export type ApprovalsValue = typeof ApprovalsSchema.Type;
+
+/** The Approvals sheet, open from the drawer. */
+export const ApprovalsSheetSchema = Schema.Struct({
+  detent: Schema.Literals(["half", "full"]),
+  /** `loading` until the first answer since it opened; `error` when it failed. */
+  status: Schema.Literals(["loading", "loaded", "error"]),
+  /** Rules whose Remove was pressed, until the server answers. */
+  removing: Schema.Array(Schema.String),
+});
+export type ApprovalsSheet = typeof ApprovalsSheetSchema.Type;
+
 /** Where the client is with the local database and the server. */
 export const ConnectionStateFields = {
   ConnectingToLocalDatabase: {},
@@ -424,6 +467,14 @@ export const ChatModelSchema = Schema.Struct({
    * Absent: none asked for yet on this server.
    */
   sidebarPanels: Schema.optional(Schema.Array(SidebarPanelSchema)),
+  /**
+   * The Approvals screen's rules and history, as the server last sent them:
+   * asked for when the drawer or the sheet opens, and again while the sheet
+   * is open when an action or a rule event passes. Absent: none yet.
+   */
+  approvals: Schema.optional(ApprovalsSchema),
+  /** The Approvals sheet, open from the drawer. Absent or null: closed. */
+  approvalsSheet: Schema.optional(Schema.NullOr(ApprovalsSheetSchema)),
   /** The platform can record voice messages: the composer has a microphone. */
   voiceAvailable: Schema.optional(Schema.Boolean),
   /** A voice message being recorded. Absent or null: none. */

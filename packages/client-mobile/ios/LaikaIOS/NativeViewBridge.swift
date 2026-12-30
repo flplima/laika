@@ -1532,10 +1532,13 @@ public struct NativeChatView: View {
                 } else if let sheet = threadSheet,
                    case let .threadSheet(
                        _, name, title, description, meta, isFull, followups, followupsEnded, items, runningIndicator,
-                       draft, placeholder, canSubmit, onInputId, onSubmitId, onCancelId, onCloseId, onExpandId, onCollapseId
+                       draft, placeholder, canSubmit, onInputId, onSubmitId, onCancelId, onCloseId, onExpandId, onCollapseId,
+                       icon, hasComposer
                    ) = sheet
                 {
                     ThreadSheetView(
+                        icon: icon,
+                        hasComposer: hasComposer,
                         name: name,
                         title: title,
                         description: description,
@@ -2512,6 +2515,9 @@ public struct NativeChatView: View {
     /// macOS (macOS has no sheet detents); the height lives in the JS model
     /// (`isFull`), the drag only moves the panel while the finger is down.
     private struct ThreadSheetView: View {
+        let icon: String
+        /// False: the Approvals sheet, which has no composer.
+        let hasComposer: Bool
         let name: String?
         let title: String
         let description: String?
@@ -2627,6 +2633,23 @@ public struct NativeChatView: View {
                     .foregroundColor(Gruvbox.muted)
                     .padding(.top, 12)
                     .frame(maxWidth: .infinity, alignment: .leading)
+            case let .card(id, tone, icon, title, subtitle, status, parts, buttons, input, busy):
+                // The Approvals sheet's rules and history.
+                CardView(
+                    tone: tone,
+                    icon: icon,
+                    title: title,
+                    subtitle: subtitle,
+                    status: status,
+                    parts: parts,
+                    buttons: buttons,
+                    input: input,
+                    busy: busy,
+                    tap: tap,
+                    submit: { _, _ in }
+                )
+                .id("sheet-card-\(id)")
+                .padding(.top, 8)
             default:
                 EmptyView()
             }
@@ -2644,7 +2667,7 @@ public struct NativeChatView: View {
                 .padding(.bottom, 8)
                 HStack(alignment: .top, spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("🧵 \(name.map { "#\($0)" } ?? title)")
+                        Text("\(icon) \(name.map { "#\($0)" } ?? title)")
                             .font(Gruvbox.font(size: 16, weight: .bold))
                             .foregroundColor(Gruvbox.foreground)
                             .lineLimit(1)
@@ -2809,12 +2832,19 @@ public struct NativeChatView: View {
                             }
                             .padding(.bottom, 8)
                         }
-                        .onAppear { proxy.scrollTo("thread-sheet-end", anchor: .bottom) }
+                        // A thread reads from its end; the Approvals sheet from its top.
+                        .onAppear { if hasComposer { proxy.scrollTo("thread-sheet-end", anchor: .bottom) } }
                         .onChange(of: items.count) { _ in
-                            withAnimation { proxy.scrollTo("thread-sheet-end", anchor: .bottom) }
+                            if hasComposer {
+                                withAnimation { proxy.scrollTo("thread-sheet-end", anchor: .bottom) }
+                            }
                         }
                     }
-                    composer
+                    if hasComposer {
+                        composer
+                    } else {
+                        Color.clear.frame(height: max(16, bottomInset + 8))
+                    }
                 }
                 .padding(.horizontal, 16)
                 .frame(maxWidth: .infinity, alignment: .topLeading)

@@ -3,6 +3,7 @@ import type { CallInvite } from "@laika/shared/call";
 import { CallEndedEvent, type CallEndedData } from "@laika/shared/events";
 import { uuidv7 } from "@laika/shared/uuid-v7";
 import type { SidebarPanelsResponse } from "@laika/shared/sidebar";
+import type { ApprovalLogRowWire, ApprovalRuleWire } from "@laika/shared/approvals";
 
 /**
  * Full-app scenarios: a fake Laika server, described as data.
@@ -79,6 +80,14 @@ export interface Scenario {
   documents?: Record<string, string>;
   /** What the fake server answers for `GET /api/sidebar`. Absent: a 404. */
   sidebar?: SidebarPanelsResponse;
+  /**
+   * What the fake server answers for `GET /api/actions/rules` (`rules`) and
+   * `GET /api/actions` (`actions`). Absent: a 404 (an older server).
+   */
+  approvals?: {
+    readonly rules: ReadonlyArray<ApprovalRuleWire>;
+    readonly actions: ReadonlyArray<ApprovalLogRowWire>;
+  };
 }
 
 /** The stored call behind the `call-ended` scenario's transcript link. */

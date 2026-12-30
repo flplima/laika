@@ -802,6 +802,8 @@ export const makeReactUiBuilder = <Msg = Message>(
 
     threadSheet: ({
       threadId,
+      icon = "🧵",
+      composer = true,
       name,
       title,
       description,
@@ -827,7 +829,7 @@ export const makeReactUiBuilder = <Msg = Message>(
           className: `sheet-scrim thread-sheet thread-sheet--${detent}`,
           role: "dialog",
           "aria-modal": true,
-          "aria-label": `🧵 ${name ? `#${name} ` : ""}${title}`,
+          "aria-label": `${icon} ${name ? `#${name} ` : ""}${title}`,
           "data-testid": "thread-sheet",
           "data-thread-id": threadId,
           "data-detent": detent,
@@ -871,7 +873,7 @@ export const makeReactUiBuilder = <Msg = Message>(
                 el(
                   "div",
                   { className: "sheet-title" },
-                  `🧵 ${name ? `#${name}` : title}`,
+                  `${icon} ${name ? `#${name}` : title}`,
                 ),
                 name
                   ? el("div", { className: "thread-sheet__title" }, title)
@@ -955,7 +957,9 @@ export const makeReactUiBuilder = <Msg = Message>(
             ...items,
             runningIndicator,
           ),
-          el(
+          !composer
+            ? null
+            : el(
             "form",
             {
               className: "composer thread-sheet__composer",

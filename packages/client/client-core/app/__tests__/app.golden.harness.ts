@@ -48,6 +48,7 @@ import type { ClientServices } from "../../services/client.layer";
 import { LocalDatabase } from "../../services/local-database.service";
 import {
   ServerEvents,
+  approvalsOf,
   type OutgoingMessage,
 } from "../../services/server-events.service";
 import { messageToAppEvent } from "../app.events";
@@ -300,6 +301,16 @@ export class Fakes {
       classifyDraft: (text) => Effect.succeed(classify(text)),
       fetchSidebarPanels: () =>
         Effect.succeed(this.scenario.sidebar?.panels ?? []),
+      // Not recorded, as the panels: the fake answers what the scenario says.
+      fetchApprovals: () => {
+        const a = this.scenario.approvals;
+        return Effect.succeed(a ? approvalsOf({ rules: a.rules }, { actions: a.actions }) : null);
+      },
+      removeApprovalRule: (ruleId) =>
+        this.record({ kind: "approvalRuleRemove", ruleId }).pipe(
+          Effect.as(true),
+          Effect.orElseSucceed(() => false),
+        ),
       fetchDocument: (url) => {
         const doc = Object.entries(this.scenario.documents ?? {}).find(
           ([suffix]) => url.endsWith(suffix),
