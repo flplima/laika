@@ -12,6 +12,9 @@ export const SENSITIVE_EVENT_TYPES: ReadonlySet<string> = new Set<string>([
   "StorageChangedEvent",
   // Web-push endpoint keys and APNs device tokens.
   "PushSubscriptionChangedEvent",
+  // A parked tool call's exact args: whatever the model put there, a token
+  // or a password included. The card message shows `redact(args)` instead.
+  "ActionRequestedEvent",
 ]);
 
 export const isSensitiveEvent = (type: string): boolean =>

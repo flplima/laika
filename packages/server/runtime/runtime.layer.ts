@@ -45,6 +45,7 @@ import { CallInvites } from "../calls/calls.invites.service";
 import { CallRetention } from "../calls/calls.retention.service";
 import { HttpServerLive } from "../http/http.server";
 import { Threads } from "../threads/threads.service";
+import { ActionsLive } from "../actions/actions.service";
 import { ThreadsHandle } from "../threads/threads.handle";
 
 // ---------------------------------------------------------------------------
@@ -144,6 +145,11 @@ const SubscribersLive = Layer.mergeAll(
   // Live voice calls: the modes come from the registry, the sockets from
   // http/routes/call.ts.
   Layer.provideMerge(Calls.Default),
+  // Calls to `ask` tools waiting for the user's yes (actions/): a projection
+  // of the log that runs an approved call through the registry. It also
+  // fills the gate every bound tool reads, so it sits below everything that
+  // runs an agent (threads, calls, the dispatchers) and above the registry.
+  Layer.provideMerge(ActionsLive),
   Layer.provideMerge(SkillsRegistryLayer),
   // Runs a handler whose plugin `requires` what this server lacks on a peer
   // that has it (plugins/plugins.remote-dispatch.ts).

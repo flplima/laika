@@ -42,6 +42,14 @@ offered it, and the plugin's handlers get it, with its shared tools, from
 `ctx.agent.run({ tools })`. Every call of every tool, shared or not, goes
 through one function (`runToolCall`, see the server README).
 
+A tool that changes something can ask first: `policy: "ask"` on it, and a
+call does not run; the user gets a card with Approve and Deny, and it runs
+once, with the same args, after Approve. `readOnly: true` runs without
+asking; `policy: "never"` is offered to no model. A tool with neither runs
+under the server's default (`LAIKA_TOOL_POLICY_DEFAULT`, `free` for now). Give
+it a `title` for the card, and a `redact(args)` when its args hold something
+the card must not show. See "tool policy and approvals" in the server README.
+
 And it can add a panel to the apps' drawer, under the conversation and its
 threads: `registerPlugin(name, handlers, { sidebar })`, where `sidebar` is an
 async function answering `{ title, rows }` (or a list of those, or `null`).

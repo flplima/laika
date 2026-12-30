@@ -42,6 +42,9 @@ const exactLabel = (text: string, labels: ReadonlyArray<string>): string | undef
  *
  * A reply whose `causationId` names an open question (a button pressed on
  * that message) answers that question alone, wherever it sits in the list.
+ *
+ * A prompt that does not capture the composer (`capturesComposer: false`,
+ * an approval) is skipped: only its buttons answer it, never a typed reply.
  */
 export const answerTarget = (
   text: string,
@@ -60,6 +63,9 @@ export const answerTarget = (
   const named = causationId ? open.find((q) => q.id === causationId) : undefined;
   const questions = named ? [named] : open;
   for (const q of questions) {
+    // A prompt that leaves the message field alone (an approval card) is
+    // answered by its own buttons only: typing never answers or closes it.
+    if (!q.prompt.capturesComposer) continue;
     if (q.actions.length === 0) return { kind: "none" };
     if (q.prompt.match === "loose") {
       return {

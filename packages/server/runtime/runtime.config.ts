@@ -72,6 +72,15 @@ export const AppConfig = {
    * off on all but one server, or every server fires every schedule.
    */
   runsSchedules: Config.withDefault(Config.Boolean("LAIKA_RUNS_SCHEDULES"), true),
+  /**
+   * The policy of a plugin tool that names none and is not `readOnly`
+   * (actions/actions.gate.ts): `free` runs it, `ask` waits for the user's
+   * Approve. Anything else is `free`.
+   */
+  toolPolicyDefault: Config.map(
+    Config.withDefault(Config.String("LAIKA_TOOL_POLICY_DEFAULT"), "free"),
+    (raw): "free" | "ask" => (raw.trim().toLowerCase() === "ask" ? "ask" : "free"),
+  ),
   nodeEnv: Config.withDefault(Config.String("NODE_ENV"), "development"),
   eventsDbPath: Config.withDefault(
     Config.String("EVENTS_DB_PATH"),

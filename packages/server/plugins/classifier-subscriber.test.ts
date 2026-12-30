@@ -5,6 +5,8 @@
  * share in its toolbox.
  */
 import { Effect, Layer, Schema } from "effect";
+import { Actions } from "../actions/actions.service";
+import { approvalPrompt } from "../actions/actions.actions";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -152,7 +154,11 @@ const harness = (
     description: "stub",
   } as unknown as typeof Agent.Service);
 
+  const ActionsStub = Layer.succeed(Actions)({
+    get: () => undefined,
+  } as unknown as typeof Actions.Service);
   const Deps = Layer.mergeAll(
+    ActionsStub,
     ThreadsStub,
     Registry,
     RouterStub,
@@ -357,5 +363,19 @@ describe("answerTarget", () => {
     };
     expect(answerTarget("what is this?", [strictClosing])).toEqual({ kind: "dismiss", id: "approval-1" });
     expect(answerTarget("approve", [strictClosing])).toEqual({ kind: "exact", id: "approval-1", label: "Approve" });
+  });
+  it("an approval card (it leaves the message field alone) is never answered or closed by typing", () => {
+    const approval: OpenQuestion = {
+      ...question,
+      id: "card-1",
+      prompt: approvalPrompt(),
+      actions: ["Approve", "Deny"],
+    };
+    for (const typed of ["Approve", "approve", "sure", "Deny"]) {
+      expect(answerTarget(typed, [approval])).toEqual({ kind: "none" });
+      expect(answerTarget(typed, [approval], "card-1")).toEqual({ kind: "none" });
+    }
+    // A question under it still gets the reply.
+    expect(answerTarget("yes", [question, approval])).toMatchObject({ kind: "match", id: "question-1" });
   });
 });

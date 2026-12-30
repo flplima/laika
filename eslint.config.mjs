@@ -91,6 +91,7 @@ const KEBAB_CASE_TS_FILE = /^[a-z0-9]+(-[a-z0-9]+)*(\.[a-z0-9-]+)*\.ts$/;
 
 const STATECHART_QUARTETS = [
   { dir: "packages/server/gate", domain: "gate" },
+  { dir: "packages/server/actions", domain: "actions" },
   { dir: "packages/client/client-core/app", domain: "app" },
   { dir: "packages/client/client-core/call", domain: "call" },
 ];
@@ -349,6 +350,7 @@ export default [
       "packages/server/core/**/*.ts",
       "packages/server/tests/**/*.ts",
       "packages/server/gate/**/*.ts",
+      "packages/server/actions/**/*.ts",
       "packages/server/events/**/*.ts",
       "packages/server/projections/**/*.ts",
       "packages/server/runtime/**/*.ts",
@@ -389,6 +391,7 @@ export default [
     files: [
       "packages/server/core.main.ts",
       "packages/server/gate/**/*.ts",
+      "packages/server/actions/**/*.ts",
       "packages/server/events/**/*.ts",
       "packages/server/projections/**/*.ts",
       "packages/server/runtime/**/*.ts",
@@ -423,6 +426,8 @@ export default [
     files: [
       "packages/server/gate/gate.actions.ts",
       "packages/server/gate/gate.machine.ts",
+      "packages/server/actions/actions.actions.ts",
+      "packages/server/actions/actions.machine.ts",
       "packages/client/client-core/app/app.actions.ts",
       "packages/client/client-core/app/app.machine.ts",
       "packages/client/client-core/call/call.actions.ts",
@@ -510,6 +515,7 @@ export default [
       "packages/client/client-core/app-machine.ts",
       "packages/client/client-core/call-machine.ts",
       "packages/server/gate/gate.service.ts",
+      "packages/server/actions/actions.service.ts",
     ],
     rules: {
       "laika/xstate-effect-host": "error",
@@ -642,6 +648,7 @@ export default [
   {
     files: [
       "packages/server/gate/gate.effects.ts",
+      "packages/server/actions/actions.effects.ts",
       "packages/client/client-core/app/app.effects.ts",
       "packages/client/client-core/services/local-database.service.ts",
       "packages/client/client-core/services/server-events.service.ts",

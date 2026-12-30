@@ -136,6 +136,39 @@ test("ESLint rules catch impure state actions, inline functions in *MachineSpec,
     );
   }
 
+  // 7. The server's quartets: the approvals (actions/) are held to the gate's rules
+  for (const domain of ["gate", "actions"]) {
+    const dir = `packages/server/${domain}`;
+    for (const role of ["actions", "machine"]) {
+      const rules = rulesFor(`${dir}/${domain}.${role}.ts`, impure);
+      assert.ok(rules.has("no-restricted-imports"), `must catch react import in ${domain}.${role}.ts`);
+      assert.ok(rules.has("no-restricted-syntax"), `must catch fetch() in ${domain}.${role}.ts`);
+    }
+    assert.ok(
+      rulesFor(
+        `${dir}/${domain}.machine.ts`,
+        `export const badMachineSpec = { on: { GO: () => {} } };\n`,
+      ).has("laika/pure-statechart-spec"),
+      `must catch inline function inside the ${domain} MachineSpec`,
+    );
+    const effectRules = rulesFor(`${dir}/${domain}.effects.ts`, `import React from "react";\nexport const x = 1;\n`);
+    assert.ok(effectRules.has("no-restricted-imports"), `must catch react import in ${domain}.effects.ts`);
+    assert.ok(
+      effectRules.has("laika/effect-io-requires-effect"),
+      `${domain}.effects.ts must import from effect`,
+    );
+    assert.ok(
+      rulesFor(`${dir}/${domain}.service.ts`, `export const x = 1;\n`).has("laika/xstate-effect-host"),
+      `${domain}.service.ts must be hosted through @xstate/effect`,
+    );
+    assert.ok(
+      rulesFor(`${dir}/${domain}.service.ts`, `export const x = () => Effect.runPromise(y);\n`).has(
+        "no-restricted-syntax",
+      ),
+      `${domain}.service.ts must not call Effect.run*`,
+    );
+  }
+
   assert.equal(CANONICAL_VERSIONS.xstate, "6.0.0-beta.3");
   assert.equal(CANONICAL_VERSIONS["@xstate/effect"], "1.0.0-beta.2");
 });

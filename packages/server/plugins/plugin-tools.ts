@@ -71,6 +71,10 @@ export const collectRegisteredTools = (
     }
     for (const tool of plugin.tools) {
       const name = sharedToolName(plugin.name, tool.name);
+      if (tool.policy === "never") {
+        notes.push(`${plugin.name}: tool ${name} not offered, its policy is never`);
+        continue;
+      }
       const taken = byName.get(name);
       if (taken) {
         notes.push(`${plugin.name}: tool ${name} ignored, ${taken.plugin} already offers it`);
@@ -106,19 +110,47 @@ export const collectPluginTools = (
 /**
  * A plugin's own registered tools, shared and `visibility: "plugin"` alike,
  * under their bare names and bound to `ctx`: what `ctx.ownTools()` returns.
+ * Each call goes through the gate (./plugin-tool.binding) as any other
+ * call of a registered tool does: an `ask` tool is parked, not run. `run`
+ * runs that Effect on the handler's runtime.
  */
 export const bindOwnTools = (
+  plugin: string,
   tools: ReadonlyArray<SharedPluginTool>,
   ctx: HandlerContextBase,
+  run: <A>(effect: Effect.Effect<A, AgentToolError>) => Promise<A>,
 ): PluginTool[] =>
-  tools.map((t) => ({
-    name: t.name,
-    description: t.description,
-    parameters: t.parameters,
-    inputSchemaJSON: t.inputSchemaJSON,
-    ...(t.readOnly !== undefined ? { readOnly: t.readOnly } : {}),
-    execute: (args) => t.execute(args, ctx),
-  }));
+  tools
+    .filter((t) => t.policy !== "never")
+    .map((t) => {
+      const bound = bindPluginTool(
+        plugin,
+        { ...toolFields(t), name: t.name, execute: (args) => t.execute(args, ctx) },
+        { kind: "plugin", id: sharedToolName(plugin, t.name) },
+      );
+      return {
+        name: t.name,
+        description: t.description,
+        parameters: t.parameters,
+        inputSchemaJSON: t.inputSchemaJSON,
+        ...(t.readOnly !== undefined ? { readOnly: t.readOnly } : {}),
+        // Already gated: the registry binds it again for `ctx.agent.run` as
+        // a tool that runs (policy `free`), so it is not parked twice.
+        policy: "free" as const,
+        execute: (args) => run(bound.execute(args)),
+      };
+    });
+
+/** The fields of a registered tool the binding reads, beyond its name and execute. */
+const toolFields = (t: SharedPluginTool) => ({
+  description: t.description,
+  parameters: t.parameters,
+  inputSchemaJSON: t.inputSchemaJSON,
+  ...(t.readOnly !== undefined ? { readOnly: t.readOnly } : {}),
+  ...(t.policy !== undefined ? { policy: t.policy } : {}),
+  ...(t.title !== undefined ? { title: t.title } : {}),
+  ...(t.redact !== undefined ? { redact: t.redact } : {}),
+});
 
 const words = (text: string): string[] =>
   text
@@ -160,14 +192,16 @@ const bridge = (
   t: ExportedPluginTool,
   ctxFor: (plugin: string) => HandlerContextBase,
 ): AgentTool =>
-  bindPluginTool(t.plugin, {
-    name: t.name,
-    description: t.description,
-    parameters: t.tool.parameters,
-    inputSchemaJSON: t.tool.inputSchemaJSON,
-    ...(t.tool.readOnly !== undefined ? { readOnly: t.tool.readOnly } : {}),
-    execute: (args) => t.tool.execute(args, ctxFor(t.plugin)),
-  });
+  bindPluginTool(
+    t.plugin,
+    {
+      ...toolFields(t.tool),
+      name: t.name,
+      description: t.description,
+      execute: (args) => t.tool.execute(args, ctxFor(t.plugin)),
+    },
+    { kind: "plugin", id: t.name },
+  );
 
 export interface PluginToolbox {
   /** What goes to `agent.run`. */

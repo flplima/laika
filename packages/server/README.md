@@ -65,6 +65,11 @@ packages/server/
 │   ├── gate.machine.ts             # pure StatechartSpec + createStatechartMachine
 │   ├── gate.types.ts / gate.actions.ts / gate.effects.ts
 │   └── gate.service.ts             # folds the log into the machine at boot
+├── actions/                        # approvals: calls to `ask` tools, a Statechart Quartet
+│   ├── actions.machine.ts          # one parked call: requested → approved → started → finished
+│   ├── actions.types.ts / actions.actions.ts / actions.effects.ts
+│   ├── actions.gate.ts             # the ActionGate / ToolOrigin References a bound tool reads
+│   └── actions.service.ts          # folds the log, decides, runs; fills ActionGate
 ├── http/
 │   ├── http.server.ts              # the HTTP server and router, scoped layer
 │   ├── http.mounts.ts              # the path table: / web · /api · /robot · /public
@@ -502,8 +507,12 @@ the others', so the conversation reads the same on each.
   renamed `.migrated` after. Memory events carry the text only; each server
   embeds it with its own MiniLM. Memory extraction and sending a push stay
   reactions of the message's origin, so nothing runs twice.
-- **Sensitive events.** `StorageChangedEvent` (OAuth tokens) and
-  `PushSubscriptionChangedEvent` (device tokens) are in
+- **Approvals** are decided and run only by the server that parked them,
+  from a press read on the all channel; see
+  [tool policy and approvals](#tool-policy-and-approvals).
+- **Sensitive events.** `StorageChangedEvent` (OAuth tokens),
+  `PushSubscriptionChangedEvent` (device tokens) and `ActionRequestedEvent`
+  (a parked tool call's args) are in
   `events/events.sensitive.ts`: they reach a peer only over a stream that
   presented `LAIKA_PEER_TOKEN`, and never a client. **Without the token,
   plugin storage and push subscriptions stay on the server that wrote them.**
@@ -598,7 +607,7 @@ the kind of message:
 | `cancelledByHandlerFailure` | yes, by its own plugin's failure | no | dispatcher |
 | `timeoutMs` | `answerTimeoutMs`, else 10 min | `answerTimeoutMs`, else 60 min | gate, ingest |
 | `pushCategory` | none | `LAIKA_CALL_INVITE` (or `_NO_SNOOZE`) | push |
-| `capturesComposer`, `answerableAfterReload` | yes, no | yes, yes | the clients (`activePromptOf`) |
+| `capturesComposer`, `answerableAfterReload` | yes, no | yes, yes | the clients (`activePromptOf`); classifier: a prompt with `capturesComposer: false` is never answered or closed by typing |
 
 - **One check.** `acceptAnswer(prompt, { answered, deadline }, { selected,
   buttonId? }, now)` accepts an answer or rejects it as `unknown_button`,
@@ -622,7 +631,103 @@ the kind of message:
   those still draw it. `MessageActionSelectedEvent` takes an optional
   `buttonId`; an old client sends `selected` alone, and the button is found
   by its label. Derived button ids: `"0"`, `"1"`, … by position for
-  `actions`; `answer`, `snooze`, `decline` for `callInvite`.
+  `actions`; `answer`, `snooze`, `decline` for `callInvite`. An approval
+  card is the exception: it carries no `actions`, so a client that cannot
+  draw its card shows the text and cannot press a button by label (a
+  decision needs the button's id).
+
+### tool policy and approvals
+
+A tool that changes something can wait for the user's yes. Its **policy**
+says what it may do without asking:
+
+| policy | a call | set by |
+| --- | --- | --- |
+| `free` | runs | `policy: "free"`, or `readOnly: true` |
+| `ask` | is parked: the user gets a card with Approve and Deny, and it runs once, with the same args, after Approve | `policy: "ask"` |
+| `never` | is refused; the tool is offered to no model, no thread, no `use_tool` and no `ctx.ownTools()` | `policy: "never"` |
+
+A tool with neither `policy` nor `readOnly` gets `LAIKA_TOOL_POLICY_DEFAULT`
+(`free` or `ask`; `free` for now, `ask` once every tool is tagged). So do the
+tools of an MCP server a handler connects to. `registerPlugin` rejects an
+unknown policy and `readOnly` with `ask`. Core's own tools (the instruction
+skill tools, the thread tools, introspection) are not gated.
+
+**Enforcement, in one place.** `bindPluginTool` reads the policy when the tool
+is called, so every path is covered: the main agent, threads, `use_tool`, a
+handler's `ctx.agent.run`, `ctx.ownTools()` and live calls (which take only
+`readOnly` tools, so never ask). An `ask` call does not run. The binding
+parks it through the `ActionGate` reference (`actions/actions.gate.ts`) and
+returns a success at once: `{ status: "waiting_for_approval", actionId,
+note }`, the note telling the model the user was asked and that it must not
+retry or say it was done. Nothing blocks, so a parked call holds back no other
+message. Without the actions service (a test runtime) the gate refuses an
+`ask` call: it fails closed. A call can only be parked when it can be run
+again after a restart: a registered tool (by id) or an MCP tool (server and
+name). A handler's ad-hoc tool marked `ask` is refused, with a hint to
+register it.
+
+**The flow** (`actions/`, a Statechart Quartet like the gate):
+
+1. The parking server emits `ActionRequestedEvent` (its id is the action id):
+   the tool's id and target, its owner, the exact args encoded through its
+   schema, `argsHash` (SHA-256 of their canonical JSON), the policy, the
+   origin (`chat`, `thread` with its id, `handler`, `call`), `expiresAt`
+   (one hour) and its own node.
+2. It posts ONE assistant message caused by the request: `content` is a
+   readable fallback (`Approve delete_task? id: 42 · title: Buy milk`),
+   `prompt` is the approval prompt (buttons `approve` and `deny`, `exact`,
+   first answer wins, late answers ignored, `capturesComposer: false`,
+   answerable after a reload, a one-hour timeout), and `metadata.card` is the
+   card (`@laika/shared/message.card`): the tool's title, 🔐, its plugin,
+   tone `warning`, and one `keyValue` row per top-level arg (nested values as
+   JSON; never markdown). `metadata.actionId` names the action. Its push is
+   the ordinary one.
+3. The clients draw the card; its buttons post `MessageActionSelectedEvent {
+   messageId, selected, buttonId }`. The actions service turns one into
+   `ActionDecidedEvent` only when the event's `source` is `client` (ingest
+   sets it on everything it lets in; the classifier, the gate's timeout and a
+   plugin's `ctx.emit` are all `server`) and it names `approve` or `deny`.
+   Typing never answers the card: the classifier skips a prompt that does not
+   capture the composer, and the gate holds nothing back for it. The first
+   decision wins; a second is ignored.
+4. Approve: `ActionStartedEvent` is written BEFORE it runs. The stored args
+   are decoded through the tool's schema again and run verbatim through the
+   registered tool's own `execute` (which does not go through the binding:
+   nothing a caller sets can skip the gate). Then `ActionFinishedEvent` (`ok`
+   or `error`, the result cut to 2,000 characters). Expiry is checked again
+   first. A tool that is gone (plugin removed, or reloaded without it) or now
+   `never` finishes as `error`.
+5. Deny, or no answer within the hour (`ActionExpiredEvent`, a deny): one
+   short line says it was not done, so the model reads that too.
+6. After a yes: for `chat` the main agent runs a turn with the result (as
+   when a thread ends); for `thread`, `handler` and `call` the result is one
+   short assistant message caused by the request, in the main chat (a thread
+   has no message of its own to post into).
+7. A restart: a waiting call keeps its deadline; an approved call that had not
+   started runs; a started call that never finished becomes `unknown`
+   (`ActionFinishedEvent` with outcome `unknown`): the user is told and it is
+   never retried.
+
+**The log.** `GET /api/actions?limit=50`: the parked calls, newest first, each
+with its status, decision, outcome, card message and `cause` (the message up
+its causation chain it came from). Args are the shown ones only.
+
+**Several servers.** Only the server that parked a call decides, runs or
+expires it: it hosts the call's live actor. The decision is read from the
+**all** channel (a button pressed on a client of another server reaches this
+one by replication), like follow-up cancels and snoozed invitations; another
+server's fold sees the same events and does nothing. A call's own events all
+come from its parking server, so a fold applies them in `seq` order as they
+arrive. `ActionRequestedEvent` is a sensitive event (its args may hold a
+token or a password the model passed along): it reaches no client, and a
+peer only with `LAIKA_PEER_TOKEN`. Without the token a peer has the card, the
+decision and the outcome, and its `GET /api/actions` does not list the call.
+
+**Not covered.** Only tool calls are gated. A handler's own code acts without
+asking: `ctx.bash`, `fetch`, `ctx.http`, `ctx.emit`, `run_script` of an
+instruction skill. Rules ("Always allow") and an `always-ask` policy are not
+there yet.
 
 ---
 
@@ -689,12 +794,13 @@ export default registerPlugin("units", handlers, {
 - `execute(args, ctx)` gets the plugin's capabilities. Return a value for the agent; a throw becomes the tool's error result, which the agent sees and can act on.
 - A thread spawned without a `tools` list gets every shared tool; `spawn_thread` accepts their names in `tools`.
 - With `requires`, a server that lacks them doesn't offer the tools.
-- `readOnly: true` says the tool changes nothing, here or anywhere else. It is your promise; live voice calls take only tools that make it.
+- `readOnly: true` says the tool changes nothing, here or anywhere else. It is your promise; live voice calls take only tools that make it, and it runs without asking.
+- `policy: "free" | "ask" | "never"` says what it may do without asking the user; `title` names it on the approval card, and `redact(args)` decides what the card and the log show of its args. See [tool policy and approvals](#tool-policy-and-approvals).
 - Past 12 shared tools in a run, they are found (`find_skills`) and called through one `use_tool`, rather than sent with every message. See `plugins/plugin-tools.ts` and `docs/agent-threads.md` §8.
 - `visibility: "plugin"` keeps a tool for the plugin itself. It is registered as `<plugin>__<tool>` like the others, but the main agent, threads, `use_tool`, `find_skills` and call modes never see it. The default is `"shared"`.
 - `ctx.ownTools()` gives a handler its plugin's registered tools, both visibilities, under their bare names and already bound to its context, ready for `ctx.agent.run({ goal, tools: ctx.ownTools() })`.
 
-Every tool call goes through one function, `runToolCall` in `core/agent.tool.ts`: it finds the tool, decodes the args against its `parameters` (skipped when it has `inputSchemaJSON`), runs it, and returns an outcome that never fails (`ok` with the output, or a `kind`: `unknown`, `invalid_args` or `failed`). The agent loop, live calls (`calls/calls.tools.ts`, which add a 30 s timeout) and `use_tool` word that outcome their own way. A plugin's tool becomes an agent tool in one place, `bindPluginTool` (`plugins/plugin-tool.binding.ts`), which keeps its `owner` (the plugin) and `readOnly`; the registry's `registeredTools` lists every registered tool by id, shared or not.
+Every tool call goes through one function, `runToolCall` in `core/agent.tool.ts`: it finds the tool, decodes the args against its `parameters` (skipped when it has `inputSchemaJSON`), runs it, and returns an outcome that never fails (`ok` with the output, or a `kind`: `unknown`, `invalid_args` or `failed`). The agent loop, live calls (`calls/calls.tools.ts`, which add a 30 s timeout) and `use_tool` word that outcome their own way. A plugin's tool becomes an agent tool in one place, `bindPluginTool` (`plugins/plugin-tool.binding.ts`), which keeps its `owner` (the plugin) and `readOnly` and enforces its policy; the registry's `registeredTools` lists every registered tool by id, shared or not.
 
 A plugin that needs its own npm packages ships a `package.json` in its folder (no `main` needed: the plugin is still `<name>.plugin.ts`). The root `npm install` installs it (`scripts/install-plugins.sh`, for `plugins/` and `~/.config/laika/`), and Node resolves the plugin's imports from its own folder first, then `NODE_PATH`, then the root tree.
 

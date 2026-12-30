@@ -2,6 +2,7 @@ import type { EventClass } from "@laika/shared/base-event.class";
 import type { Trigger } from "./triggers";
 import type { PluginRoute, RequestObserver, SharedPluginTool } from "./plugins.context";
 import { callModesError, type CallMode } from "./plugins.call";
+import { TOOL_POLICIES } from "../actions/actions.gate";
 import type { SidebarProvider } from "./plugin-sidebar";
 
 export interface Plugin {
@@ -90,7 +91,10 @@ export interface PluginOptions {
    * plugin), its description prefixed with the plugin's name. `execute(args,
    * ctx)` gets the plugin's capabilities; a thrown error becomes the tool's
    * error result. A server without this plugin's `requires` does not offer
-   * them. A tool with `visibility: "plugin"` is offered to no one else:
+   * them. `policy` says what a tool may do without asking: `free`, `ask`
+   * (each call waits for the user's Approve) or `never`; unset, `free` for a
+   * `readOnly` tool, else `LAIKA_TOOL_POLICY_DEFAULT`. A tool with
+   * `visibility: "plugin"` is offered to no one else:
    * the plugin's own handlers get it from `ctx.ownTools()`. See
    * plugins/plugin-tools.ts.
    */
@@ -199,6 +203,22 @@ export function registerPlugin(
       throw new Error(
         `Skill "${name}" tool "${tool.name}" visibility must be "shared" or "plugin"`,
       );
+    }
+    if (tool.policy !== undefined && !TOOL_POLICIES.includes(tool.policy)) {
+      throw new Error(
+        `Skill "${name}" tool "${tool.name}" policy must be "free", "ask" or "never" (got ${JSON.stringify(tool.policy)})`,
+      );
+    }
+    if (tool.readOnly === true && tool.policy === "ask") {
+      throw new Error(
+        `Skill "${name}" tool "${tool.name}" is readOnly, so it runs without asking: drop readOnly or policy "ask"`,
+      );
+    }
+    if (tool.redact !== undefined && typeof tool.redact !== "function") {
+      throw new Error(`Skill "${name}" tool "${tool.name}" redact must be a function`);
+    }
+    if (tool.title !== undefined && (typeof tool.title !== "string" || !tool.title.trim())) {
+      throw new Error(`Skill "${name}" tool "${tool.name}" title must be a non-empty string`);
     }
     toolNames.add(tool.name);
   }

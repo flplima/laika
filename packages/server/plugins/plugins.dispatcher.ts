@@ -1,5 +1,6 @@
 import { Effect, Result, Layer } from "effect";
 import {
+  ActionFinishedEvent,
   IntentionMatchedEvent,
   IntentionUnknownEvent,
   MessageActionSelectedEvent,
@@ -25,6 +26,8 @@ import { makeToolbox } from "./plugins.toolbox";
 import { withOrigin } from "../runtime/runtime.causation";
 import { hashtagHint } from "../threads/threads.hashtags";
 import { RemoteDispatch } from "./plugins.remote-dispatch";
+import { Actions } from "../actions/actions.service";
+import { withToolOrigin } from "../actions/actions.gate";
 
 /**
  * Longest error text we put in a report. Provider errors can be enormous — the
@@ -371,6 +374,7 @@ export const FallbackResponderLive = Layer.effectDiscard(
     const assets = yield* Assets;
     const registry = yield* SkillRegistry;
     const threads = yield* Threads;
+    const actions = yield* Actions;
 
     const docs = registry.docs.filter((d) => d.available);
 
@@ -432,16 +436,16 @@ export const FallbackResponderLive = Layer.effectDiscard(
             }),
             ...makeThreadTools(threads, lastUser ? { messageId: lastUser.id } : {}),
           ];
-          const r = yield* agent.run({
+          const r = yield* withToolOrigin({ kind: "chat" }, agent.run({
             goal: `
-              ${note ? "One of your threads just ended; tell the user what matters in its result." : "Continue this conversation; reply to the last message."}
+              ${note ? "Something you started just ended (see the last system line); tell the user what matters in it." : "Continue this conversation; reply to the last message."}
               ${memoryBlock}
               ${transcript}
             `,
             system,
             tools,
             maxSteps: 8,
-          });
+          }));
           yield* Effect.log(
             `Fallback agent: ${r.stopReason}, tools [${r.steps
               .flatMap((st) => st.toolCalls ?? [])
@@ -504,6 +508,24 @@ export const FallbackResponderLive = Layer.effectDiscard(
         if (!view) return Effect.void;
         return handle(
           `thread #${view.name} ("${view.title}") failed: ${event.data.error}`,
+        );
+      }),
+    );
+
+    // ── A call the user approved ran: a turn with its result. ─────────────
+    // Only the main conversation's own calls (origin `chat`); a thread's, a
+    // handler's or a live call's end is one line from the actions service,
+    // and so is a deny, an expiry or an unknown end (actions/).
+    yield* Effect.forkScoped(
+      subscribeWithCausation(ActionFinishedEvent, (event) => {
+        const action = actions.get(event.data.actionId);
+        if (!action || action.origin.kind !== "chat" || event.data.outcome === "unknown") {
+          return Effect.void;
+        }
+        return handle(
+          event.data.outcome === "ok"
+            ? `the user approved ${action.title}, and it ran. Its result:\n${event.data.result ?? "(nothing)"}`
+            : `the user approved ${action.title}, but it failed: ${event.data.error ?? "unknown error"}`,
         );
       }),
     );

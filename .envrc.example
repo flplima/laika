@@ -140,6 +140,12 @@ export ANTHROPIC_API_KEY=              # anthropic
 # Leave it on for ONE server, or every schedule fires once per server.
 # export LAIKA_RUNS_SCHEDULES=true
 
+# ── Tool approvals ───────────────────────────────────────────────────────────
+# What a plugin tool that names no `policy` (and is not readOnly) may do:
+# `free` runs it, `ask` posts a card and waits for the user's Approve.
+# Default: free (it becomes ask once every tool is tagged).
+# export LAIKA_TOOL_POLICY_DEFAULT=free
+
 # ── Plugins and skills ───────────────────────────────────────────────────────
 # Paths are relative to packages/server (the server's cwd).
 #

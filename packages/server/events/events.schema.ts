@@ -1,5 +1,10 @@
 import { Effect, Schema } from "effect";
 import {
+  ActionDecidedEvent,
+  ActionExpiredEvent,
+  ActionFinishedEvent,
+  ActionRequestedEvent,
+  ActionStartedEvent,
   AppStateResetRequestedEvent,
   CallEndedEvent,
   CallStartedEvent,
@@ -134,6 +139,51 @@ export const CallEndedDataSchema = Schema.Struct({
   threadId: Schema.optional(Schema.String),
 });
 
+// Approvals (server-emitted only; checked here like every core event).
+const ActionOriginSchema = Schema.Struct({
+  kind: Schema.Literals(["chat", "thread", "handler", "call"]),
+  threadId: Schema.optional(Schema.String),
+});
+
+export const ActionRequestedDataSchema = Schema.Struct({
+  tool: Schema.String,
+  target: Schema.Union([
+    Schema.Struct({ kind: Schema.Literal("plugin"), id: Schema.String }),
+    Schema.Struct({ kind: Schema.Literal("mcp"), serverUrl: Schema.String, name: Schema.String }),
+  ]),
+  title: Schema.String,
+  owner: Schema.String,
+  args: Schema.Unknown,
+  shownArgs: Schema.Unknown,
+  argsHash: Schema.String,
+  policy: Schema.Literal("ask"),
+  origin: ActionOriginSchema,
+  expiresAt: Schema.Number,
+  node: Schema.String,
+});
+
+export const ActionDecidedDataSchema = Schema.Struct({
+  actionId: Schema.String,
+  decision: Schema.Literals(["approve", "reject"]),
+  argsHash: Schema.String,
+  messageId: Schema.String,
+  buttonId: Schema.String,
+  selectionId: Schema.String,
+});
+
+export const ActionRefDataSchema = Schema.Struct({
+  actionId: Schema.String,
+  tool: Schema.String,
+});
+
+export const ActionFinishedDataSchema = Schema.Struct({
+  actionId: Schema.String,
+  tool: Schema.String,
+  outcome: Schema.Literals(["ok", "error", "unknown"]),
+  result: Schema.optional(Schema.String),
+  error: Schema.optional(Schema.String),
+});
+
 /**
  * Maps core event type → data schema. Consumed by {@link EventSchemaRegistry}
  * at construction; skill-defined schemas are added at load time via
@@ -152,6 +202,11 @@ export const CORE_DATA_SCHEMAS = new Map<string, Schema.Top>([
   [ThreadFollowupCancelRequestedEvent.type, ThreadFollowupCancelRequestedDataSchema],
   [CallStartedEvent.type, CallStartedDataSchema],
   [CallEndedEvent.type, CallEndedDataSchema],
+  [ActionRequestedEvent.type, ActionRequestedDataSchema],
+  [ActionDecidedEvent.type, ActionDecidedDataSchema],
+  [ActionStartedEvent.type, ActionRefDataSchema],
+  [ActionFinishedEvent.type, ActionFinishedDataSchema],
+  [ActionExpiredEvent.type, ActionRefDataSchema],
 ]);
 
 export const BaseEventJSONSchema = Schema.Struct({

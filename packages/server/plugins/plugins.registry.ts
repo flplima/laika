@@ -46,7 +46,7 @@ import type {
 } from "./triggers";
 import { discoverAll } from "./plugins.loader";
 import { bindOwnTools, collectRegisteredTools, isSharedTool } from "./plugin-tools";
-import { bindPluginTool } from "./plugin-tool.binding";
+import { bindPluginTool, markActionTarget } from "./plugin-tool.binding";
 import { collectSidebarProviders } from "./plugin-sidebar";
 import { collectCallModes, resolveInviteMode } from "./plugins.call";
 import type { SkillDoc } from "./plugin-docs";
@@ -336,9 +336,11 @@ const makeSkillRegistry = Effect.gen(function* () {
           },
           agent: {
             run: (skillOpts) => {
-              const agentTools: AgentTool[] = skillOpts.tools.map((t) =>
-                bindPluginTool(skillName, t),
-              );
+              // A `never` tool is offered to no model; the rest are
+              // gated when called (./plugin-tool.binding).
+              const agentTools: AgentTool[] = skillOpts.tools
+                .filter((t) => t.policy !== "never")
+                .map((t) => bindPluginTool(skillName, t));
               const userOnStep = skillOpts.onStep;
               return run(
                 thinking.begin().pipe(
@@ -371,6 +373,8 @@ const makeSkillRegistry = Effect.gen(function* () {
                 name: t.name,
                 description: t.description,
                 parameters: t.parameters,
+                // They read the catalogue and the log, nothing else.
+                readOnly: true,
                 execute: (args) => run(t.execute(args)),
               })),
           },
@@ -392,13 +396,20 @@ const makeSkillRegistry = Effect.gen(function* () {
                   // provider-safe name to the model (Anthropic/OpenAI/Gemini all
                   // accept [a-zA-Z0-9_-], must start with a letter/underscore).
                   const safeName = sanitizeToolName(spec.name);
-                  tools.push({
-                    name: safeName,
-                    description: spec.description,
-                    inputSchemaJSON: spec.inputSchemaJSON,
-                    execute: (args) =>
-                      run(mcp.callTool(serverUrl, spec.name, args)),
-                  });
+                  // Parkable: an `ask` call (the default policy, when it is
+                  // `ask`) runs again through the same server and tool.
+                  tools.push(
+                    markActionTarget(
+                      {
+                        name: safeName,
+                        description: spec.description,
+                        inputSchemaJSON: spec.inputSchemaJSON,
+                        execute: (args) =>
+                          run(mcp.callTool(serverUrl, spec.name, args)),
+                      },
+                      { kind: "mcp", serverUrl, name: spec.name },
+                    ),
+                  );
                 }
               }
               return { status: "ready", tools };
@@ -475,7 +486,7 @@ const makeSkillRegistry = Effect.gen(function* () {
           thinking: (text) => run(thinking.set(text)),
           storage: storage.forSkill(skillName),
           logger: makeLogger(skillName),
-          ownTools: () => bindOwnTools(toolsBySkill.get(skillName) ?? [], ctx),
+          ownTools: () => bindOwnTools(skillName, toolsBySkill.get(skillName) ?? [], ctx, run),
         };
         return ctx;
       };

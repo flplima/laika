@@ -5,6 +5,7 @@ import { AgentToolError } from "../runtime/runtime.errors";
 import type { ExportedPluginTool } from "../plugins/plugin-tools";
 import type { HandlerContextBase } from "../plugins/plugins.context";
 import { makeToolbox } from "../plugins/plugins.toolbox";
+import { withToolOrigin } from "../actions/actions.gate";
 import type { CallTimerView } from "./calls.timer";
 
 /**
@@ -103,7 +104,11 @@ export const runCallTool = (
 ): Effect.Effect<CallToolOutcome> =>
   Effect.gen(function* () {
     const failed = (error: string): CallToolOutcome => ({ ok: false, error });
-    return yield* runToolCall((n) => tools.find((t) => t.name === n), name, args ?? {}).pipe(
+    // Every tool here is readOnly (so `free`); the origin is there for the gate all the same.
+    return yield* withToolOrigin(
+      { kind: "call" },
+      runToolCall((n) => tools.find((t) => t.name === n), name, args ?? {}),
+    ).pipe(
       Effect.map(
         (ran): CallToolOutcome =>
           ran.ok

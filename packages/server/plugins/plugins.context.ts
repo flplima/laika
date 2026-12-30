@@ -2,6 +2,7 @@ import type { Redacted, Schema } from "effect";
 import type { ProjectedMessage } from "@laika/shared/message.class";
 import type { BaseEvent, BaseEventJSON, EventClass } from "@laika/shared/base-event.class";
 import type { Attachment } from "@laika/shared/attachment";
+import type { ToolPolicy } from "@laika/shared/events";
 import type { MessagePrompt } from "@laika/shared/message.prompt";
 import type {
   AgentResult,
@@ -142,8 +143,25 @@ export interface PluginTool<A = any> {
    * True when the tool only reads: it changes nothing, here or in any service
    * it talks to. A promise the plugin's author makes. Live voice calls
    * (`registerPlugin(..., { calls })`) are given read-only tools and no others.
+   * A read-only tool runs without asking (its policy is `free`).
    */
   readOnly?: boolean;
+  /**
+   * What the tool may do without asking the user. `free`: it runs. `ask`: a
+   * call does not run; the user gets a card with Approve and Deny, and it
+   * runs once, with the same args, after Approve. `never`: it is not offered
+   * to any model and a call is refused. Unset: `free` for a `readOnly` tool,
+   * else the server's default (`LAIKA_TOOL_POLICY_DEFAULT`).
+   */
+  policy?: ToolPolicy;
+  /** What an approval card calls the tool (default: its id). */
+  title?: string;
+  /**
+   * What an approval card and the action log show of a call's args, when
+   * they hold something not to be shown (a token, a password). The tool
+   * still runs with the real args.
+   */
+  redact?: (args: A) => unknown;
 }
 
 export type SkillTool<A = any> = PluginTool<A>;

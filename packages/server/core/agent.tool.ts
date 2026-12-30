@@ -1,4 +1,5 @@
 import { Effect, Schema } from "effect";
+import type { ToolPolicy } from "@laika/shared/events";
 import { AgentToolError } from "../runtime/runtime.errors";
 
 /**
@@ -28,6 +29,12 @@ export interface AgentTool<A = unknown> {
   readonly owner?: string;
   /** True when the tool only reads: a promise its author makes. */
   readonly readOnly?: boolean;
+  /**
+   * What it may do without asking (see `actions/actions.gate.ts`): `free`
+   * runs, `ask` is parked for the user's yes, `never` is not offered and is
+   * refused. Unset: `free` when `readOnly`, else the default policy.
+   */
+  readonly policy?: ToolPolicy;
 }
 
 /**
@@ -42,6 +49,11 @@ export interface PromiseTool<A = any> {
   readonly execute: (args: A) => Promise<unknown>;
   readonly owner?: string;
   readonly readOnly?: boolean;
+  readonly policy?: ToolPolicy;
+  /** What an approval card calls it. */
+  readonly title?: string;
+  /** What an approval card and the log show of its args. */
+  readonly redact?: (args: A) => unknown;
 }
 
 /**
@@ -55,6 +67,7 @@ export const fromPromiseTool = (tool: PromiseTool): AgentTool => ({
   inputSchemaJSON: tool.inputSchemaJSON,
   ...(tool.owner !== undefined ? { owner: tool.owner } : {}),
   ...(tool.readOnly !== undefined ? { readOnly: tool.readOnly } : {}),
+  ...(tool.policy !== undefined ? { policy: tool.policy } : {}),
   execute: (args) =>
     Effect.tryPromise({
       try: () => tool.execute(args),

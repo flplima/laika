@@ -59,6 +59,7 @@ import { EventLog } from "../events/events.log";
 import { Events, type ServerEvent } from "../events/events.service";
 import { skillSystemPrompt } from "../plugins/plugin-docs";
 import { makeToolbox, toolboxNames, type ToolboxSource } from "../plugins/plugins.toolbox";
+import { withToolOrigin } from "../actions/actions.gate";
 import { SkillRegistry } from "../plugins/plugins.registry";
 import { AppConfig } from "../runtime/runtime.config";
 import { withCausation } from "../runtime/runtime.causation";
@@ -1221,17 +1222,21 @@ const makeThreads: Effect.Effect<
           ? `${d.goal}\n\nContext from the conversation:\n${d.context}`
           : d.goal;
 
-      const result = yield* agent.run({
-        goal,
-        ...(history.length > 0 ? { history } : {}),
-        tools: [...tools, ...runTools],
-        system,
-        maxSteps: d.budget.maxSteps,
-        timeoutMs: d.budget.timeoutMs,
-        brief: false,
-        languageModel: models.get(model),
-        onStep: emitStep,
-      });
+      // A call it makes to an `ask` tool is parked as the thread's.
+      const result = yield* withToolOrigin(
+        { kind: "thread", threadId },
+        agent.run({
+          goal,
+          ...(history.length > 0 ? { history } : {}),
+          tools: [...tools, ...runTools],
+          system,
+          maxSteps: d.budget.maxSteps,
+          timeoutMs: d.budget.timeoutMs,
+          brief: false,
+          languageModel: models.get(model),
+          onStep: emitStep,
+        }),
+      );
       yield* emitTerminal({
         type: ThreadCompletedEvent.type,
         data: {

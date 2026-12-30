@@ -741,6 +741,126 @@ export class CallEndedEvent extends BaseEvent<CallEndedData> {
 }
 
 // ---------------------------------------------------------------------------
+// Approvals (packages/server/README.md "tool policy and approvals"). A tool
+// whose policy is `ask` does not run when it is called: the call is parked as
+// an ActionRequestedEvent, whose id IS the action id, and the server that
+// parked it posts one card message asking the user. Only that server decides
+// it (from the user's button, read on every server's channel), runs it and
+// finishes it. Server-emitted only.
+// ---------------------------------------------------------------------------
+
+/** What a tool may do without asking: run, ask the user first, or never. */
+export type ToolPolicy = "free" | "ask" | "never";
+
+/** Where a parked call came from: what reads its result. */
+export interface ActionOrigin {
+  /** The main conversation, a thread, a plugin handler or a live call. */
+  kind: "chat" | "thread" | "handler" | "call";
+  /** For `thread`: the thread's id. */
+  threadId?: string;
+}
+
+/** How a parked call is run again once approved. */
+export type ActionTarget =
+  /** A tool a plugin registered (`registerPlugin(..., { tools })`), by id. */
+  | { kind: "plugin"; id: string }
+  /** A tool of a remote MCP server, through the owner plugin's connection. */
+  | { kind: "mcp"; serverUrl: string; name: string };
+
+export interface ActionRequestedData {
+  /** The tool's id: `<plugin>__<tool>`, or `mcp:<server>#<tool>`. */
+  tool: string;
+  target: ActionTarget;
+  /** What the card calls it: the tool's title, else its id. */
+  title: string;
+  /** The plugin the tool belongs to. */
+  owner: string;
+  /** The exact arguments, as JSON (encoded through the tool's schema). */
+  args: unknown;
+  /** What the card and the log show: `redact(args)`, or the args. */
+  shownArgs: unknown;
+  /** SHA-256 (hex) of the canonical JSON of `args`. */
+  argsHash: string;
+  policy: "ask";
+  origin: ActionOrigin;
+  /** Epoch ms; unanswered by then, it expires (a deny). */
+  expiresAt: number;
+  /** The server that parked it (`LAIKA_NODE`): the only one that runs it. */
+  node: string;
+}
+
+/**
+ * A call to an `ask` tool was parked, waiting for the user. Its args may hold
+ * anything the model put there, so it is a sensitive event
+ * (`events/events.sensitive.ts`): it reaches no client, and a peer only with
+ * `LAIKA_PEER_TOKEN`. The card message (caused by this event) is what the
+ * clients see.
+ */
+export class ActionRequestedEvent extends BaseEvent<ActionRequestedData> {
+  static readonly type = "ActionRequestedEvent";
+}
+
+export interface ActionDecidedData {
+  actionId: string;
+  decision: "approve" | "reject";
+  /** The request's `argsHash`: what was approved. */
+  argsHash: string;
+  /** The card message whose button decided it. */
+  messageId: string;
+  /** The button: `approve` or `deny`. */
+  buttonId: string;
+  /** The client's MessageActionSelectedEvent that pressed it. */
+  selectionId: string;
+}
+
+/** The user decided a parked call, with the card's button. */
+export class ActionDecidedEvent extends BaseEvent<ActionDecidedData> {
+  static readonly type = "ActionDecidedEvent";
+}
+
+export interface ActionRefData {
+  actionId: string;
+  /** The tool's id, as in the request. */
+  tool: string;
+}
+
+/** An approved call is about to run. Written before it runs, never after. */
+export class ActionStartedEvent extends BaseEvent<ActionRefData> {
+  static readonly type = "ActionStartedEvent";
+}
+
+/** Longest result an ActionFinishedEvent keeps. */
+export const ACTION_RESULT_MAX = 2_000;
+
+export interface ActionFinishedData extends ActionRefData {
+  /**
+   * `ok`: it ran. `error`: it failed, or could not run (the tool is gone).
+   * `unknown`: the server restarted while it ran; it is never retried.
+   */
+  outcome: "ok" | "error" | "unknown";
+  /** What it returned, as text, cut to {@link ACTION_RESULT_MAX}. */
+  result?: string;
+  error?: string;
+}
+
+export class ActionFinishedEvent extends BaseEvent<ActionFinishedData> {
+  static readonly type = "ActionFinishedEvent";
+}
+
+/** A parked call went unanswered until `expiresAt`: not done, as a deny. */
+export class ActionExpiredEvent extends BaseEvent<ActionRefData> {
+  static readonly type = "ActionExpiredEvent";
+}
+
+export const ACTION_EVENT_TYPES: ReadonlySet<string> = new Set([
+  ActionRequestedEvent.type,
+  ActionDecidedEvent.type,
+  ActionStartedEvent.type,
+  ActionFinishedEvent.type,
+  ActionExpiredEvent.type,
+]);
+
+// ---------------------------------------------------------------------------
 // Registration + client-emittable whitelist.
 // ---------------------------------------------------------------------------
 
@@ -777,6 +897,11 @@ export const CORE_EVENT_CLASSES: ReadonlyArray<EventClass<any>> = [
   ThreadFollowupCancelRequestedEvent,
   CallStartedEvent,
   CallEndedEvent,
+  ActionRequestedEvent,
+  ActionDecidedEvent,
+  ActionStartedEvent,
+  ActionFinishedEvent,
+  ActionExpiredEvent,
 ];
 
 for (const cls of CORE_EVENT_CLASSES) {

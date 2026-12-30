@@ -403,7 +403,7 @@ describe("visibility: \"plugin\"", () => {
   });
   it("is offered to its own plugin's handlers, bare-named and bound to their ctx", async () => {
     const ctx = fakeCtx("demo");
-    const own = bindOwnTools(plugin.tools!, ctx);
+    const own = bindOwnTools("demo", plugin.tools!, ctx, (e) => Effect.runPromise(e));
     expect(own.map((t) => t.name)).toEqual(["echo", "secret"]);
     expect(own[1]!.description).toBe(echo.description);
     expect(await own[1]!.execute({ text: "hi" })).toEqual({ echoed: "hi", ctx: "demo" });
