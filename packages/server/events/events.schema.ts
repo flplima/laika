@@ -4,6 +4,8 @@ import {
   ActionExpiredEvent,
   ActionFinishedEvent,
   ActionRequestedEvent,
+  ActionRuleRemovedEvent,
+  ActionRuleSetEvent,
   ActionStartedEvent,
   AppStateResetRequestedEvent,
   CallEndedEvent,
@@ -157,7 +159,9 @@ export const ActionRequestedDataSchema = Schema.Struct({
   args: Schema.Unknown,
   shownArgs: Schema.Unknown,
   argsHash: Schema.String,
-  policy: Schema.Literal("ask"),
+  policy: Schema.Literals(["ask", "always-ask"]),
+  decidedBy: Schema.optional(Schema.Literal("rule")),
+  ruleId: Schema.optional(Schema.String),
   origin: ActionOriginSchema,
   expiresAt: Schema.Number,
   node: Schema.String,
@@ -185,6 +189,18 @@ export const ActionFinishedDataSchema = Schema.Struct({
   error: Schema.optional(Schema.String),
 });
 
+export const ActionRuleSetDataSchema = Schema.Struct({
+  ruleId: Schema.String,
+  toolId: Schema.String,
+  title: Schema.String,
+  owner: Schema.String,
+  setBy: Schema.String,
+});
+
+export const ActionRuleRemovedDataSchema = Schema.Struct({
+  ruleId: Schema.String,
+});
+
 /**
  * Maps core event type → data schema. Consumed by {@link EventSchemaRegistry}
  * at construction; skill-defined schemas are added at load time via
@@ -208,6 +224,8 @@ export const CORE_DATA_SCHEMAS = new Map<string, Schema.Top>([
   [ActionStartedEvent.type, ActionRefDataSchema],
   [ActionFinishedEvent.type, ActionFinishedDataSchema],
   [ActionExpiredEvent.type, ActionRefDataSchema],
+  [ActionRuleSetEvent.type, ActionRuleSetDataSchema],
+  [ActionRuleRemovedEvent.type, ActionRuleRemovedDataSchema],
 ]);
 
 export const BaseEventJSONSchema = Schema.Struct({

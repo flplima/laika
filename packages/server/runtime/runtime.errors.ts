@@ -110,6 +110,11 @@ export class ScheduleNotFound extends Data.TaggedError("ScheduleNotFound")<{
   readonly id: string;
 }> {}
 
+/** No "Always allow" rule in force has this id. */
+export class ActionRuleNotFound extends Data.TaggedError("ActionRuleNotFound")<{
+  readonly id: string;
+}> {}
+
 /** Skill schedules are code: they can be paused, never deleted. */
 export class ScheduleNotDeletable extends Data.TaggedError(
   "ScheduleNotDeletable",

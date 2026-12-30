@@ -11,6 +11,8 @@ import {
   ActionDecidedEvent,
   ActionFinishedEvent,
   ActionRequestedEvent,
+  ActionRuleRemovedEvent,
+  ActionRuleSetEvent,
   ActionStartedEvent,
   MessageActionSelectedEvent,
   MessageCreatedEvent,
@@ -28,7 +30,7 @@ import { bindPluginTool } from "../plugins/plugin-tool.binding";
 import type { HandlerContextBase } from "../plugins/plugins.context";
 import { SkillRegistry } from "../plugins/plugins.registry";
 import { busLayer, tmpDir } from "../tests/state-harness";
-import { argsHashOf } from "./actions.gate";
+import { ActionGate, argsHashOf } from "./actions.gate";
 import { Actions, ActionsLive } from "./actions.service";
 
 const ran: Array<{ tool: string; args: unknown }> = [];
@@ -45,6 +47,7 @@ const plugin = registerPlugin(
         policy: "ask",
         parameters: Schema.Struct({ id: Schema.String, title: Schema.String }),
         execute: async (args) => {
+          if ((args as { id: string }).id === "boom") throw new Error("the note is locked");
           ran.push({ tool: "delete_note", args });
           return `deleted ${(args as { id: string }).id}`;
         },
@@ -75,6 +78,17 @@ const plugin = registerPlugin(
         execute: async () => {
           ran.push({ tool: "touch", args: {} });
           return "touched";
+        },
+      },
+      {
+        name: "pay",
+        title: "Pay a bill",
+        description: "Pay a bill (always asks).",
+        policy: "always-ask",
+        parameters: Schema.Struct({ amount: Schema.Number }),
+        execute: async (args) => {
+          ran.push({ tool: "pay", args });
+          return "paid";
         },
       },
       {
@@ -506,6 +520,193 @@ describe("two servers", () => {
       const onB = await b.runPromise(Actions.use((x) => Effect.succeed(x.list(1))));
       expect(onB[0]!.status).toBe("finished");
       expect(ran).toHaveLength(1);
+    } finally {
+      await a.dispose();
+      await b.dispose();
+      fs.rmSync(dirB, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("Always allow", () => {
+  const rulesOf = (r: Runtime) => r.runPromise(Actions.use((a) => Effect.succeed(a.rules())));
+  const listOf = (r: Runtime, n = 10) => r.runPromise(Actions.use((a) => Effect.succeed(a.list(n))));
+
+  /** Park a delete_note call on `r` and press Always allow on its card. */
+  const alwaysAllow = async (r: Runtime) => {
+    await call(r, "notes__delete_note", { id: "1", title: "First" });
+    const card = cardOf(await waitFor(r, (es) => cardOf(es) !== undefined))!;
+    expect(card.data.prompt?.buttons.map((b) => b.id)).toEqual(["approve", "deny", "always"]);
+    await press(r, card.id, "always", "Always allow");
+    await waitFor(r, (es) => ofType(es, ActionRuleSetEvent.type).length > 0 && ofType(es, ActionFinishedEvent.type).length > 0);
+    return card;
+  };
+
+  it("the always button approves this call and sets a rule; the next call runs at once, logged as under a rule", async () => {
+    rt = boot(dir);
+    await alwaysAllow(rt);
+    expect(ran).toEqual([{ tool: "delete_note", args: { id: "1", title: "First" } }]);
+    const [decided] = ofType(await all(rt), ActionDecidedEvent.type);
+    expect(decided!.data).toMatchObject({ decision: "approve", buttonId: "always" });
+    const [rule] = await rulesOf(rt);
+    expect(rule).toMatchObject({ toolId: "notes__delete_note", title: "Delete a note", owner: "notes" });
+    const [ruleEvent] = ofType(await all(rt), ActionRuleSetEvent.type);
+    expect(ruleEvent!.causationId).toBe(decided!.id);
+    expect(JSON.stringify(ruleEvent!.data)).not.toContain("First");
+
+    // The next call: it runs now, with no card, and the model gets its result.
+    const out = await call(rt, "notes__delete_note", { id: "2", title: "Second" });
+    expect(out).toMatchObject({ _tag: "Success", success: "deleted 2" });
+    expect(ran).toHaveLength(2);
+    await settle();
+    const events = await all(rt);
+    expect(events.filter((e) => cardOf([e])).length).toBe(1);
+    const view = (await listOf(rt))[0]!;
+    expect(view).toMatchObject({ decidedBy: "rule", ruleId: rule!.ruleId, status: "finished", outcome: "ok", result: "deleted 2" });
+    expect(view.shownArgs).toEqual({ id: "2", title: "Second" });
+    // No outcome line for it: its caller has the result.
+    expect(events.some((e) => (e.data as MessageCreatedData)?.content?.startsWith("Done: Delete a note."))).toBe(true);
+    expect(events.filter((e) => (e.data as MessageCreatedData)?.content?.startsWith("Done:")).length).toBe(1);
+    // Only one rule, whatever more presses come.
+    expect(await rulesOf(rt)).toHaveLength(1);
+  });
+
+  it("a failing call under a rule is logged as failed, and its error reaches the caller", async () => {
+    rt = boot(dir);
+    await alwaysAllow(rt);
+    const out = await call(rt, "notes__delete_note", { id: "boom", title: "x" });
+    expect(out).toMatchObject({ _tag: "Failure", failure: { message: "the note is locked" } });
+    await settle();
+    expect((await listOf(rt))[0]).toMatchObject({ decidedBy: "rule", outcome: "error", error: "the note is locked" });
+  });
+
+  it("a rule a plugin emits, or a server-made always press, sets nothing", async () => {
+    rt = boot(dir);
+    await call(rt, "notes__delete_note", { id: "1", title: "First" });
+    const card = cardOf(await waitFor(rt, (es) => cardOf(es) !== undefined))!;
+    const request = ofType(await all(rt), ActionRequestedEvent.type)[0]!;
+    // A plugin's (or the classifier's) always press: not the user's.
+    await serverEmit(rt, MessageActionSelectedEvent.type, { messageId: card.id, selected: "Always allow", buttonId: "always" });
+    // A rule event straight from a plugin's ctx.emit, naming the parked call.
+    await serverEmit(rt, ActionRuleSetEvent.type, {
+      ruleId: "forged",
+      toolId: "notes__delete_note",
+      title: "Delete a note",
+      owner: "notes",
+      setBy: request.id,
+    });
+    // And a decision it forged too, still without the user's press.
+    await serverEmit(rt, ActionDecidedEvent.type, {
+      actionId: request.id,
+      decision: "approve",
+      argsHash: "x",
+      messageId: card.id,
+      buttonId: "always",
+      selectionId: "nope",
+    });
+    await settle();
+    expect(await rulesOf(rt)).toEqual([]);
+    expect(await call(rt, "notes__delete_note", { id: "2", title: "x" })).toMatchObject({
+      success: { status: "waiting_for_approval" },
+    });
+    expect(ran).toEqual([]);
+  });
+
+  it("removed: the next call asks again", async () => {
+    rt = boot(dir);
+    await alwaysAllow(rt);
+    const [rule] = await rulesOf(rt);
+    await rt.runPromise(Actions.use((a) => a.removeRule(rule!.ruleId)));
+    expect(await rulesOf(rt)).toEqual([]);
+    expect(ofType(await all(rt), ActionRuleRemovedEvent.type)).toHaveLength(1);
+    expect(await call(rt, "notes__delete_note", { id: "2", title: "x" })).toMatchObject({
+      success: { status: "waiting_for_approval" },
+    });
+    const missing = await rt.runPromise(Effect.result(Actions.use((a) => a.removeRule("nope"))));
+    expect(missing).toMatchObject({ _tag: "Failure", failure: { _tag: "ActionRuleNotFound" } });
+  });
+
+  it("always-ask: two buttons, an always press decides nothing, and a rule for it is ignored", async () => {
+    rt = boot(dir);
+    await call(rt, "notes__pay", { amount: 5 });
+    const card = cardOf(await waitFor(rt, (es) => cardOf(es) !== undefined))!;
+    expect(card.data.prompt?.buttons.map((b) => b.id)).toEqual(["approve", "deny"]);
+    await press(rt, card.id, "always", "Always allow");
+    await settle();
+    expect(ofType(await all(rt), ActionDecidedEvent.type)).toHaveLength(0);
+    expect(await rulesOf(rt)).toEqual([]);
+
+    // A rule for it set while it was `ask`: the binding ignores it.
+    const box = makePluginToolbox(collectPluginTools([plugin], []).tools, fakeCtx);
+    const pay = box.tools.find((t) => t.name === "notes__pay")!;
+    const gate = await rt.runPromise(Actions.use((a) => Effect.succeed(a.gate)));
+    const asked = await rt.runPromise(
+      Effect.provideService(pay.execute({ amount: 6 }), ActionGate, {
+        ...gate,
+        ruleFor: () => ({ ruleId: "r", toolId: "notes__pay", title: "Pay", owner: "notes", setBy: "a", setAt: 0 }),
+      }),
+    );
+    expect(asked).toMatchObject({ status: "waiting_for_approval" });
+    expect(ran).toEqual([]);
+  });
+
+  it("rebuilt from the log at boot, a removal too", async () => {
+    const first = boot(dir);
+    await alwaysAllow(first);
+    await first.dispose();
+    rt = boot(dir);
+    const [rule] = await rulesOf(rt);
+    expect(rule).toMatchObject({ toolId: "notes__delete_note" });
+    expect(await call(rt, "notes__delete_note", { id: "2", title: "x" })).toMatchObject({ success: "deleted 2" });
+    await rt.runPromise(Actions.use((a) => a.removeRule(rule!.ruleId)));
+    await rt.dispose();
+    rt = boot(dir);
+    expect(await rulesOf(rt)).toEqual([]);
+  });
+
+  it("two servers: set through B for a call parked on A; a call on B then runs under the rule", async () => {
+    const dirB = tmpDir("actions-rules-b");
+    const a = boot(dir, "node-a");
+    const b = boot(dirB, "node-b");
+    try {
+      const replicate = async (from: Runtime, to: Runtime, fromNode: string) => {
+        const have = new Set((await all(to)).map((e) => e.id));
+        const events = (await all(from)).filter((e) => e.origin === fromNode && !have.has(e.id));
+        await to.runPromise(
+          Effect.forEach(events, (e) =>
+            Effect.flatMap(Events.use(Effect.succeed), (bus) => Effect.orDie(bus.absorb(e as ServerEvent & { origin: string }))),
+          ),
+        );
+      };
+      await call(a, "notes__delete_note", { id: "42", title: "Buy milk" });
+      await waitFor(a, (es) => cardOf(es) !== undefined);
+      // B without the peer token: the card, not the request.
+      const have = new Set<string>();
+      const fromA = (await all(a)).filter((e) => e.type !== ActionRequestedEvent.type);
+      await b.runPromise(
+        Effect.forEach(fromA, (e) =>
+          Effect.flatMap(Events.use(Effect.succeed), (bus) => Effect.orDie(bus.absorb(e as ServerEvent & { origin: string }))),
+        ),
+      );
+      fromA.forEach((e) => have.add(e.id));
+      const card = cardOf(await all(b))!;
+      await press(b, card.id, "always", "Always allow");
+      await replicate(b, a, "node-b");
+      await waitFor(a, (es) => ofType(es, ActionRuleSetEvent.type).length > 0 && ofType(es, ActionFinishedEvent.type).length > 0);
+      expect(ran).toHaveLength(1);
+      // A's decision and rule reach B (the request still does not).
+      const later = (await all(a)).filter((e) => !have.has(e.id) && e.origin === "node-a" && e.type !== ActionRequestedEvent.type);
+      await b.runPromise(
+        Effect.forEach(later, (e) =>
+          Effect.flatMap(Events.use(Effect.succeed), (bus) => Effect.orDie(bus.absorb(e as ServerEvent & { origin: string }))),
+        ),
+      );
+      await settle();
+      expect((await rulesOf(b)).map((r) => r.toolId)).toEqual(["notes__delete_note"]);
+      expect(await call(b, "notes__delete_note", { id: "7", title: "On B" })).toMatchObject({ success: "deleted 7" });
+      expect(ran).toHaveLength(2);
+      const onB = (await listOf(b, 1))[0]!;
+      expect(onB).toMatchObject({ decidedBy: "rule", node: "node-b", status: "finished" });
     } finally {
       await a.dispose();
       await b.dispose();

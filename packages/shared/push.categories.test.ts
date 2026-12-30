@@ -42,6 +42,18 @@ test("an approval's notification has Approve and Deny, by button id", () => {
   ]);
 });
 
+test("with Always allow on the card, the notification still has exactly Approve and Deny", () => {
+  const three = {
+    ...approval,
+    buttons: [...approval.buttons, { id: "always", label: "Always allow", role: "always" }],
+  };
+  assert.deepEqual(pushButtonsOf(three), pushButtonsOf(approval));
+  assert.deepEqual(
+    pushButtonsOf(three)?.map((b) => b.buttonId),
+    ["approve", "deny"],
+  );
+});
+
 test("an invitation's buttons carry its own labels", () => {
   const invite = {
     mode: "review",

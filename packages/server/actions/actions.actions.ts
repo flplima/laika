@@ -5,15 +5,24 @@
  */
 import {
   ACTION_RESULT_MAX,
+  ActionDecidedEvent,
+  ActionRuleRemovedEvent,
+  ActionRuleSetEvent,
+  MessageActionSelectedEvent,
+  type ActionDecidedData,
   type ActionRequestedData,
+  type ActionRuleRemovedData,
+  type ActionRuleSetData,
   type MessageActionSelectedData,
 } from "@laika/shared/events";
+import { argRowsOf } from "@laika/shared/approvals";
 import type { MessageCard, MessageCardPart } from "@laika/shared/message.card";
 import type { MessagePrompt } from "@laika/shared/message.prompt";
 import { APPROVAL_CATEGORY } from "@laika/shared/push.categories";
 import type { ServerEvent } from "../events/events.service";
 import type { ActionActions, ActionGuards, ActionInputs } from "./actions.machine";
 import type { actors } from "./actions.effects";
+import type { ActionRule } from "./actions.gate";
 import type { ActionRecord } from "./actions.types";
 
 type Actors = typeof actors;
@@ -21,13 +30,16 @@ type Actors = typeof actors;
 /** How long a parked call waits for the user: the card's prompt timeout too. */
 export const ACTION_TIMEOUT_MS = 3_600_000;
 
-/** The record a request starts, before anything else happened to it. */
+/**
+ * The record a request starts, before anything else happened to it. A call
+ * a rule let through is approved from the start: no one decides it.
+ */
 export const recordOf = (event: ServerEvent<ActionRequestedData>): ActionRecord => ({
   ...event.data,
   id: event.id,
   requestedAt: event.timestamp,
   causationId: event.causationId,
-  status: "requested",
+  status: event.data.decidedBy === "rule" ? "approved" : "requested",
 });
 
 export const guards: ActionGuards<Actors> = {
@@ -88,6 +100,8 @@ export const inputs: ActionInputs<Actors> = {
 /** The card's buttons: the only ids a decision may name. */
 export const APPROVE_BUTTON = "approve";
 export const DENY_BUTTON = "deny";
+/** "Always allow": approves this call and sets a rule for its tool. */
+export const ALWAYS_BUTTON = "always";
 
 export type DecisionVerdict =
   | { readonly decide: true; readonly decision: "approve" | "reject"; readonly buttonId: string }
@@ -113,12 +127,13 @@ export type DecisionVerdict =
  */
 export const decisionOf = (
   selection: Pick<ServerEvent<MessageActionSelectedData>, "source" | "timestamp" | "data">,
-  action: Pick<ActionRecord, "status" | "node" | "expiresAt">,
+  action: Pick<ActionRecord, "status" | "node" | "expiresAt"> & { readonly policy?: string },
   node: string,
 ): DecisionVerdict => {
   if (selection.source !== "client") return { decide: false, reason: "not_a_client" };
   const buttonId = selection.data.buttonId;
-  if (buttonId !== APPROVE_BUTTON && buttonId !== DENY_BUTTON) {
+  const always = buttonId === ALWAYS_BUTTON && action.policy !== "always-ask";
+  if (buttonId !== APPROVE_BUTTON && buttonId !== DENY_BUTTON && !always) {
     return { decide: false, reason: "no_button" };
   }
   if (action.node !== node) return { decide: false, reason: "not_decided_here" };
@@ -126,19 +141,115 @@ export const decisionOf = (
   if (selection.timestamp >= action.expiresAt) return { decide: false, reason: "late" };
   return {
     decide: true,
-    decision: buttonId === APPROVE_BUTTON ? "approve" : "reject",
+    decision: buttonId === DENY_BUTTON ? "reject" : "approve",
     buttonId,
   };
 };
 
+// ── Rules ("Always allow") ─────────────────────────────────────────────────
+
+/**
+ * What the rules are folded from. A rule counts only when it names the
+ * user's own press: a client's `always` press on a card, then the decision
+ * that press made, written by the same server as the rule. Whatever a plugin
+ * or the model emits is `source: "server"`, so it cannot make such a press,
+ * and a rule event it writes counts for nothing. Kept order-free (a rule may
+ * reach a third server before the press does): {@link rulesOf} checks every
+ * rule against what has arrived so far.
+ */
+export interface RulesState {
+  /** Rule-set events by rule id, with their origin and time. */
+  readonly sets: Map<string, { readonly data: ActionRuleSetData; readonly origin: string; readonly at: number }>;
+  readonly removed: Set<string>;
+  /** A client's `always` presses: selection id → card message id. */
+  readonly presses: Map<string, string>;
+  /** `always` decisions: action id → what it names and who wrote it. */
+  readonly decisions: Map<string, { readonly selectionId: string; readonly messageId: string; readonly origin: string }>;
+}
+
+export const emptyRules = (): RulesState => ({
+  sets: new Map(),
+  removed: new Set(),
+  presses: new Map(),
+  decisions: new Map(),
+});
+
+type Folded = Pick<ServerEvent, "id" | "type" | "source" | "timestamp" | "data"> & { readonly origin?: string };
+
+/** Fold one event into the rules (any other event is ignored). Mutates `state`. */
+export const foldRule = (state: RulesState, event: Folded): void => {
+  switch (event.type) {
+    case MessageActionSelectedEvent.type: {
+      const data = event.data as MessageActionSelectedData;
+      if (event.source === "client" && data.buttonId === ALWAYS_BUTTON) state.presses.set(event.id, data.messageId);
+      return;
+    }
+    case ActionDecidedEvent.type: {
+      const data = event.data as ActionDecidedData;
+      if (data.buttonId === ALWAYS_BUTTON && data.decision === "approve" && !state.decisions.has(data.actionId)) {
+        state.decisions.set(data.actionId, {
+          selectionId: data.selectionId,
+          messageId: data.messageId,
+          origin: event.origin ?? "",
+        });
+      }
+      return;
+    }
+    case ActionRuleSetEvent.type: {
+      const data = event.data as ActionRuleSetData;
+      if (!state.sets.has(data.ruleId)) {
+        state.sets.set(data.ruleId, { data, origin: event.origin ?? "", at: event.timestamp });
+      }
+      return;
+    }
+    case ActionRuleRemovedEvent.type:
+      state.removed.add((event.data as ActionRuleRemovedData).ruleId);
+      return;
+    default:
+      return;
+  }
+};
+
+/**
+ * The rules in force, oldest first: each set by the user's own `always`
+ * press, not removed. `recordFor` checks the tool against the action, when
+ * this server has it (a peer without `LAIKA_PEER_TOKEN` does not).
+ */
+export const rulesOf = (
+  state: RulesState,
+  recordFor: (actionId: string) => Pick<ActionRecord, "tool" | "policy"> | undefined,
+): ActionRule[] => {
+  const rules: ActionRule[] = [];
+  const seen = new Set<string>();
+  for (const [ruleId, { data, origin, at }] of state.sets) {
+    if (state.removed.has(ruleId) || seen.has(data.setBy)) continue;
+    const decision = state.decisions.get(data.setBy);
+    if (!decision || decision.origin !== origin) continue;
+    if (state.presses.get(decision.selectionId) !== decision.messageId) continue;
+    const record = recordFor(data.setBy);
+    if (record && (record.tool !== data.toolId || record.policy === "always-ask")) continue;
+    seen.add(data.setBy);
+    rules.push({ ruleId, toolId: data.toolId, title: data.title, owner: data.owner, setBy: data.setBy, setAt: at });
+  }
+  return rules.sort((a, b) => a.setAt - b.setAt);
+};
+
 // ── The card ───────────────────────────────────────────────────────────────
 
-/** The approval prompt: two buttons, the first answer only, never typed. */
-export const approvalPrompt = (timeoutMs: number = ACTION_TIMEOUT_MS): MessagePrompt => ({
+/**
+ * The approval prompt: Approve, Deny and (unless the tool is `always-ask`)
+ * "Always allow"; the first answer only, never typed. The notification keeps
+ * Approve and Deny: its category has no `always` role.
+ */
+export const approvalPrompt = (
+  timeoutMs: number = ACTION_TIMEOUT_MS,
+  allowAlways = true,
+): MessagePrompt => ({
   kind: "approval",
   buttons: [
     { id: APPROVE_BUTTON, label: "Approve", role: "approve" },
     { id: DENY_BUTTON, label: "Deny", role: "deny" },
+    ...(allowAlways ? [{ id: ALWAYS_BUTTON, label: "Always allow", role: "always" }] : []),
   ],
   match: "exact",
   closedByOtherMessages: false,
@@ -151,19 +262,8 @@ export const approvalPrompt = (timeoutMs: number = ACTION_TIMEOUT_MS): MessagePr
   pushCategory: APPROVAL_CATEGORY,
 });
 
-/** A value as a card shows it: a string as it is, anything else as JSON. */
-const shown = (value: unknown): string =>
-  typeof value === "string" ? value : (JSON.stringify(value) ?? "null");
-
 /** One row per top-level arg; a non-object is one `args` row. */
-export const argRows = (args: unknown): Array<{ key: string; value: string }> =>
-  args !== null && typeof args === "object" && !Array.isArray(args)
-    ? Object.entries(args as Record<string, unknown>)
-        .filter(([, v]) => v !== undefined)
-        .map(([key, value]) => ({ key, value: shown(value) }))
-    : args === undefined || args === null
-      ? []
-      : [{ key: "args", value: shown(args) }];
+export const argRows = argRowsOf;
 
 /** The readable fallback: `Approve delete_task? id: 42 · title: Buy milk`. */
 export const cardContent = (title: string, args: unknown): string => {

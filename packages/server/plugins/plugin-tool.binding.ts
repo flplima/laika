@@ -21,7 +21,9 @@ import {
  *
  *  - `free`: it runs.
  *  - `never`: refused (and never offered: the registry leaves it out).
- *  - `ask`: it does NOT run. The call is parked through {@link ActionGate}
+ *  - `ask` under an "Always allow" rule (`gate.ruleFor`): it runs at once,
+ *    like `free`, but is logged as an action, `decidedBy: "rule"`.
+ *  - `ask` (no rule) and `always-ask` (a rule or not): it does NOT run. The call is parked through {@link ActionGate}
  *    (an `ActionRequestedEvent` and a card for the user), and the model gets
  *    a success at once, `{ status: "waiting_for_approval", actionId, note }`.
  *    Nothing blocks, so a parked call holds back no other message. Once
@@ -67,15 +69,20 @@ export const bindPluginTool = (
           });
         }
         const json = encodeArgs(tool, args);
-        return yield* gate.request({
-          tool: toolIdOf(target),
+        const toolId = toolIdOf(target);
+        const call = {
+          tool: toolId,
           target,
-          title: tool.title ?? toolIdOf(target),
+          title: tool.title ?? toolId,
           owner,
           args: json,
           shownArgs: shownArgsOf(tool, args, json),
           origin: yield* ToolOrigin,
-        });
+          policy,
+        } as const;
+        const rule = policy === "ask" ? gate.ruleFor(toolId) : undefined;
+        if (rule) return yield* gate.runUnderRule(call, rule, bound.execute(args));
+        return yield* gate.request(call);
       }),
   };
 };

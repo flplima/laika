@@ -564,7 +564,13 @@ export const FallbackResponderLive = Layer.effectDiscard(
     yield* Effect.forkScoped(
       subscribeWithCausation(ActionFinishedEvent, (event) => {
         const action = actions.get(event.data.actionId);
-        if (!action || action.origin.kind !== "chat" || event.data.outcome === "unknown") {
+        // A call a rule let through ran inline: the turn that made it has the result.
+        if (
+          !action ||
+          action.origin.kind !== "chat" ||
+          action.decidedBy === "rule" ||
+          event.data.outcome === "unknown"
+        ) {
           return Effect.void;
         }
         return handle(

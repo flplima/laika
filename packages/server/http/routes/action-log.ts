@@ -6,9 +6,14 @@ import { Actions } from "../../actions/actions.service";
 import { EventLog } from "../../events/events.log";
 
 /**
- * The action log: every call to an `ask` tool, newest first.
+ * The action log: every call to an `ask` tool, newest first, and the
+ * "Always allow" rules.
  *
- *   GET /api/actions?limit=50  → { actions: [ActionView & { cause }] }
+ *   GET    /api/actions?limit=50        → { actions: [ActionView & { cause }] }
+ *   GET    /api/actions/rules           → { rules: ActionRule[] }
+ *   DELETE /api/actions/rules/:ruleId   → { ok }; 404 for no such rule
+ *
+ * A call a rule let through is listed too, `decidedBy: "rule"`.
  *
  * A projection of the Action events (actions/actions.service.ts). Each row
  * shows the args as the card did (`shownArgs`, never the real ones) and
@@ -57,3 +62,26 @@ export const getActionsHandler = Effect.gen(function* () {
   );
   return yield* HttpServerResponse.json({ actions: rows });
 });
+
+export const getActionRulesHandler = Effect.gen(function* () {
+  const actions = yield* Actions;
+  return yield* HttpServerResponse.json({ rules: actions.rules() });
+});
+
+/** `:ruleId` from `/api/actions/rules/:ruleId`. */
+const ruleIdOf = (url: string): string =>
+  decodeURIComponent(new URL(url, "http://local").pathname.split("/")[4] ?? "");
+
+export const deleteActionRuleHandler = Effect.gen(function* () {
+  const actions = yield* Actions;
+  const req = yield* HttpServerRequest.HttpServerRequest;
+  yield* actions.removeRule(ruleIdOf(req.url));
+  return yield* HttpServerResponse.json({ ok: true });
+}).pipe(
+  Effect.catchTag("ActionRuleNotFound", (e) =>
+    HttpServerResponse.json({ error: "not_found", id: e.id }, { status: 404 }),
+  ),
+  Effect.catch((err) =>
+    HttpServerResponse.json({ error: "delete_failure", message: String(err) }, { status: 500 }),
+  ),
+);

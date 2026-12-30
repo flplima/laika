@@ -149,7 +149,10 @@ export interface PluginTool<A = any> {
   /**
    * What the tool may do without asking the user. `free`: it runs. `ask`: a
    * call does not run; the user gets a card with Approve and Deny, and it
-   * runs once, with the same args, after Approve. `never`: it is not offered
+   * runs once, with the same args, after Approve; "Always allow" on the card
+   * approves it and lets every later call run at once (a rule the user can
+   * remove in the app's Approvals). `always-ask`: as `ask`, with no "Always
+   * allow", and no rule lets it run. `never`: it is not offered
    * to any model and a call is refused. Unset: `free` for a `readOnly` tool,
    * else the server's default (`LAIKA_TOOL_POLICY_DEFAULT`).
    */

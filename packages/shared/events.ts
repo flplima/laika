@@ -989,8 +989,12 @@ export class CallEndedEvent extends BaseEvent<CallEndedData> {
 // finishes it. Server-emitted only.
 // ---------------------------------------------------------------------------
 
-/** What a tool may do without asking: run, ask the user first, or never. */
-export type ToolPolicy = "free" | "ask" | "never";
+/**
+ * What a tool may do without asking: run, ask the user first, or never.
+ * `always-ask` asks every time: its card offers no "Always allow", and a rule
+ * for it is ignored.
+ */
+export type ToolPolicy = "free" | "ask" | "always-ask" | "never";
 
 /** Where a parked call came from: what reads its result. */
 export interface ActionOrigin {
@@ -1021,7 +1025,15 @@ export interface ActionRequestedData {
   shownArgs: unknown;
   /** SHA-256 (hex) of the canonical JSON of `args`. */
   argsHash: string;
-  policy: "ask";
+  /** The tool's policy when it was called. */
+  policy: "ask" | "always-ask";
+  /**
+   * `rule`: an "Always allow" rule let it run at once, with no card (it is
+   * logged as approved, then started and finished). Unset: the user decides.
+   */
+  decidedBy?: "rule";
+  /** For `decidedBy: "rule"`: the rule (ActionRuleSetData.ruleId). */
+  ruleId?: string;
   origin: ActionOrigin;
   /** Epoch ms; unanswered by then, it expires (a deny). */
   expiresAt: number;
@@ -1092,6 +1104,43 @@ export class ActionExpiredEvent extends BaseEvent<ActionRefData> {
   static readonly type = "ActionExpiredEvent";
 }
 
+export interface ActionRuleSetData {
+  ruleId: string;
+  /** The tool it allows, by the id an action names it (`ActionRequestedData.tool`). */
+  toolId: string;
+  /** What the card called the tool. */
+  title: string;
+  /** The plugin the tool belongs to. */
+  owner: string;
+  /** The action whose "Always allow" press set it. */
+  setBy: string;
+}
+
+/**
+ * "Always allow": from now on the tool runs without asking, whatever its
+ * arguments. Written only by the server that parked `setBy`, after the
+ * user's own press of that card's `always` button; a rule naming no such
+ * press is ignored. No arguments in it, so it is not sensitive, and it
+ * replicates: a rule set on one server holds on all.
+ */
+export class ActionRuleSetEvent extends BaseEvent<ActionRuleSetData> {
+  static readonly type = "ActionRuleSetEvent";
+}
+
+export interface ActionRuleRemovedData {
+  ruleId: string;
+}
+
+/** A rule was removed (`DELETE /api/actions/rules/:ruleId`): the tool asks again. */
+export class ActionRuleRemovedEvent extends BaseEvent<ActionRuleRemovedData> {
+  static readonly type = "ActionRuleRemovedEvent";
+}
+
+export const ACTION_RULE_EVENT_TYPES: ReadonlySet<string> = new Set([
+  ActionRuleSetEvent.type,
+  ActionRuleRemovedEvent.type,
+]);
+
 export const ACTION_EVENT_TYPES: ReadonlySet<string> = new Set([
   ActionRequestedEvent.type,
   ActionDecidedEvent.type,
@@ -1148,6 +1197,8 @@ export const CORE_EVENT_CLASSES: ReadonlyArray<EventClass<any>> = [
   ActionStartedEvent,
   ActionFinishedEvent,
   ActionExpiredEvent,
+  ActionRuleSetEvent,
+  ActionRuleRemovedEvent,
 ];
 
 for (const cls of CORE_EVENT_CLASSES) {

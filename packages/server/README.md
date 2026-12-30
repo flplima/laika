@@ -662,7 +662,8 @@ says what it may do without asking:
 | policy | a call | set by |
 | --- | --- | --- |
 | `free` | runs | `policy: "free"`, or `readOnly: true` |
-| `ask` | is parked: the user gets a card with Approve and Deny, and it runs once, with the same args, after Approve | `policy: "ask"` |
+| `ask` | is parked: the user gets a card with Approve, Deny and Always allow, and it runs once, with the same args, after Approve; under an "Always allow" rule it runs at once, logged | `policy: "ask"` |
+| `always-ask` | as `ask`, every time: its card has no Always allow, and a rule for it is ignored | `policy: "always-ask"` |
 | `never` | is refused; the tool is offered to no model, no thread, no `use_tool` and no `ctx.ownTools()` | `policy: "never"` |
 
 A tool with neither `policy` nor `readOnly` gets `LAIKA_TOOL_POLICY_DEFAULT`
@@ -671,7 +672,8 @@ tools of an MCP server a handler connects to, except those the server marks
 read-only (`annotations.readOnlyHint`), which are `free`; a plugin names the
 ones that must ask with `ctx.mcp.connect(urls, { policy: (tool, hints) =>
 tool.startsWith("delete") ? "ask" : undefined })`. `registerPlugin` rejects an
-unknown policy and `readOnly` with `ask`. Core's own tools (the instruction
+unknown policy and `readOnly` with `ask` or `always-ask`; the MCP `policy`
+callback may return any of the four. Core's own tools (the instruction
 skill tools, the thread tools, introspection) are not gated.
 
 **Enforcement, in one place.** `bindPluginTool` reads the policy when the tool
@@ -697,20 +699,23 @@ register it.
    (one hour) and its own node.
 2. It posts ONE assistant message caused by the request: `content` is a
    readable fallback (`Approve delete_task? id: 42 · title: Buy milk`),
-   `prompt` is the approval prompt (buttons `approve` and `deny`, `exact`,
+   `prompt` is the approval prompt (buttons `approve`, `deny` and, unless the
+   tool is `always-ask`, `always` ("Always allow"), `exact`,
    first answer wins, late answers ignored, `capturesComposer: false`,
    answerable after a reload, a one-hour timeout), and `metadata.card` is the
    card (`@laika/shared/message.card`): the tool's title, 🔐, its plugin,
    tone `warning`, and one `keyValue` row per top-level arg (nested values as
    JSON; never markdown). `metadata.actionId` names the action. Its prompt
    names `pushCategory: LAIKA_APPROVAL`, so its push has Approve and Deny
-   buttons and says what is asked in one line (`content`, clipped): see
+   buttons (never Always allow: the category has no `always` role, and
+   `pushButtonsOf` pairs each category action with the button of its role) and says what is asked in one line (`content`, clipped): see
    "push notifications" below.
 3. The clients draw the card; its buttons post `MessageActionSelectedEvent {
    messageId, selected, buttonId }`. The actions service turns one into
    `ActionDecidedEvent` only when the event's `source` is `client` (ingest
    sets it on everything it lets in; the classifier, the gate's timeout and a
-   plugin's `ctx.emit` are all `server`) and it names `approve` or `deny`.
+   plugin's `ctx.emit` are all `server`) and it names `approve`, `deny` or
+   (not for `always-ask`) `always`.
    Typing never answers the card: the classifier skips a prompt that does not
    capture the composer, and the gate holds nothing back for it. The first
    decision wins; a second is ignored.
@@ -739,7 +744,39 @@ register it.
 
 **The log.** `GET /api/actions?limit=50`: the parked calls, newest first, each
 with its status, decision, outcome, card message and `cause` (the message up
-its causation chain it came from). Args are the shown ones only.
+its causation chain it came from). Args are the shown ones only. A call a
+rule let through is listed too, with `decidedBy: "rule"` and its `ruleId`
+(and no card message). The log is served only by `/api` itself, never in an
+event: the apps' Approvals screen fetches it.
+
+**Rules ("Always allow").** The card's third button, `always`, approves the
+call as Approve does and sets a rule for its tool, whatever the args (no
+argument matching). The server that parked the call writes
+`ActionRuleSetEvent { ruleId, toolId, title, owner, setBy }` (`setBy` the
+action), caused by the decision. From then on the binding asks the gate
+(`ruleFor(toolId)`) before parking an `ask` call: under a rule it runs at
+once, like `free`, but logged: `ActionRequestedEvent` with `decidedBy:
+"rule"` and `ruleId` (the stored args as for any gated call), then
+`ActionStartedEvent`, the run, `ActionFinishedEvent`; no card, no outcome
+line, no turn (the caller has the result). A rule's call cut off by a
+restart before it started finishes as `error`, never run again.
+
+- **Only the user sets one.** Rules are folded from the log at boot like
+  Schedules (`rulesOf` in `actions/actions.actions.ts`), and a rule counts
+  only when it names the user's own press: a `source: "client"`
+  `MessageActionSelectedEvent` with `buttonId: "always"`, the
+  `ActionDecidedEvent` it made, and the rule written by the same server as
+  that decision. A rule event a plugin emits (`ctx.emit`) or anything with
+  `source: "server"` counts for nothing. Neither rule event is
+  client-emittable.
+- **Removing one.** `DELETE /api/actions/rules/:ruleId` writes
+  `ActionRuleRemovedEvent { ruleId }` (404 for no such rule); the tool asks
+  again. `GET /api/actions/rules` lists the rules in force, oldest first.
+- **Several servers.** Both events replicate (they hold no args, so they are
+  not sensitive): a rule set on one server holds on all. The fold is
+  order-free: a rule that arrives before the press it names counts once the
+  press arrives; a removal that arrives first wins.
+- **`always-ask`** ignores a rule set before the tool became `always-ask`.
 
 **Several servers.** Only the server that parked a call decides, runs or
 expires it: it hosts the call's live actor. The decision is read from the
@@ -754,8 +791,8 @@ decision and the outcome, and its `GET /api/actions` does not list the call.
 
 **Not covered.** Only tool calls are gated. A handler's own code acts without
 asking: `ctx.bash`, `fetch`, `ctx.http`, `ctx.emit`, `run_script` of an
-instruction skill. Rules ("Always allow") and an `always-ask` policy are not
-there yet.
+instruction skill. A rule allows a whole tool; there is no rule for some of
+its arguments only.
 
 ---
 

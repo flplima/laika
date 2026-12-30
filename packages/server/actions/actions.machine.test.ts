@@ -192,6 +192,19 @@ describe("which press decides", () => {
     });
   });
 
+  it("Always allow approves, except for an always-ask tool; never from a server", () => {
+    expect(decisionOf(press({ buttonId: "always" }), open, "node-a")).toEqual({
+      decide: true,
+      decision: "approve",
+      buttonId: "always",
+    });
+    expect(decisionOf(press({ buttonId: "always" }), { ...open, policy: "always-ask" }, "node-a")).toEqual({
+      decide: false,
+      reason: "no_button",
+    });
+    expect(decisionOf(press({ buttonId: "always" }, "server"), open, "node-a")).toMatchObject({ decide: false });
+  });
+
   it("not a server's selection: a typed 'approve' or 'sure' matched by the classifier, a plugin's emit", () => {
     expect(decisionOf(press({ buttonId: "approve" }, "server"), open, "node-a")).toEqual({
       decide: false,
@@ -242,12 +255,14 @@ describe("the card", () => {
     });
   });
 
-  it("has the approval prompt: two buttons, exact, first answer, never typed", () => {
+  it("has the approval prompt: three buttons (two for always-ask), exact, first answer, never typed", () => {
+    expect(approvalPrompt(3_600_000, false).buttons.map((b) => b.id)).toEqual(["approve", "deny"]);
     expect(approvalPrompt()).toEqual({
       kind: "approval",
       buttons: [
         { id: "approve", label: "Approve", role: "approve" },
         { id: "deny", label: "Deny", role: "deny" },
+        { id: "always", label: "Always allow", role: "always" },
       ],
       match: "exact",
       closedByOtherMessages: false,

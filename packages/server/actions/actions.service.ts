@@ -14,6 +14,15 @@
  *  - a started call that never finished is `unknown`: the user is told, and it
  *    is never retried.
  *
+ * ── Rules ("Always allow") ──────────────────────────────────────────────────
+ * A press of a card's `always` button approves that call, as Approve does,
+ * and the server that parked it writes an `ActionRuleSetEvent` for its tool.
+ * From then on the gate (`ruleFor`) lets that tool run at once, logged as an
+ * action with `decidedBy: "rule"` and no card. The rules are folded from the
+ * log like everything else (./actions.actions.ts `rulesOf`: a rule counts
+ * only when it names the user's own press), and replicate: a rule set on one
+ * server holds on all. Removing one is an `ActionRuleRemovedEvent`.
+ *
  * ── Several servers ─────────────────────────────────────────────────────────
  * Every server folds every call it has, but only the one that parked a call
  * (`node`) hosts its live actor: it alone expires, decides and runs it. The
@@ -34,11 +43,17 @@ import {
   ActionExpiredEvent,
   ActionFinishedEvent,
   ActionRequestedEvent,
+  ActionRuleRemovedEvent,
+  ActionRuleSetEvent,
+  ActionStartedEvent,
   ACTION_EVENT_TYPES,
+  ACTION_RULE_EVENT_TYPES,
   MessageActionSelectedEvent,
   MessageCreatedEvent,
   type ActionDecidedData,
+  type ActionFinishedData,
   type ActionRequestedData,
+  type ActionRuleSetData,
   ThreadMessageSentEvent,
   type MessageActionSelectedData,
   type MessageCreatedData,
@@ -50,22 +65,35 @@ import { Events, type ServerEvent } from "../events/events.service";
 import { AppConfig } from "../runtime/runtime.config";
 import { withCausation } from "../runtime/runtime.causation";
 import { transitionSpan } from "../runtime/runtime.transition-spans";
-import { AgentToolError } from "../runtime/runtime.errors";
+import { ActionRuleNotFound, AgentToolError } from "../runtime/runtime.errors";
+import { uuidv7 } from "@laika/shared/uuid-v7";
 import {
   ACTION_TIMEOUT_MS,
+  ALWAYS_BUTTON,
   actions,
   approvalCard,
   approvalPrompt,
   cardContent,
   decisionOf,
+  emptyRules,
+  foldRule,
   guards,
   inputs,
   outcomeLine,
   recordOf,
+  resultText,
+  rulesOf,
   threadOutcomeMessage,
+  type RulesState,
 } from "./actions.actions";
 import { actors, ActionsHost, effects, executeAction } from "./actions.effects";
-import { ActionGate, argsHashOf, waitingNote, type ActionGateShape } from "./actions.gate";
+import {
+  ActionGate,
+  argsHashOf,
+  waitingNote,
+  type ActionGateShape,
+  type ActionRule,
+} from "./actions.gate";
 import { actionMachineId, actionMachineVersion, createActionMachine } from "./actions.machine";
 import type { ActionRecord } from "./actions.types";
 
@@ -101,10 +129,12 @@ const cardActionId = (event: ServerEvent): string | null => {
 /** Every call in `events`, folded: the boot-time projection. Pure. */
 export const foldActions = (
   events: Iterable<ServerEvent>,
-): { snapshots: Map<string, Snapshot>; cards: Map<string, string> } => {
+): { snapshots: Map<string, Snapshot>; cards: Map<string, string>; rules: RulesState } => {
   const snapshots = new Map<string, Snapshot>();
   const cards = new Map<string, string>();
+  const rules = emptyRules();
   for (const event of events) {
+    foldRule(rules, event);
     if (event.type === ActionRequestedEvent.type) {
       if (!snapshots.has(event.id)) {
         snapshots.set(event.id, startAction(recordOf(event as ServerEvent<ActionRequestedData>)));
@@ -121,7 +151,7 @@ export const foldActions = (
     const snapshot = typeof actionId === "string" ? snapshots.get(actionId) : undefined;
     if (snapshot) snapshots.set(actionId as string, stepAction(snapshot, event));
   }
-  return { snapshots, cards };
+  return { snapshots, cards, rules };
 };
 
 /** What `GET /api/actions` lists for one call. */
@@ -151,7 +181,7 @@ const make = Effect.gen(function* () {
     (a, b) => ((a as { seq?: number }).seq ?? 0) - ((b as { seq?: number }).seq ?? 0),
   );
   const folded = new Set(history.map((e) => e.id));
-  const { snapshots, cards } = foldActions(ordered);
+  const { snapshots, cards, rules } = foldActions(ordered);
   /** card message id → action id */
   const byCard = new Map<string, string>(cards);
   /** action id → card message id */
@@ -192,6 +222,11 @@ const make = Effect.gen(function* () {
 
   const recordFor = (id: string): ActionRecord | undefined => snapshots.get(id)?.context.action;
 
+  /** The rules in force, oldest first. */
+  const ruleList = (): ActionRule[] => rulesOf(rules, recordFor);
+  const ruleFor = (toolId: string): ActionRule | undefined =>
+    ruleList().find((r) => r.toolId === toolId);
+
   // ── Boot ──────────────────────────────────────────────────────────────────
   for (const snapshot of snapshots.values()) {
     const record = snapshot.context.action;
@@ -201,6 +236,23 @@ const make = Effect.gen(function* () {
         yield* startLive(record);
         break;
       case "approved":
+        if (record.decidedBy === "rule") {
+          // A rule's call runs inline, for the model waiting on it: cut off
+          // before it started, it did not run, and it is not run now.
+          yield* withCausation(
+            record.id,
+            events.emit({
+              type: ActionFinishedEvent.type,
+              data: {
+                actionId: record.id,
+                tool: record.tool,
+                outcome: "error",
+                error: "the server restarted before it ran",
+              },
+            }),
+          ).pipe(Effect.ignore);
+          break;
+        }
         // Decided, never started: nothing ran, so it runs now (or expires).
         yield* Effect.forkIn(executeAction(record), scope);
         break;
@@ -250,6 +302,8 @@ const make = Effect.gen(function* () {
   const react = (record: ActionRecord, event: ServerEvent) =>
     Effect.gen(function* () {
       if (record.node !== node || event.origin !== node) return;
+      // A rule's call ran inline: its caller has the result already.
+      if (record.decidedBy === "rule") return;
       const threadId = record.origin.kind === "thread" ? record.origin.threadId : undefined;
       if (threadId) {
         const ended =
@@ -298,18 +352,35 @@ const make = Effect.gen(function* () {
         buttonId: verdict.buttonId,
         selectionId: selection.id,
       };
-      yield* withCausation(selection.id, events.emit({ type: ActionDecidedEvent.type, data })).pipe(
-        Effect.ignore,
-      );
+      const decided = yield* withCausation(
+        selection.id,
+        events.emit({ type: ActionDecidedEvent.type, data }),
+      ).pipe(Effect.option);
+      // "Always allow": a rule for the tool, unless one holds already.
+      if (verdict.buttonId !== ALWAYS_BUTTON || decided._tag === "None" || ruleFor(record.tool)) return;
+      const rule: ActionRuleSetData = {
+        ruleId: uuidv7(),
+        toolId: record.tool,
+        title: record.title,
+        owner: record.owner,
+        setBy: actionId,
+      };
+      yield* withCausation(
+        decided.value.id,
+        events.emit({ type: ActionRuleSetEvent.type, data: rule }),
+      ).pipe(Effect.ignore);
+      yield* Effect.logInfo(`Actions: ${record.tool} is always allowed from now on (rule ${rule.ruleId})`);
     });
 
   const apply = (event: ServerEvent) =>
     Effect.gen(function* () {
+      foldRule(rules, event);
+      if (ACTION_RULE_EVENT_TYPES.has(event.type)) return;
       if (event.type === ActionRequestedEvent.type) {
         if (snapshots.has(event.id)) return;
         const record = recordOf(event as ServerEvent<ActionRequestedData>);
         snapshots.set(event.id, startAction(record));
-        if (record.node === node) yield* startLive(record);
+        if (record.node === node && record.status === "requested") yield* startLive(record);
         return;
       }
       const card = cardActionId(event);
@@ -367,7 +438,7 @@ const make = Effect.gen(function* () {
           args: call.args,
           shownArgs: call.shownArgs,
           argsHash: argsHashOf(call.args),
-          policy: "ask",
+          policy: call.policy,
           origin: call.origin,
           expiresAt: now + ACTION_TIMEOUT_MS,
           node,
@@ -382,7 +453,7 @@ const make = Effect.gen(function* () {
               role: "assistant",
               type: "text",
               metadata: { card: approvalCard(data), actionId: request.id },
-              prompt: approvalPrompt(ACTION_TIMEOUT_MS),
+              prompt: approvalPrompt(ACTION_TIMEOUT_MS, call.policy !== "always-ask"),
             } satisfies MessageCreatedData,
           }),
         );
@@ -405,6 +476,56 @@ const make = Effect.gen(function* () {
             }),
         ),
       ),
+    ruleFor,
+    runUnderRule: (call, rule, run) =>
+      Effect.gen(function* () {
+        const now = yield* Clock.currentTimeMillis;
+        const data: ActionRequestedData = {
+          tool: call.tool,
+          target: call.target,
+          title: call.title,
+          owner: call.owner,
+          args: call.args,
+          shownArgs: call.shownArgs,
+          argsHash: argsHashOf(call.args),
+          policy: "ask",
+          decidedBy: "rule",
+          ruleId: rule.ruleId,
+          origin: call.origin,
+          expiresAt: now + ACTION_TIMEOUT_MS,
+          node,
+        };
+        const logFailed = (e: { message: string }) =>
+          new AgentToolError({ tool: call.tool, message: `could not log the call: ${e.message}`, cause: e });
+        const request = yield* events
+          .emit({ type: ActionRequestedEvent.type, data })
+          .pipe(Effect.mapError(logFailed));
+        const exit = yield* withCausation(
+          request.id,
+          Effect.gen(function* () {
+            yield* events
+              .emit({ type: ActionStartedEvent.type, data: { actionId: request.id, tool: call.tool } })
+              .pipe(Effect.mapError(logFailed));
+            const ran = yield* Effect.exit(run);
+            const finished: ActionFinishedData = Exit.isSuccess(ran)
+              ? { actionId: request.id, tool: call.tool, outcome: "ok", result: resultText(ran.value) }
+              : {
+                  actionId: request.id,
+                  tool: call.tool,
+                  outcome: "error",
+                  error: resultText(
+                    ran.cause.reasons
+                      .map((r) => (r._tag === "Fail" ? r.error.message : String(r)))
+                      .join("; ") || "failed",
+                  ),
+                };
+            yield* events.emit({ type: ActionFinishedEvent.type, data: finished }).pipe(Effect.ignore);
+            return ran;
+          }),
+        );
+        yield* Effect.logInfo(`Actions: ${call.tool} ran under rule ${rule.ruleId} as ${request.id}`);
+        return yield* exit;
+      }),
   };
 
   yield* Effect.log(
@@ -422,6 +543,18 @@ const make = Effect.gen(function* () {
         .sort((a, b) => (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
         .slice(0, Math.max(0, limit))
         .map((r) => viewOf(r, cardOf.get(r.id))),
+    /** The "Always allow" rules in force, oldest first. */
+    rules: (): ReadonlyArray<ActionRule> => ruleList(),
+    /** Remove a rule: an event, replicated; the tool asks again. */
+    removeRule: (ruleId: string) =>
+      Effect.gen(function* () {
+        if (!ruleList().some((r) => r.ruleId === ruleId)) {
+          return yield* Effect.fail(new ActionRuleNotFound({ id: ruleId }));
+        }
+        yield* events.emit({ type: ActionRuleRemovedEvent.type, data: { ruleId } });
+        // Folded at once, so the next call (and the next GET) asks again.
+        rules.removed.add(ruleId);
+      }),
   };
 });
 

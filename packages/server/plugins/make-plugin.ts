@@ -92,7 +92,9 @@ export interface PluginOptions {
    * ctx)` gets the plugin's capabilities; a thrown error becomes the tool's
    * error result. A server without this plugin's `requires` does not offer
    * them. `policy` says what a tool may do without asking: `free`, `ask`
-   * (each call waits for the user's Approve) or `never`; unset, `free` for a
+   * (each call waits for the user's Approve, until they press "Always
+   * allow"), `always-ask` (each call waits, and no rule lets it run) or
+   * `never`; unset, `free` for a
    * `readOnly` tool, else `LAIKA_TOOL_POLICY_DEFAULT`. A tool with
    * `visibility: "plugin"` is offered to no one else:
    * the plugin's own handlers get it from `ctx.ownTools()`. See
@@ -206,12 +208,12 @@ export function registerPlugin(
     }
     if (tool.policy !== undefined && !TOOL_POLICIES.includes(tool.policy)) {
       throw new Error(
-        `Skill "${name}" tool "${tool.name}" policy must be "free", "ask" or "never" (got ${JSON.stringify(tool.policy)})`,
+        `Skill "${name}" tool "${tool.name}" policy must be "free", "ask", "always-ask" or "never" (got ${JSON.stringify(tool.policy)})`,
       );
     }
-    if (tool.readOnly === true && tool.policy === "ask") {
+    if (tool.readOnly === true && (tool.policy === "ask" || tool.policy === "always-ask")) {
       throw new Error(
-        `Skill "${name}" tool "${tool.name}" is readOnly, so it runs without asking: drop readOnly or policy "ask"`,
+        `Skill "${name}" tool "${tool.name}" is readOnly, so it runs without asking: drop readOnly or policy "${tool.policy}"`,
       );
     }
     if (tool.redact !== undefined && typeof tool.redact !== "function") {

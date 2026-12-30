@@ -10,13 +10,14 @@
  */
 import { createHash } from "node:crypto";
 import { Context, Effect } from "effect";
+import type { ApprovalRuleWire } from "@laika/shared/approvals";
 import type { ActionOrigin, ActionTarget, ToolPolicy } from "@laika/shared/events";
 import { AgentToolError } from "../runtime/runtime.errors";
 
 export type { ActionOrigin, ActionTarget, ToolPolicy };
 
 /** The policies a tool may name. */
-export const TOOL_POLICIES: ReadonlyArray<ToolPolicy> = ["free", "ask", "never"];
+export const TOOL_POLICIES: ReadonlyArray<ToolPolicy> = ["free", "ask", "always-ask", "never"];
 
 /** What `LAIKA_TOOL_POLICY_DEFAULT` may say. */
 export type DefaultToolPolicy = "free" | "ask";
@@ -41,7 +42,12 @@ export interface GatedCall {
   /** What the card and the log show (`redact(args)`), JSON. */
   readonly shownArgs: unknown;
   readonly origin: ActionOrigin;
+  /** `always-ask`: no "Always allow" on its card, and no rule lets it run. */
+  readonly policy: "ask" | "always-ask";
 }
+
+/** An "Always allow" rule, as the gate reads it (folded from ActionRuleSetEvent). */
+export type ActionRule = ApprovalRuleWire;
 
 /** What the model gets back from a parked call: a success, never an error. */
 export interface WaitingForApproval {
@@ -68,6 +74,18 @@ export interface ActionGateShape {
   readonly defaultPolicy: DefaultToolPolicy;
   /** Park a call: log it, post the card, and answer at once. */
   readonly request: (call: GatedCall) => Effect.Effect<WaitingForApproval, AgentToolError>;
+  /** The rule that lets this tool run without asking, if any. */
+  readonly ruleFor: (toolId: string) => ActionRule | undefined;
+  /**
+   * Run a call under a rule, at once: logged as an action (requested with
+   * `decidedBy: "rule"`, started, finished), with no card. Its output or
+   * error is the run's own.
+   */
+  readonly runUnderRule: (
+    call: GatedCall,
+    rule: ActionRule,
+    run: Effect.Effect<unknown, AgentToolError>,
+  ) => Effect.Effect<unknown, AgentToolError>;
 }
 
 /** The gate when none is provided: nothing can be parked, so `ask` is refused. */
@@ -79,6 +97,11 @@ const closedGate: ActionGateShape = {
         tool: call.tool,
         message: "this tool needs the user's approval, and approvals are not available here",
       }),
+    ),
+  ruleFor: () => undefined,
+  runUnderRule: (call) =>
+    Effect.fail(
+      new AgentToolError({ tool: call.tool, message: "approvals are not available here" }),
     ),
 };
 
