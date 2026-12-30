@@ -23,6 +23,8 @@ import {
   ThreadFailedEvent,
   ThreadInputRequestedEvent,
   ThreadInterruptedEvent,
+  ThreadJobAwaitedEvent,
+  ThreadJobProgressEvent,
   ThreadMessageSentEvent,
   ThreadResumedEvent,
   ThreadStartedEvent,
@@ -32,6 +34,8 @@ import {
   type ThreadDescribedData,
   type ThreadFailedData,
   type ThreadInputRequestedData,
+  type ThreadJobAwaitedData,
+  type ThreadJobProgressData,
   type ThreadMessageSentData,
   type ThreadResumedData,
   type ThreadStartedData,
@@ -188,6 +192,13 @@ export interface ThreadCard {
    */
   readonly question?: ThreadQuestion;
   /**
+   * The background job its run ended to wait for (`ThreadJobAwaitedEvent`):
+   * the card stays `running` (the user has nothing to do, so it is not in
+   * "Needs you"), says `⏳ <title> · <its last line>`, and ✕ still stops it
+   * (and the job). Gone once a run resumes it or it ends.
+   */
+  readonly job?: ThreadJob;
+  /**
    * For the sheet. Absent on cards saved before it existed, and dropped
    * from all but the newest {@link MAX_CONVERSATIONS} cards.
    */
@@ -204,6 +215,15 @@ export interface ThreadQuestion {
   readonly text: string;
   /** Epoch ms: the answer is no longer waited for after this. */
   readonly expiresAt: number;
+}
+
+/** The job a `running` card waits on; see {@link ThreadCard.job}. */
+export interface ThreadJob {
+  /** The job's id (its ThreadJobStartedEvent, which the apps never get). */
+  readonly id: string;
+  readonly title: string;
+  /** The last line it printed, one line, clipped; null until it prints. */
+  readonly line: string | null;
 }
 
 /** A sheet keeps this many entries of a thread; older ones scroll off. */
@@ -245,6 +265,18 @@ const progressOf = (data: ThreadStepData): string | null => {
 const clip = (text: string, max: number): string =>
   text.length > max ? `${text.slice(0, max)}…` : text;
 
+/** A job's title, as the card shows it. */
+const MAX_JOB_TITLE_CHARS = 80;
+/** A job's progress line, as the server clips it. */
+const MAX_JOB_LINE_CHARS = 200;
+
+/** A progress line made one line and clipped; null when blank or not text. */
+const jobLineOf = (line: unknown): string | null => {
+  if (typeof line !== "string") return null;
+  const one = line.replace(/\s+/g, " ").trim();
+  return one ? clip(one, MAX_JOB_LINE_CHARS) : null;
+};
+
 const jsonOf = (value: unknown): string => {
   if (value === undefined) return "";
   if (typeof value === "string") return value;
@@ -282,10 +314,10 @@ const briefOf = (data: ThreadStartedData | null): string => {
 const isOpen = (state: ThreadCardState): boolean =>
   state === "running" || state === "cancelling";
 
-/** The card with no question: it is not waiting on the user any more. */
+/** The card with no question and no job: it waits on nothing any more. */
 const withoutQuestion = (card: ThreadCard): ThreadCard => {
-  if (card.question === undefined) return card;
-  const { question: _answered, ...rest } = card;
+  if (card.question === undefined && card.job === undefined) return card;
+  const { question: _answered, job: _done, ...rest } = card;
   return rest;
 };
 
@@ -474,6 +506,33 @@ export const applyThreadEvent = (
         }),
       });
     }
+    case ThreadJobAwaitedEvent.type: {
+      const d = event.data as Partial<ThreadJobAwaitedData>;
+      // Only the running run waits, once; a repeat changes nothing.
+      if (card.state !== "running" || (d.run ?? 0) !== run) return cards;
+      if (typeof d.jobId !== "string" || !d.jobId || card.job?.id === d.jobId) {
+        return cards;
+      }
+      const title = typeof d.title === "string" ? d.title.trim() : "";
+      return patch({
+        job: {
+          id: d.jobId,
+          title: clip(title || "background job", MAX_JOB_TITLE_CHARS),
+          line: jobLineOf(d.line),
+        },
+      });
+    }
+    case ThreadJobProgressEvent.type: {
+      const d = event.data as Partial<ThreadJobProgressData>;
+      // Only the line of the job the card waits on; another job's is not
+      // drawn (the thread is working, its steps say so).
+      const job = card.job;
+      const line = jobLineOf(d.line);
+      if (!job || job.id !== d.jobId || line === null || line === job.line) {
+        return cards;
+      }
+      return patch({ job: { ...job, line } });
+    }
     case ThreadCompletedEvent.type:
     case ThreadFailedEvent.type: {
       const d = event.data as Partial<ThreadCompletedData & ThreadFailedData>;
@@ -486,7 +545,7 @@ export const applyThreadEvent = (
         : d.answer?.trim()
           ? d.answer
           : (STOP_NOTES[d.stopReason ?? ""] ?? "done, with no answer");
-      return patch({
+      return settle({
         state: failed ? "failed" : "completed",
         conversation: withEntry(card, {
           kind: "answer",
@@ -548,8 +607,10 @@ export const applyThreadEvent = (
       const takenBy = entries.find(
         (e) => e.kind === "resumed" && e.messageIds.includes(event.eventId),
       );
+      // How a job of the thread ended (server-only `jobId`) is no reply.
+      const jobEnd = typeof d.jobId === "string" && d.jobId !== "";
       return patch({
-        replies: (card.replies ?? 0) + (from ? 0 : 1),
+        replies: (card.replies ?? 0) + (from || jobEnd ? 0 : 1),
         conversation: withEntry(card, {
           kind: "message",
           id: event.eventId,
@@ -783,12 +844,23 @@ const waitingStatus = (card: ThreadCard): string => {
   return next === undefined ? "⏰ waiting" : `⏰ waiting · ${clockTime(next)}`;
 };
 
+/**
+ * `⏳ Render the video · frame 120/300`: the job a card waits on, and its
+ * last line clipped to fit one line.
+ */
+export const threadJobLine = (job: ThreadJob): string =>
+  job.line
+    ? `⏳ ${job.title} · ${clip(job.line, MAX_PROGRESS_CHARS)}`
+    : `⏳ ${job.title}`;
+
 const threadCardStatus = (card: ThreadCard): string => {
   switch (card.state) {
     case "waiting":
       return waitingStatus(card);
     case "running":
-      return [stepCount(card.steps), card.progress].filter(Boolean).join(" · ");
+      return card.job
+        ? threadJobLine(card.job)
+        : [stepCount(card.steps), card.progress].filter(Boolean).join(" · ");
     case "needs_input":
       return "❓ needs your answer";
     case "cancelling":

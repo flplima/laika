@@ -18,6 +18,7 @@ import {
   CallEndedEvent,
   MessageActionSelectedEvent,
   MessageCreatedEvent,
+  THREAD_APP_JOB_EVENT_TYPES,
   THREAD_EVENT_TYPES,
   ThreadCancelRequestedEvent,
   ThreadMessageSentEvent,
@@ -478,7 +479,9 @@ export class ServerEventsConnection {
   }
 
   private translate(event: BaseEventJSON<any>): void {
-    if (THREAD_EVENT_TYPES.has(event.type)) {
+    // A thread's events, and the two job events its card draws (a wait, a
+    // progress line).
+    if (THREAD_EVENT_TYPES.has(event.type) || THREAD_APP_JOB_EVENT_TYPES.has(event.type)) {
       this.dispatch(
         new ThreadEventReceivedEvent(
           {

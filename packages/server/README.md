@@ -1374,7 +1374,10 @@ resumes it. The contract the apps draw from is below.
   `THREAD_JOB_TIMEOUT_MS` (2 h) or when its thread is cancelled; its
   output goes to a file under `THREAD_JOBS_DIR`; progress (the last stdout
   line, at most every 10 s) is a `ThreadJobProgressEvent` and the thread's
-  `lastProgress`. Jobs are the server's that started them: at boot one it
+  `lastProgress`. The apps get the wait (`ThreadJobAwaitedEvent`, with the
+  job's `title` and last `line`) and the progress lines, and draw
+  `⏳ <title> · <line>` on the thread's card; the job's start and end hold
+  paths and output, so they are `clientVisible = false` (peers only). Jobs are the server's that started them: at boot one it
   shows running ends `unknown` and its thread is told.
 - **Next steps.** `offer_next_steps({ steps })` (up to 3 labels) puts
   `nextSteps` on the run's `ThreadCompletedEvent`; when the run reports to

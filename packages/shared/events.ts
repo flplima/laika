@@ -794,8 +794,11 @@ export class ThreadFollowupCancelRequestedEvent extends BaseEvent<ThreadFollowup
 // a skill script that may run for hours (`start_job`) and may end its run to
 // wait for it (`wait_for_job`), holding no slot and spending no model turn.
 // The ThreadJobStartedEvent's id IS the job id. Only the server that started
-// a job runs it, so only it emits its progress and its end. Server-only, and
-// not in THREAD_EVENT_TYPES: the apps draw nothing from them.
+// a job runs it, so only it emits its progress and its end. None is in
+// THREAD_EVENT_TYPES. The start and the end hold paths, arguments and
+// output, so they never reach a client (`clientVisible = false`; peers get
+// them). The wait and the progress lines do (THREAD_APP_JOB_EVENT_TYPES):
+// the card of a thread that waits for a job says so.
 // ---------------------------------------------------------------------------
 
 export interface ThreadJobStartedData {
@@ -820,12 +823,13 @@ export interface ThreadJobStartedData {
 
 export class ThreadJobStartedEvent extends BaseEvent<ThreadJobStartedData> {
   static readonly type = "ThreadJobStartedEvent";
+  static readonly clientVisible = false;
 }
 
 export interface ThreadJobProgressData {
   jobId: string;
   threadId: string;
-  /** The last non-empty line it printed to stdout, clipped. */
+  /** The last non-empty line it printed to stdout, clipped (200 chars). */
   line: string;
 }
 
@@ -849,6 +853,10 @@ export interface ThreadJobAwaitedData {
   jobId: string;
   /** The thread's own note for the run its result starts. */
   handoff: string;
+  /** The job's title (ThreadJobStartedData.title), for the apps' card. */
+  title?: string;
+  /** The job's last progress line so far, as ThreadJobProgressData.line. */
+  line?: string;
   /** What the run that ended to wait spent (ThreadRunTokens). */
   tokens?: ThreadRunTokens;
 }
@@ -879,6 +887,7 @@ export interface ThreadJobFinishedData {
 
 export class ThreadJobFinishedEvent extends BaseEvent<ThreadJobFinishedData> {
   static readonly type = "ThreadJobFinishedEvent";
+  static readonly clientVisible = false;
 }
 
 export const THREAD_JOB_EVENT_TYPES: ReadonlySet<string> = new Set([
@@ -886,6 +895,15 @@ export const THREAD_JOB_EVENT_TYPES: ReadonlySet<string> = new Set([
   ThreadJobProgressEvent.type,
   ThreadJobAwaitedEvent.type,
   ThreadJobFinishedEvent.type,
+]);
+
+/**
+ * The job events the apps fold (thread-cards.ts): a thread waits for a job,
+ * and what the job printed last. Neither holds a path or the job's output.
+ */
+export const THREAD_APP_JOB_EVENT_TYPES: ReadonlySet<string> = new Set([
+  ThreadJobAwaitedEvent.type,
+  ThreadJobProgressEvent.type,
 ]);
 
 export const THREAD_FOLLOWUP_EVENT_TYPES: ReadonlySet<string> = new Set([
@@ -1118,6 +1136,11 @@ export const CORE_EVENT_CLASSES: ReadonlyArray<EventClass<any>> = [
   ThreadFollowupFiredEvent,
   ThreadFollowupCancelledEvent,
   ThreadFollowupCancelRequestedEvent,
+  // Registered so the routes know the start and the end are not for clients.
+  ThreadJobStartedEvent,
+  ThreadJobProgressEvent,
+  ThreadJobAwaitedEvent,
+  ThreadJobFinishedEvent,
   CallStartedEvent,
   CallEndedEvent,
   ActionRequestedEvent,

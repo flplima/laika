@@ -649,6 +649,8 @@ export const makeRunner = (deps: RunnerDeps) => {
         // A question wins; then a job; a parked call's end comes as a message anyway.
         if (!asked && awaiting) {
           const wait: { jobId: string; handoff: string } = awaiting;
+          // The job's title and its last line, for the apps' card: no path.
+          const job = jobs.get(wait.jobId);
           yield* emitTerminal({
             type: ThreadJobAwaitedEvent.type,
             data: {
@@ -656,6 +658,8 @@ export const makeRunner = (deps: RunnerDeps) => {
               run: runNo,
               jobId: wait.jobId,
               handoff: wait.handoff.trim() || result.answer.trim(),
+              ...(job?.title ? { title: job.title } : {}),
+              ...(job?.lastLine ? { line: job.lastLine } : {}),
               ...runTokens(result.usage),
             } satisfies ThreadJobAwaitedData,
           });

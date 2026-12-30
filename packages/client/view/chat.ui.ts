@@ -47,6 +47,7 @@ import {
   interleaveThreadCards,
   threadCardLine,
   threadCardMeta,
+  threadJobLine,
   threadSheetEntries,
   type ThreadCard,
   type ThreadCardState,
@@ -961,7 +962,9 @@ export const viewThreadSheet = <Node>(
           text:
             card.state === "cancelling"
               ? "stopping…"
-              : card.progress
+              : card.job
+                ? threadJobLine(card.job)
+                : card.progress
                 ? `working · ${card.progress}`
                 : "working…",
         })

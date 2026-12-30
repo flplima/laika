@@ -975,3 +975,104 @@ test("a waiting thread is never pruned, and a stored one decodes as it was", () 
   const codec = Schema.fromJsonString(Schema.Array(ThreadCardSchema));
   assert.deepEqual(Schema.decodeUnknownSync(codec)(Schema.encodeSync(codec)(cards)), cards);
 });
+
+// ── A thread that waits for a background job ──────────────────────────────
+const awaited = (data: Record<string, unknown> = {}) =>
+  wire("w1", "ThreadJobAwaitedEvent", {
+    threadId: "t1",
+    run: 0,
+    jobId: "j1",
+    handoff: "I wait for the render.",
+    title: "Render the video",
+    ...data,
+  });
+const progress = (id: string, line: unknown, jobId = "j1") =>
+  wire(id, "ThreadJobProgressEvent", { threadId: "t1", jobId, line });
+
+test("a thread waiting for a job stays running, says so, and shows its last line", () => {
+  let cards = fold([started, awaited()]);
+  assert.equal(cards[0]!.state, "running");
+  assert.deepEqual(cards[0]!.job, { id: "j1", title: "Render the video", line: null });
+  assert.equal(threadCardMeta(cards[0]!), "⏳ Render the video");
+  cards = [progress("p1", "frame 120/300")].reduce(applyThreadEvent, cards);
+  assert.equal(threadCardMeta(cards[0]!), "⏳ Render the video · frame 120/300");
+  // One line, clipped: a long or multi-line one too.
+  cards = [progress("p2", `a\nb   ${"x".repeat(300)}`)].reduce(applyThreadEvent, cards);
+  assert.equal(cards[0]!.job!.line!.length, 201);
+  assert.ok(!cards[0]!.job!.line!.includes("\n"));
+  assert.ok(threadCardMeta(cards[0]!).length < 120);
+  // ✕ is offered as for any running card, and it is never pruned.
+  assert.equal(pruneThreadCards(cards, 0).length, 1);
+  assert.equal(markCancelling(cards, "t1")[0]!.state, "cancelling");
+  assert.equal(markCancelling(cards, "t1")[0]!.job, undefined);
+});
+
+test("the wait carries the job's line so far; another job's progress is not drawn", () => {
+  let cards = fold([started, awaited({ line: "50%" })]);
+  assert.equal(threadCardMeta(cards[0]!), "⏳ Render the video · 50%");
+  cards = [progress("p1", "other job", "j2"), progress("p2", "   ")].reduce(
+    applyThreadEvent,
+    cards,
+  );
+  assert.equal(cards[0]!.job!.line, "50%");
+  // Progress of a job nobody waits for changes nothing.
+  const busy = fold([started, progress("p3", "10%")]);
+  assert.equal(busy[0]!.job, undefined);
+  assert.equal(threadCardMeta(busy[0]!), "0 steps");
+});
+
+test("the job ends and the thread resumes: the card is back to running as usual", () => {
+  const cards = fold([
+    started,
+    wire("s1", "ThreadStepEvent", { threadId: "t1", index: 0, toolCalls: [{ name: "start_job", args: {} }] }),
+    awaited(),
+    progress("p1", "frame 300/300"),
+    wire("m1", "ThreadMessageSentEvent", { threadId: "t1", content: "The job ended: ok", jobId: "j1" }),
+    wire("r1", "ThreadResumedEvent", { threadId: "t1", run: 1, messageIds: ["m1"], answers: "w1" }),
+    // A late progress line of the finished job draws nothing.
+    progress("p2", "late"),
+  ]);
+  assert.equal(cards[0]!.job, undefined);
+  assert.equal(threadCardMeta(cards[0]!), "1 step · start_job");
+});
+
+test("a cancel or an end drops the job; a repeat or another run's wait changes nothing", () => {
+  const cancelled = fold([started, awaited(), wire("c", "ThreadCancelledEvent", { threadId: "t1" })]);
+  assert.equal(cancelled[0]!.state, "cancelled");
+  assert.equal(cancelled[0]!.job, undefined);
+  const once = fold([started, awaited()]);
+  assert.equal([awaited()].reduce(applyThreadEvent, once), once);
+  const otherRun = fold([started, awaited({ run: 3 })]);
+  assert.equal(otherRun[0]!.job, undefined);
+  // An old server's wait, with no title: still a wait.
+  const old = fold([started, awaited({ title: undefined })]);
+  assert.equal(threadCardMeta(old[0]!), "⏳ background job");
+  // A wait with no job id is not one.
+  assert.equal(fold([started, awaited({ jobId: "" })])[0]!.job, undefined);
+});
+
+test("a reload rebuilds the same card; a job that finished long ago shows nothing", () => {
+  const live = [started, awaited(), progress("p1", "frame 12")];
+  const a = fold(live);
+  const b = fold(live);
+  assert.deepEqual(a, b);
+  // Replayed twice over (another server's replay): the same card.
+  assert.deepEqual(live.reduce(applyThreadEvent, a), a);
+  const longAgo = fold([
+    ...live,
+    wire("m1", "ThreadMessageSentEvent", { threadId: "t1", content: "done", jobId: "j1" }),
+    wire("r1", "ThreadResumedEvent", { threadId: "t1", run: 1, messageIds: ["m1"] }),
+    wire("e1", "ThreadCompletedEvent", { threadId: "t1", run: 1, answer: "rendered", stopReason: "completed" }),
+  ]);
+  assert.equal(longAgo[0]!.job, undefined);
+  assert.equal(threadCardMeta(longAgo[0]!), "✓ done · 0 steps");
+});
+
+test("a card with a job is stored and loaded; one stored before jobs still loads", () => {
+  const codec = Schema.fromJsonString(Schema.Array(ThreadCardSchema));
+  const cards = fold([started, awaited({ line: "1/3" })]);
+  const back = Schema.decodeUnknownSync(codec)(Schema.encodeSync(codec)(cards));
+  assert.deepEqual(back[0]!.job, { id: "j1", title: "Render the video", line: "1/3" });
+  const before = fold([started]);
+  assert.equal(Schema.decodeUnknownSync(codec)(JSON.stringify(before))[0]!.job, undefined);
+});

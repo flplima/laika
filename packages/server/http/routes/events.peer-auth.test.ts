@@ -48,4 +48,14 @@ describe("mayReceive", () => {
     expect(mayReceive("PluginDispatchRequestedEvent", { peer: false, authorized: false })).toBe(false);
     expect(mayReceive("PluginDispatchRequestedEvent", { peer: true, authorized: false })).toBe(true);
   });
+  it("sends a job's wait and progress to the apps, its start and end (paths, output) to peers only", () => {
+    const client = { peer: false, authorized: false };
+    const peer = { peer: true, authorized: false };
+    expect(mayReceive("ThreadJobAwaitedEvent", client)).toBe(true);
+    expect(mayReceive("ThreadJobProgressEvent", client)).toBe(true);
+    expect(mayReceive("ThreadJobStartedEvent", client)).toBe(false);
+    expect(mayReceive("ThreadJobFinishedEvent", client)).toBe(false);
+    expect(mayReceive("ThreadJobStartedEvent", peer)).toBe(true);
+    expect(mayReceive("ThreadJobFinishedEvent", peer)).toBe(true);
+  });
 });

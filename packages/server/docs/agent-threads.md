@@ -18,6 +18,7 @@ Status: v1 core built, 2026-11-12.
 | threads started for later (`waiting`), a thread's own follow-ups (§5, §13) | built 2026-11-28 | `ThreadStartedData.deferred`, `threads/threads.fold.ts`, `threads/threads.service.ts`, `threads/threads.tools.ts` (`makeThreadRunTools`), `client-core/thread-cards.ts` |
 | a voice call is a thread while it lasts (§14) | built 2026-12-22 (server, client-core) | `threads/threads.calls.ts` (`startCall`, `endCall`), `calls/calls.session.ts`, `calls/calls.service.ts`, `client-core/thread-cards.ts` |
 | long runs: messages mid-run, background jobs, next steps, limits (§16) | built 2026-12-30 (server) | `core/agent.service.ts` (`moreInput`), `threads/threads.jobs.ts`, `threads/threads.runner.ts`, `threads/threads.service.ts`, `plugins/plugins.dispatcher.ts` (`nextStepsMessage`) |
+| job progress on the thread card (§10, §16) | built 2026-12-30 | `@laika/shared/events` (`THREAD_APP_JOB_EVENT_TYPES`), `threads/threads.runner.ts` (the wait's `title`, `line`), `client-core/thread-cards.ts` (`job`, `threadJobLine`) |
 | token usage per model call, token cap per thread (§3, §16) | built 2026-12-30 (server) | `core/language-model.types.ts` (`AiUsage`), the adapters, `core/agent.service.ts` (`tokenBudget`), `threads/threads.fold.ts` (`tokens`), `threads/threads.runner.ts` (`threadBudgets`) |
 | follow-ups: wake a thread at a time, once or every N (§13) | built 2026-11-28 (server) | `threads/threads.followups.ts` (fold, next fire, time parsing), `threads/threads.followup-timer.ts` (timer, firing), `threads/threads.tools.ts` (`schedule_followup`, `list_followups`, `cancel_followup`, `notify_user`, `stop_followup`) |
 
@@ -320,9 +321,9 @@ message to the thread, and a follow-up's cancel request.
 | `ThreadMessageSentEvent` | `threadId`, `content`, `clientId?`, `from?: "user" \| "main" \| "schedule"`, `messageId?`, `followupId?`, `answer?`, `actionId?` | **client-emittable**: the user writing to the thread (`from` absent = `"user"`). Server-emitted with `from: "main"` for a hand-off from the main conversation; `messageId` = the chat message that sent it. With `from: "schedule"`, a follow-up fired: `messageId` = the `ThreadFollowupFiredEvent`, `followupId` = the follow-up. Server-only `answer: { requestId, how }`: it answers a question (§15); `actionId`: how a parked call ended. Queued (§5) |
 | `ThreadResumedEvent` | `threadId`, `run`, `messageIds: string[]`, `reportsToMain?`, `quiet?`, `answers?` | an ended thread runs again (`running`), answering those messages, oldest first. `run` = 1, 2, …; `0` for a waiting thread's first run; `causationId` = the last message. `reportsToMain`: one of them is `from: "main"` or a non-quiet follow-up's fire, so this run's end gets a main-thread turn. `quiet`: every one of them is a quiet follow-up's fire. `answers`: the `ThreadInputRequestedEvent` this run answers (§15) |
 | `ThreadInputRequestedEvent` | `threadId`, `run`, `kind: "question" \| "approval"`, `question`, `options`, `assumption`, `handoff`, `expiresAt`, `messageId`, `actionId?`, `limit?: "work" \| "tokens"`, `tokens?` | the run ended to wait for the user (`needs_input`, §15), in place of `ThreadCompletedEvent`. `messageId`: the card the user answers (the question card, logged next and caused by this event; or the approval card) |
-| `ThreadJobStartedEvent` | `threadId`, `run`, `kind: "script"`, `skill`, `script`, `args`, `title`, `outputPath`, `filesDir`, `timeoutMs` | a background job (§16); its id is the job id. Server-only and not in `THREAD_EVENT_TYPES` (nor are the three below): the apps draw nothing from them |
+| `ThreadJobStartedEvent` | `threadId`, `run`, `kind: "script"`, `skill`, `script`, `args`, `title`, `outputPath`, `filesDir`, `timeoutMs` | a background job (§16); its id is the job id. Not in `THREAD_EVENT_TYPES` (nor are the three below). This one and `ThreadJobFinishedEvent` hold paths and output: `clientVisible = false`, peers only. The wait and the progress go to the apps too (`THREAD_APP_JOB_EVENT_TYPES`), for the card |
 | `ThreadJobProgressEvent` | `jobId`, `threadId`, `line` | the last non-empty stdout line, at most one per job every `THREAD_JOB_PROGRESS_MS` (10 s) |
-| `ThreadJobAwaitedEvent` | `threadId`, `run`, `jobId`, `handoff`, `tokens?` | the run ended to wait for its job (`wait_for_job`): `needs_input`, in place of a terminal event |
+| `ThreadJobAwaitedEvent` | `threadId`, `run`, `jobId`, `handoff`, `title?`, `line?`, `tokens?` | the run ended to wait for its job (`wait_for_job`): `needs_input` on the server, in place of a terminal event. `title`: the job's; `line`: its last progress line so far (absent from older servers) |
 | `ThreadJobFinishedEvent` | `jobId`, `threadId`, `outcome: "ok" \| "failed" \| "timeout" \| "cancelled" \| "unknown"`, `exitCode?`, `tail`, `files`, `durationMs`, `error?` | how it ended; then (not for `cancelled`) a `ThreadMessageSentEvent` with `jobId` tells the thread |
 | `ThreadDescribedEvent` | `threadId`, `description` | Laika gave a re-used thread a new one-line description; emitted just before the message it hands over |
 | `ThreadFollowupScheduledEvent` | `threadId`, `message`, `at`, `everyMs?`, `until?`, `maxRuns?`, `quiet`, `by: "user" \| "main" \| "thread"` | a follow-up (§13); its id is the follow-up id. Times are epoch ms; `everyMs` absent = a one-off. `by: "thread"`: the thread scheduled it itself |
@@ -576,6 +577,8 @@ thread over all its runs (§16).
 - It **stays after the thread ends**, saying how: `✓ done · N steps`,
   `✗ failed`, `stopped` (cancelled) or `interrupted`. While running it reads
   `N steps · <latest progress>`; only then is there a ✕.
+- A thread whose run waits for a **background job** stays running and reads
+  `⏳ <job title> · <its last line>` until the job's end resumes it (§16).
 - A thread **started for later** (`ThreadStartedData.deferred`) folds to
   `waiting`: the card reads `⏰ waiting · 23:20` (its soonest follow-up's
   next fire, local time; `⏰ waiting` with none), has no ✕, and is never
@@ -1028,8 +1031,9 @@ answer is the next user turn, headed `[The user's answer to your question]`
 
 ## 16. Long runs
 
-Built 2026-12-30, server only: the apps need no change, since everything
-below reuses what the wire already has.
+Built 2026-12-30 on the server; the apps draw a job wait on the thread's
+card (below, "Background jobs"). Everything else reuses what the wire
+already had.
 
 ### Messages mid-run
 
@@ -1087,10 +1091,24 @@ The runner (`threads/threads.jobs.ts`):
 - progress: every `THREAD_JOB_PROGRESS_MS` (10 s), the last non-empty
   stdout line, if it changed, as `ThreadJobProgressEvent`. The server fold
   shows it as the thread's `lastProgress` (`thread_status`,
-  `list_threads`). **The apps' card does not show it**: the only progress
-  they draw comes from `ThreadStepEvent`, and a fake step per line would
-  count as steps and push real ones out of the sheet. So progress stays
-  server-side.
+  `list_threads`). The line is clipped to 200 chars; it is script output
+  the user asked for, never the output file's content or path.
+- the apps (`client-core/thread-cards.ts`): `ThreadJobAwaitedEvent` (with
+  the job's `title` and its `line` so far) and `ThreadJobProgressEvent`
+  reach them (`THREAD_APP_JOB_EVENT_TYPES`; the start and the end, which
+  hold paths and output, are `clientVisible = false`). The card stays
+  `running`, not `needs_input`: the user has nothing to do, so it is not in
+  the drawer's Needs you, it is never pruned, and ✕ cancels the thread
+  (and kills the job). It keeps `job: { id, title, line }` and says
+  `⏳ <title> · <line>` (the line made one line and clipped) on the card,
+  the sheet's header and its working line; a progress event of that job
+  replaces the line, another job's is not drawn. Progress is not a step:
+  steps stay the model's rounds. The `ThreadResumedEvent` the job's end
+  starts (or an end, or a cancel) drops it, so a reload that replays a
+  long-finished job's events shows nothing of it. An older app ignores both
+  events (its translate passes only `THREAD_EVENT_TYPES`, and the fold's
+  default branch drops what it does not know); an older server sends no
+  `title` (the card says `⏳ background job`) and no `line`.
 - the end: `ThreadJobFinishedEvent`, then a `ThreadMessageSentEvent {
   jobId }` to the thread with the outcome, the exit code, the files, the
   output's path and its last 4,000 characters. That message answers a wait

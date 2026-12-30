@@ -185,6 +185,13 @@ const ThreadQuestionSchema = Schema.Struct({
   expiresAt: Schema.Number,
 });
 
+/** The background job a `running` card waits on; see ../thread-cards.ts. */
+const ThreadJobSchema = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  line: Schema.NullOr(Schema.String),
+});
+
 /** An agent-thread card; see ../thread-cards.ts. */
 export const ThreadCardSchema = Schema.Struct({
   id: Schema.String,
@@ -217,6 +224,8 @@ export const ThreadCardSchema = Schema.Struct({
   followups: Schema.optional(Schema.Array(ThreadFollowupSchema)),
   fires: Schema.optional(Schema.Array(ThreadFollowupFireSchema)),
   question: Schema.optional(ThreadQuestionSchema),
+  // Absent on cards saved before job waits were drawn.
+  job: Schema.optional(ThreadJobSchema),
 });
 
 /** The thread conversation sheet a card opened, if any. */

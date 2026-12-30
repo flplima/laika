@@ -14,6 +14,7 @@ import {
   ThreadCompletedEvent,
   ThreadInputRequestedEvent,
   ThreadJobFinishedEvent,
+  ThreadJobAwaitedEvent,
   ThreadJobProgressEvent,
   ThreadJobStartedEvent,
   ThreadMessageSentEvent,
@@ -21,6 +22,7 @@ import {
   type MessageCreatedData,
   type ThreadCompletedData,
   type ThreadInputRequestedData,
+  type ThreadJobAwaitedData,
   type ThreadJobFinishedData,
   type ThreadJobProgressData,
   type ThreadJobStartedData,
@@ -411,6 +413,41 @@ describe("a background job", () => {
     }
     expect(progress.every((p) => /^line \d+$/.test(p.data.line))).toBe(true);
     expect(seenProgress).toMatch(/^line \d+$/);
+  });
+
+  it("its wait tells the apps the job's title and last line, and no path", async () => {
+    // The job prints before the wait is logged: the wait carries that line.
+    const late: Step = (opts) =>
+      Effect.gen(function* () {
+        const r = yield* round(() => [
+          ["load_skill", { name: "tools" }],
+          ["start_job", { kind: "script", skill: "tools", script: "long.sh", args: [], title: "Wait a while" }],
+        ])(opts);
+        const jobId = ((r.steps[0]!.toolCalls ?? [])[1]!.result as { jobId: string }).jobId;
+        // Until the job's line is in a progress event.
+        yield* Effect.promise(() =>
+          until(async () =>
+            (await all(rt)).some((e) => e.type === ThreadJobProgressEvent.type),
+          ),
+        );
+        return yield* round(() => [["wait_for_job", { jobId, handoff: "I wait." }]])(opts);
+      });
+    const agent = scripted([late]);
+    const rt = start(agent.layer);
+    const threadId = await spawn(rt);
+    await until(async () => (await stateOf(rt, threadId)) === "needs_input", 8000);
+    const events = await all(rt);
+    const waits = ofType<ThreadJobAwaitedData>(events, ThreadJobAwaitedEvent.type, threadId);
+    expect(waits).toHaveLength(1);
+    expect(waits[0]!.data).toMatchObject({ title: "Wait a while", line: "waiting", handoff: "I wait." });
+    // What reaches the apps holds no path of the server's.
+    const shown = events.filter(
+      (e) => e.type === ThreadJobAwaitedEvent.type || e.type === ThreadJobProgressEvent.type,
+    );
+    expect(JSON.stringify(shown)).not.toContain(dir);
+    const progress = ofType<ThreadJobProgressData>(events, ThreadJobProgressEvent.type, threadId);
+    expect(progress.every((p) => p.data.line.length <= 200)).toBe(true);
+    await (await threadsOf(rt)).cancel(threadId).pipe(rt.runPromise);
   });
 
   it("is killed when its thread is cancelled, and the thread is not told", async () => {
