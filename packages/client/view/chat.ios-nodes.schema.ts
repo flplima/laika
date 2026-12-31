@@ -534,11 +534,6 @@ const Screen = Schema.Struct({
     description:
       "The round `MenuButton` floating at the top left, over the transcript.",
   }),
-  addButton: Schema.NullOr(node).annotate({
-    ...swiftNilIfInvalid,
-    description:
-      "The round `AddButton` left of the composer; null while it has the focus or a voice message records.",
-  }),
   sidebar: Schema.NullOr(node).annotate({
     ...swiftNilIfInvalid,
     description: "The threads drawer (`Sidebar`), only while open.",
@@ -917,6 +912,11 @@ const AttributedComposer = Schema.Struct({
     description: "Tapped when it loses it (0: none).",
   }),
   voice: Schema.NullOr(NativeComposerVoice).annotate(swiftNilIfInvalid),
+  addButton: Schema.NullOr(node).annotate({
+    ...swiftNilIfInvalid,
+    description:
+      "The `AddButton` inside the field, at its start; null while a voice message records.",
+  }),
 });
 
 export interface IosNativeScreen extends Schema.Struct.Type<

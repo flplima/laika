@@ -271,7 +271,6 @@ const makeIosUiBuilder = <Msg>(
       serverLabel,
       call,
       menuButton,
-      addButton,
       sidebar,
     }) => ({
       _tag: "Screen",
@@ -290,7 +289,6 @@ const makeIosUiBuilder = <Msg>(
         ...(call?.screen ? [call.screen] : []),
       ],
       menuButton: menuButton ?? null,
-      addButton: addButton ?? null,
       sidebar: sidebar ?? null,
     }),
 
@@ -705,6 +703,7 @@ const makeIosUiBuilder = <Msg>(
       onFocus,
       onBlur,
       voice,
+      addButton,
     }) => {
       const toggleHandlerId = registerTap(onToggleRail);
       const highlightSpans: AttributedHighlightSpan[] = [];
@@ -766,6 +765,7 @@ const makeIosUiBuilder = <Msg>(
                 : null,
             }
           : null,
+        addButton: addButton ?? null,
       };
     },
   };
@@ -1014,10 +1014,11 @@ export const findIosTapHandlerByLabel = (
     return root.menuButton.onTapHandlerId;
   }
   if (
-    root.addButton?._tag === "AddButton" &&
-    label === root.addButton.label
+    root.footer._tag === "AttributedComposer" &&
+    root.footer.addButton?._tag === "AddButton" &&
+    label === root.footer.addButton.label
   ) {
-    return root.addButton.onTapHandlerId;
+    return root.footer.addButton.onTapHandlerId;
   }
   if (root.modalSheet?._tag === "ModalSheet") {
     if (

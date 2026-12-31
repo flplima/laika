@@ -83,7 +83,7 @@ test("while recording: the field shows the time and the hint, the buttons around
     starting: false,
     cancelHint: "‹ cancel",
   });
-  assert.equal(screen.addButton, null);
+  assert.equal((screen.footer as Rec).props.addButton, null);
   assert.equal(screen.call.button, null);
   // The drawer's button is at the top, out of the dock's way: it stays.
   assert.equal(screen.menuButton.kind, "menuButton");
@@ -167,10 +167,10 @@ test("the Call button steps aside while the composer has the focus or a question
   };
   assert.equal(screenOf(asking, call).footer.kind, "questionOptionsBar");
   assert.equal(screenOf(asking, call).call.button, null);
-  // Focus counts only while the composer is drawn.
+  // The Add button is the composer's: an options bar has none.
   assert.equal(
-    screenOf({ ...asking, composerFocused: true }, call).addButton.kind,
-    "addButton",
+    (screenOf({ ...asking, composerFocused: true }, call).footer as Rec).props.addButton,
+    undefined,
   );
 });
 
@@ -231,13 +231,15 @@ test("the menu button sits at the top: up even while the composer has the focus,
   assert.equal((busy.menuButton as Rec).props.badge, true);
 });
 
-test("the Add button takes the menu's place in the dock, and hides as it did", () => {
-  const add = screenOf({}).addButton as Rec;
+test("the Add button is inside the composer's field, and gives way only to a recording", () => {
+  const add = composerOf({}).addButton as Rec;
   assert.equal(add.kind, "addButton");
   assert.equal(add.props.label, "Add");
   assert.deepEqual(add.props.onTap, Message.PressedAdd());
-  assert.equal(screenOf({ composerFocused: true }).addButton, null);
-  assert.equal(screenOf(recordingModel).addButton, null);
+  assert.equal((composerOf({ composerFocused: true }).addButton as Rec).kind, "addButton");
+  assert.equal(composerOf({ draft: "hi" }).addButton.kind, "addButton");
+  assert.equal(composerOf(recordingModel).addButton, null);
+  assert.equal("addButton" in screenOf({}), false);
 });
 
 test("the drawer: one section per plugin panel after the threads; a row with text sends it", () => {

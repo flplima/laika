@@ -381,7 +381,6 @@ public indirect enum IosNativeNode: Decodable, Equatable {
     /// - `callButton`: The Call button (a `Fab`), where calls work and none is on; null while the composer has the focus or a question's options are up.
     /// - `callBar`: The call's nodes: the choice of mode above the footer (`ThreadNote`s and a `QuestionOptionsBar`), a minimized call's `CallPill` above the footer, and the `CallScreen` that covers the chat. Empty with no call.
     /// - `menuButton`: The round `MenuButton` floating at the top left, over the transcript.
-    /// - `addButton`: The round `AddButton` left of the composer; null while it has the focus or a voice message records.
     /// - `sidebar`: The threads drawer (`Sidebar`), only while open.
     case screen(
         connectionStatus: String,
@@ -394,7 +393,6 @@ public indirect enum IosNativeNode: Decodable, Equatable {
         callButton: IosNativeNode?,
         callBar: [IosNativeNode],
         menuButton: IosNativeNode?,
-        addButton: IosNativeNode?,
         sidebar: IosNativeNode?
     )
     /// - `items`: Bubbles and thread cards, oldest first, in time order, with a `DateSeparator` before the first of each day.
@@ -535,6 +533,7 @@ public indirect enum IosNativeNode: Decodable, Equatable {
     /// - `focused`: The model's focus: the field takes the whole width and two lines.
     /// - `onFocusHandlerId`: Tapped when the field takes the focus (0: none).
     /// - `onBlurHandlerId`: Tapped when it loses it (0: none).
+    /// - `addButton`: The `AddButton` inside the field, at its start; null while a voice message records.
     case attributedComposer(
         draft: String,
         placeholder: String,
@@ -554,7 +553,8 @@ public indirect enum IosNativeNode: Decodable, Equatable {
         focused: Bool,
         onFocusHandlerId: Int,
         onBlurHandlerId: Int,
-        voice: NativeComposerVoice?
+        voice: NativeComposerVoice?,
+        addButton: IosNativeNode?
     )
     /// A call in progress, over the whole chat.
     /// - `time`: The time left, `4:12`.
@@ -596,21 +596,20 @@ public indirect enum IosNativeNode: Decodable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case _tag, connectionStatus, isReplaying, transcript, footer, modalSheet, threadSheet
-        case serverLabel, callButton, callBar, menuButton, addButton, sidebar, replayNotice
-        case emptyNotice, items, thinkingIndicator, loaded, total, remaining, label
-        case fractionCompleted, text, id, role, content, displayText, markdownBlocks, isPending
-        case isSecret, groupedWithPrev, groupedWithNext, attachments, threadLinks, retry, reveal
-        case title, status, error, onCloseHandlerId, name, meta, isStopping, onCancelHandlerId
-        case onOpenHandlerId, threadId, description, isFull, followups, followupsEnded
-        case runningIndicator, draft, placeholder, canSubmit, onInputHandlerId, onSubmitHandlerId
-        case onExpandHandlerId, onCollapseHandlerId, icon, hasComposer, toolCalls, tone, subtitle
-        case parts, buttons, input, busy, messageId, prompt, options, dismissText
-        case onDismissHandlerId, candidates, highlightSpans, predictedIntentSkill
-        case predictedIntentLabel, predictedIntentScorePercent, predictedIntentIsPicked, intentRail
-        case showRailToggle, onToggleRailHandlerId, threadSuggestions, showSend, focused
-        case onFocusHandlerId, onBlurHandlerId, voice, time, timeWarning, details, detailsWarning
-        case figure, notice, failure, lines, controls, onMinimizeHandlerId, warning, badge
-        case onTapHandlerId, sections, isExpanded
+        case serverLabel, callButton, callBar, menuButton, sidebar, replayNotice, emptyNotice, items
+        case thinkingIndicator, loaded, total, remaining, label, fractionCompleted, text, id, role
+        case content, displayText, markdownBlocks, isPending, isSecret, groupedWithPrev
+        case groupedWithNext, attachments, threadLinks, retry, reveal, title, status, error
+        case onCloseHandlerId, name, meta, isStopping, onCancelHandlerId, onOpenHandlerId, threadId
+        case description, isFull, followups, followupsEnded, runningIndicator, draft, placeholder
+        case canSubmit, onInputHandlerId, onSubmitHandlerId, onExpandHandlerId, onCollapseHandlerId
+        case icon, hasComposer, toolCalls, tone, subtitle, parts, buttons, input, busy, messageId
+        case prompt, options, dismissText, onDismissHandlerId, candidates, highlightSpans
+        case predictedIntentSkill, predictedIntentLabel, predictedIntentScorePercent
+        case predictedIntentIsPicked, intentRail, showRailToggle, onToggleRailHandlerId
+        case threadSuggestions, showSend, focused, onFocusHandlerId, onBlurHandlerId, voice
+        case addButton, time, timeWarning, details, detailsWarning, figure, notice, failure, lines
+        case controls, onMinimizeHandlerId, warning, badge, onTapHandlerId, sections, isExpanded
     }
 
     public init(from decoder: Decoder) throws {
@@ -628,7 +627,6 @@ public indirect enum IosNativeNode: Decodable, Equatable {
             let callButton = try? c.decodeIfPresent(IosNativeNode.self, forKey: .callButton)
             let callBar = (try? c.decode([IosNativeNode].self, forKey: .callBar)) ?? []
             let menuButton = try? c.decodeIfPresent(IosNativeNode.self, forKey: .menuButton)
-            let addButton = try? c.decodeIfPresent(IosNativeNode.self, forKey: .addButton)
             let sidebar = try? c.decodeIfPresent(IosNativeNode.self, forKey: .sidebar)
             self = .screen(
                 connectionStatus: connectionStatus,
@@ -641,7 +639,6 @@ public indirect enum IosNativeNode: Decodable, Equatable {
                 callButton: callButton,
                 callBar: callBar,
                 menuButton: menuButton,
-                addButton: addButton,
                 sidebar: sidebar
             )
         case "Transcript":
@@ -864,6 +861,7 @@ public indirect enum IosNativeNode: Decodable, Equatable {
             let onFocusHandlerId = (try? c.decode(Int.self, forKey: .onFocusHandlerId)) ?? 0
             let onBlurHandlerId = (try? c.decode(Int.self, forKey: .onBlurHandlerId)) ?? 0
             let voice = try? c.decodeIfPresent(NativeComposerVoice.self, forKey: .voice)
+            let addButton = try? c.decodeIfPresent(IosNativeNode.self, forKey: .addButton)
             self = .attributedComposer(
                 draft: draft,
                 placeholder: placeholder,
@@ -883,7 +881,8 @@ public indirect enum IosNativeNode: Decodable, Equatable {
                 focused: focused,
                 onFocusHandlerId: onFocusHandlerId,
                 onBlurHandlerId: onBlurHandlerId,
-                voice: voice
+                voice: voice,
+                addButton: addButton
             )
         case "CallScreen":
             let title = try c.decode(String.self, forKey: .title)

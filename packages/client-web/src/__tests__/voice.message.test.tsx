@@ -98,7 +98,7 @@ test("hold and release: the bubble shows at once, then the message goes with its
   });
   const button = await mic();
   await hold(button);
-  // While recording, the Add and Call buttons step aside.
+  // While recording, the field shows the recording: no Add button in it.
   expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
   expect(screen.getByText("‹ cancel")).toBeInTheDocument();
 
@@ -134,7 +134,7 @@ test("hold and release: the bubble shows at once, then the message goes with its
   });
   await screen.findByText("move the gym to tomorrow");
   expect(screen.queryByText("🎙 0:07 · transcribing…")).toBeNull();
-  // The composer is back, with its buttons.
+  // The field is back, with its buttons.
   expect(screen.getByRole("button", { name: "Add" })).toBeInTheDocument();
 });
 

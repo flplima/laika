@@ -109,11 +109,6 @@ export interface ScreenProps<Node> {
    * which opens the threads drawer.
    */
   readonly menuButton?: Node | null;
-  /**
-   * The round + button left of the composer, in the dock row. Null while the
-   * composer has the focus or a voice message records.
-   */
-  readonly addButton?: Node | null;
   /** The threads drawer, over the chat with a scrim. Null when closed. */
   readonly sidebar?: Node | null;
 }
@@ -410,6 +405,11 @@ export interface ComposerProps<Node, Msg> {
   /** Single predicted/active intent shown on the left side of the Send button (`todoist`). */
   readonly predictedIntent?: PredictedIntentBadge | null;
   readonly intentRail: Node | null;
+  /**
+   * The + inside the field, at its start, as the microphone is at its end.
+   * Null while a voice message records (the field shows the recording).
+   */
+  readonly addButton?: Node | null;
   readonly showRailToggle: boolean;
   readonly onToggleRail: Msg;
   readonly onInput: (value: string) => Msg;
@@ -460,7 +460,7 @@ export interface MenuButtonProps<Msg> {
 const panelDot = (dot: "running" | "waiting" | "failed" | "idle"): SidebarDot =>
   dot === "waiting" ? "call" : dot;
 
-/** The round + button left of the composer (later: attach files). */
+/** The + button inside the composer's field (later: attach files). */
 export interface AddButtonProps<Msg> {
   /** What a screen reader calls it. */
   readonly label: string;
@@ -1325,6 +1325,10 @@ export const viewChat = <Node>(
         matchedEmoji,
         predictedIntent,
         intentRail: intentRailNode,
+        addButton:
+          recording !== null
+            ? null
+            : ui.addButton({ label: "Add", onTap: Message.PressedAdd() }),
         showRailToggle: predictedIntent !== null,
         onToggleRail: Message.ToggledIntentRail(),
         onInput: (value) => Message.ChangedDraft({ value }),
@@ -1609,9 +1613,6 @@ export const viewChat = <Node>(
       badge: hasActiveThread(threads),
       onTap: Message.OpenedSidebar(),
     }),
-    addButton: chromeHidden
-      ? null
-      : ui.addButton({ label: "Add", onTap: Message.PressedAdd() }),
     sidebar: sidebarNode,
     // The Call button steps aside while the composer has the focus, while
     // a voice message records and while a question's options are up.

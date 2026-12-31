@@ -1063,8 +1063,9 @@ p {
   display: grid;
   flex-shrink: 0;
   place-items: center;
-  width: 56px;
-  height: 56px;
+  /* As high as the composer's field beside it. */
+  width: 40px;
+  height: 40px;
   padding: 0;
   border: 0;
   border-radius: 9999px;
@@ -1076,8 +1077,8 @@ p {
 }
 
 .chat__fab .icon {
-  width: 24px;
-  height: 24px;
+  width: 18px;
+  height: 18px;
 }
 
 .chat__fab[aria-expanded="true"] {
@@ -1154,14 +1155,13 @@ p {
   z-index: 10;
 }
 
-.chat__menu,
-.chat__add {
+.chat__menu {
   pointer-events: auto;
   position: relative;
   display: grid;
   place-items: center;
-  width: 56px;
-  height: 56px;
+  width: 44px;
+  height: 44px;
   flex-shrink: 0;
   padding: 0;
   border: 1px solid var(--laika-line);
@@ -1171,14 +1171,7 @@ p {
   cursor: pointer;
 }
 
-/* At the top it is a size smaller than the dock's buttons. */
-.chat__menu {
-  width: 44px;
-  height: 44px;
-}
-
-.chat__menu .icon,
-.chat__add .icon {
+.chat__menu .icon {
   width: 24px;
   height: 24px;
 }
@@ -1402,8 +1395,8 @@ p {
   color: var(--laika-primary);
 }
 
-/* The dock's last row: the Add button, then the composer (or a
-   question's options), inside the chat column with a margin at the sides
+/* The dock's last row: the composer (or a question's options), then the
+   Call button, inside the chat column with a margin at the sides
    and the bottom (like iOS Messages). */
 .chat__dock-row {
   display: flex;
@@ -1428,19 +1421,20 @@ p {
 }
 
 /* The field: a rounded rectangle, fully rounded at the ends while it is one
-   line. The send button (or the microphone) sits inside it, at the right. */
+   line, as high as a native text field (40px). The + sits inside it at the
+   left, the send button (or the microphone) at the right. */
 .composer__box {
   pointer-events: auto;
   display: flex;
   flex: 1;
   box-sizing: border-box;
   min-width: 0;
-  min-height: 56px;
+  min-height: 40px;
   align-items: flex-end;
-  gap: 0.375rem;
-  padding: 7px 7px 7px 18px;
+  gap: 0.25rem;
+  padding: 3px;
   border: 1px solid var(--laika-line);
-  border-radius: 28px;
+  border-radius: 20px;
   background-color: var(--laika-composer);
   backdrop-filter: blur(20px) saturate(160%);
   -webkit-backdrop-filter: blur(20px) saturate(160%);
@@ -1481,7 +1475,7 @@ p {
 .composer__typography {
   box-sizing: border-box;
   width: 100%;
-  padding: 0.5625rem 0.125rem;
+  padding: 5px 0.125rem;
   border: 0;
   font: inherit;
   font-size: 1rem;
@@ -1493,11 +1487,13 @@ p {
   word-break: normal;
 }
 
-/* 1 row (40px) when unfocused; 2 rows (62px) when focused. */
+/* 1 row (32px) when unfocused; 2 rows (54px) when focused. */
 .composer__input {
   position: relative;
   z-index: 1;
-  min-height: 40px;
+  /* A block: an inline textarea leaves the line's descender under it. */
+  display: block;
+  min-height: 32px;
   max-height: 7rem;
   background-color: transparent;
   color: var(--laika-foreground);
@@ -1506,7 +1502,7 @@ p {
 }
 
 .composer__input:focus {
-  min-height: 62px;
+  min-height: 54px;
 }
 
 .composer__input::placeholder {
@@ -1624,11 +1620,12 @@ p {
 }
 
 .composer__send,
-.composer__voice {
+.composer__voice,
+.composer__add {
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  width: 32px;
+  height: 32px;
   flex-shrink: 0;
   padding: 0;
   border: 0;
@@ -1643,8 +1640,8 @@ p {
 }
 
 .composer__send .icon {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   stroke-width: 2.6;
 }
 
@@ -1653,13 +1650,20 @@ p {
   cursor: default;
 }
 
-.composer__voice {
+.composer__voice,
+.composer__add {
   background: none;
   color: var(--laika-muted);
 }
 
-.composer__voice:hover {
+.composer__voice:hover,
+.composer__add:hover {
   color: var(--laika-foreground);
+}
+
+.composer__add .icon {
+  width: 20px;
+  height: 20px;
 }
 
 /* ── Voice message: hold the microphone to record ──────────────────────── */
@@ -1674,6 +1678,8 @@ p {
 .composer__box--recording {
   position: relative;
   align-items: center;
+  /* No + while it records: the clock keeps the text's old margin. */
+  padding-left: 16px;
 }
 
 /* While recording the field shows the clock, the level and the hint; the
@@ -1913,7 +1919,6 @@ p {
 }
 
 .chat__menu,
-.chat__add,
 .chat__fab,
 .composer__send,
 .composer__voice {
@@ -1927,7 +1932,6 @@ p {
 }
 
 .chat__menu:active,
-.chat__add:active,
 .chat__fab:active,
 .composer__send:active:not(:disabled) {
   transform: scale(0.9);
@@ -1945,7 +1949,6 @@ p {
 
 @media (prefers-reduced-motion: reduce) {
   .chat__menu,
-  .chat__add,
   .chat__fab,
   .composer__send,
   .composer__voice {

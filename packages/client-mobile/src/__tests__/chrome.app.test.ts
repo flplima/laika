@@ -34,7 +34,7 @@ const screenOf = (root: IosNativeNode) => {
   return root;
 };
 
-test('the composer reports its focus; focused, the Add button goes and the menu stays', async () => {
+test('the composer reports its focus; the Add button inside it and the menu stay', async () => {
   const app = await boot('empty');
   const composer = () => {
     const footer = screenOf(app.getRoot()).footer;
@@ -44,17 +44,17 @@ test('the composer reports its focus; focused, the Add button goes and the menu 
   expect(composer().focused).toBe(false);
   expect(composer().showSend).toBe(false);
   expect(composer().voice).toBeNull();
-  expect(screenOf(app.getRoot()).addButton?._tag).toBe('AddButton');
+  expect(composer().addButton?._tag).toBe('AddButton');
 
   expect(app.dispatchTap(composer().onFocusHandlerId)).toBe(true);
   expect(composer().focused).toBe(true);
-  expect(screenOf(app.getRoot()).addButton).toBeNull();
+  expect(composer().addButton?._tag).toBe('AddButton');
   // The drawer's button is at the top: the focus does not hide it.
   expect(screenOf(app.getRoot()).menuButton?._tag).toBe('MenuButton');
 
   expect(app.dispatchTap(composer().onBlurHandlerId)).toBe(true);
   expect(composer().focused).toBe(false);
-  expect(screenOf(app.getRoot()).addButton).not.toBeNull();
+  expect(composer().addButton).not.toBeNull();
   expect(app.tapByLabel('Add')).toBe(true);
 });
 

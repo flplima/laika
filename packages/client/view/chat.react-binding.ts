@@ -471,7 +471,6 @@ export const makeReactUiBuilder = <Msg = Message>(
       serverLabel,
       call,
       menuButton,
-      addButton,
       sidebar,
     }) =>
       el(
@@ -509,7 +508,6 @@ export const makeReactUiBuilder = <Msg = Message>(
           el(
             "div",
             { className: "chat__dock-row" },
-            addButton ?? null,
             footer,
             call?.button ?? null,
           ),
@@ -558,8 +556,10 @@ export const makeReactUiBuilder = <Msg = Message>(
         "button",
         {
           type: "button",
-          className: "chat__add",
+          className: "composer__add",
           "aria-label": label,
+          // A click on it must not take the focus from the field.
+          onMouseDown: keepFocus,
           onClick: on(onTap),
         },
         icon("plus"),
@@ -1368,6 +1368,7 @@ export const makeReactUiBuilder = <Msg = Message>(
       onFocus,
       onBlur,
       voice,
+      addButton,
     }) => {
       const recording = voice?.recording ?? null;
       return el(
@@ -1416,6 +1417,7 @@ export const makeReactUiBuilder = <Msg = Message>(
                 ? "composer__box composer__box--recording"
                 : "composer__box",
             },
+            addButton ?? null,
             recording
               ? el(
                   "div",
