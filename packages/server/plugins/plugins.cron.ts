@@ -45,6 +45,7 @@ export const CronLive = Layer.effectDiscard(
           entry.skill,
           new Date(request.data.firedAt ?? request.timestamp),
           childRuntime,
+          { handler: entry.handler, model: entry.trigger.model },
         );
         yield* Effect.tryPromise({
           try: async () => {
@@ -126,6 +127,7 @@ export const CronLive = Layer.effectDiscard(
               entry.skill,
               firedAt,
               childRuntime,
+              { handler: entry.handler, model: entry.trigger.model },
             );
             await entry.trigger.handler(ctx);
           } catch (err) {

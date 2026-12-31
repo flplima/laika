@@ -4,6 +4,7 @@ import type { BaseEvent, BaseEventJSON, EventClass } from "@laika/shared/base-ev
 import type { Attachment } from "@laika/shared/attachment";
 import type { ToolPolicy } from "@laika/shared/events";
 import type { MessagePrompt } from "@laika/shared/message.prompt";
+import type { ModelAlias } from "../core/language-model.service";
 import type {
   AgentResult,
   AgentStep,
@@ -58,10 +59,22 @@ export const makeLogger = (skill: string): SkillLogger => {
 // Per-trigger context types — what a skill handler receives.
 // ---------------------------------------------------------------------------
 
+/**
+ * Which model a call runs on: an alias (`fast`, `default`, `smart`, set by
+ * `LANGUAGE_MODEL_FAST` and `LANGUAGE_MODEL_SMART`) or any other string, which is a model id of the
+ * default vendor. The `string & {}` keeps the alias names in autocomplete.
+ */
+export type ModelChoice = ModelAlias | (string & {});
+
 export interface AiCapability {
+  /**
+   * `options.model`: an alias runs on that alias's model; another string is a
+   * model id of the default vendor. Unset: the handler's `model` (the option
+   * of `onMessage` / `onSchedule`), else the default model.
+   */
   generateText(
     prompt: string,
-    options?: { stopChar?: string[] },
+    options?: { stopChar?: string[]; model?: ModelChoice },
   ): Promise<string>;
   /**
    * Read a document or image and answer `prompt` about it. Backed by Gemini's
@@ -255,7 +268,13 @@ export interface AgentCapability {
     system?: string;
     maxSteps?: number;
     timeoutMs?: number;
-    model?: string;
+    /**
+     * An alias (`fast` | `default` | `smart`) runs on that alias's model;
+     * another string is a model id of the default vendor. Unset: the
+     * handler's `model` (the option of `onMessage` / `onSchedule`), else the
+     * default model.
+     */
+    model?: ModelChoice;
     /** Under 25 words unless asked for more. Default true; see BRIEF_REPLY. */
     brief?: boolean;
     /**

@@ -225,6 +225,7 @@ export const SkillDispatcherLive = Layer.effectDiscard(
                   message,
                   runtime,
                   event.data.resolvedContent,
+                  { handler: entry.handler, model: trigger.model },
                 );
                 return await trigger.handler(ctx);
               }

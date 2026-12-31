@@ -106,14 +106,16 @@ Who runs on a language model:
 
 | who                         | alias                                             |
 | --------------------------- | ------------------------------------------------- |
-| a plugin handler            | `default`                                         |
+| a plugin handler            | `default`, or what it asks: `model` on `onMessage` / `onSchedule` for the handler, or on one `ctx.agent.run` / `ctx.ai.generateText` call (the call wins) |
 | the fallback agent          | `default`                                         |
 | a thread                    | what its spawner asked: the main agent picks `fast`, `default` or `smart` when it calls `spawn_thread`; a plugin passes `model` to `ctx.threads.spawn` |
 | a thread run woken only by a follow-up (polling) | `fast`, unless the thread asked for a model of its own |
 
-So the only way a message reaches `smart` today is a thread that asked for
-it. A handler cannot yet say "my questions need the smart model"; that is
-the next thing to build (below).
+A message reaches `smart` when a thread asks for it, or when a handler or
+one of its calls names it. A `model` that is not an alias is still a model
+id of the default vendor. Every run through a plugin logs one line with the
+alias, the model and the tokens (`LanguageModel run: alias=...`), so spend
+per alias can be read from the log.
 
 ### Limits that keep a run in check
 
@@ -172,8 +174,6 @@ Two more rules that hold at every step:
 
 ## Not built yet
 
-- A handler choosing its alias (`model: "smart"` on `onMessage` or
-  `ctx.agent.run`; today `model` there is a model id of the default vendor).
 - The router telling the fallback agent how hard a message is, so easy ones
   go to `fast` and hard ones start on `smart`.
 - Running again one alias higher after a failed or empty run.

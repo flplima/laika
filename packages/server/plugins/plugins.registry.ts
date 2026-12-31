@@ -3,7 +3,8 @@ import { Context, Deferred, Effect, Layer } from "effect";
 import { AppConfig } from "../runtime/runtime.config";
 import { CLIENT_EMITTABLE, globalEventRegistry } from "@laika/shared/events";
 import { Agent } from "../core/agent.service";
-import { LanguageModel } from "../core/language-model.service";
+import { LanguageModel, LanguageModels } from "../core/language-model.service";
+import { type HandlerScope, logModelRun, pickModel } from "./plugins.model";
 import {
   Introspection,
   type SkillCatalogueEntry,
@@ -141,6 +142,7 @@ const buildEntries = (skills: ReadonlyArray<Skill>): SkillEntry[] => {
 const makeSkillRegistry = Effect.gen(function* () {
       const skillsDir = yield* AppConfig.skillsDir;
       const ai = yield* LanguageModel;
+      const models = yield* LanguageModels;
       const agent = yield* Agent;
       const introspection = yield* Introspection;
       const mcp = yield* Mcp;
@@ -285,19 +287,31 @@ const makeSkillRegistry = Effect.gen(function* () {
       const buildBaseContext = (
         skillName: string,
         runtime: SkillRuntime,
+        scope: HandlerScope = {},
       ): HandlerContextBase => {
+        const who = scope.handler ? `${skillName}.${scope.handler}` : skillName;
         const run = <A, E>(eff: Effect.Effect<A, E>): Promise<A> =>
           Effect.runPromise(Effect.provideContext(eff, runtime));
         const ctx: HandlerContextBase = {
           ai: {
             // Any AI op shows the default "Thinking..." status first (unless a
             // skill already set custom text via `thinking(...)`).
-            generateText: (prompt, options) =>
-              run(
-                thinking
-                  .begin()
-                  .pipe(Effect.andThen(ai.generateText(prompt, options))),
-              ),
+            generateText: (prompt, options) => {
+              const { model: choice, ...rest } = options ?? {};
+              const pick = pickModel(models, choice, scope);
+              return run(
+                thinking.begin().pipe(
+                  Effect.andThen(
+                    pick.languageModel.generateText(prompt, {
+                      ...rest,
+                      ...(pick.modelId ? { model: pick.modelId } : {}),
+                    }),
+                  ),
+                  // generateText reports no usage, so the line has no tokens.
+                  Effect.tap(() => logModelRun(pick, who)),
+                ),
+              );
+            },
             analyzeFile: (bytes, prompt, opts) =>
               run(
                 thinking
@@ -348,6 +362,7 @@ const makeSkillRegistry = Effect.gen(function* () {
               // An answer for the chat shows while it is written; one that
               // code reads (`brief: false`) does not.
               const shown = skillOpts.brief !== false && skillOpts.stream !== false;
+              const pick = pickModel(models, skillOpts.model, scope);
               return run(
                 Effect.gen(function* () {
                   yield* thinking.begin();
@@ -359,14 +374,20 @@ const makeSkillRegistry = Effect.gen(function* () {
                       system: skillOpts.system,
                       maxSteps: skillOpts.maxSteps,
                       timeoutMs: skillOpts.timeoutMs,
-                      model: skillOpts.model,
+                      ...(pick.modelId ? { model: pick.modelId } : {}),
+                      languageModel: pick.languageModel,
                       brief: skillOpts.brief,
                       onStep: userOnStep
                         ? (step) => Effect.sync(() => userOnStep(step))
                         : undefined,
                       ...(draft ? { onText: draft.push } : {}),
                     })
-                    .pipe(Effect.ensuring(draft ? draft.close : Effect.void));
+                    .pipe(
+                      Effect.tap((result) =>
+                        logModelRun(pick, who, result.usage),
+                      ),
+                      Effect.ensuring(draft ? draft.close : Effect.void),
+                    );
                 }),
               );
             },
@@ -509,12 +530,13 @@ const makeSkillRegistry = Effect.gen(function* () {
         runtime: SkillRuntime,
         /** Self-contained rewrite, when the classifier step produced one. */
         resolved?: string,
+        scope?: HandlerScope,
       ): Promise<MsgCtx> => {
         const history = await Effect.runPromise(
           Effect.provideContext(reads.recent(20), runtime),
         );
         return {
-          ...buildBaseContext(skillName, runtime),
+          ...buildBaseContext(skillName, runtime, scope),
           message,
           history,
           resolved,
@@ -546,8 +568,9 @@ const makeSkillRegistry = Effect.gen(function* () {
         skillName: string,
         firedAt: Date,
         runtime: SkillRuntime,
+        scope?: HandlerScope,
       ): SchedCtx => ({
-        ...buildBaseContext(skillName, runtime),
+        ...buildBaseContext(skillName, runtime, scope),
         firedAt,
       });
 

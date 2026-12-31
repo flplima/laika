@@ -837,6 +837,27 @@ export default registerPlugin("weather", {
 });
 ```
 
+#### picking the model
+
+A handler can name the model alias it runs on. `fast`, `default` and `smart` are set by `LANGUAGE_MODEL_FAST`, `AI_PROVIDER` and `LANGUAGE_MODEL_SMART`; an alias nobody set is the default model.
+
+```typescript
+current: onMessage(["What's the weather?"], async ({ reply, ai }) => {
+  await reply(await ai.generateText("Phrase this forecast: ..."));
+}, { model: "fast" }), // ctx.ai and ctx.agent in this handler use `fast`
+
+plan: onMessage(["Plan my week"], async ({ reply, agent, ownTools }) => {
+  const run = await agent.run({ goal: "...", tools: ownTools(), model: "smart" }); // the call wins
+  await reply(run.answer);
+}),
+```
+
+- `onMessage(..., { model })` and `onSchedule({ cron, model }, ...)` set the handler's alias. `ctx.agent.run({ model })` and `ctx.ai.generateText(prompt, { model })` set one call, and win over the handler's.
+- A `model` that is not an alias is a model id of the default vendor, as before.
+- Pick `fast` for legwork: phrasing a result, polling, one-shot extraction. Leave `default` for everyday questions and tool use. Pick `smart` for hard reasoning and careful writing, where a wrong answer costs more than the tokens.
+- Each run logs one line, e.g. `LanguageModel run: alias=fast model=gemini:... plugin=weather.current tokens in=812 out=64`. A `generateText` line has no tokens.
+- Under `AI_PROVIDER=fake` every alias is fake.
+
 A plugin that needs something only some servers have (a desktop's apps, a speaker) says so, and every server routes to it but only one that has it runs it (see "capabilities" in §5):
 
 ```typescript

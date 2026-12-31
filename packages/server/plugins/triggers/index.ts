@@ -1,5 +1,6 @@
 import type { MsgCtx, CmdCtx, EvtCtx, SchedCtx } from "../plugins.context";
 import type { EventClass } from "@laika/shared/base-event.class";
+import type { ModelAlias } from "../../core/language-model.service";
 
 export type MessageHandler = (
   ctx: MsgCtx,
@@ -39,6 +40,11 @@ export interface MessageTrigger {
    * the handler as `ctx.resolved`. See packages/core/skills/resolve-references.
    */
   readonly needs?: readonly SlotKind[];
+  /**
+   * The model alias `ctx.agent.run` and `ctx.ai.generateText` use in this
+   * handler when the call names no `model`. Unset: the default model.
+   */
+  readonly model?: ModelAlias;
 }
 
 export interface CommandTrigger {
@@ -72,6 +78,8 @@ export interface ScheduleTrigger {
   readonly silent?: boolean;
   /** What the schedule does, in a few words, for the app's Cron page. */
   readonly description?: string;
+  /** The handler's default model alias, as on {@link MessageTrigger}. */
+  readonly model?: ModelAlias;
   readonly handler: ScheduleHandler;
 }
 
@@ -85,12 +93,13 @@ export type Trigger =
 export const onMessage = (
   examples: string[],
   handler: MessageHandler,
-  options?: { needs?: readonly SlotKind[] },
+  options?: { needs?: readonly SlotKind[]; model?: ModelAlias },
 ): MessageTrigger => ({
   kind: "message",
   examples,
   handler,
   ...(options?.needs ? { needs: options.needs } : {}),
+  ...(options?.model ? { model: options.model } : {}),
 });
 
 /**
@@ -130,6 +139,7 @@ export const onSchedule = (
     timezone?: string;
     silent?: boolean;
     description?: string;
+    model?: ModelAlias;
   },
   handler: ScheduleHandler,
 ): ScheduleTrigger => ({
@@ -138,5 +148,6 @@ export const onSchedule = (
   timezone: spec.timezone,
   silent: spec.silent,
   description: spec.description,
+  ...(spec.model ? { model: spec.model } : {}),
   handler,
 });
