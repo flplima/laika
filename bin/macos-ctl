@@ -17,6 +17,9 @@
 #   bin/macos-ctl ping        is the app listening?
 #   bin/macos-ctl send TEXT   submit TEXT from the composer, as if typed
 #   bin/macos-ctl tap LABEL   tap a button by its label ("Send", "+2 more", …)
+#   bin/macos-ctl draft TEXT  type TEXT in the composer without sending it
+#                             (no TEXT: empty it)
+#   bin/macos-ctl composer    the message field's size and its text's height
 #   bin/macos-ctl state       the screen as text
 #   bin/macos-ctl state --json  connection, screen text and the full model
 #   bin/macos-ctl pin [on|off|toggle|status]
@@ -131,6 +134,10 @@ case "$cmd" in
     call pin "${1:-}"; echo ;;
   window)
     call window; echo ;;
+  draft)
+    call draft "$*"; echo ;;
+  composer)
+    call composer; echo ;;
   logs)
     n="${1:-40}"
     [ -f "$LOG_FILE" ] || { echo "macos-ctl: no log at $LOG_FILE" >&2; exit 1; }

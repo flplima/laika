@@ -200,6 +200,23 @@ final class BrowserWindowController: NSObject, NSWindowDelegate {
         return #"{"ok":true,"wideConstraints":[\#(wideJSON)],"frame":[\#(Int(f.width)),\#(Int(f.height))],"minSize":[\#(Int(window.minSize.width)),\#(Int(window.minSize.height))],"contentMinSize":[\#(Int(cmin.width)),\#(Int(cmin.height))],"contentFitting":[\#(Int(fit.width)),\#(Int(fit.height))],"chatFitting":[\#(Int(host.width)),\#(Int(host.height))],"pinned":\#(isPinned)}"#
     }
 
+    /// The message field's size on screen, and the height its text needs.
+    func composerReport() -> String {
+        guard let tv = chatViewController.chatRuntime.composerTextView else {
+            return #"{"ok":false,"error":"no composer"}"#
+        }
+        var text = 0
+        if let tc = tv.textContainer, let lm = tv.layoutManager {
+            lm.ensureLayout(for: tc)
+            text = Int(ceil(lm.usedRect(for: tc).height))
+        }
+        let lines = tv.string.components(separatedBy: "\n").count
+        // Past its highest size the field scrolls: what shows is the scroll view.
+        let visible = tv.enclosingScrollView?.frame.height ?? tv.frame.height
+        let top = tv.enclosingScrollView?.contentView.bounds.origin.y ?? 0
+        return #"{"ok":true,"frame":[\#(Int(tv.frame.width)),\#(Int(tv.frame.height))],"visibleHeight":\#(Int(visible)),"scrollTop":\#(Int(top)),"textHeight":\#(text),"lines":\#(lines),"characters":\#(tv.string.count)}"#
+    }
+
     func debugCall(_ command: String, _ argument: String?) -> String? {
         chatViewController.chatRuntime.debugCall(command, argument)
     }

@@ -34,7 +34,7 @@ test("the composer does not take the focus on open", async () => {
   expect(form()).not.toHaveClass("composer--focused");
 });
 
-test("focused, the composer grows; Escape lets go of it", async () => {
+test("focused, the composer takes the whole width; Escape lets go of it", async () => {
   await boot("empty");
   await userEvent.click(composer());
   await waitFor(() => expect(form()).toHaveClass("composer--focused"));
@@ -133,6 +133,16 @@ test("the menu button sits at the top left; the Add button is inside the field, 
   );
   expect(screen.getByRole("button", { name: "Add" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Threads" })).toBeInTheDocument();
+});
+
+test("the field carries its draft, line breaks included, which is what gives it its height", async () => {
+  await boot("empty");
+  const field = composer().parentElement!;
+  expect(field).toHaveAttribute("data-draft", "");
+  await userEvent.type(composer(), "one{Shift>}{Enter}{/Shift}two");
+  expect(field).toHaveAttribute("data-draft", "one\ntwo");
+  await userEvent.clear(composer());
+  expect(field).toHaveAttribute("data-draft", "");
 });
 
 const withPanels: Scenario = {

@@ -65,7 +65,7 @@ The app machine (`client-core/app/`) is the state runtime of the chat; every cli
 The chrome around the chat is app-machine state too, so the three clients follow one rule:
 
 - **Words fade in** (`streaming`, `reveal`; `client-core/reveal.ts`): a message from Laika that arrives live is drawn word by word, each fading in a moment after the one before (`BubbleProps.reveal`, in words: `settled` were on screen before the bubble was drawn, `from` have started). History, a replayed message and the user's own are drawn at once. While a model writes the answer, the server broadcasts its text so far (`MessageStreamEvent` → `AI_STREAMING`): `streaming` holds it and how much of it the draft before had, and `viewChat` draws it as one more bubble (`STREAMING_BUBBLE_ID`) in place of the status line. The message that ends it takes its place and goes on from the text the draft had shown (`revealFromDraft`); the draft stays until that message is on screen, and goes with the status when nothing replaces it. Only the newest such message is marked. The fade itself is the renderer's: CSS on the web (`.reveal-word`, a delay per word from `revealDelayMs`), a clock per bubble in Swift (`RevealClock`, the same numbers).
-- **The composer's focus** (`composerFocused`): the platform reports it (`FocusedComposer`, `BlurredComposer`); the composer never takes it on open. Focused, it takes the whole width and two lines, and the Call button beside it hides (so does it while a voice message records). The send button is inside the field only while there is text; the empty field has a microphone slot (`ComposerProps.voice`), drawn only when set.
+- **The composer's focus** (`composerFocused`): the platform reports it (`FocusedComposer`, `BlurredComposer`); the composer never takes it on open. Focused, it takes the whole width, still one line high (it grows only with its text), and the Call button beside it hides (so does it while a voice message records). The send button is inside the field only while there is text; the empty field has a microphone slot (`ComposerProps.voice`), drawn only when set.
 - **The threads drawer** (`sidebarOpen`, `OpenedSidebar` / `ClosedSidebar`): the round menu button floating at the top left, over the transcript, opens it (on the iPhone, a swipe from the left edge too); it stays up while the composer has the focus, since it no longer shares the dock row. `thread-sidebar.ts` groups the cards: Needs you (a thread that waits for the user's answer, first), Active (running, stopping, a live call), Waiting (started for later), Ended, each newest first, with a dot and one line (orange for a live call and for Needs you). A row opens its thread's sheet, which closes the drawer, except the live call's on the client in it while minimized: that row closes the drawer and sends the call actor `RestoredCall` (`CallChrome.restore`, the row's `onSelectCall`; on iOS one handler carries both, so the re-render after the first can't stale the second); the "Laika" row, the scrim and Escape close it. The menu button has a dot while a thread is active.
 - **Plugin panels in the drawer** (`sidebarPanels`): each opening of the drawer runs `fetchSidebarPanels` (`ServerEvents.fetchSidebarPanels`, `GET <base>/sidebar`, `SidebarPanelsResponse` from `@laika/shared/sidebar`; an error, a 404 from an older server or a malformed panel is no panels, silently) and `SIDEBAR_PANELS_LOADED` stores the newest answer. The last panels stay on screen while the next ones load; a move to another server and a reset clear them. `viewChat` draws one section per panel after the thread groups (an empty panel draws none), its rows as drawer rows; a `waiting` dot is the orange `call` dot. A row with `send` emits `TappedSidebarPanelRow`, which closes the drawer and sends the text as the user's message (like a typed one, with no intent, never while a secret is asked for, and the draft on screen stays); a row without it is only read (`onSelect: null`, not a button).
 - **The Add button** (`ComposerProps.addButton`): a + inside the composer's field, at its start, as the microphone is at its end; only a recording voice message takes its place. It emits `PressedAdd`, which the machine accepts and ignores; later it will attach files. The field and the Call button beside it are as high as a native text field: 40 px on the web, 44 pt on the iPhone, 38 pt on the Mac (`DockMetrics` in Swift).
@@ -157,7 +157,7 @@ idle → inCall { connecting → live ⇄ reconnecting, live → ending } → id
   and macOS draw it as a bubble with no Swift change.
 - **A question is a prompt.** What an assistant message asks is one typed
   `MessagePrompt` (`@laika/shared/message.prompt`: buttons `{ id, label,
-  role? }` and the rules its answer follows). `ServerEvents` keeps in the
+role? }` and the rules its answer follows). `ServerEvents` keeps in the
   message's metadata what `promptOf` needs (`actions`, `prompt`,
   `callInvite`, `answerTimeoutMs`) beside its answer (`answered`,
   `selected`), and `messagePromptOf(message)` (`message-prompt.ts`) reads
@@ -166,7 +166,7 @@ idle → inCall { connecting → live ⇄ reconnecting, live → ending } → id
   is derived from `callInvite` or `actions`. Nothing else parses a
   question's metadata.
 - **One rule for which prompt is active.** `activePromptOf(ordered,
-  serverInitializedAt)`: the newest unanswered prompt that
+serverInitializedAt)`: the newest unanswered prompt that
   `capturesComposer`, asked in this session unless it is
   `answerableAfterReload`. `computeComposerMode` (the machine's
   `AnsweringQuestion`) and the view's `findActiveQuestion` both read it.
@@ -175,7 +175,7 @@ idle → inCall { connecting → live ⇄ reconnecting, live → ending } → id
   the question's id, so the server answers the question tapped. A button of
   an `exact` prompt (an invitation) is answered by name: the machine marks
   it answered and posts `MessageActionSelectedEvent { messageId, selected,
-  buttonId }` (`postSelection`), and no message goes with it. Offline, an
+buttonId }` (`postSelection`), and no message goes with it. Offline, an
   exact answer is queued as its label, like a loose one. The iPhone's
   notification buttons post the same event, with `buttonId` `answer`,
   `snooze` or `decline`.
@@ -222,7 +222,7 @@ in `client-web/src/index.css`), the `Card` node on iOS and macOS
   (`neutral`, `info`, `success`, `warning`, `danger`: the edge and icon
   colour, from `design/tokens.css`), `icon`, `title`, `subtitle`, `status`
   (a short line: `Answered: Yes`), `body`, `buttons` (`{ id, label, style:
-  primary | secondary | destructive, disabled, onPress }`), an optional
+primary | secondary | destructive, disabled, onPress }`), an optional
   one-line `input` (`{ placeholder, submitLabel, onSubmit(text) }`) and
   `busy` (a spinner; buttons and input disabled).
 - **The body is parts** (`CardBodyPart`): `text` (markdown, drawn like a
@@ -309,7 +309,7 @@ nodes: `threadNote`s for the two headings and the empty states, and one
 `card` per row.
 
 - **Always allowed**: each rule as a card (title, plugin, `always allowed
-  since <date>`) with a destructive **Remove**. None: "Nothing is always
+since <date>`) with a destructive **Remove**. None: "Nothing is always
   allowed".
 - **History**: the action log, newest first, the last 50: title, plugin,
   outcome (`approved`, `denied`, `expired`, `ran under a rule`, `failed`,

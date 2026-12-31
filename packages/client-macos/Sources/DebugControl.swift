@@ -68,11 +68,13 @@ final class DebugControl: NSObject {
         switch command {
         case "ping":
             reply = #"{"ok":true}"#
-        case "send", "tap", "state":
+        case "send", "tap", "state", "draft":
             reply = browser.debugCall(command, argument)
                 ?? #"{"ok":false,"error":"runtime not ready"}"#
         case "window":
             reply = browser.windowReport()
+        case "composer":
+            reply = browser.composerReport()
         case "pin":
             reply = pin(argument ?? "")
         default:

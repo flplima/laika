@@ -1461,10 +1461,26 @@ p {
   stroke-linejoin: round;
 }
 
+/* The field is as high as its text: a hidden copy of the draft (`::after`,
+   from `data-draft`) lies in the same grid cell as the textarea and gives
+   the cell its height, since a textarea does not grow by itself. Past
+   `max-height` the textarea scrolls. */
 .composer__field {
   position: relative;
+  display: grid;
   flex: 1;
   min-width: 0;
+  max-height: 7rem;
+  overflow: hidden;
+}
+
+.composer__field::after {
+  content: attr(data-draft) " ";
+  grid-area: 1 / 1;
+  max-height: 7rem;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 /* Every metric that decides where a glyph lands, in ONE place. The mirror only
@@ -1472,7 +1488,8 @@ p {
    is how they drift: `line-height` is spelled out rather than left at `normal`
    precisely because `normal` is the browser's business and a textarea and a div
    are entitled to resolve it differently. */
-.composer__typography {
+.composer__typography,
+.composer__field::after {
   box-sizing: border-box;
   width: 100%;
   padding: 5px 0.125rem;
@@ -1487,22 +1504,19 @@ p {
   word-break: normal;
 }
 
-/* 1 row (32px) when unfocused; 2 rows (54px) when focused. */
+/* One row (32px), focused or not; more only when the text has more lines. */
 .composer__input {
   position: relative;
   z-index: 1;
+  grid-area: 1 / 1;
   /* A block: an inline textarea leaves the line's descender under it. */
   display: block;
+  height: 100%;
   min-height: 32px;
-  max-height: 7rem;
   background-color: transparent;
   color: var(--laika-foreground);
   resize: none;
   outline: none;
-}
-
-.composer__input:focus {
-  min-height: 54px;
 }
 
 .composer__input::placeholder {

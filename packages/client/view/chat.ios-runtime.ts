@@ -343,6 +343,13 @@ export const startIosNativeRuntime = async (
     },
     tap: (label: string): string =>
       JSON.stringify({ ok: tapByLabel(String(label)) }),
+    // Typed, not sent: what the field does with a long or many-line draft.
+    draft: (text: string): string => {
+      if (!disposed) {
+        dispatchMessage(Message.ChangedDraft({ value: String(text) }), true);
+      }
+      return JSON.stringify({ ok: true });
+    },
     state: debugState,
   };
 

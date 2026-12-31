@@ -224,9 +224,13 @@ export const NativeCallLine = Schema.Struct({
 export type NativeCallLine = typeof NativeCallLine.Type;
 
 export const NativeCallControl = Schema.Struct({
-  kind: Schema.Literals(["mute", "unmute", "extend", "end", "dismiss"]).annotate(
-    { description: "Which button, for its icon; `end` is red." },
-  ),
+  kind: Schema.Literals([
+    "mute",
+    "unmute",
+    "extend",
+    "end",
+    "dismiss",
+  ]).annotate({ description: "Which button, for its icon; `end` is red." }),
   label: Schema.String,
   onSelectHandlerId: Schema.Int,
 }).annotate({ identifier: "NativeCallControl" });
@@ -428,7 +432,9 @@ const CardText = Schema.Struct({
   kind: Schema.tag("text"),
   markdownBlocks: Schema.Array(NativeMarkdownBlock).annotate(swiftOr("[]")),
   displayText: Schema.String.annotate(swiftOr('""')),
-}).annotate({ description: "Markdown, parsed by the bundle as a bubble's is." });
+}).annotate({
+  description: "Markdown, parsed by the bundle as a bubble's is.",
+});
 const CardCode = Schema.Struct({
   kind: Schema.tag("code"),
   text: Schema.String.annotate(swiftOr('""')),
@@ -447,28 +453,28 @@ const CardKeyValue = Schema.Struct({
   rows: Schema.Array(NativeCardRow).annotate(swiftOr("[]")),
 }).annotate({ description: "Rows of a muted key and its value." });
 
-export interface NativeCardText extends Schema.Struct.Type<typeof CardText.fields> {}
-export interface NativeCardCode extends Schema.Struct.Type<typeof CardCode.fields> {}
-export interface NativeCardDiff extends Schema.Struct.Type<typeof CardDiff.fields> {}
+export interface NativeCardText extends Schema.Struct.Type<
+  typeof CardText.fields
+> {}
+export interface NativeCardCode extends Schema.Struct.Type<
+  typeof CardCode.fields
+> {}
+export interface NativeCardDiff extends Schema.Struct.Type<
+  typeof CardDiff.fields
+> {}
 export interface NativeCardKeyValue extends Schema.Struct.Type<
   typeof CardKeyValue.fields
 > {}
 export type NativeCardBodyPart =
-  | NativeCardText
-  | NativeCardCode
-  | NativeCardDiff
-  | NativeCardKeyValue;
+  NativeCardText | NativeCardCode | NativeCardDiff | NativeCardKeyValue;
 
-export const NativeCardBodyPart: Schema.Codec<NativeCardBodyPart> = Schema.Union([
-  CardText,
-  CardCode,
-  CardDiff,
-  CardKeyValue,
-]).annotate({
-  identifier: "NativeCardBodyPart",
-  description: "One part of a card's body. A kind this app does not know draws nothing.",
-  swiftEnum: { unknownCase: "unknown" } satisfies SwiftEnumAnnotation,
-});
+export const NativeCardBodyPart: Schema.Codec<NativeCardBodyPart> =
+  Schema.Union([CardText, CardCode, CardDiff, CardKeyValue]).annotate({
+    identifier: "NativeCardBodyPart",
+    description:
+      "One part of a card's body. A kind this app does not know draws nothing.",
+    swiftEnum: { unknownCase: "unknown" } satisfies SwiftEnumAnnotation,
+  });
 
 export const NativeCardButton = Schema.Struct({
   id: Schema.String,
@@ -732,11 +738,13 @@ const ThreadSheet = Schema.Struct({
   }),
   icon: Schema.String.annotate({
     ...swiftOr('"🧵"'),
-    description: "Before the title: `🧵` for a thread, `🔐` for the Approvals sheet.",
+    description:
+      "Before the title: `🧵` for a thread, `🔐` for the Approvals sheet.",
   }),
   hasComposer: Schema.Boolean.annotate({
     ...swiftOr("true"),
-    description: "False: no composer (the Approvals sheet); the draft fields are unused.",
+    description:
+      "False: no composer (the Approvals sheet); the draft fields are unused.",
   }),
 }).annotate({
   description:
@@ -774,14 +782,21 @@ const ThreadNote = Schema.Struct({
   }),
   tone: Schema.NullOr(Schema.Literal("warning")).annotate({
     ...swiftNilIfInvalid,
-    description: "`warning` stands out: a call running out of time, or what broke it.",
+    description:
+      "`warning` stands out: a call running out of time, or what broke it.",
   }),
 });
 
 const Card = Schema.Struct({
   _tag: Schema.tag("Card"),
   id: Schema.String.annotate({ description: "Stable: the view's identity." }),
-  tone: Schema.Literals(["neutral", "info", "success", "warning", "danger"]).annotate({
+  tone: Schema.Literals([
+    "neutral",
+    "info",
+    "success",
+    "warning",
+    "danger",
+  ]).annotate({
     ...swiftOr('"neutral"'),
     description: "The colour of its edge and icon.",
   }),
@@ -814,7 +829,8 @@ const QuestionOptionsBar = Schema.Struct({
   options: Schema.Array(NativeQuestionOption),
   dismissText: Schema.NullOr(Schema.String).annotate({
     ...swiftNilIfInvalid,
-    description: "What the dismiss button says instead of \"×\" (a call's \"End\").",
+    description:
+      'What the dismiss button says instead of "×" (a call\'s "End").',
   }),
   onDismissHandlerId: Schema.Int,
 });
@@ -900,8 +916,7 @@ const AttributedComposer = Schema.Struct({
   }),
   focused: Schema.Boolean.annotate({
     ...swiftOr("false"),
-    description:
-      "The model's focus: the field takes the whole width and two lines.",
+    description: "The model's focus: the field takes the whole width.",
   }),
   onFocusHandlerId: Schema.Int.annotate({
     ...swiftOr("0"),
@@ -971,9 +986,7 @@ export interface IosNativeCallPill extends Schema.Struct.Type<
 export interface IosNativeAttributedComposer extends Schema.Struct.Type<
   typeof AttributedComposer.fields
 > {}
-export interface IosNativeFab extends Schema.Struct.Type<
-  typeof Fab.fields
-> {}
+export interface IosNativeFab extends Schema.Struct.Type<typeof Fab.fields> {}
 export interface IosNativeMenuButton extends Schema.Struct.Type<
   typeof MenuButton.fields
 > {}

@@ -573,7 +573,7 @@ public final class NativeChatRuntime: ObservableObject {
     }
 
     /// Development control (`__laikaDebug` in `chat.ios-runtime.ts`):
-    /// `send`, `tap` or `state`. Returns the JS side's JSON string, or nil
+    /// `send`, `tap`, `draft` or `state`. Returns the JS side's JSON string, or nil
     /// when the runtime has not mounted. Call on the main thread, like every
     /// other entry into the JS context.
     public func debugCall(_ command: String, _ argument: String?) -> String? {
@@ -676,6 +676,11 @@ public final class LaikaComposerTextView: UITextView {
             width: max(0, bounds.width - 4),
             height: 22
         )
+        // Text that fits is never left scrolled (the field grows a moment
+        // after the line that made it grow).
+        if contentSize.height <= bounds.height + 0.5, contentOffset.y != 0 {
+            contentOffset.y = 0
+        }
     }
 
     // It never takes the focus by itself: the chat opens with no keyboard,
@@ -699,7 +704,9 @@ public struct AttributedComposerInputView: UIViewRepresentable {
     public func makeUIView(context: Context) -> LaikaComposerTextView {
         let tv = LaikaComposerTextView()
         tv.delegate = context.coordinator
-        tv.isScrollEnabled = false
+        // Always on: past its highest size the text scrolls. SwiftUI asks for
+        // several widths, so switching it while measuring left it wrong.
+        tv.isScrollEnabled = true
         tv.showsVerticalScrollIndicator = false
         tv.backgroundColor = .clear
         tv.font = Gruvbox.uiFont(size: 17)
@@ -736,16 +743,11 @@ public struct AttributedComposerInputView: UIViewRepresentable {
         context: Context
     ) -> CGSize? {
         let width = max(proposal.width ?? 240, 120)
-        // One row when unfocused; two rows when focused.
-        let minHeight: CGFloat = isFocused ? DockMetrics.textFocusedHeight : DockMetrics.textHeight
+        // One row, focused or not: it grows only with its text.
+        let minHeight: CGFloat = DockMetrics.textHeight
         let maxHeight: CGFloat = 116
         let fitting = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
-        let targetHeight = min(max(fitting.height, minHeight), maxHeight)
-        let shouldScroll = fitting.height > maxHeight
-        if uiView.isScrollEnabled != shouldScroll {
-            uiView.isScrollEnabled = shouldScroll
-        }
-        return CGSize(width: width, height: targetHeight)
+        return CGSize(width: width, height: min(max(ceil(fitting.height), minHeight), maxHeight))
     }
 
     public func updateUIView(_ uiView: LaikaComposerTextView, context: Context) {
@@ -793,6 +795,7 @@ public struct AttributedComposerInputView: UIViewRepresentable {
         if !wasAtEnd && NSMaxRange(selected) <= utf16Len {
             uiView.selectedRange = selected
         }
+        uiView.scrollRangeToVisible(uiView.selectedRange)
     }
 
     public final class Coordinator: NSObject, UITextViewDelegate, UIGestureRecognizerDelegate {
@@ -1010,7 +1013,9 @@ public struct AttributedComposerInputView: NSViewRepresentable {
         Coordinator(self)
     }
 
-    public func makeNSView(context: Context) -> LaikaComposerTextView {
+    /// The text view inside a scroll view: past its highest size the text
+    /// scrolls instead of drawing outside the field.
+    public func makeNSView(context: Context) -> NSScrollView {
         let textStorage = NSTextStorage()
         let layoutManager = NSLayoutManager()
         textStorage.addLayoutManager(layoutManager)
@@ -1059,33 +1064,45 @@ public struct AttributedComposerInputView: NSViewRepresentable {
         }
         tv.updatePlaceholder(placeholder)
         runtime.composerTextView = tv
-        return tv
+        tv.minSize = NSSize(width: 0, height: DockMetrics.textHeight)
+        tv.maxSize = NSSize(
+            width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        tv.autoresizingMask = [.width]
+
+        let scroll = NSScrollView(frame: tv.frame)
+        scroll.drawsBackground = false
+        scroll.borderType = .noBorder
+        scroll.hasVerticalScroller = true
+        scroll.hasHorizontalScroller = false
+        scroll.autohidesScrollers = true
+        scroll.scrollerStyle = .overlay
+        scroll.verticalScrollElasticity = .none
+        scroll.documentView = tv
+        return scroll
     }
 
     @available(macOS 13.0, *)
     public func sizeThatFits(
         _ proposal: ProposedViewSize,
-        nsView: LaikaComposerTextView,
+        nsView scroll: NSScrollView,
         context: Context
     ) -> CGSize? {
+        guard let nsView = scroll.documentView as? LaikaComposerTextView else { return nil }
         let width = max(proposal.width ?? 240, 120)
-        let minHeight: CGFloat = isFocused ? DockMetrics.textFocusedHeight : DockMetrics.textHeight
+        let minHeight: CGFloat = DockMetrics.textHeight
         let maxHeight: CGFloat = 116
-        if let tc = nsView.textContainer, let lm = nsView.layoutManager {
-            tc.containerSize = NSSize(
-                width: max(width - nsView.textContainerInset.width * 2, 80),
-                height: .greatestFiniteMagnitude
-            )
-            lm.ensureLayout(for: tc)
-            let used = lm.usedRect(for: tc)
-            let fittingHeight = ceil(used.height + nsView.textContainerInset.height * 2)
-            let targetHeight = min(max(fittingHeight, minHeight), maxHeight)
-            return CGSize(width: width, height: targetHeight)
+        guard width.isFinite, let text = nsView.textStorage else {
+            return CGSize(width: width, height: minHeight)
         }
-        return CGSize(width: width, height: minHeight)
+        let fitting = ceil(
+            context.coordinator.textHeight(
+                of: text, width: width - nsView.textContainerInset.width * 2)
+                + nsView.textContainerInset.height * 2)
+        return CGSize(width: width, height: min(max(fitting, minHeight), maxHeight))
     }
 
-    public func updateNSView(_ nsView: LaikaComposerTextView, context: Context) {
+    public func updateNSView(_ scroll: NSScrollView, context: Context) {
+        guard let nsView = scroll.documentView as? LaikaComposerTextView else { return }
         context.coordinator.parent = self
         if runtime.composerTextView !== nsView {
             runtime.composerTextView = nsView
@@ -1132,6 +1149,7 @@ public struct AttributedComposerInputView: NSViewRepresentable {
         } else if NSMaxRange(selected) <= utf16Len {
             nsView.setSelectedRange(selected)
         }
+        nsView.scrollRangeToVisible(nsView.selectedRange())
     }
 
     public final class Coordinator: NSObject, NSTextViewDelegate {
@@ -1142,6 +1160,21 @@ public struct AttributedComposerInputView: NSViewRepresentable {
 
         init(_ parent: AttributedComposerInputView) {
             self.parent = parent
+        }
+
+        /// The text's height at a width, in a layout of its own: SwiftUI asks
+        /// for several widths, and measuring in the view's own layout would
+        /// leave it wrapped at the last one asked.
+        func textHeight(of text: NSAttributedString, width: CGFloat) -> CGFloat {
+            let storage = NSTextStorage(attributedString: text)
+            let layout = NSLayoutManager()
+            let container = NSTextContainer(
+                containerSize: NSSize(width: width, height: .greatestFiniteMagnitude))
+            container.lineFragmentPadding = 0
+            layout.addTextContainer(container)
+            storage.addLayoutManager(layout)
+            layout.ensureLayout(for: container)
+            return layout.usedRect(for: container).height
         }
 
         public func textDidChange(_ notification: Notification) {
@@ -1248,9 +1281,8 @@ enum DockMetrics {
     #if os(macOS)
     /// The text view's inset above and below its text.
     static let textInset: CGFloat = 5
-    /// The text view with one line, and with the focus (two lines).
+    /// The text view with one line; it grows with its text.
     static let textHeight: CGFloat = 32
-    static let textFocusedHeight: CGFloat = 54
     /// Between the field's edge and what is inside it.
     static let fieldPadding: CGFloat = 3
     /// The round buttons inside the field: +, the microphone, Send.
@@ -1260,7 +1292,6 @@ enum DockMetrics {
     #else
     static let textInset: CGFloat = 7
     static let textHeight: CGFloat = 36
-    static let textFocusedHeight: CGFloat = 58
     static let fieldPadding: CGFloat = 4
     static let fieldButton: CGFloat = 34
     static let callButton: CGFloat = 44

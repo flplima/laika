@@ -34,11 +34,7 @@ import {
   linkPlainThreadHashtags,
   linkThreadHashtags,
 } from "../client-core/thread-hashtags";
-import {
-  type Reveal,
-  revealDelayMs,
-  revealWords,
-} from "../client-core/reveal";
+import { type Reveal, revealDelayMs, revealWords } from "../client-core/reveal";
 import type { CallMessage } from "./call.model";
 import type { Message, Model } from "./chat.model";
 import { VoiceWaveform } from "../react/voice-waveform.canvas";
@@ -146,16 +142,34 @@ const renderInlineNodes = (
       case "text":
         return revealText(node.value, pass);
       case "strong":
-        return [el("strong", null, ...renderInlineNodes(node.children, openThread, pass))];
+        return [
+          el(
+            "strong",
+            null,
+            ...renderInlineNodes(node.children, openThread, pass),
+          ),
+        ];
       case "emphasis":
-        return [el("em", null, ...renderInlineNodes(node.children, openThread, pass))];
+        return [
+          el("em", null, ...renderInlineNodes(node.children, openThread, pass)),
+        ];
       case "delete":
-        return [el("del", null, ...renderInlineNodes(node.children, openThread, pass))];
+        return [
+          el(
+            "del",
+            null,
+            ...renderInlineNodes(node.children, openThread, pass),
+          ),
+        ];
       case "inlineCode":
         return [
           el(
             "code",
-            revealProps(pass, Math.max(revealWords(node.value), 1), "md-inline-code"),
+            revealProps(
+              pass,
+              Math.max(revealWords(node.value), 1),
+              "md-inline-code",
+            ),
             node.value,
           ),
         ];
@@ -226,9 +240,7 @@ const renderBlockNode = (
     case "list": {
       const items = node.items.map((item) => {
         // The marker comes in with the item's first word.
-        const marker = pass
-          ? revealProps({ ...pass }, 0)
-          : {};
+        const marker = pass ? revealProps({ ...pass }, 0) : {};
         return el(
           "li",
           {
@@ -256,9 +268,7 @@ const renderAssistantMarkdown = (
 ): ReactNode => {
   try {
     const parsed = parseMarkdown(content ?? "");
-    const blocks = threads
-      ? linkThreadHashtags(parsed, threads.names)
-      : parsed;
+    const blocks = threads ? linkThreadHashtags(parsed, threads.names) : parsed;
     const pass: RevealPass | undefined = reveal
       ? { reveal, total: revealWords(content ?? ""), index: 0 }
       : undefined;
@@ -331,7 +341,9 @@ const sheetDrag = (
 const clipLines = (text: string, maxLines: number | undefined): string => {
   if (maxLines === undefined || maxLines <= 0) return text;
   const lines = text.split("\n");
-  return lines.length > maxLines ? [...lines.slice(0, maxLines), "…"].join("\n") : text;
+  return lines.length > maxLines
+    ? [...lines.slice(0, maxLines), "…"].join("\n")
+    : text;
 };
 
 /** A diff line's class: added, removed, a hunk header, or context. */
@@ -348,7 +360,11 @@ const diffLineClass = (line: string): string =>
 const cardPart = (part: CardBodyPart, index: number): ReactNode => {
   switch (part.kind) {
     case "text":
-      return el("div", { key: index, className: "card__text" }, renderAssistantMarkdown(part.markdown));
+      return el(
+        "div",
+        { key: index, className: "card__text" },
+        renderAssistantMarkdown(part.markdown),
+      );
     case "code":
       return el(
         "pre",
@@ -363,9 +379,11 @@ const cardPart = (part: CardBodyPart, index: number): ReactNode => {
       return el(
         "pre",
         { key: index, className: "card__code card__diff" },
-        ...part.text.split("\n").map((line, i) =>
-          el("span", { key: i, className: diffLineClass(line) }, `${line}\n`),
-        ),
+        ...part.text
+          .split("\n")
+          .map((line, i) =>
+            el("span", { key: i, className: diffLineClass(line) }, `${line}\n`),
+          ),
       );
     case "keyValue":
       return el(
@@ -644,12 +662,7 @@ export const makeReactUiBuilder = <Msg = Message>(
         ),
       ),
 
-    transcript: ({
-      replayNotice,
-      emptyNotice,
-      items,
-      thinkingIndicator,
-    }) =>
+    transcript: ({ replayNotice, emptyNotice, items, thinkingIndicator }) =>
       el(
         "div",
         { className: "chat__body" },
@@ -943,16 +956,14 @@ export const makeReactUiBuilder = <Msg = Message>(
             "div",
             {
               className: "sheet-header thread-sheet__header",
-              ...sheetDrag(
-                detent,
-                on(onExpand),
-                on(onCollapse),
-                on(onClose),
-              ),
+              ...sheetDrag(detent, on(onExpand), on(onCollapse), on(onClose)),
             },
             el(
               "div",
-              { className: "sheet-grabber-row", "data-testid": "thread-sheet-handle" },
+              {
+                className: "sheet-grabber-row",
+                "data-testid": "thread-sheet-handle",
+              },
               el("div", { className: "sheet-grabber" }),
             ),
             el(
@@ -1051,50 +1062,52 @@ export const makeReactUiBuilder = <Msg = Message>(
           !composer
             ? null
             : el(
-            "form",
-            {
-              className: "composer thread-sheet__composer",
-              "aria-label": "Write to the thread",
-              onSubmit: (event: FormEvent) => {
-                event.preventDefault();
-                dispatch(onSubmit);
-              },
-            },
-            el(
-              "div",
-              { className: "composer__box" },
-              el(
-                "div",
-                { className: "composer__field" },
-                el("textarea", {
-                  className: "composer__input composer__typography",
-                  rows: 1,
-                  autoFocus: true,
-                  placeholder,
-                  "aria-label": "Message to the thread",
-                  value: draft,
-                  onChange: (event: FormEvent<HTMLTextAreaElement>) =>
-                    dispatch(onInput(event.currentTarget.value)),
-                  onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => {
-                    if (event.key === "Enter" && !event.shiftKey) {
-                      event.preventDefault();
-                      dispatch(onSubmit);
-                    }
-                  },
-                }),
-              ),
-              el(
-                "button",
+                "form",
                 {
-                  type: "submit",
-                  className: "composer__send",
-                  disabled: !canSubmit,
-                  "aria-label": "Send to the thread",
+                  className: "composer thread-sheet__composer",
+                  "aria-label": "Write to the thread",
+                  onSubmit: (event: FormEvent) => {
+                    event.preventDefault();
+                    dispatch(onSubmit);
+                  },
                 },
-                "➤",
+                el(
+                  "div",
+                  { className: "composer__box" },
+                  el(
+                    "div",
+                    { className: "composer__field" },
+                    el("textarea", {
+                      className: "composer__input composer__typography",
+                      rows: 1,
+                      autoFocus: true,
+                      placeholder,
+                      "aria-label": "Message to the thread",
+                      value: draft,
+                      onChange: (event: FormEvent<HTMLTextAreaElement>) =>
+                        dispatch(onInput(event.currentTarget.value)),
+                      onKeyDown: (
+                        event: KeyboardEvent<HTMLTextAreaElement>,
+                      ) => {
+                        if (event.key === "Enter" && !event.shiftKey) {
+                          event.preventDefault();
+                          dispatch(onSubmit);
+                        }
+                      },
+                    }),
+                  ),
+                  el(
+                    "button",
+                    {
+                      type: "submit",
+                      className: "composer__send",
+                      disabled: !canSubmit,
+                      "aria-label": "Send to the thread",
+                    },
+                    "➤",
+                  ),
+                ),
               ),
-            ),
-          ),
         ),
       ),
 
@@ -1137,7 +1150,18 @@ export const makeReactUiBuilder = <Msg = Message>(
         ),
       ),
 
-    card: ({ id, tone, icon, title, subtitle, status, body, buttons, input, busy }) =>
+    card: ({
+      id,
+      tone,
+      icon,
+      title,
+      subtitle,
+      status,
+      body,
+      buttons,
+      input,
+      busy,
+    }) =>
       el(
         "section",
         {
@@ -1150,15 +1174,23 @@ export const makeReactUiBuilder = <Msg = Message>(
         el(
           "div",
           { className: "card__head" },
-          icon ? el("span", { className: "card__icon", "aria-hidden": true }, icon) : null,
+          icon
+            ? el("span", { className: "card__icon", "aria-hidden": true }, icon)
+            : null,
           el(
             "div",
             { className: "card__titles" },
             el("div", { className: "card__title" }, title),
-            subtitle ? el("div", { className: "card__subtitle" }, subtitle) : null,
+            subtitle
+              ? el("div", { className: "card__subtitle" }, subtitle)
+              : null,
           ),
           busy
-            ? el("span", { className: "card__spinner", role: "status", "aria-label": "Working" })
+            ? el("span", {
+                className: "card__spinner",
+                role: "status",
+                "aria-label": "Working",
+              })
             : null,
         ),
         ...body.map((part, i) => cardPart(part, i)),
@@ -1194,7 +1226,8 @@ export const makeReactUiBuilder = <Msg = Message>(
                   const field = event.currentTarget.elements.namedItem("text");
                   if (!(field instanceof HTMLInputElement)) return;
                   const text = field.value;
-                  if (busy || input.disabled === true || text.trim() === "") return;
+                  if (busy || input.disabled === true || text.trim() === "")
+                    return;
                   dispatch(input.onSubmit(text));
                   field.value = "";
                 },
@@ -1433,7 +1466,11 @@ export const makeReactUiBuilder = <Msg = Message>(
                       : "composer__rec-dot",
                     "aria-hidden": true,
                   }),
-                  el("span", { className: "composer__rec-time" }, recording.elapsed),
+                  el(
+                    "span",
+                    { className: "composer__rec-time" },
+                    recording.elapsed,
+                  ),
                   voiceLevel
                     ? createElement(VoiceWaveform, { level: voiceLevel })
                     : el("span", { className: "composer__rec-wave" }),
@@ -1444,67 +1481,69 @@ export const makeReactUiBuilder = <Msg = Message>(
                   ),
                 )
               : el(
-              "div",
-              {
-                key: "field",
-                className: segments
-                  ? "composer__field composer__field--highlighted"
-                  : "composer__field",
-              },
-              // Web-specific mirror div for inline intention pill (`weather 🌦️`)
-              segments
-                ? el(
-                    "div",
-                    {
-                      className: "composer__mirror composer__typography",
-                      "aria-hidden": true,
-                      "data-testid": "composer-mirror",
+                  "div",
+                  {
+                    key: "field",
+                    className: segments
+                      ? "composer__field composer__field--highlighted"
+                      : "composer__field",
+                    // What gives the field its height (see `.composer__field`).
+                    "data-draft": draft,
+                  },
+                  // Web-specific mirror div for inline intention pill (`weather 🌦️`)
+                  segments
+                    ? el(
+                        "div",
+                        {
+                          className: "composer__mirror composer__typography",
+                          "aria-hidden": true,
+                          "data-testid": "composer-mirror",
+                        },
+                        ...segments.map((seg) =>
+                          seg.matched
+                            ? el(
+                                "mark",
+                                {
+                                  className: "composer__match",
+                                  onClick: on(onToggleRail),
+                                  title: "Matched intention — click to change",
+                                },
+                                seg.text,
+                                matchedEmoji
+                                  ? el(
+                                      "span",
+                                      { className: "composer__match-emoji" },
+                                      matchedEmoji,
+                                    )
+                                  : null,
+                              )
+                            : el("span", null, seg.text),
+                        ),
+                        "\n",
+                      )
+                    : null,
+                  el("textarea", {
+                    id: "composer-input",
+                    className: "composer__input composer__typography",
+                    rows: 1,
+                    // Never on open; only when the model says it had the focus
+                    // (the composer coming back after an options bar).
+                    autoFocus: focused,
+                    placeholder,
+                    "aria-label": "Message",
+                    value: draft,
+                    onFocus: on(onFocus),
+                    onBlur: on(onBlur),
+                    onChange: (event: FormEvent<HTMLTextAreaElement>) =>
+                      dispatch(onInput(event.currentTarget.value)),
+                    onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => {
+                      if (event.key === "Enter" && !event.shiftKey) {
+                        event.preventDefault();
+                        dispatch(onSubmit);
+                      }
                     },
-                    ...segments.map((seg) =>
-                      seg.matched
-                        ? el(
-                            "mark",
-                            {
-                              className: "composer__match",
-                              onClick: on(onToggleRail),
-                              title: "Matched intention — click to change",
-                            },
-                            seg.text,
-                            matchedEmoji
-                              ? el(
-                                  "span",
-                                  { className: "composer__match-emoji" },
-                                  matchedEmoji,
-                                )
-                              : null,
-                          )
-                        : el("span", null, seg.text),
-                    ),
-                    "\n",
-                  )
-                : null,
-              el("textarea", {
-                id: "composer-input",
-                className: "composer__input composer__typography",
-                rows: 1,
-                // Never on open; only when the model says it had the focus
-                // (the composer coming back after an options bar).
-                autoFocus: focused,
-                placeholder,
-                "aria-label": "Message",
-                value: draft,
-                onFocus: on(onFocus),
-                onBlur: on(onBlur),
-                onChange: (event: FormEvent<HTMLTextAreaElement>) =>
-                  dispatch(onInput(event.currentTarget.value)),
-                onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => {
-                  if (event.key === "Enter" && !event.shiftKey) {
-                    event.preventDefault();
-                    dispatch(onSubmit);
-                  }
-                },
-              }),
-            ),
+                  }),
+                ),
             predictedIntent || showRailToggle
               ? el(
                   "button",

@@ -530,7 +530,7 @@ public indirect enum IosNativeNode: Decodable, Equatable {
     /// - `highlightSpans`: Native `NSRange` highlight spans for `UITextView.attributedText`.
     /// - `threadSuggestions`: Names offered while a `#…` is typed.
     /// - `showSend`: The send button inside the field: only while there is text. Without it, the microphone when `voice` is set.
-    /// - `focused`: The model's focus: the field takes the whole width and two lines.
+    /// - `focused`: The model's focus: the field takes the whole width.
     /// - `onFocusHandlerId`: Tapped when the field takes the focus (0: none).
     /// - `onBlurHandlerId`: Tapped when it loses it (0: none).
     /// - `addButton`: The `AddButton` inside the field, at its start; null while a voice message records.
