@@ -177,6 +177,10 @@ export const AppConfig = {
     // (2.5–6 s), and an agent pays that on each of its rounds.
     "gemini-flash-lite-latest",
   ),
+  // How much GEMINI_MODEL thinks before it answers: `low`, `medium` or
+  // `high`. Unset: the model's default, which on a thinking model is the
+  // slow part of every agent round.
+  geminiThinkingLevel: Config.option(Config.String("GEMINI_THINKING_LEVEL")),
   anthropicModel: Config.withDefault(
     Config.String("ANTHROPIC_MODEL"),
     "claude-haiku-4-5-20251001",

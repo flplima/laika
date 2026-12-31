@@ -94,11 +94,27 @@ const analyzeFileGemini = (
     return content.trim();
   });
 
+/**
+ * How much a thinking model thinks before it answers (`low`, `medium`,
+ * `high`; the vendor's names). Unset: the model's own default.
+ */
+const withThinking = (
+  body: Record<string, unknown>,
+  thinkingLevel: string | undefined,
+): void => {
+  if (!thinkingLevel) return;
+  body.generationConfig = {
+    ...(body.generationConfig as Record<string, unknown> | undefined),
+    thinkingConfig: { thinkingLevel },
+  };
+};
+
 const callGemini = (
   apiKey: string,
   model: string,
   prompt: string,
   options: GenerateOptions | undefined,
+  thinkingLevel?: string,
 ): Effect.Effect<string, LanguageModelError> =>
   Effect.gen(function* () {
     const body: Record<string, unknown> = {
@@ -107,6 +123,7 @@ const callGemini = (
     if (options?.stopChar && options.stopChar.length > 0) {
       body.generationConfig = { stopSequences: options.stopChar };
     }
+    withThinking(body, thinkingLevel);
     type GeminiResponse = {
       candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
     };
@@ -234,6 +251,7 @@ const chatGemini = (
   apiKey: string,
   model: string,
   opts: AiChatOptions,
+  thinkingLevel?: string,
 ): Effect.Effect<AiChatResponse, LanguageModelError> =>
   Effect.gen(function* () {
     // Side-map id → name so tool-result messages can be converted to Gemini's
@@ -300,6 +318,7 @@ const chatGemini = (
     if (opts.maxTokens) {
       body.generationConfig = { maxOutputTokens: opts.maxTokens };
     }
+    withThinking(body, thinkingLevel);
     if (opts.tools && opts.tools.length > 0) {
       body.tools = [
         {
@@ -430,15 +449,33 @@ export const geminiUsage = (u: GeminiUsage | undefined): AiUsage | undefined =>
       }
     : undefined;
 
+/**
+ * `thinkingLevel` holds for the adapter's own model only: a call that names
+ * another model id gets that model's default, since not every model takes
+ * every level.
+ */
 export const makeGeminiLanguageModel = (
   apiKey: string,
   model: string,
+  thinkingLevel?: string,
 ): LanguageModelAdapter => ({
   vendor: "gemini",
   model,
   generateText: (prompt, options) =>
-    callGemini(apiKey, options?.model ?? model, prompt, options),
-  chat: (opts) => chatGemini(apiKey, opts.model ?? model, opts),
+    callGemini(
+      apiKey,
+      options?.model ?? model,
+      prompt,
+      options,
+      (options?.model ?? model) === model ? thinkingLevel : undefined,
+    ),
+  chat: (opts) =>
+    chatGemini(
+      apiKey,
+      opts.model ?? model,
+      opts,
+      (opts.model ?? model) === model ? thinkingLevel : undefined,
+    ),
   analyzeFile: (bytes, prompt, opts) =>
     analyzeFileGemini(apiKey, opts.model ?? model, bytes, prompt, opts),
 });

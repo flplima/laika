@@ -40,6 +40,10 @@ export ANTHROPIC_API_KEY=              # anthropic
 
 # Model overrides (defaults shown).
 # export GEMINI_MODEL=gemini-flash-lite-latest
+# A thinking Gemini model thinks before every answer, and an agent pays that
+# on each of its rounds. `low` cuts the wait by more than half; unset is the
+# model's default. Applies to GEMINI_MODEL only.
+# export GEMINI_THINKING_LEVEL=low
 # export OPENAI_MODEL=gpt-4o-mini
 # export ANTHROPIC_MODEL=claude-haiku-4-5-20251001
 

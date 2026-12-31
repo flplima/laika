@@ -227,6 +227,10 @@ const makeLanguageModels = Effect.gen(function* () {
     );
   }
 
+  const geminiThinkingLevel = Option.getOrUndefined(
+    yield* AppConfig.geminiThinkingLevel,
+  );
+
   const build = (
     v: LanguageModelVendor,
     model: string = defaultModels[v],
@@ -243,7 +247,13 @@ const makeLanguageModels = Effect.gen(function* () {
         return Option.match(keys.gemini, {
           onNone: () =>
             missingKeyAdapter(v, model, "GOOGLE_GENERATIVE_AI_API_KEY"),
-          onSome: (k) => makeGeminiLanguageModel(k, model),
+          // The thinking level is set for GEMINI_MODEL, so it goes with it.
+          onSome: (k) =>
+            makeGeminiLanguageModel(
+              k,
+              model,
+              model === defaultModels.gemini ? geminiThinkingLevel : undefined,
+            ),
         });
       case "anthropic":
         if (tokenAuth) return makeAnthropicLanguageModel(tokenAuth, model);

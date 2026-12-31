@@ -90,6 +90,11 @@ can point at other models, each as `vendor:model`:
 
 An unset alias is the default model, so one key is enough to start.
 
+A thinking model thinks before every answer, and an agent pays that on each
+of its rounds: a mid Gemini model took about 6 s a call at its default and
+under 3 s with `GEMINI_THINKING_LEVEL=low`. The setting goes with
+`GEMINI_MODEL`; unset is the model's default.
+
 Who runs on a language model:
 
 - **A plugin handler**, through `ctx.agent.run` (a loop: the model calls
