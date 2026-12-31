@@ -1612,6 +1612,7 @@ busy while it waits.
 - Root [`AGENTS.md`](../../AGENTS.md): workflow, git conventions, the architecture rules.
 - [`../shared/README.md`](../shared/README.md): the wire events and the statechart runtime.
 - [`../client/README.md`](../client/README.md): the client side of the wire protocol.
+- [`docs/ai-models.md`](./docs/ai-models.md): which model does what, from the local embedder to the smart model, and how that is decided.
 
 External:
 
