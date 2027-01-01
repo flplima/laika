@@ -9,7 +9,11 @@ import { Events, subscribeWithCausation } from "../events/events.service";
 import { SkillRegistry } from "./plugins.registry";
 import { Classifier } from "../core/classifier.service";
 import { Router } from "../core/router.service";
-import { LanguageModel } from "../core/language-model.service";
+import {
+  LanguageModel,
+  LanguageModels,
+  type LanguageModelShape,
+} from "../core/language-model.service";
 import { MessagesRead } from "../projections/messages.read";
 import { ConversationGate } from "../gate/gate.service";
 import type { OpenQuestion } from "../gate/gate.types";
@@ -91,7 +95,7 @@ export const answerTarget = (
 const matchAction = (
   text: string,
   labels: ReadonlyArray<string>,
-  ai: typeof LanguageModel.Service,
+  ai: Pick<LanguageModelShape, "generateText">,
 ): Effect.Effect<string | null> =>
   Effect.gen(function* () {
     const exact = exactLabel(text, labels);
@@ -142,6 +146,10 @@ export const ClassifierSubscriberLive = Layer.effectDiscard(
     const reads = yield* MessagesRead;
     const gate = yield* ConversationGate;
     const ai = yield* LanguageModel;
+    // Matching a reply to a short list of button labels is a one-line
+    // classification, and it runs before the message is routed: on the fast
+    // model it does not hold the answer back.
+    const fastAi = (yield* LanguageModels).get("fast");
     const threads = yield* Threads;
 
     // Train classifier from message-trigger examples. If the model failed to
@@ -247,7 +255,7 @@ export const ClassifierSubscriberLive = Layer.effectDiscard(
               ? target.label
               : target.kind === "dismiss"
                 ? null
-                : yield* matchAction(text, target.actions, ai);
+                : yield* matchAction(text, target.actions, fastAi);
           const closes =
             selected !== null || target.kind === "dismiss" || (target.kind === "match" && target.closedByOtherMessages);
           if (closes) {
