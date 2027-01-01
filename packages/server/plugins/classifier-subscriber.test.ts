@@ -31,7 +31,11 @@ import { MessagesRead } from "../projections/messages.read";
 import { TestConfigLayer } from "../tests/test-runtime";
 import { Threads } from "../threads/threads.service";
 import type { OpenQuestion } from "../gate/gate.types";
-import { answerTarget, ClassifierSubscriberLive } from "./classifier-subscriber";
+import {
+  answerTarget,
+  ClassifierSubscriberLive,
+  isSurelyARequest,
+} from "./classifier-subscriber";
 import { callInvitePrompt, questionPrompt } from "@laika/shared/message.prompt";
 import { withCausation } from "../runtime/runtime.causation";
 import { registerPlugin } from "./make-plugin";
@@ -119,6 +123,7 @@ const harness = (
     available: false,
     clear: () => Effect.void,
     register: () => Effect.void,
+    classify: () => Effect.succeed([]),
     threshold: 0.5,
   } as unknown as typeof Classifier.Service);
   const Gate = Layer.succeed(ConversationGate)({
@@ -312,6 +317,12 @@ describe("a reply while a question is open", () => {
     const all = await h.go();
     expect(selections(all)).toEqual([{ messageId: "question-1", selected: "Yes" }]);
     expect(types(all)).not.toContain(IntentionMatchedEvent.type);
+  });
+
+  it("a message the local classifier is sure about is not checked against the buttons by a model", () => {
+    expect(isSurelyARequest([{ score: 0.93 }, { score: 0.4 }], 0.85)).toBe(true);
+    expect(isSurelyARequest([{ score: 0.7 }], 0.85)).toBe(false);
+    expect(isSurelyARequest([], 0.85)).toBe(false);
   });
 
   it("a reply that picks no button closes the question unanswered and still gets routed", async () => {

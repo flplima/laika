@@ -130,6 +130,17 @@ option, or the single word "unknown" if their reply matches none of them.
   });
 
 /**
+ * Whether the local classifier is sure the message is a request for a skill,
+ * at the score where the router lets it decide alone. Such a message is not
+ * an answer to the buttons on screen, so no model is asked whether it is:
+ * "what's the weather?" under an open question costs no extra request.
+ */
+export const isSurelyARequest = (
+  candidates: ReadonlyArray<{ readonly score: number }>,
+  fastPath: number,
+): boolean => (candidates[0]?.score ?? 0) >= fastPath;
+
+/**
  * Subscribes to MessageCreatedEvent (role:'user'), runs command-prefix match
  * first, then the router. Emits IntentionMatchedEvent or IntentionUnknownEvent.
  *
@@ -255,7 +266,15 @@ export const ClassifierSubscriberLive = Layer.effectDiscard(
               ? target.label
               : target.kind === "dismiss"
                 ? null
-                : yield* matchAction(text, target.actions, fastAi);
+                : exactLabel(text, target.actions) === undefined &&
+                    isSurelyARequest(
+                      yield* classifier
+                        .classify(text)
+                        .pipe(Effect.catch(() => Effect.succeed([]))),
+                      router.fastPath,
+                    )
+                  ? null
+                  : yield* matchAction(text, target.actions, fastAi);
           const closes =
             selected !== null || target.kind === "dismiss" || (target.kind === "match" && target.closedByOtherMessages);
           if (closes) {
