@@ -279,3 +279,20 @@ export const makePluginToolbox = (
     search: (query) => searchPluginTools(tools, query),
   };
 };
+
+/**
+ * The pinned tools other plugins share, as agent tools for one plugin's own
+ * agent: not its own (it has `ctx.ownTools()` for those), nor one whose name
+ * it was already given.
+ */
+export const pinnedToolsFor = (
+  plugin: string,
+  given: ReadonlyArray<Pick<AgentTool, "name">>,
+  shared: ReadonlyArray<ExportedPluginTool>,
+  ctxFor: (plugin: string) => HandlerContextBase,
+): AgentTool[] => {
+  const names = new Set(given.map((t) => t.name));
+  return shared
+    .filter((t) => t.tool.pinned && t.plugin !== plugin && !names.has(t.name))
+    .map((t) => bridge(t, ctxFor));
+};

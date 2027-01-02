@@ -1,6 +1,11 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import path from "node:path";
-import { collectPluginTools, makePluginToolbox, PLUGIN_TOOLS_INLINE } from "./plugin-tools";
+import {
+  collectPluginTools,
+  makePluginToolbox,
+  pinnedToolsFor,
+  PLUGIN_TOOLS_INLINE,
+} from "./plugin-tools";
 import { registerPlugin, type Plugin } from "./make-plugin";
 import type { HandlerContextBase, SharedPluginTool } from "./plugins.context";
 
@@ -55,6 +60,16 @@ describe("the image plugin", () => {
       "use_tool",
     ]);
     expect(box.search?.("echo").some((t) => t.name.startsWith("image__"))).toBe(false);
+  });
+
+  it("goes to another plugin's own agent, but not twice and not to itself", () => {
+    const { tools } = collectPluginTools([imagePlugin], []);
+    const ctx = () => ({}) as HandlerContextBase;
+    const names = (plugin: string, given: string[]) =>
+      pinnedToolsFor(plugin, given.map((name) => ({ name })), tools, ctx).map((t) => t.name);
+    expect(names("weather", ["get_forecast"])).toEqual(["image__draw", "image__generate"]);
+    expect(names("weather", ["image__draw"])).toEqual(["image__generate"]);
+    expect(names("image", [])).toEqual([]);
   });
 
   it("renders the markup alone, with no script and nothing fetched", () => {

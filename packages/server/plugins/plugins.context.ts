@@ -194,7 +194,9 @@ export interface SharedPluginTool<A = any> extends Omit<PluginTool<A>, "execute"
   /**
    * Always sent to the model as a tool of its own, even when the shared
    * tools are many enough to be found through `find_skills` and called
-   * through `use_tool`. For the few a model should reach for unprompted.
+   * through `use_tool`, and offered to every plugin's own agent whose answer
+   * is for the chat (`ctx.agent.run` without `brief: false`). For the few a
+   * model should reach for unprompted.
    */
   pinned?: boolean;
   /**

@@ -46,7 +46,12 @@ import type {
   Trigger,
 } from "./triggers";
 import { discoverAll } from "./plugins.loader";
-import { bindOwnTools, collectRegisteredTools, isSharedTool } from "./plugin-tools";
+import {
+  bindOwnTools,
+  collectRegisteredTools,
+  isSharedTool,
+  pinnedToolsFor,
+} from "./plugin-tools";
 import { bindPluginTool, markActionTarget, mcpToolPolicy } from "./plugin-tool.binding";
 import { collectSidebarProviders } from "./plugin-sidebar";
 import { collectCallModes, resolveInviteMode } from "./plugins.call";
@@ -362,6 +367,13 @@ const makeSkillRegistry = Effect.gen(function* () {
               // An answer for the chat shows while it is written; one that
               // code reads (`brief: false`) does not.
               const shown = skillOpts.brief !== false && skillOpts.stream !== false;
+              // An agent that answers in the chat gets the pinned tools other
+              // plugins share (a picture, say), beside the ones it was given.
+              const pinned = shown
+                ? pinnedToolsFor(skillName, agentTools, pluginTools, (plugin) =>
+                    buildBaseContext(plugin, runtime),
+                  )
+                : [];
               const pick = pickModel(models, skillOpts.model, scope);
               return run(
                 Effect.gen(function* () {
@@ -370,7 +382,7 @@ const makeSkillRegistry = Effect.gen(function* () {
                   return yield* agent
                     .run({
                       goal: skillOpts.goal,
-                      tools: agentTools,
+                      tools: [...agentTools, ...pinned],
                       system: skillOpts.system,
                       maxSteps: skillOpts.maxSteps,
                       timeoutMs: skillOpts.timeoutMs,
