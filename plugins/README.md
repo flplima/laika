@@ -13,6 +13,7 @@ One folder per plugin, with the code in `<name>/<name>.plugin.ts`.
 | `browse` | Opens a page in a headless browser. | `CHROME_URL`, or a local Chromium it launches. |
 | `call` | Live voice calls with Laika: `talk`, five minutes. | `GOOGLE_GENERATIVE_AI_API_KEY`, whatever the AI provider. |
 | `english` | Translates between English and Portuguese. | |
+| `image` | Answers with a picture: `draw` renders HTML or SVG the model writes (charts, diagrams, maps, timelines); `generate` asks an image model. | `draw`: `CHROME_URL`, or a local Chromium it launches. `generate`: `GOOGLE_GENERATIVE_AI_API_KEY`; `IMAGE_MODEL` picks the model. |
 | `laika` | Answers questions about Laika itself. | |
 | `memory` | Long-term memory: "remember that...", and recalling it later. | |
 

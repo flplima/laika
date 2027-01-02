@@ -406,6 +406,8 @@ const makeIosUiBuilder = <Msg>(
         onOpenHandlerId: att.onOpen
           ? registerTap(att.onOpen)
           : registerServerLink(att.url, att.filename),
+        width: att.width ?? null,
+        height: att.height ?? null,
       }));
       const prevGrouped = Boolean(groupedWithPrev);
       const nextGrouped = Boolean(groupedWithNext);

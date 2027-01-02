@@ -3677,7 +3677,7 @@ public struct NativeChatView: View {
                                 }
                                 return .handled
                             })
-                    } else {
+                    } else if !displayText.isEmpty {
                         Text(displayText)
                             .font(Gruvbox.font(size: 14))
                             .lineSpacing(4)
@@ -3688,6 +3688,17 @@ public struct NativeChatView: View {
                     if !attachments.isEmpty {
                         VStack(alignment: .leading, spacing: 6) {
                             ForEach(attachments) { att in
+                                if att.kind == "image", let imageURL = NativeChatView.resolveURL(att.url) {
+                                    RemoteImageView(
+                                        url: imageURL,
+                                        pixelSize: att.width.flatMap { w in
+                                            att.height.map { h in CGSize(width: w, height: h) }
+                                        },
+                                        label: att.filename
+                                    ) {
+                                        NativeChatView.openExternalURL(imageURL)
+                                    }
+                                } else {
                                 Button {
                                     if let handlerId = att.onOpenHandlerId {
                                         onTapAttachment(handlerId)
@@ -3716,9 +3727,10 @@ public struct NativeChatView: View {
                                     )
                                 }
                                 .buttonStyle(.plain)
+                                }
                             }
                         }
-                        .padding(.top, 8)
+                        .padding(.top, displayText.isEmpty && markdownBlocks.isEmpty ? 0 : 8)
                     }
 
                     if let retry {

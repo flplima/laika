@@ -606,8 +606,18 @@ p {
   margin-top: 0.5rem;
 }
 
+.msg-image-link {
+  display: block;
+  line-height: 0;
+}
+
+/* `height: auto` with the width and height attributes keeps the image's
+   shape while it loads, so the transcript does not jump when it arrives. */
 .msg-image {
   max-width: 100%;
+  height: auto;
+  max-height: 80vh;
+  object-fit: contain;
   border-radius: 0.5rem;
   display: block;
 }

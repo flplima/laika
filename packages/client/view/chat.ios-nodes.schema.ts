@@ -107,6 +107,9 @@ export const NativeAttachmentChip = Schema.Struct({
   filename: Schema.String,
   label: Schema.String,
   onOpenHandlerId: Schema.NullOr(Schema.Int),
+  /** An image's size in pixels, or null when unknown. */
+  width: Schema.NullOr(Schema.Number),
+  height: Schema.NullOr(Schema.Number),
 }).annotate({ identifier: "NativeAttachmentChip" });
 export type NativeAttachmentChip = typeof NativeAttachmentChip.Type;
 

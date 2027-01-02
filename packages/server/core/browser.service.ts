@@ -176,7 +176,9 @@ const makeBrowser = Effect.gen(function* () {
           ) as Promise<string>,
         title: () => page.title(),
         url: () => page.url(),
-        screenshot: () => page.screenshot(),
+        screenshot: (options) => page.screenshot(options),
+        setViewportSize: (width, height, options) =>
+          page.setViewportSize(width, height, options),
         waitForTimeout: (ms) => page.waitForTimeout(ms),
       };
     };

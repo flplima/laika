@@ -44,6 +44,8 @@ export ANTHROPIC_API_KEY=              # anthropic
 # on each of its rounds. `low` cuts the wait by more than half; unset is the
 # model's default. Applies to GEMINI_MODEL only.
 # export GEMINI_THINKING_LEVEL=low
+# The image model the `image` plugin's `generate` tool asks (Gemini API).
+# export IMAGE_MODEL=gemini-3.1-flash-image
 # export OPENAI_MODEL=gpt-4o-mini
 # export ANTHROPIC_MODEL=claude-haiku-4-5-20251001
 

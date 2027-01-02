@@ -237,6 +237,11 @@ export const makePluginToolbox = (
   if (tools.length === 0) return { tools: [] };
   if (tools.length <= inline) return { tools: tools.map((t) => bridge(t, ctxFor)) };
 
+  // Pinned tools stay tools of their own; the rest are found, then called.
+  const pinned = tools.filter((t) => t.tool.pinned).map((t) => bridge(t, ctxFor));
+  tools = tools.filter((t) => !t.tool.pinned);
+  if (tools.length === 0) return { tools: pinned };
+
   const bridged = new Map(tools.map((t) => [t.name, bridge(t, ctxFor)]));
   const useTool: AgentTool<{ name: string; args?: unknown }> = {
     name: "use_tool",
@@ -270,7 +275,7 @@ export const makePluginToolbox = (
       }),
   };
   return {
-    tools: [useTool as AgentTool],
+    tools: [...pinned, useTool as AgentTool],
     search: (query) => searchPluginTools(tools, query),
   };
 };

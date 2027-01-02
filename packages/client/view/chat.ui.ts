@@ -172,6 +172,9 @@ export interface BubbleAttachmentItem<Msg = Message> {
   readonly filename: string;
   readonly label: string;
   readonly onOpen: Msg | null;
+  /** An image's size in pixels, when the server said: its shape before it loads. */
+  readonly width?: number;
+  readonly height?: number;
 }
 
 export interface BubbleProps<Msg = Message> {
@@ -641,6 +644,8 @@ const parseBubbleAttachments = (
         url?: string;
         filename?: string;
         title?: string;
+        width?: number;
+        height?: number;
       }>;
     };
     if (!Array.isArray(parsed.attachments)) return [];
@@ -667,7 +672,15 @@ const parseBubbleAttachments = (
           ? `📄 ${filename}`
           : kind === "audio"
             ? `🎙 ${filename}`
-            : `🔗 ${filename}`;
+            : kind === "image"
+              ? `🖼 ${filename}`
+              : `🔗 ${filename}`;
+      const sized =
+        kind === "image" &&
+        typeof raw.width === "number" &&
+        typeof raw.height === "number" &&
+        raw.width > 0 &&
+        raw.height > 0;
       items.push({
         kind,
         url: raw.url,
@@ -680,6 +693,7 @@ const parseBubbleAttachments = (
                 title: filename,
               })
             : null,
+        ...(sized ? { width: raw.width, height: raw.height } : {}),
       });
     }
     return items;

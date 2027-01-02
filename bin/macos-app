@@ -96,6 +96,7 @@ swiftc \
   -o "$APP/Contents/MacOS/Laika" \
   "$PKG"/Sources/*.swift \
   "$IOS_DIR/NativeViewBridge.swift" \
+  "$IOS_DIR/RemoteImage.swift" \
   "$IOS_DIR"/Generated/*.swift \
   "$IOS_DIR/SSEModule.swift" \
   "$IOS_DIR/Signer.swift" \

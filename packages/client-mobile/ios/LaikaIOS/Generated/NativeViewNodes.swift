@@ -37,6 +37,8 @@ public struct NativeAttachmentChip: Decodable, Equatable {
     public let filename: String
     public let label: String
     public let onOpenHandlerId: Int?
+    public let width: Double?
+    public let height: Double?
 }
 
 public struct NativeThreadLink: Decodable, Equatable {

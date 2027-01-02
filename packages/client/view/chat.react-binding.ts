@@ -759,7 +759,27 @@ export const makeReactUiBuilder = <Msg = Message>(
               "div",
               { className: "msg-attachments" },
               ...attachments.map((att) =>
-                att.onOpen
+                att.kind === "image"
+                  ? el(
+                      "a",
+                      {
+                        key: att.url,
+                        className: "msg-image-link",
+                        href: att.url,
+                        target: "_blank",
+                        rel: "noreferrer noopener",
+                      },
+                      el("img", {
+                        className: "msg-image",
+                        src: att.url,
+                        alt: att.filename,
+                        loading: "lazy",
+                        ...(att.width && att.height
+                          ? { width: att.width, height: att.height }
+                          : {}),
+                      }),
+                    )
+                  : att.onOpen
                   ? el(
                       "button",
                       {

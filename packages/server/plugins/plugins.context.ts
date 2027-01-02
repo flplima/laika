@@ -192,6 +192,12 @@ export type SkillTool<A = any> = PluginTool<A>;
 export interface SharedPluginTool<A = any> extends Omit<PluginTool<A>, "execute"> {
   execute: (args: A, ctx: HandlerContextBase) => Promise<unknown>;
   /**
+   * Always sent to the model as a tool of its own, even when the shared
+   * tools are many enough to be found through `find_skills` and called
+   * through `use_tool`. For the few a model should reach for unprompted.
+   */
+  pinned?: boolean;
+  /**
    * Who may call it. `"shared"` (the default): the main agent, her threads
    * and call modes. `"plugin"`: only this plugin's own handlers, through
    * `ctx.ownTools()`. Either way it is registered as `<plugin>__<name>`.
@@ -451,7 +457,23 @@ export interface BrowserPage {
   content(): Promise<string>;
   title(): Promise<string>;
   url(): string;
-  screenshot(): Promise<Buffer>;
+  /**
+   * A PNG of the viewport; `fullPage` takes the whole document, `clip` one
+   * rectangle of it (CSS pixels).
+   */
+  screenshot(options?: {
+    fullPage?: boolean;
+    clip?: { x: number; y: number; width: number; height: number };
+  }): Promise<Buffer>;
+  /**
+   * Size the viewport in CSS pixels. `deviceScaleFactor` 2 makes a
+   * screenshot twice as many pixels wide, for a sharp image on a phone.
+   */
+  setViewportSize(
+    width: number,
+    height: number,
+    options?: { deviceScaleFactor?: number },
+  ): Promise<void>;
   waitForTimeout(ms: number): Promise<void>;
 }
 
